@@ -2,8 +2,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { joinText, sectorText, answeredLines } from '../../services/situation/join.js'
-import { SECTORS } from '../../services/situation/sectors.js'
-import { sanitizeGNewsQuery } from '../../providers/gnews.provider.js'
 
 const it = (text) => ({ text, as_of: '2025-01-06', source: 's', tag: 'fact', value: null })
 const state = { as_of: '2025-01-07', sections: { regime: [it('Growth slows')], policy: [it('Tariffs due')], money: [], stories: [], prices: [], calendar: [] } }
@@ -27,11 +25,4 @@ test('joinText: macro, each sector in code order without its backdrop, an unread
 test('answeredLines: an effect that ended is not listed, nor the answer that did not happen', () => {
     assert.match(answeredLines([answered], '2025-06-01')[0], /still moves G up$/)
     assert.match(answeredLines([answered], '2027-06-01')[0], /still moves nothing$/)
-})
-
-test('every sector has two GNews searches that survive the 200-character query limit', () => {
-    for (const s of SECTORS) {
-        assert.equal(s.gnews.length, 2, s.name)
-        for (const q of s.gnews) { const x = sanitizeGNewsQuery(q); assert.ok(x.length < 200, q); assert.equal((x.match(/"/g) ?? []).length % 2, 0, x) }
-    }
 })

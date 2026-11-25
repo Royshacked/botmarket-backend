@@ -1,0 +1,78 @@
+// A SECTOR'S NEWS BY WEB SEARCH (docs/design/situation-network-trees.md §9.6, Roy 2026-11-25): in place of GNews' two topics a
+// sector, whose feed was half off topic and whose daily quota (100) one build and a half used up. One call per sector
+// (prompts/situation_web_news.md) searches and lists items; CODE keeps an item only when its URL is one the searches
+// returned and its date is inside the window, so nothing is written from memory and nothing is dated after `asOf`.
+
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+import { callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { makePromptLoader } from '../agentUtils.js'
+import { realDate } from './model.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[situation.webNews]'
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const _system = makePromptLoader(join(__dirname, '../../prompts/situation_web_news.md'), LOG)
+
+export const WEB_MODEL = 'claude-opus-5-5'
+export const WEB_SEARCHES = 5
+
+const _io = {
+    call: (args) => callAnthropicWebSearch(args),
+    record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    system: () => _system(),
+}
+export function _setIO(io) { Object.assign(_io, io) }
+
+/** A URL as it is compared: no scheme, www, query, hash or trailing slash. Pure. */
+export const urlKey = (u) => String(u ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '')
+
+/**
+ * The listed lines → `{ articles, refused: { line, date, url } }` in the feed's shape. `results` are the searches' own.
+ * Pure.
+ */
+export function readItems(text, results, from, until) {
+    const seen = new Map(results.map(r => [urlKey(r.url), r])), articles = [], refused = { line: 0, date: 0, url: 0 }
+    for (const raw of String(text ?? '').split('\n')) {
+        if (!raw.includes('|')) continue
+        // From its date on: a word said before the first item ("Here they are.2026-11-24 | …") must not cost the item.
+        const start = raw.search(/\d{4}-\d{2}-\d{2}\s*\|/)
+        if (start === -1) { refused.line++; continue }
+        const line = raw.slice(start)
+        const [date, url, source, title, ...rest] = line.split('|').map(x => x.trim())
+        if (!title || !rest.length) { refused.line++; continue }
+        if (!realDate(date) || date < from || date > until) { refused.date++; continue }
+        const hit = seen.get(urlKey(url))
+        if (!hit) { refused.url++; continue }
+        // Two items from one page are one article with both: the feed dedupes by URL.
+        const same = articles.find(a => a.url === hit.url)
+        if (same) { same.text = `${same.text} ALSO: ${title}. ${rest.join(' ')}`.slice(0, 1000); continue }
+        articles.push({ url: hit.url, title: title.slice(0, 300), source: source.slice(0, 120) || 'web', published_at: `${date}T00:00:00Z`, text: rest.join(' ').slice(0, 500) })
+    }
+    return { articles, refused }
+}
+
+/** The user message. Pure. */
+export function webPrompt(sector, from, until, industries = []) {
+    return [`SECTOR: ${sector.name} (US).`, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`,
+        industries.length ? `ITS INDUSTRIES: ${industries.join(', ')}.` : null, '', 'Search, then list the items.'].filter(x => x !== null).join('\n')
+}
+
+/** One sector's items for the window → `{ articles, gaps, cost_usd, searches, refused }`. A failure is a gap; never throws. */
+export async function searchSector(sector, { from, until, industries = [], model = WEB_MODEL } = {}) {
+    let cost = 0, payer = null
+    try { payer = await _io.payer() } catch { /* unbooked */ }
+    try {
+        const r = await _io.call({ model, systemPrompt: _io.system(), user: webPrompt(sector, from, until, industries), maxUses: WEB_SEARCHES,
+            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+        const { articles, refused } = readItems(r.text, r.results, from, until)
+        logger.info(LOG, `${sector.name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })
+        const gaps = articles.length ? [] : [`${sector.name} web search: no usable item (${r.searches} searches, ${r.stopReason ?? 'unknown stop'})`]
+        return { articles, gaps, cost_usd: cost, searches: r.searches, refused }
+    } catch (err) {
+        logger.warn(LOG, `${sector.name}: the web search failed`, { error: err.message })
+        return { articles: [], gaps: [`${sector.name} web search: ${err.message}`], cost_usd: cost, searches: 0, refused: null }
+    }
+}

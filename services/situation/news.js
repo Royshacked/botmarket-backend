@@ -10,6 +10,7 @@
 import { echoIntakeService } from '../echoIntake.service.js'
 import { fetchGNews } from '../../providers/gnews.provider.js'
 import { fetchStockNews } from '../../providers/fmp.provider.js'
+import { searchSector } from './webNews.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
 
@@ -31,7 +32,8 @@ const _io = {
     policy: (now, days) => echoIntakeService.policy(now, { days }),
     fmpNews: (now, days) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),
     defense: (now) => echoIntakeService.defense(now),
-    gnews: (q, from, to, country = null) => fetchGNews({ query: q, from, to, max: 10, country }),
+    gnews: (q, from, to) => fetchGNews({ query: q, from, to, max: 10 }),
+    web: (sector, o) => searchSector(sector, o),
     sectorPolicy: (now, days, terms) => echoIntakeService.policy(now, { days, terms }),
     stockNews: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
     hasGnews: () => Boolean(config.gnewsApiKey),
@@ -131,11 +133,11 @@ export const SECTOR_MAX_ARTICLES = 60
 export const PER_NAME = 4
 
 /**
- * ONE sector's feed for the `days` up to `asOf` (situation-network-layers.md §4.3) → `{ articles, gaps }`: its two GNews
- * topics (not with `gnews: false`), its own Federal Register terms, FMP news on its largest `names`. Dated, deduped,
- * nothing after `asOf`; a source that fails is a named gap. Never throws.
+ * ONE sector's feed for the `days` up to `asOf` (situation-network-layers.md §4.3) → `{ articles, gaps, cost_usd }`:
+ * a web search over its `industries` (webNews.js; not with `web: false`), its own Federal Register terms, FMP news on its
+ * largest `names`. Dated, deduped, nothing after `asOf`; a source that fails is a named gap. Never throws.
  */
-export async function fetchSectorNews(sector, { days = 7, asOf = null, names = [], gnews = true } = {}) {
+export async function fetchSectorNews(sector, { days = 7, asOf = null, names = [], industries = [], web = true } = {}) {
     const now = _io.now()
     const until = asOf ?? day(now)
     const gaps = []
@@ -148,11 +150,12 @@ export async function fetchSectorNews(sector, { days = 7, asOf = null, names = [
         const per = new Map()
         lists.push(rows.filter(r => { const k = r.symbol ?? ''; per.set(k, (per.get(k) ?? 0) + 1); return per.get(k) <= PER_NAME }).map(r => toArticle({ ...r, published_at: String(r.publishedDate ?? r.published_at ?? r.date ?? '').replace(' ', 'T') || null, source: { name: r.site ?? r.publisher ?? 'FMP stock news' } }, 'FMP stock news')))
     }
-    if (!gnews) { /* the watcher's hourly look: GNews' quota is the weekly run's */ } else if (_io.hasGnews()) {
-        for (const q of sector.gnews) {
-            const j = await guard(`GNews "${q}"`, () => _io.gnews(q, from, `${until}T23:59:59Z`, 'us'))
-            lists.push((j?.articles ?? []).map(r => toArticle(r, 'GNews')))
-        }
-    } else gaps.push(`${sector.name}: no GNEWS_API_KEY — no GNews topics`)
-    return { articles: mergeArticles(lists, until, SECTOR_MAX_ARTICLES), gaps }
+    let cost = 0
+    if (web) {   // not the watcher's daily look: a search is paid for
+        const w = await _io.web(sector, { from: from.slice(0, 10), until, industries })
+        cost = w.cost_usd ?? 0
+        gaps.push(...(w.gaps ?? []))
+        lists.unshift(w.articles ?? [])
+    }
+    return { articles: mergeArticles(lists, until, SECTOR_MAX_ARTICLES), gaps, cost_usd: cost }
 }

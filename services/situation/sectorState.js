@@ -33,7 +33,7 @@ export const BACKDROP = Object.freeze({ regime: 4, policy: 4, stories: 6 })
 export const PRICES_SOURCE = 'engine industry_index (equal-weight liquid baskets)'
 
 const _io = {
-    news: (sector, asOf, names) => fetchSectorNews(sector, { days: 7, asOf, names }),
+    news: (sector, asOf, names, industries) => fetchSectorNews(sector, { days: 7, asOf, names, industries }),
     call: (args) => callAnthropicStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -114,9 +114,10 @@ export function readAnswer(data, asOf, articles) {
 export async function buildSectorState(sector, asOf, macroState, industryRows = [], names = [], { questions: asks = true } = {}) {
     const thin = asks ? isThin : isThinRead
     let cost = 0
-    const news = await _io.news(sector, asOf, names).catch(err => ({ articles: [], gaps: [`${sector.name} news: ${err.message}`] }))
+    const news = await _io.news(sector, asOf, names, industryRows.filter(r => sectorOf(r.code) === sector.code).map(r => r.name)).catch(err => ({ articles: [], gaps: [`${sector.name} news: ${err.message}`] }))
     const gaps = news.gaps ?? []
     const articles = news.articles ?? []
+    cost += news.cost_usd ?? 0
     const backdrop = macroBackdrop(macroState)
     const prices = sectorPriceItems(sector.code, industryRows)
     let payer = null

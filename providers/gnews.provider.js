@@ -86,10 +86,9 @@ function _inLine(job) {
  * @param {string} opts.query - Search query
  * @param {string} [opts.from] - ISO 8601 UTC; articles published on or after this time
  * @param {string} [opts.to] - ISO 8601 UTC; articles published on or before this time
- * @param {string} [opts.country] - Two letters: only sources published there
  * @param {number} [opts.max=20] - Max articles to return (API default is 10)
  */
-export async function fetchGNews({ query, from, to, max = 20, lang = 'en', country = null } = {}) {
+export async function fetchGNews({ query, from, to, max = 20, lang = 'en' } = {}) {
     const sanitized = sanitizeGNewsQuery(query)
     if (!sanitized) {
         throw new Error('query is required')
@@ -101,7 +100,6 @@ export async function fetchGNews({ query, from, to, max = 20, lang = 'en', count
         lang,
         apikey: GNEWS_API_KEY ?? '',
     })
-    if (country) params.set('country', country)
     if (from) params.set('from', from)
     if (to) params.set('to', to)
 

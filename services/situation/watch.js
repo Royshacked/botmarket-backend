@@ -6,7 +6,7 @@
 //     candidates through the update (node identity, and so the forecast record, carries on);
 //   · the last run 7+ days old → the WEEKLY update;
 //   · otherwise, once a day from WATCH_HOUR_UTC (Roy, 2026-11-25; every 3 hours before), the news since the last look (the Federal Register and FMP's general news; no
-//     GNews, its quota is the weekly build's) goes to ONE cheap triage call against the live questions and their dormant
+//     GNews or web search, those are the weekly's) goes to ONE cheap triage call against the live questions and their dormant
 //     signposts. Material news → an EVENT update, at most one a day.
 // The weekly LLM budget (SITUATION_WEEKLY_USD) holds the event updates: past it, events wait for the weekly run.
 // MATERIAL NEWS THAT MUST WAIT IS KEPT (2026-11-24): prod's triage saw Huang's reinstatement after the day's one event
@@ -53,11 +53,11 @@ const _io = {
     latest: () => latestRun(), read: (id) => readRun(id),
     build: (o) => buildFull(o), state: (asOf) => buildState(asOf), update: (o) => runUpdate(o),
     sectors: (o) => buildSectors(o), sectorStates: (o) => buildSectorStates(o), sectorsOn: () => config.situationSectors,
-    // The watcher's look at each sector: its Federal Register terms and its largest names' FMP news; no GNews.
+    // The watcher's look at each sector: its Federal Register terms and its largest names' FMP news; no web search.
     sectorNews: async (now, days = 1) => {
         const names = await topNames().catch(() => new Map())
         const out = []
-        for (const x of SECTORS) out.push(...(await fetchSectorNews(x, { days, asOf: now.toISOString().slice(0, 10), names: names.get(x.code) ?? [], gnews: false })).articles)
+        for (const x of SECTORS) out.push(...(await fetchSectorNews(x, { days, asOf: now.toISOString().slice(0, 10), names: names.get(x.code) ?? [], web: false })).articles)
         return out
     },
     policy: (now, days = 1) => echoIntakeService.policy(now, { days }), fmpNews: (now, days = 1) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),

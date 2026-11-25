@@ -28,9 +28,9 @@ const macroState = (as_of = '2025-01-07') => ({ as_of, sections: { regime: [{ te
 
 // ── sectors and records ──
 
-test('sectors: eleven GICS sectors, each with two GNews topics and two terms; codes map to sectors', () => {
+test('sectors: eleven GICS sectors, each with two terms; codes map to sectors', () => {
     assert.equal(SECTORS.length, 11)
-    assert.ok(SECTORS.every(s => s.gnews.length === 2 && s.terms.length === 2))
+    assert.ok(SECTORS.every(s => s.terms.length === 2))
     assert.equal(sectorOf('35201010'), '35')
     assert.equal(sectorOf('99'), null)
     assert.ok(isLayer('macro') && isLayer('45') && !isLayer('46'))
@@ -206,20 +206,29 @@ test('buildSectorState: one call → a checked sector state and its questions; a
     assert.match((await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [])).reason, /Health Care: the state call failed/)
 })
 
-test('fetchSectorNews: its own terms, its names (at most four each), its GNews topics unless told not to; failures are gaps', async () => {
+test('fetchSectorNews: its own terms, its names (at most four each), a web search unless told not to; failures are gaps, the cost is told', async () => {
     const asked = []
-    setNewsIO({ now: () => new Date('2025-01-07T12:00:00Z'), hasGnews: () => true,
+    setNewsIO({ now: () => new Date('2025-01-07T12:00:00Z'),
         sectorPolicy: async (_now, _days, terms) => { asked.push(`fr ${terms.join('|')}`); return [{ title: 'Drug pricing rule', date: '2025-01-06', url: 'https://fr/1' }] },
         stockNews: async (symbols) => { asked.push(`fmp ${symbols.join(',')}`); return Array.from({ length: 6 }, (_, i) => ({ symbol: 'LLY', title: `LLY ${i}`, publishedDate: '2025-01-06 10:00:00', url: `https://n/${i}`, site: 'x' })) },
-        gnews: async (q) => { asked.push(`gnews ${q}`); throw new Error('quota') } })
-    const r = await fetchSectorNews(SECTORS[5], { asOf: '2025-01-07', names: ['LLY'] })
+        web: async (s, o) => { asked.push(`web ${s.code} ${o.from} ${o.until} ${o.industries.join('|')}`); return { articles: [{ url: 'https://w/1', title: 'CMS cuts rates', source: 'CMS', published_at: '2025-01-05T00:00:00Z', text: 't' }], gaps: ['web gap'], cost_usd: 0.4 } } })
+    const r = await fetchSectorNews(SECTORS[5], { asOf: '2025-01-07', names: ['LLY'], industries: ['Pharma', 'Biotech'] })
     assert.equal(r.articles.filter(a => a.title.startsWith('LLY')).length, 4)
-    assert.ok(r.articles.some(a => a.title === 'Drug pricing rule'))
+    assert.ok(r.articles.some(a => a.title === 'Drug pricing rule') && r.articles.some(a => a.title === 'CMS cuts rates'))
     assert.ok(asked.includes('fr drug pricing|Medicare'))
-    assert.equal(r.gaps.filter(g => /GNews/.test(g)).length, 2)
+    assert.ok(asked.includes('web 35 2024-12-31 2025-01-07 Pharma|Biotech'))
+    assert.deepEqual([r.gaps, r.cost_usd], [['web gap'], 0.4])
     asked.length = 0
-    await fetchSectorNews(SECTORS[5], { asOf: '2025-01-07', names: [], gnews: false })
-    assert.ok(!asked.some(a => a.startsWith('gnews')) && !asked.some(a => a.startsWith('fmp')))
+    assert.equal((await fetchSectorNews(SECTORS[5], { asOf: '2025-01-07', names: [], web: false })).cost_usd, 0)
+    assert.ok(!asked.some(a => a.startsWith('web')) && !asked.some(a => a.startsWith('fmp')))
+})
+
+test('buildSectorState: the search it paid for is in its cost, and it searches over its own industries', async () => {
+    let got = null
+    setSectorIO({ ...answers(full).io, news: async (s, asOf, names, industries) => { got = industries; return { ...thinNews(12), cost_usd: 0.4 } } })
+    const r = await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [{ code: '35202010', name: 'Pharma' }, { code: '45301020', name: 'Semis' }])
+    assert.deepEqual(got, ['Pharma'])
+    assert.ok(r.cost_usd >= 0.4)
 })
 
 // ── the builds ──

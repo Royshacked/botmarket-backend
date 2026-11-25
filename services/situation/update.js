@@ -54,7 +54,7 @@ const _io = {
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),
     exposures: (names) => buildExposures(names), map: (nodes, inds) => mapBranches(nodes, inds),
-    sectorNews: (sector, days, asOf, names) => fetchSectorNews(sector, { days, asOf, names }), names: () => topNames(),
+    sectorNews: (sector, days, asOf, names, industries) => fetchSectorNews(sector, { days, asOf, names, industries }), names: () => topNames(),
     rewrite: (asOf, o) => rewriteState(asOf, o),
     outcomes: (nodes, asOf, names) => reviewOutcomes(nodes, asOf, names),
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
@@ -361,10 +361,11 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         if (!jobs.length) jobs.push({ layer: MACRO, header: null, candidates: [] })
         const indNames = new Map((prev.industries ?? []).map(r => [r.code, r.name]))
         const run = async (job) => {
-            // A sector called only for what the macro call routed to it reads no feed of its own (GNews' quota).
+            // A sector called only for what the macro call routed to it reads no feed of its own (its search is paid for).
             let news = job.routedOnly ? { articles: [], gaps: [] } : job.layer === MACRO
                 ? (fresh?.state ? { articles: fresh.state.articles ?? [], gaps: fresh.gaps ?? [] } : await _io.news(days, asOf))
-                : (freshSS.has(job.layer) ? { articles: freshSS.get(job.layer).state.articles ?? [], gaps: [] } : await _io.sectorNews(job.sector, days, asOf, names.get(job.layer) ?? []))
+                : (freshSS.has(job.layer) ? { articles: freshSS.get(job.layer).state.articles ?? [], gaps: [] } : await _io.sectorNews(job.sector, days, asOf, names.get(job.layer) ?? [], [...indNames].filter(([c]) => String(c).startsWith(job.layer)).map(([, n]) => n)))
+            cost += news.cost_usd ?? 0
             const { articles, routed } = withRouted(news.articles ?? [], job.routed ?? [])
             news = { ...news, articles }
             const mine = prev.nodes.filter(n => layerOf(n) === job.layer)

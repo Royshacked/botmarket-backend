@@ -357,6 +357,34 @@ export async function callAnthropicStructured({ model, systemPrompt, user, schem
     }
 }
 
+/**
+ * One call that may search the web (server-side) and answers in text → `{ text, results: [{ url, title, page_age }], searches,
+ * model, stopReason }`: `results` are what the searches RETURNED, so a caller can tell a found link from a written one. A
+ * paused turn is continued. A transport error throws. The BASIC tool, on purpose: the filtering one asked for more searches
+ * at once than it was allowed and gave up (Sonnet 5, 2026-11-25), and cost more on Opus for fewer items.
+ */
+export async function callAnthropicWebSearch({ model, systemPrompt, user, maxUses = WEB_SEARCH_MAX_USES, maxTokens = THINKING_MAX_TOKENS, onUsage, client = _defaultClient }) {
+    if (!model) throw new Error('callAnthropicWebSearch: model is required')
+    const tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: maxUses }]
+    const messages = [{ role: 'user', content: user }]
+    const results = []
+    let searches = 0, text = '', served = model, stopReason = null
+    for (let turn = 0; turn < 4; turn++) {
+        const msg = await client.beta.messages.stream({ model, max_tokens: maxTokens, system: systemPrompt, messages, tools }).finalMessage()
+        served = msg.model || model
+        onUsage?.(msg.usage, served)
+        searches += msg.usage?.server_tool_use?.web_search_requests ?? 0
+        for (const b of msg.content ?? []) {
+            if (b.type === 'text') text += b.text
+            if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) if (r.url) results.push({ url: r.url, title: r.title ?? null, page_age: r.page_age ?? null })
+        }
+        stopReason = msg.stop_reason ?? null
+        if (stopReason !== 'pause_turn') break
+        messages.push({ role: 'assistant', content: msg.content })
+    }
+    return { text, results, searches, model: served, stopReason }
+}
+
 /** The one-shot request body — pure, so the thinking rule above is testable without a client. */
 export function _oneShotRequest({ model, systemPrompt, content, maxTokens }) {
     const reasoning = _thinkingConfig(undefined, model)

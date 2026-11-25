@@ -134,5 +134,7 @@ before the network (dry run 2026-11-25: 10 events changed 27 of 82 calls; left o
 3. Up to 4 levels.
 4. "Macro alone" is a new series; promotion goes.
 5. Fewer graded questions, and a longer wait for the pass rule, are accepted.
-6. Better news searches per sector, REPLACING the old two (the GNews quota is 100 a day), US sources only.
+6. A web search per sector (`webNews.js`, Opus, 5 searches, about $0.41) REPLACES its two GNews topics; GNews stays for macro.
+   Compared on Health Care: FMP by industry is mostly stock picks; Sonnet 5 is cheaper and thinner. An item is kept only when
+   its link is one the searches returned and its date is inside the window.
 7. The Nvidia answer of 2026-11-23 is left out.
