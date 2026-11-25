@@ -1,0 +1,152 @@
+// THE BUILD WITH TREES (docs/design/situation-network-trees.md §3, §5): read (macro + every sector, no questions) → join →
+// write the trees → odds → nodes → links between stories → map → the limits → scores → one run saved whole.
+//
+// Not the live build yet: build.buildFull is, until the updates grow trees too (design §6). `save: false` is a dry build.
+// `cache` (`{ get(stage), put(stage, value) }`) keeps each paid stage's result, so a build that died goes on from there.
+
+import { buildState } from './state.js'
+import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores } from './layers.js'
+import { buildExposures } from './exposure.js'
+import { scoreIndustries, wouldBeEntries } from './industries.js'
+import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
+import { joinText } from './join.js'
+import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
+import { giveOdds, toNodes, storyLinks, anchored, mapTrees } from './odds.js'
+import { treeChecks, storyRoots, depthOf } from './trees.js'
+import { reach } from './propagate.js'
+import { SECTORS, SECTOR_CODES, MACRO, layerOf, sectorOf } from './sectors.js'
+import { isLong, longStatus } from './horizon.js'
+import { saveRun, latestRun, readRun } from './store.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[situation.treeBuild]'
+
+/** The limits (design §5), judgment until the unlimited dry build: `null` leaves them all off. */
+export const LIMITS = Object.freeze({ macro: 60, perStory: 6, longStarts: 8, sectorStarts: true, depth: MAX_DEPTH, minWorth: 0 })
+
+const _io = {
+    state: (asOf) => buildState(asOf, { questions: false }), sectors: (o) => buildSectorStates({ ...o, questions: false }), exposures: (names) => buildExposures(names),
+    write: (o) => writeTrees(o), odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
+    latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b),
+}
+export function _setIO(io) { Object.assign(_io, io) }
+
+/**
+ * The nodes the limits move out → `Map(id → reason)`. Ranked by branch's chance × impact × uncertainty × reach; a question
+ * ranks at least as high as anything under it, so it is never cut to keep its own follow-up. Only live OPEN questions are
+ * counted; a cut one takes all under it. `industries` sets each sector's places for starting questions. Pure.
+ */
+export function limitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
+    if (!limits) return new Map()
+    const map = new Map(nodes.map(n => [n.node_id, n])), roots = storyRoots(nodes)
+    const own = new Map(nodes.map(n => [n.node_id, rankOf(n) * reach(nodes, n.node_id, map)])), best = new Map(own)
+    for (const n of nodes) for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); best.set(g.node_id, Math.max(best.get(g.node_id), own.get(n.node_id))) }
+    const order = nodes.filter(n => n.status === 'live' && n.kind === 'open').sort((a, b) => best.get(b.node_id) - best.get(a.node_id) || depthOf(a, map) - depthOf(b, map))
+    const out = new Map(), used = { macro: 0, long: 0, story: new Map(), sector: new Map() }
+    const places = new Map(SECTOR_CODES.map(c => [c, gapPlaces(industries.filter(i => sectorOf(i.code) === c).length)]))
+    const gone = (n) => { for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); if (out.has(g.node_id)) return out.get(g.node_id) } return null }
+    for (const n of order) {
+        const layer = layerOf(n), root = roots.get(n.node_id), start = root === n.node_id, story = used.story.get(root) ?? 0
+        const why = gone(n) ?? (story >= limits.perStory ? 'story_full'
+            : start && layer === MACRO && isLong(n, asOf) && used.long >= limits.longStarts ? 'long_full'
+                : layer === MACRO && used.macro >= limits.macro ? 'cap'
+                    : start && layer !== MACRO && limits.sectorStarts && (used.sector.get(layer) ?? 0) >= places.get(layer) ? 'cap' : null)
+        if (why) { out.set(n.node_id, why); continue }
+        used.story.set(root, story + 1)
+        if (layer === MACRO) used.macro++
+        if (start && layer === MACRO && isLong(n, asOf)) used.long++
+        if (start && layer !== MACRO) used.sector.set(layer, (used.sector.get(layer) ?? 0) + 1)
+    }
+    return new Map(withDescendants(nodes, out.keys()).map(id => [id, out.get(id) ?? 'cap']))
+}
+
+const NOTE = Object.freeze({ cap: 'over the limit of its layer', story_full: 'its story was full', long_full: 'the places for long questions were full' })
+
+/** The limits applied: kept nodes (a branch whose follow-ups all went says so in `ends`), links, forecasts, dropped. Pure. */
+export function applyLimits({ nodes, links, forecasts, dropped }, limits, opts = {}) {
+    const out = limitOut(nodes, limits, opts)
+    const kept = nodes.filter(n => !out.has(n.node_id)), ids = new Set(kept.map(n => n.node_id)), held = new Set(kept.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
+    const lost = new Set(nodes.filter(n => out.has(n.node_id) && n.given && ids.has(n.given.node_id)).map(n => `${n.given.node_id}|${n.given.option}`))
+    const marked = kept.map(n => (n.options.some(o => lost.has(`${n.node_id}|${o.key}`) && !held.has(`${n.node_id}|${o.key}`) && !o.ends)
+        ? { ...n, options: n.options.map(o => (lost.has(`${n.node_id}|${o.key}`) && !held.has(`${n.node_id}|${o.key}`) && !o.ends ? { ...o, ends: 'Its follow-up was left out by a limit.' } : o)) } : n))
+    return {
+        nodes: marked, links: links.filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id)), forecasts: forecasts.filter(f => ids.has(f.node_id)),
+        dropped: [...dropped, ...nodes.filter(n => out.has(n.node_id)).map(n => ({ question: n.question, options: n.options.map(o => o.label), reason: out.get(n.node_id), note: NOTE[out.get(n.node_id)], duplicate_of: null, flagged: true, layer: layerOf(n) }))],
+    }
+}
+
+/** The scores of one network: industries over every path, and over the macro questions alone. Pure. */
+export function scoreTrees(nodes, links, industries, asOf) {
+    const effects = effectsFromNodes(nodes)
+    return withMacroScores(scoreIndustries(nodes, links, effects, industries, { asOf }), nodes, links, effects, industries, { asOf })
+}
+
+/**
+ * Build, and save unless `save: false` → `{ ok: true, run_id, stats, bundle, before }` (`before`: the network ahead of the
+ * limits, `{ nodes, links, forecasts, dropped, industries }`) or `{ ok: false, stage, reason, cost_usd }`. Never throws.
+ */
+export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10), limits = LIMITS, save = true, cache = null, maxQuestions = MAX_QUESTIONS_GROWN } = {}) {
+    const cost = {}
+    const total = () => Object.values(cost).reduce((s, x) => s + x, 0)
+    const fail = (stage, reason) => { logger.warn(LOG, `the build failed at ${stage}`, { reason }); return { ok: false, stage, reason, cost_usd: total() } }
+    // A paid stage: from the cache when it is there; kept once it worked.
+    const stage = async (name, fn) => {
+        const hit = await cache?.get(name)
+        const v = hit ?? await fn()
+        cost[name] = v?.cost_usd ?? 0
+        if (!hit && v?.ok !== false) await cache?.put(name, v)
+        return v
+    }
+    try {
+        const gaps = []
+        const st = await stage('state', () => _io.state(asOf))
+        if (!st.ok) return fail('state', st.reason)
+        const sec = await stage('sectors', () => _io.sectors({ asOf, state: st.state, rows: st.numbers?.industries ?? [] }))
+        const exp = await _io.exposures(new Map((st.numbers?.industries ?? []).map(r => [r.basket, r.name])))
+        if (!exp.industries.length) return fail('exposures', `no industries: ${exp.gaps.join('; ')}`)
+        const inds = exp.industries, names = new Map(inds.map(i => [i.code, i.name]))
+        const unread = (err) => { gaps.push(`the run before could not be read (${err.message}); its answered questions were not carried over`); return null }
+        const prevRun = await _io.latest().catch(unread)
+        const prev = prevRun ? await _io.read(prevRun.run_id).catch(unread) : null
+        const answered = carryAnswered(prev?.nodes, asOf)
+        const text = joinText({ state: st.state, sectorStates: sec.sectors.map(s => s.state.state), codes: SECTORS.map(s => s.code), answered, names })
+        const tr = await stage('trees', () => _io.write({ text, industries: inds.map(i => ({ code: i.code, name: i.name })), answered, maxDepth: limits?.depth ?? MAX_DEPTH, minWorth: limits?.minWorth ?? 0, maxQuestions }))
+        if (!tr.ok) return fail('trees', tr.reason)
+        const was = (q) => { const n = q.answered ? answered.find(a => a.node_id === q.answered.node_id) : null; return n ? `"${n.question}" → ${n.options.find(o => o.key === q.answered.option)?.label ?? q.answered.option}` : null }
+        const od = await stage('odds', () => _io.odds({ text, questions: tr.questions, asOf, answeredText: was }))
+        if (!od.ok) return fail('odds', od.reason)
+        // Node ids are made once: a cached network keeps its own, or its links and effects would name nothing.
+        const made = await stage('nodes', async () => toNodes(tr.questions, od.odds, asOf))
+        if (!made.nodes.length) return fail('nodes', 'no question became a node')
+        const ln = await stage('links', () => _io.links(made.nodes, answered))
+        if (ln.ok === false) gaps.push('the links call failed: the stories are not linked')
+        const mapped = await stage('mapping', () => _io.map(made.nodes, inds, answered))
+        if (!mapped.ok) return fail('mapping', mapped.reason)
+        const full = { nodes: withEffects(made.nodes, mapped.effects), links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
+        const cut = applyLimits(full, limits, { asOf, industries: inds })
+        const nodes = anchorLinks(anchored([...cut.nodes, ...answered], cut.links), cut.links)
+        const industries = scoreTrees(nodes, cut.links, inds, asOf)
+        const live = nodes.filter(n => n.status === 'live')
+        const counts = { open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length, resolved: nodes.filter(n => n.status === 'resolved').length }
+        const stats = {
+            cost_usd: total(), cost_by_stage: cost, gaps: [...(st.gaps ?? []), ...(sec.gaps ?? []), ...(exp.gaps ?? []), ...(tr.gaps ?? []), ...(od.gaps ?? []), ...gaps],
+            nodes: nodes.length, links: cut.links.length, links_inside: ln.inside ?? 0, dropped: cut.dropped.length, carried: answered.length, effects_dropped: mapped.dropped, effects_disagreed: mapped.disagreed,
+            entries: wouldBeEntries(prev?.industries ?? [], industries, asOf), long: longStatus(nodes, cut.links, asOf),
+            trees: { ...tr.stats, checks: treeChecks(nodes, inds, { asOf, maxDepth: limits?.depth ?? MAX_DEPTH }) },
+            sectors: { built: sec.sectors.map(s => s.sector.code), failed: sec.failed ?? [], counts: sec.counts ?? [], promoted: [] },
+        }
+        const bundle = {
+            run: { kind: 'build', as_of: asOf, parent_run_id: prevRun?.run_id ?? null }, state: st.state, sector_states: sec.sectors.map(s => s.state.state), nodes, links: cut.links,
+            dropped: { considered: counts.open + counts.settled + counts.resolved + cut.dropped.length, ...counts, dropped: cut.dropped }, industries, forecasts: cut.forecasts, stats,
+        }
+        const before = { ...full, nodes: [...full.nodes, ...answered], inds }
+        if (!save) return { ok: true, run_id: null, stats, bundle, before }
+        const saved = await _io.save(bundle)
+        if (!saved.ok) return fail('save', saved.reason)
+        logger.info(LOG, 'built', { run_id: saved.run_id, cost_usd: total().toFixed(2), nodes: nodes.length })
+        return { ok: true, run_id: saved.run_id, stats, bundle, before }
+    } catch (err) {
+        logger.warn(LOG, 'the build failed', { error: err.message })
+        return { ok: false, stage: 'unexpected', reason: err.message, cost_usd: total() }
+    }
+}
