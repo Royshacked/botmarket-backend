@@ -293,3 +293,20 @@ test('runNow: a failure (returned or thrown) is kept with its cost and frees the
     assert.match((await runNow('build')).reason, /an? event run/)
     assert.equal(runningKind(), null, 'a refusal holds nothing')
 })
+
+test('tick: a run asked for from outside starts once, through runNow', async () => {
+    const keep = process.env.SITUATION_NETWORK
+    try {
+        process.env.SITUATION_NETWORK = 'true'
+        const db = fakeDb([{ kind: 'build', as_of: '2025-01-06', complete: true }])
+        await db.collection(WATCH).updateOne({ _id: 'watch' }, { $set: { request: { kind: 'build' }, last_at: '2025-01-07T11:00:00Z', costs: [] } })
+        let builds = 0
+        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T12:00:00Z'), db: async () => db, latest: async () => ({ run_id: 'r0', as_of: '2025-01-06' }), isBusy: async () => null,
+            busy: async () => {}, free: async () => {}, build: async () => { builds++; return { ok: true, run_id: 'r1' } }, card: async () => {}, control: async () => {} })
+        assert.deepEqual(await tick(), { did: 'request', kind: 'build', ok: true, reason: undefined })
+        while (runningKind()) await new Promise(r => setTimeout(r, 1))
+        assert.equal(builds, 1)
+        assert.equal(db.store[WATCH][0].request, null)
+        assert.deepEqual(await tick(), { did: 'nothing' })
+    } finally { if (keep === undefined) delete process.env.SITUATION_NETWORK; else process.env.SITUATION_NETWORK = keep }
+})

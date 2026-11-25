@@ -244,6 +244,13 @@ export async function tick() {
         const lastBuild = head ? await latestOf(['build', 'rebuild']) : null
         const lastScheduled = head ? await latestOf(['build', 'rebuild', 'weekly', 'sectors']) : null
         const w = await db.collection(WATCH).findOne({ _id: 'watch' }) ?? { _id: 'watch', last_at: null, last_event_at: null, seen: [], costs: [], failed: null }
+        // A run asked for from outside the server (scripts/situation-run.mjs): taken off first, so it starts once at most.
+        const asked = w.request?.kind
+        if (asked) {
+            await db.collection(WATCH).updateOne({ _id: 'watch' }, { $set: { request: null } }, { upsert: true })
+            const { ok, reason } = await runNow(asked)
+            return { did: 'request', kind: asked, ok, reason }
+        }
         // The sector layer: on, and the head has no sector state → add it (situation-network-layers.md §13 step 7). While a
         // failed attempt waits its day, the macro layer's schedule goes on rather than wait behind it.
         const needsSectors = Boolean(head && _io.sectorsOn() && !backingOff(w.failed, 'sectors', now)
