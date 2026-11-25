@@ -56,6 +56,10 @@ Two fields on each effect, in the MAPPING call's schema (the update schema is at
   SHORTER length are kept (the same caution as the smaller size).
 - **Expiry, per effect:** a resolved question's effect that has ended leaves the scoring; its longer ones stay. The question
   stays in the records.
+- **A fresh BUILD keeps the answered questions still at work** (Roy, 2026-11-25; `build.carryAnswered`): those whose answer
+  has an effect that has not ended, with their own effects. Scored, not asked or graded again; `stats.carried` counts them.
+  They hang under nothing and bring no links. Open questions are not kept: the build writes its own. A question answered
+  before 2026-11-25 has no times, so it reads as `now` + `quarters`.
 - A question answered this quarter with a long effect (Roy's example) becomes expressible: `resolve_by` February,
   `starts: months`, `lasts: years`.
 - `lag` is not used for this. It stays as it is.

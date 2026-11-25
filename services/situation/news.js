@@ -53,12 +53,23 @@ export function toArticle(r, source) {
 }
 
 /**
- * Dedupe (URL, else lowercased title), drop anything undated or dated after `asOf`, newest first, at most `max`. Pure.
+ * NOISE by its title (Roy, 2026-11-25: half of a sector's feed was it): a member of Congress's stock trade, a list of
+ * dividend stocks, a law firm looking for shareholders. Nothing else: a wrong match hides real news from the model. Pure.
+ */
+const NOISE = Object.freeze([
+    /\b(?:rep|sen)\. .*\b(?:shares|stock)\b|\b(?:shares|stock)\b.*\b(?:by|from) (?:rep|sen)\. /i,
+    /\bdividend (?:stocks?|kings?|aristocrats?|champions?|growth (?:stocks?|leaders|etfs?))\b/i,
+    /\b(?:shareholder|investor)s? (?:alert|notice|reminder)\b|\binvestors: contact\b|\b(?:llp|law firm|law offices)\b.*\b(?:investors|shareholders|securities|class action)\b|\binsiders breach\b|\bclass action\b.*\b(?:lead plaintiff|investors? (?:who|with)|deadline)\b/i,
+])
+export const isNoise = (title) => NOISE.some(re => re.test(String(title ?? '')))
+
+/**
+ * Dedupe (URL, else lowercased title), drop noise, drop anything undated or dated after `asOf`, newest first, at most `max`. Pure.
  */
 export function mergeArticles(lists, asOf, max = MAX_ARTICLES) {
     const seen = new Set(), out = []
     for (const a of lists.flat()) {
-        if (!a?.title || !a.published_at) continue
+        if (!a?.title || !a.published_at || isNoise(a.title)) continue
         if (a.published_at.slice(0, 10) > asOf) continue
         const key = a.url ? `u|${a.url}` : `t|${a.title.toLowerCase()}`
         if (seen.has(key)) continue
@@ -99,7 +110,7 @@ export async function fetchNews({ days = 7, asOf = null } = {}) {
         guard('FMP general news', () => _io.fmpNews(now, days)),
         guard('Defense awards', () => _io.defense(now)),
     ])
-    const lists = [policy.map(r => toArticle(r, 'Federal Register')), capPerDay(fmp.map(r => toArticle(r, 'FMP news'))), defense.map(r => toArticle(r, 'Defense contracts'))]
+    const lists = [policy.map(r => toArticle(r, 'Federal Register')), capPerDay(fmp.map(r => toArticle(r, 'FMP news')).filter(a => !isNoise(a.title))), defense.map(r => toArticle(r, 'Defense contracts'))]
 
     if (_io.hasGnews()) {
         const from = new Date(Date.parse(`${until}T00:00:00Z`) - days * 864e5).toISOString()
@@ -133,7 +144,7 @@ export async function fetchSectorNews(sector, { days = 7, asOf = null, names = [
     const lists = []
     lists.push((await guard('Federal Register', () => _io.sectorPolicy(now, days, sector.terms))).map(r => toArticle(r, 'Federal Register')))
     if (names.length) {
-        const rows = await guard('FMP stock news', () => _io.stockNews(names, from.slice(0, 10), until))
+        const rows = (await guard('FMP stock news', () => _io.stockNews(names, from.slice(0, 10), until))).filter(r => !isNoise(r.title))
         const per = new Map()
         lists.push(rows.filter(r => { const k = r.symbol ?? ''; per.set(k, (per.get(k) ?? 0) + 1); return per.get(k) <= PER_NAME }).map(r => toArticle({ ...r, published_at: String(r.publishedDate ?? r.published_at ?? r.date ?? '').replace(' ', 'T') || null, source: { name: r.site ?? r.publisher ?? 'FMP stock news' } }, 'FMP stock news')))
     }

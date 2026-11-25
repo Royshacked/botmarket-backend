@@ -559,7 +559,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             long: longStatus(keep, links, asOf), links_added: linksAdded, promoted: pr.promoted, outcomes,
             unforeseen: applied.resolved.filter(r => r.unforeseen).map(r => r.node_id),
             layers: results.map(r => ({ layer: r.layer, articles: r.news?.articles?.length ?? 0, decisions: (r.data?.events ?? []).length, ran: Boolean(r.data), skipped: Boolean(r.skipped) })),
-            sectors: prev.run?.stats?.sectors ? { ...prev.run.stats.sectors, promoted: pr.promoted } : (sector_states.length ? { built: sector_states.map(x => x.sector), failed: [], promoted: pr.promoted } : null),
+            sectors: prev.run?.stats?.sectors ? { ...prev.run.stats.sectors, counts: [], promoted: pr.promoted } : (sector_states.length ? { built: sector_states.map(x => x.sector), failed: [], promoted: pr.promoted } : null),
         }
         // The network must not have moved while this ran (minutes, on Opus): an override saved meanwhile would be written
         // over by numbers from before it (code review 2026-11-23). Moved → nothing saved; the next tick starts again.

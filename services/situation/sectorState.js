@@ -23,6 +23,9 @@ const _system = makePromptLoader(join(__dirname, '../../prompts/situation_sector
 export const SECTOR_MODEL = 'claude-opus-5-5'
 export const SECTOR_EFFORT = 'medium'
 export const SECTOR_QUESTIONS = 6
+/** A NEAR-EMPTY answer: no question and under THIN_NEWS news items out of THIN_ARTICLES articles or more. 6 of 55 were (2026-11-25). */
+export const THIN_ARTICLES = 10
+export const THIN_NEWS = 2
 /** The sections the model writes. */
 export const SECTOR_WRITTEN = Object.freeze(['news', 'policy', 'calendar'])
 /** How many of the macro state's items the backdrop carries, by section. */
@@ -86,8 +89,24 @@ export function sectorPrompt(sector, asOf, backdrop, prices, articles, gaps = []
     ].filter(x => x !== null).join('\n')
 }
 
+/** Did the model read the articles and write next to nothing? Pure. */
+export const isThin = (kept, articles) => articles >= THIN_ARTICLES && !kept.questions && kept.news < THIN_NEWS
+
+/** One answer → `{ shaped, questions, counts }`: what the model returned, what was kept, what was discarded. Pure. */
+export function readAnswer(data, asOf, articles) {
+    // The macro state's shaping, reused: its sections are named by the macro state, so the sector's are mapped in and out.
+    const shaped = shapeAnswer({ regime: [], policy: data.policy, money: [], stories: data.news, calendar: data.calendar, questions: data.questions }, asOf, articles)
+    const questions = shaped.questions.filter(q => LEVELS.includes(q.impact)).slice(0, SECTOR_QUESTIONS)
+    const n = (xs) => (Array.isArray(xs) ? xs.length : 0)
+    return { shaped, questions, counts: {
+        returned: { news: n(data.news), policy: n(data.policy), calendar: n(data.calendar), questions: n(data.questions) },
+        kept: { news: shaped.sections.stories.length, policy: shaped.sections.policy.length, calendar: shaped.sections.calendar.length, questions: questions.length },
+    } }
+}
+
 /**
- * Build one sector's state → `{ ok: true, state, questions, gaps, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`.
+ * Build one sector's state → `{ ok: true, state, questions, gaps, counts, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`.
+ * A near-empty answer (isThin) is asked again ONCE; still near-empty, the fuller of the two is kept and it is a gap.
  * `names` are the sector's largest companies (sectors.topNames). Never throws.
  */
 export async function buildSectorState(sector, asOf, macroState, industryRows = [], names = []) {
@@ -99,20 +118,36 @@ export async function buildSectorState(sector, asOf, macroState, industryRows = 
     const prices = sectorPriceItems(sector.code, industryRows)
     let payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
+    const user = sectorPrompt(sector, asOf, backdrop, prices, articles, gaps)
+    const tries = []   // each call's record: what came back, kept in the run's stats
+    const ask = async () => {
+        let out = null
+        const r = await _io.call({
+            model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system(), user, schema: sectorSchema(),
+            onUsage: (usage, m) => { cost += calcCost(m, usage); out = usage?.output_tokens ?? null; if (payer) _io.record(payer, m, usage).catch(() => {}) },
+        })
+        const a = r?.data ? readAnswer(r.data, asOf, articles) : null
+        tries.push({ model: r?.model ?? null, stop: r?.stopReason ?? null, output_tokens: out, ...(a?.counts ?? {}) })
+        return a
+    }
     let res
     try {
-        res = await _io.call({
-            model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system(), user: sectorPrompt(sector, asOf, backdrop, prices, articles, gaps), schema: sectorSchema(),
-            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
-        })
+        res = await ask()
     } catch (err) {
         logger.warn(LOG, `${sector.name}: the state call failed`, { error: err.message })
         return { ok: false, reason: `${sector.name}: the state call failed: ${err.message}`, gaps, cost_usd: cost }
     }
-    if (!res?.data) return { ok: false, reason: `${sector.name}: the state call returned no answer`, gaps, cost_usd: cost }
-    // The macro state's shaping, reused: its sections are named by the macro state, so the sector's are mapped in and out.
-    const shaped = shapeAnswer({ regime: [], policy: res.data.policy, money: [], stories: res.data.news, calendar: res.data.calendar, questions: res.data.questions }, asOf, articles)
-    const questions = shaped.questions.filter(q => LEVELS.includes(q.impact)).slice(0, SECTOR_QUESTIONS)
+    if (!res) return { ok: false, reason: `${sector.name}: the state call returned no answer`, gaps, cost_usd: cost }
+    if (isThin(res.counts.kept, articles.length)) {
+        logger.warn(LOG, `${sector.name}: a near-empty answer, asked again`, tries[0])
+        const again = await ask().catch(err => { tries.push({ error: err.message }); return null })
+        const size = (a) => Object.values(a.counts.kept).reduce((s, x) => s + x, 0)
+        if (again && size(again) > size(res)) res = again
+        if (isThin(res.counts.kept, articles.length)) gaps.push(`${sector.name}: the state came back near-empty twice (${res.counts.kept.news} news, no questions, from ${articles.length} articles)`)
+    }
+    const counts = { sector: sector.code, articles: articles.length, tries }
+    logger.info(LOG, `${sector.name}: state read`, counts)
+    const { shaped, questions } = res
     const sections = Object.fromEntries(SECTOR_SECTIONS.map(s => [s, []]))
     sections.backdrop = backdrop
     sections.prices = prices
@@ -121,13 +156,14 @@ export async function buildSectorState(sector, asOf, macroState, industryRows = 
     sections.calendar = shaped.sections.calendar
     const checked = checkSectorState({ sector: sector.code, as_of: asOf, sections, articles })
     if (!checked.ok) return { ok: false, reason: `${sector.name}: ${checked.reason}`, gaps, cost_usd: cost }
-    return { ok: true, state: checked.value, questions, gaps, cost_usd: cost }
+    return { ok: true, state: checked.value, questions, gaps, counts, cost_usd: cost }
 }
 
 /**
  * The weekly REWRITE of one sector's description: the backdrop from the (rewritten) macro state and the prices by code,
  * its news, policy and calendar from the week's articles AND its live questions' reasoning → `{ ok: true, state, cost_usd }`
- * or `{ ok: false, reason, cost_usd }`. Never throws.
+ * or `{ ok: false, reason, cost_usd }`. A near-empty answer is asked again once; near-empty twice is a failure, so the
+ * caller keeps the description it has. Never throws.
  */
 export async function rewriteSectorState(sector, asOf, macroState, industryRows, articles = [], questions = []) {
     let cost = 0, payer = null
@@ -135,15 +171,26 @@ export async function rewriteSectorState(sector, asOf, macroState, industryRows,
     const backdrop = macroBackdrop(macroState)
     const prices = sectorPriceItems(sector.code, industryRows)
     const user = `${sectorPrompt(sector, asOf, backdrop, prices, articles)}\n\nTHE SECTOR'S LIVE QUESTIONS (${questions.length}; describe what they rest on):\n${questionLines(questions)}`
+    const ask = async () => {
+        const r = await _io.call({ model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: sectorSchema(),
+            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+        return r?.data ? readAnswer({ ...r.data, questions: [] }, asOf, articles) : null
+    }
+    // A rewrite asks no questions: near-empty here is under THIN_NEWS news items and nothing else written.
+    const empty = ({ counts: { kept } }) => articles.length >= THIN_ARTICLES && kept.news < THIN_NEWS && !kept.policy && !kept.calendar
     let res
     try {
-        res = await _io.call({ model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: sectorSchema(),
-            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+        res = await ask()
+        if (res && empty(res)) {
+            logger.warn(LOG, `${sector.name}: a near-empty rewrite, asked again`, res.counts)
+            res = await ask()
+            if (res && empty(res)) return { ok: false, reason: `${sector.name}: the rewrite came back near-empty twice`, cost_usd: cost }
+        }
     } catch (err) {
         return { ok: false, reason: `${sector.name}: the rewrite call failed: ${err.message}`, cost_usd: cost }
     }
-    if (!res?.data) return { ok: false, reason: `${sector.name}: the rewrite call returned no answer`, cost_usd: cost }
-    const shaped = shapeAnswer({ regime: [], policy: res.data.policy, money: [], stories: res.data.news, calendar: res.data.calendar, questions: [] }, asOf, articles)
+    if (!res) return { ok: false, reason: `${sector.name}: the rewrite call returned no answer`, cost_usd: cost }
+    const { shaped } = res
     const sections = { backdrop, prices, news: shaped.sections.stories, policy: shaped.sections.policy, calendar: shaped.sections.calendar }
     const checked = checkSectorState({ sector: sector.code, as_of: asOf, sections, articles })
     return checked.ok ? { ok: true, state: checked.value, cost_usd: cost } : { ok: false, reason: `${sector.name}: ${checked.reason}`, cost_usd: cost }

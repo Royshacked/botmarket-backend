@@ -66,17 +66,19 @@ export function sanitizeGNewsQuery(query) {
 // 0–300ms retry lands inside the same second and earns the same 429 again. This file used to carry
 // its own fixed 1.4s one-retry around a bare fetch: the same mechanism a second time, without a
 // timeout, and the number was right.
-const RETRY_MIN_MS = 1_100
+const RETRY_MIN_MS = 1_300
 // And callers at the same moment are SPACED: the situation network's sector layer reads 22 topics, three sectors at a
-// time, and every one of the first burst earned a 429 through all three retries (the 2026-11-23 dev build). One slot per
-// SPACING_MS for the whole process; a caller waits for its slot instead of racing the others.
-const SPACING_MS = 1_100
-let _nextSlot = 0
-async function _slot() {
-    const now = Date.now()
-    const at = Math.max(now, _nextSlot)
-    _nextSlot = at + SPACING_MS
-    if (at > now) await new Promise(r => setTimeout(r, at - now))
+// time, and every one of the first burst earned a 429 through all three retries (the 2026-11-23 dev build). ONE request at
+// a time for the whole process, its retries included, and SPACING_MS between one's END and the next one's start: slots
+// counted from the FIRST try let the next caller in right behind a retry, for another 429 (2026-11-25: nine in a row).
+let _spacingMs = 1_300
+let _line = Promise.resolve()
+/** Tests only. */
+export function _setSpacing(ms) { _spacingMs = ms }
+function _inLine(job) {
+    const run = _line.then(job)
+    _line = run.catch(() => {}).then(() => new Promise(r => setTimeout(r, _spacingMs)))
+    return run
 }
 
 /**
@@ -104,8 +106,7 @@ export async function fetchGNews({ query, from, to, max = 20, lang = 'en' } = {}
     const url = `${GNEWS_API_URL}/search?${params.toString()}`
 
     try {
-        await _slot()
-        return await getJson(url, { label: 'GNews /search', retryMinMs: RETRY_MIN_MS })
+        return await _inLine(() => getJson(url, { label: 'GNews /search', retryMinMs: RETRY_MIN_MS }))
     } catch (error) {
         // GNews's own words ride on the error body; the message the tool reads should carry them.
         if (error?.status) {

@@ -238,7 +238,11 @@ Steps:
 - Some sector questions were single-company events (the Super Bowl audience, Netflix guidance): the sector prompt now
   asks for the INDUSTRY's question.
 - GNews refused 5 of the 22 topics (too many requests a second, three sectors at once): the provider now spaces every
-  GNews call 1.1 s apart, process-wide.
+  GNews call, process-wide. Since 2026-11-25 one request at a time, its retries included, 1.3 s from one's END to the next:
+  spaced from the first try, the next caller came in right behind a retry and got a 429 too.
+- A near-empty sector answer (no question, under 2 news items, 10+ articles; 6 of 55 by 2026-11-25) is asked again once,
+  then said as a gap; `stats.sectors.counts` keeps what each call returned and what was kept (`sectorState.isThin`).
+- `news.isNoise` drops, by title, Congress members' stock trades, dividend lists and law firms' shareholder notices.
 - The weekly budget ($10) counts scheduled runs: the week a network is built and then layered spends about $7 of it, so
   event updates may wait for the next week.
 

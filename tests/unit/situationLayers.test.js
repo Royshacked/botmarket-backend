@@ -5,9 +5,9 @@ import { sectorOf, isLayer, layerOf, layerName, SECTORS, SECTOR_CAP, SECTORS_TOT
 import { checkNode, checkSectorState, checkForecast, checkIndustry, checkDropped } from '../../services/situation/model.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { holdCaps, capOut, capDrop, reachFactor, rankOf, CORE_TREES, CORE_PLACES, PER_TREE, promote, anchorLinks, withMacroScores, buildSectorLayer, _setIO as setLayersIO } from '../../services/situation/layers.js'
-import { settle, mapByLayer, buildSectors, buildFull, _setIO as setBuildIO } from '../../services/situation/build.js'
-import { macroBackdrop, sectorPriceItems, sectorSchema, sectorPrompt, buildSectorState, _setIO as setSectorIO } from '../../services/situation/sectorState.js'
-import { fetchSectorNews, _setIO as setNewsIO } from '../../services/situation/news.js'
+import { settle, mapByLayer, buildSectors, buildFull, carryAnswered, _setIO as setBuildIO } from '../../services/situation/build.js'
+import { macroBackdrop, sectorPriceItems, sectorSchema, sectorPrompt, buildSectorState, rewriteSectorState, _setIO as setSectorIO } from '../../services/situation/sectorState.js'
+import { fetchSectorNews, _setIO as setNewsIO, isNoise, mergeArticles } from '../../services/situation/news.js'
 import { runUpdate, applyAnswer, numbered, _setIO as setUpdateIO } from '../../services/situation/update.js'
 import { dueKind, eventLayers, triageSchema, tick, _setIO as setWatchIO, WATCH } from '../../services/situation/watch.js'
 import { COLLECTIONS } from '../../services/situation/store.js'
@@ -456,4 +456,114 @@ test('runUpdate weekly: the macro description and each sector\'s are REWRITTEN w
     assert.equal(tech.sections.backdrop[1].text, 'Rewritten story', 'failed → its backdrop still refreshed')
     assert.ok(r.stats.gaps.some(g => /Information Technology: the description was not rewritten \(.*overloaded\)/.test(g)))
     assert.ok(Math.abs(r.stats.cost_usd - 0.46) < 1e-9)
+})
+
+// ── a fresh build keeps the answered questions still at work ──
+
+const answered = (id, on, effects, over = {}) => {
+    const n = node(id, { yes: 1, no: 0 }, { status: 'resolved', resolved: { option: 'yes', evidence: 'e', on, by: 'llm' }, ...over })
+    n.options[0].effects = effects
+    return n
+}
+const up = (over = {}) => ({ code: 'G', direction: 'up', bucket: 'small', why: 'w', ...over })
+
+test('carryAnswered: an answered question while its answer has an effect running; under nothing, no anchor; nothing else', () => {
+    const lost = answered('lost', '2025-01-02', [])
+    lost.options[1].effects = [up()]   // only on the option that did not happen
+    const out = carryAnswered([
+        answered('fresh', '2025-01-02', [up()], { given: { node_id: 'p', option: 'a' }, anchor: { p: { yes: 1, no: 0 }, src: { l: 0.5 } } }),
+        answered('ended', '2024-01-02', [up()]), answered('long', '2024-01-02', [up(), up({ code: 'H', lasts: 'years' })]),
+        answered('none', '2025-01-02', []), lost, node('open', { a: 0.5, b: 0.5 }),
+    ], '2025-01-07')
+    assert.deepEqual(out.map(n => n.node_id), ['fresh', 'long'])
+    assert.equal(out[0].given, null)
+    assert.equal(out[0].anchor, null)
+    assert.deepEqual(carryAnswered(undefined, '2025-01-07'), [])
+})
+
+test('buildFull: the answered question is saved and scored, not graded again; an unreadable run before is a gap', async () => {
+    const out = {}
+    const m = node('m', { a: 0.5, b: 0.5 })
+    setBuildIO({
+        sectorsOn: () => false, saveRun: bundleSaver(out),
+        buildState: async () => ({ ok: true, state: macroState(), questions: [], numbers: { industries: [] }, gaps: [], cost_usd: 0 }),
+        buildNetwork: async () => ({ ok: true, nodes: [m], links: [], forecasts: [], dropped: { dropped: [] }, cost_usd: 0 }),
+        buildExposures: async () => ({ industries: [{ code: 'G', name: 'Gold', level: 'industry' }], gaps: [] }),
+        mapBranches: async () => ({ ok: true, effects: new Map(), cost_usd: 0, dropped: 0, disagreed: 0 }),
+        latestRun: async () => ({ run_id: 'r0' }), readRun: async () => ({ nodes: [answered('was', '2025-01-02', [up()], { given: { node_id: 'gone', option: 'a' } })], industries: [] }),
+    })
+    const r = await buildFull({ asOf: '2025-01-07' })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.stats.carried, 1)
+    assert.deepEqual(out.b.nodes.map(n => n.node_id), ['m', 'was'])
+    assert.equal(out.b.dropped.resolved, 1)
+    assert.equal(out.b.forecasts.length, 0)
+    assert.equal(out.b.industries.find(i => i.code === 'G').p_win, 1)
+    setBuildIO({ readRun: async () => { throw new Error('down') } })
+    const r2 = await buildFull({ asOf: '2025-01-07' })
+    assert.equal(r2.ok, true, r2.reason)
+    assert.equal(r2.stats.carried, 0)
+    assert.match(r2.stats.gaps.join(), /not carried over/)
+})
+
+// ── the Read step: a near-empty answer, the noise ──
+
+const thinNews = (n) => ({ articles: Array.from({ length: n }, (_, i) => ({ url: `u${i}`, title: `Story ${i}`, source: 'AP', published_at: '2025-01-06T10:00:00Z', text: '' })), gaps: [] })
+const item = (text) => ({ text, as_of: '2025-01-06', cites: [1], tag: 'fact' })
+const thin = { news: [item('one')], policy: [], calendar: [], questions: [] }
+const full = { news: [item('one'), item('two'), { text: 'no source', as_of: '2025-01-06', cites: [], tag: 'fact' }], policy: [item('p')], calendar: [],
+    questions: [{ question: 'Does it?', tree: 't', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }], impact: 'high', uncertainty: 'high', why: 'w' }] }
+const answers = (...xs) => { let i = 0; const io = { payer: async () => null, system: () => 'S', call: async () => { const x = xs[i++]; if (x instanceof Error) throw x; return { data: x, model: 'm', stopReason: 'end_turn' } } }; return { io, asked: () => i } }
+
+test('buildSectorState: a near-empty answer is asked again once; what came back and what was discarded is counted', async () => {
+    const a = answers(thin, full)
+    setSectorIO({ news: async () => thinNews(12), ...a.io })
+    const r = await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [])
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(a.asked(), 2)
+    assert.equal(r.questions.length, 1)
+    assert.deepEqual(r.gaps, [])
+    assert.equal(r.counts.articles, 12)
+    assert.deepEqual(r.counts.tries.map(t => t.kept.news), [1, 2])
+    assert.equal(r.counts.tries[1].returned.news, 3)
+    assert.equal(r.counts.tries[0].stop, 'end_turn')
+})
+
+test('buildSectorState: near-empty twice, or the second call failing, keeps the state and says so; a quiet feed or one question is not near-empty', async () => {
+    for (const second of [thin, new Error('down')]) {
+        setSectorIO({ news: async () => thinNews(12), ...answers(thin, second).io })
+        const r = await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [])
+        assert.equal(r.ok, true, r.reason)
+        assert.equal(r.state.sections.news.length, 1)
+        assert.match(r.gaps.join(), /Health Care: the state came back near-empty/)
+    }
+    for (const [n, data] of [[9, thin], [12, { ...thin, questions: full.questions }], [12, { ...full, questions: [] }]]) {
+        const a = answers(data, full)
+        setSectorIO({ news: async () => thinNews(n), ...a.io })
+        await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [])
+        assert.equal(a.asked(), 1)
+    }
+})
+
+test('isNoise: stock trades by members of Congress, dividend lists, law firms; real news stays', () => {
+    for (const t of ['Rep. Harriet M. Hageman Unloads Shares of Amgen Inc. (NASDAQ:AMGN)', 'Apple (NASDAQ:AAPL) Stock Sale Disclosed by Rep. Harriet M. Hageman', 'These 5 Dividend Stocks Are Brands You Use Every Day',
+        'Best Dividend Aristocrats For December 2026', 'Harbor Dividend Growth Leaders ETF Q3 2026 Portfolio Update', "UNITEDHEALTH GROUP INC. UNH INVESTORS: Contact Kirby McInerney LLP About the Firm's Securities Investigation",
+        'Did UnitedHealth Group Incorporated Insiders Breach their Fiduciary Duties to Shareholders?']) assert.equal(isNoise(t), true, t)
+    for (const t of ['Sanofi Makes $41 Billion Bet On US Drugmaker Insmed', 'Dr. Oz Warns Medicare for All Will Create a Two-Tier Healthcare System', 'Exxon raises its dividend after oil windfall', 'Rep. Jordan subpoenas Meta over moderation',
+        'Sen. Warren presses banks on crypto risk', 'Supreme Court hears securities class action against Nvidia', 'Stocks slide as report from Fed signals hike', 'FDA cancels licence of drug maker', '']) assert.equal(isNoise(t), false, t)
+    const art = (title) => ({ title, url: title, published_at: '2025-01-06T10:00:00Z' })
+    assert.deepEqual(mergeArticles([[art('Best Dividend Kings: November 2026'), art('Real news')]], '2025-01-07').map(a => a.title), ['Real news'])
+})
+
+test('rewriteSectorState: near-empty is asked again once; twice is a failure, so the old description stays', async () => {
+    const run = async (...xs) => { const a = answers(...xs); setSectorIO(a.io); return { r: await rewriteSectorState(SECTORS[5], '2025-01-07', macroState(), [], thinNews(12).articles, []), asked: a.asked() } }
+    const good = await run(thin, full)
+    assert.equal(good.r.ok, true, good.r.reason)
+    assert.equal(good.asked, 2)
+    assert.equal(good.r.state.sections.news.length, 2)
+    const bad = await run(thin, thin)
+    assert.equal(bad.r.ok, false)
+    assert.match(bad.r.reason, /near-empty twice/)
+    assert.equal((await run(thin, new Error('down'))).r.ok, false)
+    assert.equal((await run({ ...thin, policy: [item('p')] }, full)).asked, 1)
 })

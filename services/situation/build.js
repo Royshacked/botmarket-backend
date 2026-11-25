@@ -15,7 +15,7 @@ import { mapBranches, scoreIndustries, wouldBeEntries } from './industries.js'
 import { buildSectorLayer, promote, capOut, capDrop, LONG_CAP, anchorLinks, withMacroScores } from './layers.js'
 import { buildDataSections } from './state.data.js'
 import { MACRO, layerOf, originOf } from './sectors.js'
-import { longStatus } from './horizon.js'
+import { longStatus, effectEnded } from './horizon.js'
 import { saveRun, latestRun, readRun } from './store.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
@@ -78,6 +78,17 @@ export function settle({ nodes, links, forecasts, dropped, asOf }) {
 }
 
 /**
+ * The ANSWERED questions a fresh build keeps from the run before it (horizons §3, Roy 2026-11-25): those whose answer still
+ * has an effect that has not ended. Scored, never asked or graded again (grading reads the forecasts of the run that set
+ * them). It happened, so it hangs under nothing, and its old links and anchor stay with its own run. Pure.
+ */
+export function carryAnswered(prevNodes, asOf) {
+    return (prevNodes ?? []).filter(n => n.status === 'resolved'
+        && (n.options.find(o => o.key === n.resolved?.option)?.effects ?? []).some(e => !effectEnded(n, e, asOf)))
+        .map(n => ({ ...n, given: null, anchor: null }))
+}
+
+/**
  * Build and save → `{ ok: true, run_id, stats }` or `{ ok: false, stage, reason, cost_usd }`. `kind` is 'build' or
  * 'rebuild'. Never throws.
  */
@@ -101,23 +112,27 @@ export async function buildFull({ asOf = new Date().toISOString().slice(0, 10), 
         const exp = await _io.buildExposures(names)
         if (!exp.industries.length) return { ok: false, stage: 'exposures', reason: `no industries: ${exp.gaps.join('; ')}`, cost_usd: total() }
         const all = [...net.nodes, ...sec.nodes]
+        // The run before: its answered questions still at work come along (a failed read is a gap, never a failed build).
+        const gaps = []
+        const unread = (err) => { gaps.push(`the run before could not be read (${err.message}); its answered questions were not carried over`); return null }
+        const prevRun = await _io.latestRun().catch(unread)
+        const prev = prevRun ? await _io.readRun(prevRun.run_id).catch(unread) : null
+        const carried = carryAnswered(prev?.nodes, asOf)
         const mapped = await mapByLayer(all, exp.industries, _io.mapBranches)
         cost.mapping = mapped.cost_usd ?? 0
         if (!mapped.ok) return { ok: false, stage: 'mapping', reason: mapped.reason, cost_usd: total() }
         const done = settle({
-            nodes: withEffects(all, mapped.effects), links: [...net.links, ...sec.links], forecasts: [...net.forecasts, ...sec.forecasts],
+            nodes: [...withEffects(all, mapped.effects), ...carried], links: [...net.links, ...sec.links], forecasts: [...net.forecasts, ...sec.forecasts],
             dropped: [...net.dropped.dropped, ...sec.dropped], asOf,
         })
         const effects = effectsFromNodes(done.nodes)
         const industries = withMacroScores(scoreIndustries(done.nodes, done.links, effects, exp.industries, { asOf }), done.nodes, done.links, effects, exp.industries, { asOf })
-        const prevRun = await _io.latestRun().catch(() => null)
-        const prev = prevRun ? (await _io.readRun(prevRun.run_id).catch(() => null))?.industries ?? [] : []
-        const entries = wouldBeEntries(prev, industries, asOf)
+        const entries = wouldBeEntries(prev?.industries ?? [], industries, asOf)
         const stats = {
-            cost_usd: total(), cost_by_stage: cost, gaps: [...st.gaps, ...exp.gaps, ...sec.gaps], questions: st.questions.length,
+            cost_usd: total(), cost_by_stage: cost, gaps: [...st.gaps, ...exp.gaps, ...sec.gaps, ...gaps], carried: carried.length, questions: st.questions.length,
             nodes: done.nodes.length, links: done.links.length, dropped: done.dropped.dropped.length, runs: net.runs,
             effects_dropped: mapped.dropped, entries, model_answers_dropped: st.dropped, long: longStatus(done.nodes, done.links, asOf),
-            sectors: { built: sec.sector_states.map(s => s.sector), failed: sec.failed, promoted: done.promoted },
+            sectors: { built: sec.sector_states.map(s => s.sector), failed: sec.failed, counts: sec.counts ?? [], promoted: done.promoted },
         }
         const saved = await _io.saveRun({
             run: { kind, as_of: asOf, parent_run_id: prevRun?.run_id ?? null },
@@ -169,7 +184,7 @@ export async function buildSectors({ asOf = new Date().toISOString().slice(0, 10
         const entries = wouldBeEntries(prev.industries ?? [], industries, asOf)
         const stats = {
             cost_usd: total(), cost_by_stage: cost, gaps: [...(data.gaps ?? []), ...exp.gaps, ...sec.gaps], nodes: done.nodes.length, links: done.links.length,
-            entries, effects_dropped: mapped.dropped, long: longStatus(done.nodes, done.links, asOf), sectors: { built: sec.sector_states.map(s => s.sector), failed: sec.failed, promoted: done.promoted },
+            entries, effects_dropped: mapped.dropped, long: longStatus(done.nodes, done.links, asOf), sectors: { built: sec.sector_states.map(s => s.sector), failed: sec.failed, counts: sec.counts ?? [], promoted: done.promoted },
         }
         const saved = await _io.saveRun({
             run: { kind: 'sectors', as_of: asOf, parent_run_id: head.run_id },

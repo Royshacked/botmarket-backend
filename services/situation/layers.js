@@ -176,22 +176,23 @@ async function inBatches(xs, k, fn) {
 }
 
 /**
- * Every sector's STATE (no network) → `{ sectors: [{ sector, state: { state, questions } }], cost_usd, gaps, failed }`.
+ * Every sector's STATE (no network) → `{ sectors: [{ sector, state: { state, questions } }], counts, cost_usd, gaps, failed }`.
  * The monthly rebuild's fresh sector states, and the first half of buildSectorLayer. Never throws.
  */
 export async function buildSectorStates({ asOf, state, rows = [], only = null }) {
     const sectors = only ? SECTORS.filter(s => only.includes(s.code)) : SECTORS
     const names = await _io.names().catch(() => new Map())
     let cost = 0
-    const gaps = [], failed = []
+    const gaps = [], failed = [], counts = []
     const built = await inBatches(sectors, SECTOR_CONCURRENCY, async (sector) => {
         const st = await _io.state(sector, asOf, state, rows, names.get(sector.code) ?? [])
         cost += st.cost_usd ?? 0
         gaps.push(...(st.gaps ?? []))
+        if (st.counts) counts.push(st.counts)
         if (!st.ok) { failed.push({ sector: sector.code, stage: 'state', reason: st.reason }); return null }
         return { sector, state: st }
     })
-    return { sectors: built.filter(Boolean), cost_usd: cost, gaps, failed }
+    return { sectors: built.filter(Boolean), counts, cost_usd: cost, gaps, failed }
 }
 
 /**
@@ -229,5 +230,5 @@ export async function buildSectorLayer({ asOf, state, rows = [], existing = [], 
         }
     }
     if (failed.length) logger.warn(LOG, 'sectors failed', { failed })
-    return { sector_states: ok.map(b => b.state), nodes, links, dropped, considered, forecasts, cost_usd: cost, gaps, failed }
+    return { sector_states: ok.map(b => b.state), nodes, links, dropped, considered, forecasts, counts: states.counts, cost_usd: cost, gaps, failed }
 }
