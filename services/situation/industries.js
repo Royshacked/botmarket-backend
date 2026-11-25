@@ -56,12 +56,24 @@ export function mapSchema() {
     }
 }
 
-/** Every branch of the live network, numbered. Pure. */
-export function branchList(nodes) {
+/** What a node hangs under, in words (`"Tariffs?" → Broad ⇒ …`), or null. Pure. */
+export function chainAbove(node, all) {
+    const map = new Map(all.map(n => [n.node_id, n])), parts = [], seen = new Set([node.node_id])
+    for (let g = node.given; g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) {
+        const p = map.get(g.node_id)
+        seen.add(p.node_id)
+        parts.unshift(`"${p.question}" → ${p.options.find(o => o.key === g.option)?.label ?? g.option}`)
+    }
+    return parts.length ? parts.join(' ⇒ ') : null
+}
+
+/** Every branch of the live network, numbered; `all` is where the questions above them are looked up. Pure. */
+export function branchList(nodes, all = nodes) {
     const out = []
     for (const n of nodes) {
         if (n.status === 'dropped' || n.status === 'split') continue
-        for (const o of n.options) out.push({ node_id: n.node_id, option: o.key, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null })
+        const after = chainAbove(n, all)
+        for (const o of n.options) out.push({ node_id: n.node_id, option: o.key, after, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null })
     }
     return out
 }
@@ -71,7 +83,7 @@ export function mapPrompt(branches, industries) {
     return [
         `THE INDUSTRIES (${industries.length}; code, name, evidence):`, ...industries.map(exposureLine), '',
         `THE BRANCHES (${branches.length}):`,
-        ...branches.map((b, i) => `${i + 1}. "${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})`), '',
+        ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})`), '',
         'Map every branch.',
     ].join('\n')
 }
@@ -122,8 +134,8 @@ export function agreeEffects(a, b) {
 }
 
 /** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs }`; one answer alone is used as it is. */
-export async function mapBranches(nodes, industries) {
-    const branches = branchList(nodes)
+export async function mapBranches(nodes, industries, { all = nodes } = {}) {
+    const branches = branchList(nodes, all)
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))

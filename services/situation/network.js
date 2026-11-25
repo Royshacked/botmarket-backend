@@ -268,8 +268,10 @@ const optKey = (node_id, option) => `${node_id}|${option}`
 export function linksPrompt(nodes, newIds, newOptions = []) {
     const fresh = new Set(newIds)
     const freshOpt = new Set(newOptions.map(x => optKey(x.node_id, x.option)))
+    const byId = new Map(nodes.map(n => [n.node_id, n]))
+    const under = (n) => { const p = n.given ? byId.get(n.given.node_id) : null; return p ? `(only if "${p.question}" → ${p.options.find(o => o.key === n.given.option)?.label ?? n.given.option}) ` : '' }
     return [`THE QUESTIONS (${nodes.length}):`,
-        ...nodes.map((n, i) => `${i + 1}. ${fresh.has(n.node_id) ? 'NEW ' : ''}[${layerName(layerOf(n))} · ${n.tree}] ${n.question}\n   options: ${n.options.map(o => `${o.key} = ${o.label}${freshOpt.has(optKey(n.node_id, o.key)) ? ' (NEW option)' : ''}`).join('; ')}`),
+        ...nodes.map((n, i) => `${i + 1}. ${fresh.has(n.node_id) ? 'NEW ' : ''}[${layerName(layerOf(n))} · ${n.tree}] ${under(n)}${n.question}\n   options: ${n.options.map(o => `${o.key} = ${o.label}${freshOpt.has(optKey(n.node_id, o.key)) ? ' (NEW option)' : ''}`).join('; ')}`),
         '', newOptions.length
             ? "Give the links that start or end on a NEW question or a NEW option (an old question's other options keep the links they have)."
             : 'Give the links that start or end on a NEW question.'].join('\n')

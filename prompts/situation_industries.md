@@ -26,6 +26,9 @@ THE RULES
    The date the question is ANSWERED says nothing about this: a capex guide given in February can matter for years.
 6. At most 8 industries per branch: the clearest ones. A branch with no clear industry effect gets an empty list.
 7. Map the branch as worded, if it happens, not weighted by its probability: code does the weighting.
+   A branch shown `[after …]` hangs under another: its chance is the chance GIVEN that chain, and the chain's own effects are
+   counted on its own branches. Map only what THIS branch ADDS to them — nothing for what the chain already did, a
+   further move the same way when it goes further, the opposite when it undoes it.
 8. Do not repeat a channel across branches of the same question in the same direction: "the Fed hikes 25" and "the
    Fed hikes 50+" can both hurt homebuilders, the larger more.
 

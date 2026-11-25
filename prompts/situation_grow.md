@@ -12,7 +12,9 @@ THE RULES
 1. Treat the good branches, the bad ones and the dull ones alike. Do not grow only the alarming answers: "no tariffs",
    "guidance raised", "prices fall" get the same thought as their opposites.
 2. Ending a branch is a real answer, not a failure. Never invent a question to fill a branch. If the follow-up would be
-   asked the same way on the other branches, it is not a follow-up of this one: end it here.
+   asked the same way on the other branches, it is not a follow-up of this one: end it here. So never hang one question ("the
+   rig count in June", "the Fed's rate in October") under two answers of the same question: ask what is particular to each,
+   or end it.
 3. A follow-up ASSUMES its branch. It never has an answer saying the branch did not happen ("not imposed", "no new
    tariffs"), and it does not ask the branch again in other words.
 4. Do not ask what another question in the tree already asks, anywhere in it. Different stories are joined later by links.

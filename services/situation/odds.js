@@ -1,0 +1,172 @@
+// FROM WRITTEN QUESTIONS TO THE NETWORK (docs/design/situation-network-trees.md §3, steps 6–8):
+//   giveOdds  — every question's odds, whole stories a call, RUNS times (prompts/situation_odds.md): a follow-up's odds are
+//               CONDITIONAL on its chain. The parent comes from the writing (grow.js): the runs do not vote on it.
+//   toNodes   — the questions + their odds → checked nodes; one that fails, or is of low impact, takes what hangs under it.
+//   storyLinks — one links call; a link inside one story is dropped (the tree already says it).
+//   mapTrees  — the industry effects, whole stories a call, each branch shown with its chain (industries.mapBranches).
+
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { makePromptLoader } from '../agentUtils.js'
+import { NETWORK_MODEL, NETWORK_EFFORT, RUNS, NO_SIGNPOST, networkSchema, combineRuns, linksFor } from './network.js'
+import { mapBranches } from './industries.js'
+import { checkNode, newId } from './model.js'
+import { anchorFor } from './propagate.js'
+import { originOf, layerOf, MACRO } from './sectors.js'
+import { isLong } from './horizon.js'
+import { storyRoots } from './trees.js'
+import { treeText, chainText } from './grow.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[situation.odds]'
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const _system = makePromptLoader(join(__dirname, '../../prompts/situation_odds.md'), LOG)
+
+/** Questions per odds call, and branches per mapping call: whole stories are packed up to these. */
+export const ODDS_BATCH = 30
+export const MAP_BATCH = 90
+/** Odds batches asked at the same time (each is RUNS calls). */
+export const CONCURRENCY = 2
+
+const _io = {
+    call: (args) => callAnthropicStructured(args),
+    record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    system: () => _system(),
+    links: (nodes, ids) => linksFor(nodes, ids), map: (nodes, inds, opts) => mapBranches(nodes, inds, opts),
+}
+export function _setIO(io) { Object.assign(_io, io) }
+
+/** Whole groups packed, in order, into batches of at most `max` in size (a larger group is a batch of its own). Pure. */
+export function pack(groups, max, size = (g) => g.length) {
+    const out = []
+    let cur = [], n = 0
+    for (const g of groups) {
+        const k = size(g)
+        if (cur.length && n + k > max) { out.push(cur); cur = []; n = 0 }
+        cur.push(...g); n += k
+    }
+    if (cur.length) out.push(cur)
+    return out
+}
+
+/** The written questions by story, parents first. Pure. */
+export function stories(questions) {
+    const byId = new Map(questions.map(q => [q.id, q])), out = new Map()
+    for (const q of questions) {
+        let r = q
+        while (r.given && byId.has(r.given.q)) r = byId.get(r.given.q)
+        if (!out.has(r.id)) out.set(r.id, [])
+        out.get(r.id).push(q)
+    }
+    return [...out.values()]
+}
+
+/** The odds call's schema: the network's answer without its tree, duplicate and link parts. Pure. */
+export function oddsSchema() {
+    const node = networkSchema().properties.nodes.items
+    const { given: _g, duplicate_of: _d, ...properties } = node.properties
+    return { type: 'object', additionalProperties: false, required: ['nodes'], properties: { nodes: { type: 'array', items: { ...node, required: node.required.filter(k => k !== 'given' && k !== 'duplicate_of'), properties } } } }
+}
+
+/** The odds call's user message. `answeredText(q)` says the answered event a story starts from. Pure. */
+export function oddsPrompt(text, questions, batch, answeredText = () => null) {
+    const byId = new Map(questions.map(q => [q.id, q]))
+    const rootOf = (q) => { let r = q; while (r.given && byId.has(r.given.q)) r = byId.get(r.given.q); return r }
+    const lines = batch.map((q, i) => {
+        const from = answeredText(rootOf(q)), chain = [from, q.given ? chainText(byId.get(q.given.q), q.given.option, byId) : null].filter(Boolean).join('  ⇒  ')
+        return `${i + 1}. [${q.layer}] ${chain ? `CHAIN: ${chain}\n   ` : ''}${q.question}\n   answers: ${q.options.map(o => `${o.key} = ${o.label}`).join('; ')}`
+    })
+    return [text, '', 'THE WHOLE TREE:', treeText(questions), '', `THE QUESTIONS TO ANSWER (${batch.length}):`, ...lines, '', 'Answer every one.'].join('\n')
+}
+
+/**
+ * Every question's odds → `{ ok: true, odds: Map(id → combined), gaps, cost_usd }`, or `{ ok: false, reason, gaps,
+ * cost_usd }` when no question got any. A batch needs two answers of its RUNS; without them it is a gap. Never throws.
+ */
+export async function giveOdds({ text, questions, asOf, answeredText }) {
+    let cost = 0, payer = null
+    try { payer = await _io.payer() } catch { /* unbooked */ }
+    const odds = new Map(), gaps = []
+    const batches = pack(stories(questions), ODDS_BATCH)
+    const run = async (batch) => {
+        const user = oddsPrompt(text, questions, batch, answeredText)
+        const one = () => _io.call({ model: NETWORK_MODEL, effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
+            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+            .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
+        const runs = (await Promise.all(Array.from({ length: RUNS }, one))).filter(Boolean)
+        if (runs.length < 2) { gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${RUNS} runs answered`); return }
+        for (const [n, c] of combineRuns(runs, batch, asOf).nodes) odds.set(batch[n - 1].id, c)
+    }
+    for (let i = 0; i < batches.length; i += CONCURRENCY) await Promise.all(batches.slice(i, i + CONCURRENCY).map(run))
+    const missing = questions.filter(q => !odds.has(q.id)).length
+    if (!odds.size) return { ok: false, reason: gaps.join('; ') || 'no odds were given', gaps, cost_usd: cost }
+    if (missing && !gaps.length) gaps.push(`${missing} questions got no odds`)
+    return { ok: true, odds, gaps, cost_usd: cost }
+}
+
+/**
+ * The written questions + their odds → `{ nodes, forecasts, dropped }` (dropped as model.checkDropped takes it). Parents come
+ * first in `questions`. A question with no odds, of low impact or failing its check is dropped with all under it; the branch
+ * it was the last follow-up of says so in `ends`. A follow-up never resolves before the question above it. Pure (but ids).
+ */
+export function toNodes(questions, odds, asOf) {
+    const nodes = new Map(), dropped = [], ids = new Map(questions.map(q => [q.id, newId('node')]))
+    const drop = (q, reason, note) => dropped.push({ question: q.question, options: q.options.map(o => o.label), reason, note, duplicate_of: null, flagged: false, layer: q.layer })
+    for (const q of questions) {
+        const c = odds.get(q.id), parent = q.given ? nodes.get(q.given.q) : null
+        if (q.given && !parent) { drop(q, 'low_impact', 'it hangs under a question that was dropped'); continue }
+        if (!c) { drop(q, 'low_impact', 'it got no odds'); continue }
+        if (q.impact === 'low') { drop(q, 'low_impact', q.why || null); continue }
+        const by = [c.resolve_by, parent?.resolve_by].filter(Boolean).sort().at(-1) ?? null
+        const checked = checkNode({
+            node_id: ids.get(q.id), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer: q.layer,
+            confidence: isLong({ resolve_by: by }, asOf) && !c.base_rate ? 'low' : c.confidence,
+            review: { on: asOf, p: Object.fromEntries(q.options.map((o, i) => [o.key, c.p[i]])) },
+            options: q.options.map((o, i) => ({ key: o.key, label: o.label, p: c.p[i], signpost: c.signposts[o.key] ?? NO_SIGNPOST, ends: o.ends })),
+            lag: c.lag, resolve_by: by, reasoning: [c.reasoning, c.base_rate ? `Base rate: ${c.base_rate}` : null].filter(Boolean).join(' '),
+            given: parent ? { node_id: parent.node_id, option: q.given.option } : q.answered ? { node_id: q.answered.node_id, option: q.answered.option } : null,
+        })
+        if (!checked.ok) { drop(q, 'low_impact', `not usable: ${checked.reason}`); continue }
+        nodes.set(q.id, checked.value)
+    }
+    const kept = [...nodes.values()], held = new Set(kept.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
+    for (const q of questions) {
+        if (!q.given || nodes.has(q.id) || !nodes.has(q.given.q)) continue
+        const n = nodes.get(q.given.q), o = n.options.find(x => x.key === q.given.option)
+        if (o && !o.ends && !held.has(`${n.node_id}|${o.key}`)) o.ends = 'Its follow-up was dropped.'
+    }
+    const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n) })))
+    return { nodes: kept, forecasts, dropped }
+}
+
+/** The links between stories → `{ ok, links, cost_usd, inside }` (`inside`: how many sat inside one story, dropped). */
+export async function storyLinks(nodes, extra = []) {
+    const r = await _io.links([...extra, ...nodes], nodes.map(n => n.node_id))
+    const root = storyRoots([...extra, ...nodes])
+    const links = (r.links ?? []).filter(l => root.get(l.from.node_id) !== root.get(l.to.node_id))
+    return { ok: r.ok, links, cost_usd: r.cost_usd ?? 0, inside: (r.links ?? []).length - links.length }
+}
+
+/** Anchors, once the links are known. Pure. */
+export const anchored = (nodes, links) => nodes.map(n => ({ ...n, anchor: anchorFor(nodes, links, n.node_id) }))
+
+/**
+ * Every branch mapped to industries, whole stories a call → `{ ok, effects, cost_usd, dropped, disagreed, reason }`. `extra`
+ * are nodes only read for the chains (the answered ones). A call that fails fails the whole mapping, as in a build today.
+ */
+export async function mapTrees(nodes, industries, extra = []) {
+    const all = [...extra, ...nodes], root = storyRoots(all), by = new Map()
+    for (const n of nodes) { const r = root.get(n.node_id); if (!by.has(r)) by.set(r, []); by.get(r).push(n) }
+    const batches = pack([...by.values()], MAP_BATCH, g => g.reduce((s, n) => s + n.options.length, 0))
+    const res = []
+    for (let i = 0; i < batches.length; i += CONCURRENCY) res.push(...await Promise.all(batches.slice(i, i + CONCURRENCY).map(b => _io.map(b, industries, { all }))))
+    const cost_usd = res.reduce((s, r) => s + (r.cost_usd ?? 0), 0), bad = res.find(r => !r.ok)
+    if (bad) return { ok: false, reason: bad.reason, cost_usd }
+    return { ok: true, effects: new Map(res.flatMap(r => [...r.effects])), cost_usd, dropped: res.reduce((s, r) => s + (r.dropped ?? 0), 0), disagreed: res.reduce((s, r) => s + (r.disagreed ?? 0), 0) }
+}
+
+/** How many nodes are about the macro picture, and about a sector. Pure. */
+export const aboutCounts = (nodes) => ({ macro: nodes.filter(n => layerOf(n) === MACRO).length, sector: nodes.filter(n => layerOf(n) !== MACRO).length })

@@ -6,16 +6,16 @@ import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, ga
 const INDS = [{ code: '35101010', name: 'Devices' }, { code: '35202010', name: 'Pharma' }, { code: '45301020', name: 'Semis' }]
 const CODES = new Set(INDS.map(i => i.code))
 const opt = (key, rough = 50) => ({ key, label: key.toUpperCase(), rough })
-const raw = (question, over = {}) => ({ question, layer: 'macro', tree: 'T one', options: [opt('yes', 60), opt('no', 40)], impact: 'high', uncertainty: 'high', why: 'w', industries: [], from_answered: null, under: null, ...over })
+const raw = (question, over = {}) => ({ question, layer: 'macro', tree: 'T one', options: [opt('yes', 60), opt('no', 40)], impact: 'high', uncertainty: 'high', why: 'w', industries: [], core: 'none', from_answered: null, under: null, ...over })
 const END = (n) => ({ branch: n, follow_ups: [], ends: 'stops' })
 
 /** A model that answers by kind; `seen` keeps every call. */
-function model({ stories = [], grow = (n) => Array.from({ length: n }, (_, i) => END(i + 1)), gaps = () => ({ industries: [], questions: [] }) }) {
+function model({ stories = [], grow = (n) => Array.from({ length: n }, (_, i) => END(i + 1)), gaps = () => ({ industries: [], questions: [] }), core = () => [] }) {
     const seen = []
     _setIO({ payer: async () => null, record: async () => {}, system: (k) => k, call: async (a) => {
         seen.push(a)
         a.onUsage({ input_tokens: 1000, output_tokens: 100 }, 'claude-opus-5-5')
-        if (a.systemPrompt === 'stories') return { data: { stories } }
+        if (a.systemPrompt === 'stories') return { data: { stories: /and nothing else/.test(a.user) ? core(a.user) : stories } }
         if (a.systemPrompt === 'gaps') { const d = gaps(a.user); if (d instanceof Error) throw d; return { data: d } }
         const n = Number(/THE BRANCHES TO HANDLE \((\d+)\)/.exec(a.user)[1]), d = grow(n, a.user)
         if (d instanceof Error) throw d
@@ -112,4 +112,22 @@ test('writeTrees: a story can start from an answered question; no usable story, 
     assert.match((await write()).reason, /no usable story/)
     _setIO({ call: async () => { throw new Error('overloaded') } })
     assert.match((await write()).reason, /not written: overloaded/)
+})
+
+test('writeTrees: a core subject with no story is asked for once more; still none is a gap; another subject is not taken', async () => {
+    const all = (xs) => xs.map(c => raw(`${c}?`, { core: c }))
+    const seen = model({ stories: [raw('Fed?', { core: 'inflation_fed_rates' }), raw('Own?')], core: (user) => { assert.match(user, /nothing else: growth_jobs, energy, tariffs_trade, geopolitics/); return [...all(['growth_jobs', 'growth_jobs', 'energy', 'tariffs_trade']), raw('Extra?')] } })
+    const r = await write({ maxDepth: 1 })
+    assert.deepEqual(r.questions.map(q => q.core), ['inflation_fed_rates', null, 'growth_jobs', 'energy', 'tariffs_trade'])
+    assert.equal(r.stats.stories, 5)
+    assert.match(r.gaps.join(), /no story on geopolitics$/)
+    assert.equal(seen.filter(a => a.systemPrompt === 'stories').length, 2)
+    const full = model({ stories: all(['inflation_fed_rates', 'growth_jobs', 'energy', 'tariffs_trade', 'geopolitics']) })
+    assert.deepEqual((await write({ maxDepth: 1 })).gaps, [])
+    assert.equal(full.length, 1)
+})
+
+test('writeTrees: one question under two answers of the same question is counted', async () => {
+    model({ stories: [raw('Start?')], grow: (n) => Array.from({ length: n }, (_, i) => ({ branch: i + 1, follow_ups: [raw('What is the Baker Hughes rig count in June?')], ends: null })) })
+    assert.equal((await write({ maxDepth: 2 })).stats.repeated.length, 1)
 })

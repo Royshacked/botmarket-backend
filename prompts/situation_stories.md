@@ -23,6 +23,8 @@ EACH STORY
   two ways of it would move industries differently. `rough`: your rough chance of it in whole percent, summing to 100.
   It only decides which branches are worth growing.
 - `tree`: a short lower_snake name of the story.
+- `core`: the core subject it is about (`inflation_fed_rates`, `growth_jobs`, `energy`, `tariffs_trade`, `geopolitics`), else
+  `none`. Each core subject has at least one story.
 - `impact`, `uncertainty`: low / medium / high. `why`: one sentence on what rides on it.
 - `industries`: the codes from the list that this question's own answers would move, good or bad. Only clear ones.
 

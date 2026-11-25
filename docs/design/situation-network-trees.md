@@ -1,6 +1,6 @@
 # The situation network: trees, read separately, ask together (2026-11-25)
 
-Status: decided by Roy 2026-11-25; steps 1 (records, checks), 2 (read without questions, join) and 3 (stories, grow, gaps: `grow.js`, probed live) built, the rest is DESIGN. Parent: [situation-network.md](situation-network.md), [situation-network-layers.md](situation-network-layers.md),
+Status: decided by Roy 2026-11-25; steps 1 (records, checks), 2 (read without questions, join) 3 (stories, grow, gaps: `grow.js`, probed live) and 4 (conditional odds, story links, chain mapping: `odds.js`) built, the rest is DESIGN. Parent: [situation-network.md](situation-network.md), [situation-network-layers.md](situation-network-layers.md),
 [situation-network-horizons.md](situation-network-horizons.md), [situation-network-outcomes.md](situation-network-outcomes.md).
 To land BEFORE the forward test starts: it changes what is being tested.
 

@@ -14,7 +14,8 @@ import { makePromptLoader } from '../agentUtils.js'
 import { KEY, snake } from './model.js'
 import { LEVELS } from './state.js'
 import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
-import { saysNotHappened } from './trees.js'
+import { saysNotHappened, sameWords } from './trees.js'
+import { CORE_TREES } from './layers.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.grow]'
@@ -57,7 +58,9 @@ const asked = () => ({
     options: list(obj({ key: str, label: str, rough: int })),
     impact: { type: 'string', enum: [...LEVELS] }, uncertainty: { type: 'string', enum: [...LEVELS] }, why: str, industries: list(str),
 })
-export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, from_answered: { type: ['integer', 'null'] } })) })
+export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, core: { type: 'string', enum: [...CORE_TREES, 'none'] }, from_answered: { type: ['integer', 'null'] } })) })
+/** Follow-ups this alike under two answers of ONE question are the same question asked twice: counted, not removed. */
+export const REPEATED = 0.8
 export const growSchema = () => obj({ branches: list(obj({ branch: int, follow_ups: list(obj(asked())), ends: { type: ['string', 'null'] } })) })
 export const gapsSchema = () => obj({
     industries: list(obj({ code: str, covered_by: { type: ['integer', 'null'] }, nothing_open: { type: ['string', 'null'] } })),
@@ -198,13 +201,25 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         const codes = new Set(industries.map(i => i.code))
         let n = 0
         const nextId = () => `q${++n}`
-        const r = await m.ask('stories', [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), '', 'Write the stories.'].join('\n'), storiesSchema())
+        const ask = [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), '']
+        const take = (xs) => {
+            for (const x of xs ?? []) {
+                const s = shapeQuestion(x, codes)
+                if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+                const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
+                questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', core: CORE_TREES.includes(x.core) ? x.core : null, given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null })
+            }
+        }
+        const r = await m.ask('stories', [...ask, 'Write the stories.'].join('\n'), storiesSchema())
         if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
-        for (const x of r.data.stories ?? []) {
-            const s = shapeQuestion(x, codes)
-            if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
-            const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
-            questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null })
+        take(r.data.stories)
+        // The core stories are always heard: the ones left out are asked for once more, and only them.
+        const lacking = () => CORE_TREES.filter(t => !questions.some(q => q.core === t))
+        if (questions.length && lacking().length) {
+            const want = lacking()
+            const again = await m.ask('stories', [...ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', `Write ONE story for each of these core subjects, and nothing else: ${want.join(', ')}. Set its \`core\`.`].join('\n'), storiesSchema())
+            if (again.data) take((again.data.stories ?? []).filter(x => want.includes(x.core)).filter((x, i, xs) => xs.findIndex(y => y.core === x.core) === i))
+            if (lacking().length) gaps.push(`no story on ${lacking().join(', ')}${again.data ? '' : ` (${again.reason})`}`)
         }
         stats.stories = questions.length
         if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
@@ -242,6 +257,8 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         questions.push(...extra)
         await growAll({ ...shared, from: extra })
         for (const q of questions) q.answered ??= null
+        const kids = questions.filter(q => q.given)
+        stats.repeated = kids.flatMap((a, i) => kids.slice(i + 1).filter(b => b.given.q === a.given.q && b.given.option !== a.given.option && sameWords(a.question, b.question) >= REPEATED).map(b => [a.question, b.question]))
         logger.info(LOG, 'trees written', { questions: questions.length, stories: stats.stories, grown: stats.grown, ended: stats.ended, failed: stats.failed, calls: m.calls, cost_usd: m.cost.toFixed(2) })
         return { ok: true, questions, stats: { ...stats, calls: m.calls }, gaps, cost_usd: m.cost }
     } catch (err) {
