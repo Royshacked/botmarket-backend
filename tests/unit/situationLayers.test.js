@@ -567,3 +567,22 @@ test('rewriteSectorState: near-empty is asked again once; twice is a failure, so
     assert.equal((await run(thin, new Error('down'))).r.ok, false)
     assert.equal((await run({ ...thin, policy: [item('p')] }, full)).asked, 1)
 })
+
+test('a READ asks no questions: the schema has none, the note is added, and its own near-empty rule holds', async () => {
+    const seen = []
+    const a = answers({ news: [item('one')], policy: [], calendar: [] }, { news: [item('one'), item('two')], policy: [], calendar: [] })
+    setSectorIO({ news: async () => thinNews(12), ...a.io, call: async (x) => { seen.push(x); return a.io.call(x) } })
+    const r = await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [], [], { questions: false })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(seen.length, 2)
+    assert.equal(seen[0].schema.properties.questions, undefined)
+    assert.ok(!seen[0].schema.required.includes('questions'))
+    assert.match(seen[0].systemPrompt, /THIS IS A READ/)
+    assert.ok(!/its questions/.test(seen[0].user.split('\n').at(-1)))
+    assert.deepEqual(r.questions, [])
+    assert.equal(r.state.sections.news.length, 2)
+    const b = answers({ news: [], policy: [item('p')], calendar: [] }, full)
+    setSectorIO({ news: async () => thinNews(12), ...b.io })
+    await buildSectorState(SECTORS[5], '2025-01-07', macroState(), [], [], { questions: false })
+    assert.equal(b.asked(), 1)
+})

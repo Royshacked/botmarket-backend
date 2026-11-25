@@ -31,7 +31,7 @@ const _io = {
     policy: (now, days) => echoIntakeService.policy(now, { days }),
     fmpNews: (now, days) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),
     defense: (now) => echoIntakeService.defense(now),
-    gnews: (q, from, to) => fetchGNews({ query: q, from, to, max: 10 }),
+    gnews: (q, from, to, country = null) => fetchGNews({ query: q, from, to, max: 10, country }),
     sectorPolicy: (now, days, terms) => echoIntakeService.policy(now, { days, terms }),
     stockNews: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
     hasGnews: () => Boolean(config.gnewsApiKey),
@@ -150,7 +150,7 @@ export async function fetchSectorNews(sector, { days = 7, asOf = null, names = [
     }
     if (!gnews) { /* the watcher's hourly look: GNews' quota is the weekly run's */ } else if (_io.hasGnews()) {
         for (const q of sector.gnews) {
-            const j = await guard(`GNews "${q}"`, () => _io.gnews(q, from, `${until}T23:59:59Z`))
+            const j = await guard(`GNews "${q}"`, () => _io.gnews(q, from, `${until}T23:59:59Z`, 'us'))
             lists.push((j?.articles ?? []).map(r => toArticle(r, 'GNews')))
         }
     } else gaps.push(`${sector.name}: no GNEWS_API_KEY — no GNews topics`)

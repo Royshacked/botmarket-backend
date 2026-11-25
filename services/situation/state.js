@@ -63,8 +63,19 @@ export function stateSchema() {
     }
 }
 
+/**
+ * READ ONLY (situation-network-trees.md §3): the description without its questions, which are written once, from every
+ * description together. The same schema without `questions`, and a note. Pure.
+ */
+export function readOnly(schema) {
+    const { questions: _q, ...properties } = schema.properties
+    return { ...schema, required: schema.required.filter(k => k !== 'questions'), properties }
+}
+export const READ_NOTE = '\n\nTHIS IS A READ: write the SECTIONS only, in full. Ignore what is said above about `questions`: they are written later, '
+    + 'by another call that sees your sections and every other sector\'s. So put in the sections whatever a question could rest on: what is undecided, by whom, and by when.'
+
 /** The user message: the as-of date, the code's sections, the numbered articles. Pure. */
-export function statePrompt(asOf, sections, articles, gaps = []) {
+export function statePrompt(asOf, sections, articles, gaps = [], { questions = true } = {}) {
     const block = (name) => {
         const xs = sections[name] ?? []
         return `${name.toUpperCase()} (code, facts):\n${xs.length ? xs.map(i => `- ${i.as_of}: ${i.text} [${i.source}]`).join('\n') : '- (none)'}`
@@ -74,7 +85,7 @@ export function statePrompt(asOf, sections, articles, gaps = []) {
         'THE DATA SECTIONS, WRITTEN BY CODE:', '', ...['regime', 'prices', 'money', 'calendar'].map(block), '',
         gaps.length ? `MISSING FROM THE DATA (say nothing that depends on these): ${gaps.join('; ')}` : null,
         `THE ARTICLES (${articles.length}, newest first; cite by number):`, articleLines(articles), '',
-        'Write the sections and the questions.',
+        questions ? 'Write the sections and the questions.' : 'Write the sections.',
     ].filter(x => x !== null).join('\n')
 }
 
@@ -119,9 +130,9 @@ export function shapeAnswer(data, asOf, articles) {
 
 /**
  * Build the state for `asOf` → `{ ok: true, state, questions, numbers, gaps, cost_usd, dropped }` or `{ ok: false,
- * reason, gaps, cost_usd }`. Never throws.
+ * reason, gaps, cost_usd }`. `questions: false` reads only (then `questions` is empty). Never throws.
  */
-export async function buildState(asOf = new Date().toISOString().slice(0, 10)) {
+export async function buildState(asOf = new Date().toISOString().slice(0, 10), { questions = true } = {}) {
     const data = await _io.data(asOf)
     const news = await _io.news(asOf)
     const gaps = [...(data.gaps ?? []), ...(news.gaps ?? [])]
@@ -132,7 +143,7 @@ export async function buildState(asOf = new Date().toISOString().slice(0, 10)) {
     let res
     try {
         res = await _io.call({
-            model: STATE_MODEL, effort: STATE_EFFORT, systemPrompt: _io.system(), user: statePrompt(asOf, data.sections, articles, gaps), schema: stateSchema(),
+            model: STATE_MODEL, effort: STATE_EFFORT, systemPrompt: _io.system() + (questions ? '' : READ_NOTE), user: statePrompt(asOf, data.sections, articles, gaps, { questions }), schema: questions ? stateSchema() : readOnly(stateSchema()),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
         })
     } catch (err) {

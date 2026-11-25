@@ -2,7 +2,7 @@
 //
 // The network describes the world by SECTOR (GICS, 11) and asks and scores by INDUSTRY. Each sector reads its own
 // news: two GNews topics, two Federal Register terms (the network's own — Echo's five are Echo's), and FMP news on its
-// largest names. The lists are Claude's first draft (2026-11-23) for Roy to cut; a busy industry split out of its
+// largest names. The lists are Claude's drafts (GNews rewritten 2026-11-25: whole industries, US sources) for Roy to cut; a busy industry split out of its
 // sector would be a new entry here with an industry code (§4.1).
 //
 // An industry basket's code starts with its sector's two digits (GICS), so `sectorOf` needs no lookup.
@@ -10,17 +10,17 @@
 import { getEngineDb } from '../engineDb.js'
 
 export const SECTORS = Object.freeze([
-    { code: '10', name: 'Energy', gnews: ['"oil prices" OR drilling OR refiners', '"natural gas" OR LNG OR OPEC'], terms: ['crude oil', 'natural gas'] },
-    { code: '15', name: 'Materials', gnews: ['steel OR aluminum OR copper prices', 'chemicals OR fertilizer OR mining'], terms: ['steel', 'chemical'] },
-    { code: '20', name: 'Industrials', gnews: ['aerospace OR "defense contractors" OR Boeing', 'freight OR railroads OR airlines OR machinery'], terms: ['aircraft', 'infrastructure'] },
-    { code: '25', name: 'Consumer Discretionary', gnews: ['"retail sales" OR "consumer spending"', 'automakers OR homebuilders OR "electric vehicles"'], terms: ['motor vehicle', 'consumer product'] },
-    { code: '30', name: 'Consumer Staples', gnews: ['"food prices" OR grocery OR beverage', '"packaged food" OR tobacco OR "consumer staples"'], terms: ['food', 'tobacco'] },
-    { code: '35', name: 'Health Care', gnews: ['"drug pricing" OR FDA OR Medicare', 'biotech OR pharma OR "health insurers"'], terms: ['drug pricing', 'Medicare'] },
-    { code: '40', name: 'Financials', gnews: ['"bank regulation" OR "bank earnings" OR lending', 'insurers OR "private credit" OR "credit markets"'], terms: ['capital requirements', 'deposit insurance'] },
-    { code: '45', name: 'Information Technology', gnews: ['semiconductors OR chipmakers', 'software OR cloud OR cybersecurity'], terms: ['semiconductor', 'artificial intelligence'] },
-    { code: '50', name: 'Communication Services', gnews: ['telecom OR streaming OR media', 'advertising OR "social media" regulation'], terms: ['spectrum', 'broadband'] },
-    { code: '55', name: 'Utilities', gnews: ['"power demand" OR "electric utilities"', 'nuclear OR "power grid" OR renewables'], terms: ['electric transmission', 'nuclear'] },
-    { code: '60', name: 'Real Estate', gnews: ['"commercial real estate" OR REIT', '"housing market" OR "mortgage rates"'], terms: ['housing', 'mortgage'] },
+    { code: '10', name: 'Energy', gnews: ['"oil production" OR "shale drilling" OR refinery OR OPEC', '"natural gas" OR LNG OR pipeline OR coal'], terms: ['crude oil', 'natural gas'] },
+    { code: '15', name: 'Materials', gnews: ['"steel prices" OR aluminum OR "copper prices" OR "gold miners"', '"chemical makers" OR fertilizer OR packaging OR lumber'], terms: ['steel', 'chemical'] },
+    { code: '20', name: 'Industrials', gnews: ['"defense contractors" OR Boeing OR airlines OR "aircraft orders"', '"freight rates" OR trucking OR railroad OR "construction equipment" OR "staffing firms"'], terms: ['aircraft', 'infrastructure'] },
+    { code: '25', name: 'Consumer Discretionary', gnews: ['retailers OR restaurants OR apparel OR "holiday spending"', 'automakers OR homebuilders OR casinos OR cruise OR hotels'], terms: ['motor vehicle', 'consumer product'] },
+    { code: '30', name: 'Consumer Staples', gnews: ['"grocery prices" OR supermarkets OR "packaged food" OR "beef prices"', '"beverage makers" OR tobacco OR "household products" OR "farm prices"'], terms: ['food', 'tobacco'] },
+    { code: '35', name: 'Health Care', gnews: ['"drug prices" OR "Medicare Advantage" OR Medicaid OR "health insurers"', 'hospitals OR "medical devices" OR "drug approval" OR biotech'], terms: ['drug pricing', 'Medicare'] },
+    { code: '40', name: 'Financials', gnews: ['"bank regulation" OR "bank lending" OR "capital rules" OR "credit card"', 'insurers OR "private credit" OR "asset managers" OR mergers'], terms: ['capital requirements', 'deposit insurance'] },
+    { code: '45', name: 'Information Technology', gnews: ['semiconductor OR chipmakers OR "memory prices" OR "data center"', '"software companies" OR "cloud spending" OR cybersecurity OR "IT services"'], terms: ['semiconductor', 'artificial intelligence'] },
+    { code: '50', name: 'Communication Services', gnews: ['"wireless carriers" OR broadband OR streaming OR "video games"', '"ad spending" OR "social media" OR broadcasters OR "media merger"'], terms: ['spectrum', 'broadband'] },
+    { code: '55', name: 'Utilities', gnews: ['"electricity demand" OR "electric utility" OR "power prices" OR "rate case"', '"nuclear plant" OR "power grid" OR "solar projects" OR "water utility"'], terms: ['electric transmission', 'nuclear'] },
+    { code: '60', name: 'Real Estate', gnews: ['"commercial real estate" OR REIT OR "office vacancy" OR warehouses', '"apartment rents" OR "housing market" OR "mortgage rates"'], terms: ['housing', 'mortgage'] },
 ])
 export const SECTOR_CODES = Object.freeze(SECTORS.map(s => s.code))
 export const MACRO = 'macro'

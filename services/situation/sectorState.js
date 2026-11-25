@@ -12,7 +12,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { fetchSectorNews, articleLines } from './news.js'
 import { checkSectorState, SECTOR_SECTIONS } from './model.js'
-import { shapeAnswer, stateSchema, LEVELS, questionLines, REWRITE_NOTE } from './state.js'
+import { shapeAnswer, stateSchema, LEVELS, questionLines, REWRITE_NOTE, READ_NOTE, readOnly } from './state.js'
 import { sectorOf } from './sectors.js'
 import { logger } from '../logger.service.js'
 
@@ -77,7 +77,7 @@ export function sectorSchema() {
 }
 
 /** The user message. Pure. */
-export function sectorPrompt(sector, asOf, backdrop, prices, articles, gaps = []) {
+export function sectorPrompt(sector, asOf, backdrop, prices, articles, gaps = [], { questions = true } = {}) {
     const lines = (xs) => (xs.length ? xs.map(i => `- ${i.as_of} [${i.tag}] ${i.text}`).join('\n') : '- (none)')
     return [
         `SECTOR: ${sector.name} (GICS ${sector.code}). AS-OF DATE: ${asOf}. Nothing after it exists.`, '',
@@ -85,12 +85,14 @@ export function sectorPrompt(sector, asOf, backdrop, prices, articles, gaps = []
         "THE SECTOR'S INDUSTRIES, PRICES (code, facts):", lines(prices), '',
         gaps.length ? `MISSING FROM THE NEWS (say nothing that depends on these): ${gaps.join('; ')}` : null,
         `THE ARTICLES (${articles.length}, newest first; cite by number):`, articleLines(articles), '',
-        "Write the sector's sections and its questions.",
+        questions ? "Write the sector's sections and its questions." : "Write the sector's sections.",
     ].filter(x => x !== null).join('\n')
 }
 
 /** Did the model read the articles and write next to nothing? Pure. */
 export const isThin = (kept, articles) => articles >= THIN_ARTICLES && !kept.questions && kept.news < THIN_NEWS
+/** The same for an answer that asks no questions (a read, a rewrite): next to no news and nothing else written. Pure. */
+export const isThinRead = (kept, articles) => articles >= THIN_ARTICLES && kept.news < THIN_NEWS && !kept.policy && !kept.calendar
 
 /** One answer → `{ shaped, questions, counts }`: what the model returned, what was kept, what was discarded. Pure. */
 export function readAnswer(data, asOf, articles) {
@@ -106,10 +108,11 @@ export function readAnswer(data, asOf, articles) {
 
 /**
  * Build one sector's state → `{ ok: true, state, questions, gaps, counts, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`.
- * A near-empty answer (isThin) is asked again ONCE; still near-empty, the fuller of the two is kept and it is a gap.
+ * `questions: false` reads only. A near-empty answer (isThin, isThinRead) is asked again ONCE; still near-empty, the fuller of the two is kept and it is a gap.
  * `names` are the sector's largest companies (sectors.topNames). Never throws.
  */
-export async function buildSectorState(sector, asOf, macroState, industryRows = [], names = []) {
+export async function buildSectorState(sector, asOf, macroState, industryRows = [], names = [], { questions: asks = true } = {}) {
+    const thin = asks ? isThin : isThinRead
     let cost = 0
     const news = await _io.news(sector, asOf, names).catch(err => ({ articles: [], gaps: [`${sector.name} news: ${err.message}`] }))
     const gaps = news.gaps ?? []
@@ -118,15 +121,15 @@ export async function buildSectorState(sector, asOf, macroState, industryRows = 
     const prices = sectorPriceItems(sector.code, industryRows)
     let payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
-    const user = sectorPrompt(sector, asOf, backdrop, prices, articles, gaps)
+    const user = sectorPrompt(sector, asOf, backdrop, prices, articles, gaps, { questions: asks })
     const tries = []   // each call's record: what came back, kept in the run's stats
     const ask = async () => {
         let out = null
         const r = await _io.call({
-            model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system(), user, schema: sectorSchema(),
+            model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system() + (asks ? '' : READ_NOTE), user, schema: asks ? sectorSchema() : readOnly(sectorSchema()),
             onUsage: (usage, m) => { cost += calcCost(m, usage); out = usage?.output_tokens ?? null; if (payer) _io.record(payer, m, usage).catch(() => {}) },
         })
-        const a = r?.data ? readAnswer(r.data, asOf, articles) : null
+        const a = r?.data ? readAnswer(asks ? r.data : { ...r.data, questions: [] }, asOf, articles) : null
         tries.push({ model: r?.model ?? null, stop: r?.stopReason ?? null, output_tokens: out, ...(a?.counts ?? {}) })
         return a
     }
@@ -138,12 +141,12 @@ export async function buildSectorState(sector, asOf, macroState, industryRows = 
         return { ok: false, reason: `${sector.name}: the state call failed: ${err.message}`, gaps, cost_usd: cost }
     }
     if (!res) return { ok: false, reason: `${sector.name}: the state call returned no answer`, gaps, cost_usd: cost }
-    if (isThin(res.counts.kept, articles.length)) {
+    if (thin(res.counts.kept, articles.length)) {
         logger.warn(LOG, `${sector.name}: a near-empty answer, asked again`, tries[0])
         const again = await ask().catch(err => { tries.push({ error: err.message }); return null })
         const size = (a) => Object.values(a.counts.kept).reduce((s, x) => s + x, 0)
         if (again && size(again) > size(res)) res = again
-        if (isThin(res.counts.kept, articles.length)) gaps.push(`${sector.name}: the state came back near-empty twice (${res.counts.kept.news} news, no questions, from ${articles.length} articles)`)
+        if (thin(res.counts.kept, articles.length)) gaps.push(`${sector.name}: the state came back near-empty twice (${res.counts.kept.news} news${asks ? ', no questions' : ''}, from ${articles.length} articles)`)
     }
     const counts = { sector: sector.code, articles: articles.length, tries }
     logger.info(LOG, `${sector.name}: state read`, counts)
@@ -177,7 +180,7 @@ export async function rewriteSectorState(sector, asOf, macroState, industryRows,
         return r?.data ? readAnswer({ ...r.data, questions: [] }, asOf, articles) : null
     }
     // A rewrite asks no questions: near-empty here is under THIN_NEWS news items and nothing else written.
-    const empty = ({ counts: { kept } }) => articles.length >= THIN_ARTICLES && kept.news < THIN_NEWS && !kept.policy && !kept.calendar
+    const empty = (a) => isThinRead(a.counts.kept, articles.length)
     let res
     try {
         res = await ask()

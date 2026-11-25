@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { stateSchema, statePrompt, shapeAnswer, buildState, _setIO, WRITTEN, MAX_QUESTIONS } from '../../services/situation/state.js'
+import { stateSchema, statePrompt, shapeAnswer, buildState, readOnly, _setIO, WRITTEN, MAX_QUESTIONS } from '../../services/situation/state.js'
 
 const articles = [
     { url: 'https://a/1', title: 'Fed holds rates', source: 'Reuters', published_at: '2025-01-29T19:00:00Z', text: '' },
@@ -85,4 +85,12 @@ test('buildState: a failed or empty call is a clear failure with the gaps, never
     assert.match(r.reason, /overloaded/)
     _setIO({ call: async () => ({ data: null, stopReason: 'max_tokens' }) })
     assert.match((await buildState('2025-02-04')).reason, /max_tokens/)
+})
+
+test('readOnly: the same schema without questions, the original untouched', () => {
+    const s = stateSchema(), r = readOnly(s)
+    assert.deepEqual(Object.keys(r.properties), [...WRITTEN])
+    assert.deepEqual(r.required, [...WRITTEN])
+    assert.ok(s.properties.questions && s.required.includes('questions'))
+    assert.match(statePrompt('2025-02-04', {}, [], [], { questions: false }), /Write the sections\.$/)
 })

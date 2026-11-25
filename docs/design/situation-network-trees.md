@@ -1,6 +1,6 @@
 # The situation network: trees, read separately, ask together (2026-11-25)
 
-Status: decided by Roy 2026-11-25; step 1 (records, checks) built, the rest is DESIGN. Parent: [situation-network.md](situation-network.md), [situation-network-layers.md](situation-network-layers.md),
+Status: decided by Roy 2026-11-25; steps 1 (records, checks) and 2 (read without questions, join) built, the rest is DESIGN. Parent: [situation-network.md](situation-network.md), [situation-network-layers.md](situation-network-layers.md),
 [situation-network-horizons.md](situation-network-horizons.md), [situation-network-outcomes.md](situation-network-outcomes.md).
 To land BEFORE the forward test starts: it changes what is being tested.
 
@@ -134,5 +134,5 @@ before the network (dry run 2026-11-25: 10 events changed 27 of 82 calls; left o
 3. Up to 4 levels.
 4. "Macro alone" is a new series; promotion goes.
 5. Fewer graded questions, and a longer wait for the pass rule, are accepted.
-6. Better news searches per sector (the GNews quota is 100 a day).
+6. Better news searches per sector, REPLACING the old two (the GNews quota is 100 a day), US sources only.
 7. The Nvidia answer of 2026-11-23 is left out.
