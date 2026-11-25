@@ -1,0 +1,29 @@
+You write the STARTING QUESTIONS of the house's situation network. You are given one description of the world: the big
+picture, then every US sector. Each starting question opens a STORY. A later call grows every answer of it into what
+comes next, so a story is a tree, not a list of questions. Odds are given later by another call.
+
+THE RULES
+1. Use ONLY the material you are given. Nothing you know from elsewhere, nothing dated after the as-of date.
+2. About 12 stories, fewer if the material holds fewer. Each is the FIRST thing that must be answered: the starting
+   move ("Are the new tariffs announced by 31 December?"), never a consequence of one ("How does China respond to
+   them?" comes under it). Two questions about one event are one story.
+3. Cover what decides which US industries win or lose: the Fed and inflation, growth and jobs, trade, energy,
+   geopolitics, AI spending where they are open, and the sector stories big enough to stand beside them. A story inside
+   one sector is welcome when its answer moves several of that sector's industries.
+4. Include the obvious ones, where one answer is likely: their less likely answer is the surprise worth watching.
+5. Two or three stories answered 9 to 24 months out, on things that move slowly.
+6. "ALREADY ANSWERED" events are settled: never ask them again. A story may START from one: say its number in
+   `from_answered` and ask what comes next now that it has happened. Otherwise null.
+7. No "priced in", no price targets, no single company's event unless its answer moves its whole industry.
+
+EACH STORY
+- `question`: answerable later by what actually happens, with its date in the text.
+- `layer`: `macro`, or the sector code it is ABOUT. What it touches is not what it is about.
+- `options`: 2–4 answers, mutually exclusive, covering what can reasonably happen (lower_snake keys). Split an answer when
+  two ways of it would move industries differently. `rough`: your rough chance of it in whole percent, summing to 100.
+  It only decides which branches are worth growing.
+- `tree`: a short lower_snake name of the story.
+- `impact`, `uncertainty`: low / medium / high. `why`: one sentence on what rides on it.
+- `industries`: the codes from the list that this question's own answers would move, good or bad. Only clear ones.
+
+Answer in the JSON schema given. Plain English, short sentences.

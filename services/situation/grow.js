@@ -1,0 +1,251 @@
+// WRITING THE TREES (docs/design/situation-network-trees.md §3, steps 3–5), from the joined state (join.js):
+//   stories — ONE call: the starting questions, macro or sector.
+//   grow    — level by level, a few branches a call: every answer gets follow-ups, or `ends` with the reason.
+//   gaps    — one call per sector: each industry no question names is covered by one it points to, by a new question, or
+//             has nothing open now. The questions it adds are grown too.
+// What comes out are QUESTIONS, not nodes: no odds (network.js gives them, conditional on the branch). `rough` is the
+// writer's guess at an answer's chance: it only says which branches are worth growing, and is never an odd.
+
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { makePromptLoader } from '../agentUtils.js'
+import { KEY, snake } from './model.js'
+import { LEVELS } from './state.js'
+import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
+import { saysNotHappened } from './trees.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[situation.grow]'
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const _prompts = {
+    stories: makePromptLoader(join(__dirname, '../../prompts/situation_stories.md'), LOG),
+    grow: makePromptLoader(join(__dirname, '../../prompts/situation_grow.md'), LOG),
+    gaps: makePromptLoader(join(__dirname, '../../prompts/situation_gaps.md'), LOG),
+}
+
+export const GROW_MODEL = 'claude-opus-5-5'
+export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium' })
+export const MAX_DEPTH = 4
+/** At most this many follow-ups under one answer. */
+export const PER_BRANCH = 2
+/** Branches per grow call. */
+export const BATCH = 20
+export const CONCURRENCY = 3
+/** A stop on a runaway build (an unlimited one included), never a target: the weakest branches are the ones left ungrown. */
+export const MAX_QUESTIONS_GROWN = 200
+const IMPACT = Object.freeze({ low: 1, medium: 2, high: 3 })
+
+const _io = {
+    call: (args) => callAnthropicStructured(args),
+    record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    system: (k) => _prompts[k](),
+}
+export function _setIO(io) { Object.assign(_io, io) }
+
+/** How many questions a sector may add: one per three of its industries, two at least. Pure. */
+export const gapPlaces = (industries) => Math.max(2, Math.ceil(industries / 3))
+
+// ─── the schemas ───
+const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
+const list = (items) => ({ type: 'array', items })
+const str = { type: 'string' }, int = { type: 'integer' }
+const asked = () => ({
+    question: str, layer: { type: 'string', enum: [MACRO, ...SECTORS.map(s => s.code)] },
+    options: list(obj({ key: str, label: str, rough: int })),
+    impact: { type: 'string', enum: [...LEVELS] }, uncertainty: { type: 'string', enum: [...LEVELS] }, why: str, industries: list(str),
+})
+export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, from_answered: { type: ['integer', 'null'] } })) })
+export const growSchema = () => obj({ branches: list(obj({ branch: int, follow_ups: list(obj(asked())), ends: { type: ['string', 'null'] } })) })
+export const gapsSchema = () => obj({
+    industries: list(obj({ code: str, covered_by: { type: ['integer', 'null'] }, nothing_open: { type: ['string', 'null'] } })),
+    questions: list(obj({ ...asked(), tree: str, under: { type: ['integer', 'null'] } })),
+})
+
+/**
+ * One written question → `{ question, layer, options: [{ key, label, rough, ends: null }], impact, uncertainty, why,
+ * industries }`, or `{ refused }`. A follow-up loses an answer saying its branch never came; under two left, it is refused. Pure.
+ */
+export function shapeQuestion(q, codes, { followUp = false } = {}) {
+    const question = String(q?.question ?? '').replace(/\s+/g, ' ').trim()
+    if (!question) return { refused: 'no question' }
+    let options = (q.options ?? []).map(o => ({ key: KEY.test(o?.key) ? o.key : snake(o?.key || o?.label), label: String(o?.label ?? '').trim(), rough: Math.max(0, Math.min(100, Number(o?.rough) || 0)), ends: null })).filter(o => o.key && o.label)
+    if (followUp) options = options.filter(o => !saysNotHappened(o))
+    if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.key)).size !== options.length) return { refused: `it needs 2–4 answers (${options.length} usable)` }
+    if (!LEVELS.includes(q.impact) || !LEVELS.includes(q.uncertainty)) return { refused: 'no impact or uncertainty' }
+    const sum = options.reduce((s, o) => s + o.rough, 0)
+    for (const o of options) o.rough = sum > 0 ? o.rough / sum : 1 / options.length
+    return { question, layer: isLayer(q.layer) ? q.layer : MACRO, options, impact: q.impact, uncertainty: q.uncertainty, why: String(q.why ?? '').trim(),
+        industries: [...new Set((q.industries ?? []).map(String))].filter(c => codes.has(c)) }
+}
+
+/** How many questions up to and including this one, from its start. Pure. */
+export function levelOf(q, byId) { let d = 1; for (let g = q.given; g; g = byId.get(g.q)?.given) d++; return d }
+/** A branch's rough chance from the start of its story. Pure. */
+export function pathChance(q, option, byId) {
+    let p = q.options.find(o => o.key === option)?.rough ?? 0
+    for (let g = q.given; g; g = byId.get(g.q)?.given) p *= byId.get(g.q)?.options.find(o => o.key === g.option)?.rough ?? 0
+    return p
+}
+/** What growing a branch is worth: its rough chance from the start × its question's impact. Pure. */
+export const worth = (b, byId) => pathChance(b.q, b.option, byId) * IMPACT[b.q.impact]
+
+const pct = (p) => `${Math.round(p * 100)}%`
+/** The chain above a branch, in words. Pure. */
+export function chainText(q, option, byId) {
+    const parts = []
+    for (let cur = q, o = option; cur; o = cur.given?.option, cur = cur.given ? byId.get(cur.given.q) : null) parts.unshift(`"${cur.question}" → ${cur.options.find(x => x.key === o)?.label ?? o}`)
+    return parts.join('  ⇒  ')
+}
+/** Every question, numbered, indented under its branch. Pure. */
+export function treeText(questions) {
+    const kids = new Map()
+    for (const q of questions) { const k = q.given?.q ?? null; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(q) }
+    const num = new Map(questions.map((q, i) => [q.id, i + 1])), out = []
+    const walk = (q, d) => {
+        const under = q.given ? `[if ${questions.find(x => x.id === q.given.q)?.options.find(o => o.key === q.given.option)?.label}] ` : ''
+        out.push(`${'  '.repeat(d)}${num.get(q.id)}. (${q.layer}) ${under}${q.question} — ${q.options.map(o => o.label).join(' / ')}`)
+        for (const c of kids.get(q.id) ?? []) walk(c, d + 1)
+    }
+    for (const q of kids.get(null) ?? []) walk(q, 0)
+    return out.join('\n')
+}
+const industryLines = (inds) => inds.map(i => `${i.code} ${i.name}`).join('\n')
+
+// ─── the calls ───
+/** A meter over one writing: books each call, sums its cost. */
+async function meter() {
+    let payer = null
+    try { payer = await _io.payer() } catch { /* unbooked; the cost is still returned */ }
+    const m = { cost: 0, calls: { stories: 0, grow: 0, gaps: 0 } }
+    m.ask = async (kind, user, schema) => {
+        m.calls[kind]++
+        try {
+            const r = await _io.call({ model: GROW_MODEL, effort: EFFORT[kind], systemPrompt: _io.system(kind), user, schema,
+                onUsage: (usage, model) => { m.cost += calcCost(model, usage); if (payer) _io.record(payer, model, usage).catch(() => {}) } })
+            return r?.data ? { data: r.data } : { reason: `no answer (${r?.stopReason ?? 'unknown'})` }
+        } catch (err) { return { reason: err.message } }
+    }
+    return m
+}
+async function inBatches(xs, k, fn) { const out = []; for (let i = 0; i < xs.length; i += k) out.push(...await Promise.all(xs.slice(i, i + k).map(fn))); return out }
+
+/** The branches of these questions still to handle, below the depth limit. Pure. */
+export function openOf(questions, all, maxDepth) {
+    const byId = new Map(all.map(q => [q.id, q])), grown = new Set(all.filter(q => q.given).map(q => `${q.given.q}|${q.given.option}`))
+    return questions.filter(q => levelOf(q, byId) < maxDepth).flatMap(q => q.options.filter(o => !o.ends && !grown.has(`${q.id}|${o.key}`)).map(o => ({ q, option: o.key })))
+}
+
+/**
+ * Grow `from` level by level; changes `questions` in place. `minWorth` leaves the weaker branches ungrown. Each branch is
+ * asked once. Counts into `stats`, problems into `gaps`.
+ */
+async function growAll({ text, questions, from, codes, inds, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }) {
+    let frontier = from
+    while (frontier.length) {
+        const byId = new Map(questions.map(q => [q.id, q]))
+        const all = openOf(frontier, questions, maxDepth).sort((a, b) => worth(b, byId) - worth(a, byId))
+        const ask = all.filter(b => worth(b, byId) >= minWorth)
+        stats.not_worth += all.length - ask.length
+        const room = Math.max(0, maxQuestions - questions.length)
+        const doing = ask.slice(0, room)
+        if (ask.length > doing.length) { stats.no_room += ask.length - doing.length; gaps.push(`${ask.length - doing.length} branches were not grown: ${maxQuestions} questions is the stop`) }
+        const batches = []
+        for (let i = 0; i < doing.length; i += BATCH) batches.push(doing.slice(i, i + BATCH))
+        const tree = treeText(questions)
+        const added = (await inBatches(batches, CONCURRENCY, async (batch) => {
+            const user = [text, '', 'THE INDUSTRIES (code, name):', industryLines(inds), '', 'THE WHOLE TREE SO FAR:', tree, '', `THE BRANCHES TO HANDLE (${batch.length}):`,
+                ...batch.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}   (layer ${b.q.layer}; about ${pct(pathChance(b.q, b.option, byId))} from the start)`), '', 'Handle every branch.'].join('\n')
+            stats.asked += batch.length
+            const r = await m.ask('grow', user, growSchema())
+            if (!r.data) { gaps.push(`${batch.length} branches were not grown: ${r.reason}`); stats.failed += batch.length; return [] }
+            const out = [], answered = new Set()
+            for (const a of r.data.branches ?? []) {
+                const b = batch[a.branch - 1]
+                if (!b || answered.has(a.branch)) continue
+                answered.add(a.branch)
+                const opt = b.q.options.find(o => o.key === b.option)
+                const kids = []
+                for (const f of (a.follow_ups ?? []).slice(0, PER_BRANCH)) {
+                    const s = shapeQuestion(f, codes, { followUp: true })
+                    if (s.refused) { stats.refused.push({ question: String(f?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+                    kids.push({ ...s, tree: b.q.tree, given: { q: b.q.id, option: b.option } })
+                }
+                if (kids.length) { stats.grown++; out.push(...kids) } else if (String(a.ends ?? '').trim()) { opt.ends = String(a.ends).trim().slice(0, 240); stats.ended++ } else stats.failed++
+            }
+            stats.failed += batch.length - answered.size
+            return out
+        })).flat().map(q => ({ id: nextId(), ...q }))
+        questions.push(...added)
+        frontier = added
+    }
+}
+
+/**
+ * Write the trees → `{ ok: true, questions, stats, gaps, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`. `text` is
+ * the joined state; `industries` `[{ code, name }]`; `answered` the answered questions still at work, in the order the text
+ * numbers them: a story may start from one (`from_answered` becomes `given: { answered, option }`). A question is
+ * `{ id, question, tree, layer, options, impact, uncertainty, why, industries, given: { q, option } | null, answered }`, parents
+ * first. Never throws.
+ */
+export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = SECTORS.map(s => s.code) }) {
+    const gaps = [], questions = []
+    const stats = { stories: 0, asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [] }
+    const m = await meter()
+    try {
+        const codes = new Set(industries.map(i => i.code))
+        let n = 0
+        const nextId = () => `q${++n}`
+        const r = await m.ask('stories', [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), '', 'Write the stories.'].join('\n'), storiesSchema())
+        if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
+        for (const x of r.data.stories ?? []) {
+            const s = shapeQuestion(x, codes)
+            if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+            const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
+            questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null })
+        }
+        stats.stories = questions.length
+        if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
+        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
+        await growAll({ ...shared, from: [...questions] })
+        // The gaps: what no question names, sector by sector, over the tree as it stands (all sectors see the same one).
+        const named = new Set(questions.flatMap(q => q.industries)), tree = treeText(questions), before = [...questions]
+        const byId = new Map(before.map(q => [q.id, q]))
+        const extra = (await inBatches(sectors.map(sectorByCode).filter(Boolean), CONCURRENCY, async (sector) => {
+            const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !named.has(i.code))
+            if (!open.length) { stats.coverage.push({ sector: sector.code, industries: mine.length, open: 0 }); return [] }
+            const places = gapPlaces(mine.length)
+            const branches = before.flatMap(q => q.options.map(o => ({ q, option: o.key })))
+            const user = [text, '', `YOUR SECTOR: ${sector.name} (${sector.code}).`, 'THE WHOLE TREE:', tree, '', 'THE BRANCHES (to hang a question under):', ...branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`), '',
+                `ITS INDUSTRIES NO QUESTION NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
+            const g = await m.ask('gaps', user, gapsSchema())
+            if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
+            const out = []
+            for (const x of (g.data.questions ?? []).slice(0, places)) {
+                const b = Number.isInteger(x.under) ? branches[x.under - 1] : null
+                const s = shapeQuestion(x, codes, { followUp: Boolean(b) })
+                if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+                out.push({ ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null })
+            }
+            const isOpen = new Set(open.map(i => i.code)), by = new Set(out.flatMap(q => q.industries)), rows = (g.data.industries ?? []).filter(i => isOpen.has(String(i.code)))
+            // An industry a new question names is covered by it; one the sector points to a tree question is told to that question.
+            for (const i of rows) { const q = before[i.covered_by - 1]; if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
+            stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, by_new: open.filter(i => by.has(i.code)).length,
+                by_tree: rows.filter(i => before[i.covered_by - 1] && !by.has(String(i.code))).length, nothing: rows.filter(i => !before[i.covered_by - 1] && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
+            return out
+        })).flat().map(q => ({ id: nextId(), ...q }))
+        // A gap question under an answer that had ended opens it again.
+        for (const q of extra) if (q.given) { const o = byId.get(q.given.q)?.options.find(x => x.key === q.given.option); if (o) o.ends = null }
+        stats.gap_questions = extra.length
+        questions.push(...extra)
+        await growAll({ ...shared, from: extra })
+        for (const q of questions) q.answered ??= null
+        logger.info(LOG, 'trees written', { questions: questions.length, stories: stats.stories, grown: stats.grown, ended: stats.ended, failed: stats.failed, calls: m.calls, cost_usd: m.cost.toFixed(2) })
+        return { ok: true, questions, stats: { ...stats, calls: m.calls }, gaps, cost_usd: m.cost }
+    } catch (err) {
+        logger.warn(LOG, 'writing the trees failed', { error: err.message })
+        return { ok: false, reason: err.message, gaps, cost_usd: m.cost }
+    }
+}
