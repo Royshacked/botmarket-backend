@@ -150,7 +150,8 @@ export function checkNode(input = {}) {
             .filter(e => e && e.code && ['up', 'down'].includes(e.direction) && BUCKETS.includes(e.bucket))
             .slice(0, 8).map(e => ({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: text(e.why, 300) || null,
                 ...(STARTS.includes(e.starts) ? { starts: e.starts } : {}), ...(LASTS.includes(e.lasts) ? { lasts: e.lasts } : {}) }))
-        options.push({ key: o.key, label: text(o.label, 160), p: o.p, signpost: text(o.signpost, 240) || null, effects })
+        options.push({ key: o.key, label: text(o.label, 160), p: o.p, signpost: text(o.signpost, 240) || null, effects,
+            ends: text(o.ends, 240) || null })   // why this answer has no follow-up (trees.js); null: it has one, or none was decided
     }
     if (new Set(options.map(o => o.key)).size !== options.length) return bad(`"${question.slice(0, 40)}": option keys must be distinct`)
     const sum = options.reduce((s, o) => s + o.p, 0)

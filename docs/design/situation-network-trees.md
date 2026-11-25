@@ -1,0 +1,138 @@
+# The situation network: trees, read separately, ask together (2026-11-25)
+
+Status: decided by Roy 2026-11-25; step 1 (records, checks) built, the rest is DESIGN. Parent: [situation-network.md](situation-network.md), [situation-network-layers.md](situation-network-layers.md),
+[situation-network-horizons.md](situation-network-horizons.md), [situation-network-outcomes.md](situation-network-outcomes.md).
+To land BEFORE the forward test starts: it changes what is being tested.
+
+Agreed by Roy (2026-11-25): read separately, ask together · every answer is a branch · every point of §9.
+
+## 1. What is wrong today (measured 2026-11-25)
+
+Read from the two fresh builds: dev run_1e20ec8a (59 questions, $7.79) and prod run_2249c50d (64 questions).
+
+1. **No trees.** 0 questions hang under another, in all 14 saved runs of both databases and in 2 dry builds. The code takes
+   them; the state prompt never asks for follow-ups, the network call can only join the questions it is handed, and a
+   sector's questions are written in a call of their own. Links exist (78 dev, 116 prod).
+2. **One uncertainty asked many times.** Dev asks whether the new tariffs come in four questions (timing, China's response
+   with "no new US tariffs" 30%, consumer goods with "not imposed" 37%, the end of 2027), each with its own odds.
+3. **Impossible paths.** A link makes an answer likelier but forbids nothing: "not announced" and "China retaliates" can be
+   drawn together.
+4. **Thin coverage.** 79 of 144 industries (dev; 72 prod) have no question acting on them in the near window; 104 (100)
+   have at most one.
+5. **A fixed sector limit.** 3 questions a sector, whatever its size (6 industries in Utilities, 24 in Consumer
+   Discretionary). A sector question reaches 3.2 industries on average. Only 5 (6) sector questions were cut by the cap:
+   the prompt, not the cap, keeps them few.
+6. **Layers that do not see each other.** Prod asks the chip remote-access rule twice, once in macro and once in
+   Information Technology.
+7. **Weak sector news.** Health Care's feed is mostly off topic; a good read of it still gives two usable questions for 10 industries.
+
+## 2. The shape
+
+A **story** is one starting question and everything hanging under it. A **branch** is one answer.
+
+- **Every answer is handled** (Roy). Each answer of each question either carries a follow-up, or is marked **ends here** with
+  a reason. None is skipped: follow-ups under the bad answers only would tilt the scores down.
+- A follow-up holds only where its branch happens. It never has an "it did not happen" answer, and its odds assume its branch.
+- A follow-up must change which industries win or lose. Otherwise its branch ends here.
+- Links join DIFFERENT stories only. Inside a story the tree already says it.
+
+Example: *Are the excess-capacity tariffs announced by 31 December?* → **announced**: *how broad?* → **broad**: *does China
+retaliate?* · **not announced**: ends here (the trade truce is its own story).
+
+## 3. The build
+
+| Step | Calls | What |
+|---|---|---|
+| 1 Read | 12 | macro + 11 sectors, as now, WITHOUT questions. Near-empty answers asked again (built 2026-11-25) |
+| 2 Join | 0 | code: one state, a section per sector; the answered questions still at work (`carryAnswered`) listed with it |
+| 3 Stories | 1 | the starting questions, macro or sector, from the joined state |
+| 4 Grow | by story, a few per call | each answer: a follow-up or "ends here". One level per pass, until the depth limit or nothing grows |
+| 5 Gaps | 11 | each sector sees the whole tree and its uncovered industries: each one covered by a question it names, by a new question, or "nothing open now" |
+| 6 Odds | 3 runs | as now, the odds of a follow-up CONDITIONAL on its branch. The parent comes from step 4, so the runs no longer vote on it |
+| 7 Links | 1 | between stories |
+| 8 Map | 2 runs | as now, each story shown as a chain; a follow-up's branches carry only what they ADD to the branch above |
+| 9 Limits, scores, save | 0 | §5 |
+
+- Coverage in step 5 is judged by the question writer's named industries, before the mapping; step 9 reports the measured one.
+- Step 3 is shown the answered questions still at work. It does not ask them again; a story can START from one (its
+  follow-ups hang under the answer that happened). This keeps the chain through history.
+- A failed grow call leaves its branches open and is a gap. A failed sector in step 5 is a gap.
+- The schemas are new calls, so the update schema (at the API's grammar limit) is not touched. Each is probed live first.
+
+## 4. The records
+
+- A node keeps `given` (its branch), `layer` and `origin` (macro or a sector, by what it is ABOUT).
+- An option gets `ends`: the reason its branch stops, or null. A live option with no follow-up and no `ends` is **unhandled**: counted, shown.
+- The Grow answers are kept on the run (`stats.trees`): asked, grown, ended, refused and why.
+- **Promotion goes** (3 sectors reached → macro): a question is placed by what it is about from the start.
+
+## 5. Limits
+
+Judgment, not measurement. The dry build (§8) runs without the story, total and depth limits first, and they are set from what it shows.
+
+| Limit | Proposed | Why |
+|---|---|---|
+| Starting stories | about 12 | 30 loose starts leave no room for branches |
+| Open macro questions | about 60 | 12 stories with branches |
+| Per story | 6 open | scores add up; may squeeze the largest stories |
+| Depth | 4 | the first design multiplies four steps (0.85 × 0.25 × 0.75 × 0.55) |
+| Continue a branch | chance from the start × impact | a flat 15% cuts rare, large branches (a 10% AI default) |
+| Sector gap questions | 1 per 3 industries, at least 2 | about 48 in all; by uncovered industries, not a flat 3 |
+| Long questions | 8 | unchanged |
+
+A question moved out takes everything under it. A follow-up ranks by its branch's chance × impact × uncertainty × reach.
+
+**Against "a follow-up under every answer":** 30 starts × 3 answers = 90 follow-ups, then 270; forced ones become filler with
+invented odds. "Ends here" keeps the rule (every answer handled) without it.
+
+**Against a minimum number of questions per industry:** it would silence about 80% of industries today (117 dev, 119 prod
+have 2 or fewer), and it rewards duplicates. Instead the board shows how many distinct STORIES stand behind a call.
+
+## 6. Updates (the largest part)
+
+- **An answer arrives:** siblings' follow-ups are dropped (`dropOrphans`, as now); the follow-ups of the answer that happened
+  become unconditional. Its branch is grown again if it has room.
+- **The weekly run** grows unhandled branches and new questions with the SAME Grow call as the build, after the news is
+  applied, and runs the gap step for sectors that had news. The missing-outcomes review keeps attacking the options.
+- **The rebuild** re-reads, then treats the fresh stories as candidates, as now.
+- **The daily news look** is unchanged.
+
+## 7. Grading
+
+- A follow-up is graded only if its branch happened: its odds were conditional. Otherwise it is dropped, ungraded, as now.
+  Fewer questions resolve, so the 100-question line of the pass rule comes later.
+- The scorecard splits starting questions from follow-ups.
+- **The macro-alone score** stays, by what a question is about; it is a new series.
+- The pass rule does not change.
+
+## 8. Build order and the proof
+
+1. Records (`ends`, `stats.trees`) and the checks below. 2. Read without questions; Join. 3. Stories, Grow, Gaps (schemas
+probed). 4. Conditional odds, links, mapping. 5. Limits. 6. Updates. 7. Scorecard and board (the trees drawn; "ends here" shown).
+
+**Checks the code prints:** trees and depth · unhandled answers · follow-ups with a "did not happen" answer · stories with
+follow-ups under one side only, and their up and down effects · the same event asked twice · industries by distinct
+stories (0, 1, 2, 3+) · cost by step.
+
+| Stage | Saves | Passes when |
+|---|---|---|
+| Read all 11 sectors | nothing | no near-empty sector; no GNews 429 gap |
+| Dry build, no limits | nothing | most large stories branch on both sides; Roy reads the trees |
+| Dry build, limits | nothing | calls stay close to the unlimited one |
+| Full dev build, one weekly | dev | follow-ups appear, resolve and drop properly |
+| Prod build | prod | the same checks |
+
+Cost: a guess of $10–14 a build (dev today $7.79); the dry build measures it.
+
+**Not in this design:** a minimum net size for a call · fading of an answered effect (Roy: to be discussed) · events from
+before the network (dry run 2026-11-25: 10 events changed 27 of 82 calls; left out).
+
+## 9. Decided by Roy (2026-11-25)
+
+1. Every answer carries a follow-up or "ends here" with a reason.
+2. The limits of §5 are set after the unlimited dry build.
+3. Up to 4 levels.
+4. "Macro alone" is a new series; promotion goes.
+5. Fewer graded questions, and a longer wait for the pass rule, are accepted.
+6. Better news searches per sector (the GNews quota is 100 a day).
+7. The Nvidia answer of 2026-11-23 is left out.
