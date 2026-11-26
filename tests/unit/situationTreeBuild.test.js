@@ -114,5 +114,16 @@ test('buildTrees: each stage failing says which; a failed links call or unreadab
     assert.equal(r.ok, true, r.reason)
     assert.match(r.stats.gaps.join(), /not linked/)
     assert.match(r.stats.gaps.join(), /not carried over/)
-    assert.ok(LIMITS.macro > 0)
+    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.depth], [100, 35, 2])
+})
+
+test('limitOut: the starts and total limits; a trend\'s cause and rival rank with their trend, ahead of filler', () => {
+    const starts = ['a', 'b', 'c'].map((id, i) => node(id, { impact: i === 2 ? 'low' : 'high', tree: id }))
+    assert.deepEqual([...limitOut(starts, { ...off, starts: 2 }, { asOf })], [['c', 'starts_full']])
+    const tot = [node('a'), node('a1', under('a')), node('b', { impact: 'low', tree: 'b' })]
+    assert.deepEqual([...limitOut(tot, { ...off, total: 2 }, { asOf })], [['b', 'cap']])
+    // The rival alone would rank last (low impact); with its trend's rank it beats the medium filler.
+    const ns = [node('t', { tree: 'ai', role: 'trend' }), node('r', { tree: 'cheap', role: 'rival', role_of: 'ai', impact: 'low' }), node('f', { tree: 'f', impact: 'medium' })]
+    assert.deepEqual([...limitOut(ns, { ...off, total: 2 }, { asOf })], [['f', 'cap']])
+    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, role_of: null })), { ...off, total: 2 }, { asOf })], [['r', 'cap']])
 })

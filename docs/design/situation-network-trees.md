@@ -70,6 +70,13 @@ retaliate?* · **not announced**: ends here (the trade truce is its own story).
 
 Judgment, not measurement. The dry build (§8) runs without the story, total and depth limits first, and they are set from what it shows.
 
+**Decided by Roy 2026-11-26, after the unlimited dry build (built in `treeBuild.LIMITS`, `grow.js`):** depth 2 (a start and
+one level of follow-ups: depths 3–4 changed no near call); at most 35 starting stories (the prompt asks about 30, its
+causes and rivals counted); at most 100 open questions in all; the gaps step judged on NEAR coverage (an industry counts as
+covered only by a question answered within 6 months, and gap questions are answered within 6 months: the dry build
+covered 93 industries in any window but 44 near). Kept from before, not re-decided: 6 a story, 8 long starts, the sector
+places below. The table is the first proposal, kept as history.
+
 | Limit | Proposed | Why |
 |---|---|---|
 | Starting stories | about 12 | 30 loose starts leave no room for branches |
@@ -87,6 +94,26 @@ invented odds. "Ends here" keeps the rule (every answer handled) without it.
 
 **Against a minimum number of questions per industry:** it would silence about 80% of industries today (117 dev, 119 prod
 have 2 or fewer), and it rewards duplicates. Instead the board shows how many distinct STORIES stand behind a call.
+
+### 5.1 Causes and rivals of a trend (decided by Roy 2026-11-26; built: `grow.js` roles and companions, links, limits)
+
+**The check** (the dry build's 22 stories and 149 follow-ups, read by hand, no cost): 15 stories are a DECISION with a
+date (the Fed, the truce, 301, Iran, OPEC, chip rules, PJM, MA stars, copper, the capital buffer, the rail merger,
+Canada autos, the NY food law, FCC ownership, C-band). Their other answers already say what breaks them. 7 are a TREND
+that runs until something stops it: AI capex, jobs, housing, trucking, groceries, biotech deals, cable vs fixed
+wireless. 6 of the 7 never ask WHY the trend keeps going (AI revenue, the patent cliff, fixed-wireless growth...); none
+asks what could break it from TECHNOLOGY, DEMAND or COMPETITION (cheaper models or custom chips, GLP-1 eating, home
+supply, freight demand, satellite). The breakers that appear are all finance or policy.
+
+**Why:** Grow asks "after this answer, what follows?", so a tree grows only forward, into consequences. Causes lie
+behind a story and rivals beside it; neither is a follow-up. The gap is the shape, not AI.
+
+**The rule:**
+- The stories call tags each story `decision` or `trend`.
+- Every trend gets two starting questions beside it: **why it keeps going** (its revenue, demand or cause) and **what
+  could break it** from technology, demand or competition (finance and policy are already asked).
+- They are their own stories, joined to the trend by links, not follow-ups: their odds do not assume an answer.
+- They rank before filler under the limits (§5). About 14 more questions at today's 7 trends.
 
 ## 6. Updates (the largest part)
 

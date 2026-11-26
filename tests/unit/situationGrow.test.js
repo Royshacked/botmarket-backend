@@ -1,12 +1,12 @@
 // Writing the trees (services/situation/grow.js; docs/design/situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, _setIO } from '../../services/situation/grow.js'
+import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, isNearQ, lackingCompanions, NEAR_MONTHS, _setIO } from '../../services/situation/grow.js'
 
 const INDS = [{ code: '35101010', name: 'Devices' }, { code: '35202010', name: 'Pharma' }, { code: '45301020', name: 'Semis' }]
 const CODES = new Set(INDS.map(i => i.code))
 const opt = (key, rough = 50) => ({ key, label: key.toUpperCase(), rough })
-const raw = (question, over = {}) => ({ question, layer: 'macro', tree: 'T one', options: [opt('yes', 60), opt('no', 40)], impact: 'high', uncertainty: 'high', why: 'w', industries: [], core: 'none', from_answered: null, under: null, ...over })
+const raw = (question, over = {}) => ({ question, layer: 'macro', tree: 'T one', options: [opt('yes', 60), opt('no', 40)], impact: 'high', uncertainty: 'high', why: 'w', industries: [], months: 3, core: 'none', from_answered: null, under: null, role: 'decision', of: null, ...over })
 const END = (n) => ({ branch: n, follow_ups: [], ends: 'stops' })
 
 /** A model that answers by kind; `seen` keeps every call. */
@@ -15,7 +15,7 @@ function model({ stories = [], grow = (n) => Array.from({ length: n }, (_, i) =>
     _setIO({ payer: async () => null, record: async () => {}, system: (k) => k, call: async (a) => {
         seen.push(a)
         a.onUsage({ input_tokens: 1000, output_tokens: 100 }, 'claude-opus-5-5')
-        if (a.systemPrompt === 'stories') return { data: { stories: /and nothing else/.test(a.user) ? core(a.user) : stories } }
+        if (a.systemPrompt === 'stories') return { data: { stories: /Nothing else\.$/.test(a.user) ? core(a.user) : stories } }
         if (a.systemPrompt === 'gaps') { const d = gaps(a.user); if (d instanceof Error) throw d; return { data: d } }
         const n = Number(/THE BRANCHES TO HANDLE \((\d+)\)/.exec(a.user)[1]), d = grow(n, a.user)
         if (d instanceof Error) throw d
@@ -84,7 +84,7 @@ test('writeTrees: a branch not worth it, a full tree, a failed or partial grow c
 test('writeTrees: the gaps — covered by the tree, by a new question, or nothing open; a new one can reopen an ended branch and is grown itself', async () => {
     const seen = model({
         stories: [raw('Start?', { industries: ['45301020'] })],
-        gaps: (user) => { assert.match(user, /NO QUESTION NAMES \(2\)/); assert.match(user, /At most 2 new questions/); return {
+        gaps: (user) => { assert.match(user, /WITHIN 6 MONTHS NAMES \(2\)/); assert.match(user, /At most 2 new questions/); return {
             industries: [{ code: '35101010', covered_by: 1, nothing_open: null }, { code: '35202010', covered_by: null, nothing_open: null }, { code: '45301020', covered_by: 1, nothing_open: null }],
             questions: [raw('Pharma?', { layer: '35', under: 2, industries: ['35202010'], options: [opt('a'), opt('b'), opt('not_imposed')] }), raw('Alone?', { layer: '35', tree: 'own' }), raw('Third?')] } },
     })
@@ -116,7 +116,7 @@ test('writeTrees: a story can start from an answered question; no usable story, 
 
 test('writeTrees: a core subject with no story is asked for once more; still none is a gap; another subject is not taken', async () => {
     const all = (xs) => xs.map(c => raw(`${c}?`, { core: c }))
-    const seen = model({ stories: [raw('Fed?', { core: 'inflation_fed_rates' }), raw('Own?')], core: (user) => { assert.match(user, /nothing else: growth_jobs, energy, tariffs_trade, geopolitics/); return [...all(['growth_jobs', 'growth_jobs', 'energy', 'tariffs_trade']), raw('Extra?')] } })
+    const seen = model({ stories: [raw('Fed?', { core: 'inflation_fed_rates' }), raw('Own?')], core: (user) => { assert.match(user, /core subjects: growth_jobs, energy, tariffs_trade, geopolitics\./); assert.doesNotMatch(user, /TRENDS/); return [...all(['growth_jobs', 'growth_jobs', 'energy', 'tariffs_trade']), raw('Extra?')] } })
     const r = await write({ maxDepth: 1 })
     assert.deepEqual(r.questions.map(q => q.core), ['inflation_fed_rates', null, 'growth_jobs', 'energy', 'tariffs_trade'])
     assert.equal(r.stats.stories, 5)
@@ -130,4 +130,45 @@ test('writeTrees: a core subject with no story is asked for once more; still non
 test('writeTrees: one question under two answers of the same question is counted', async () => {
     model({ stories: [raw('Start?')], grow: (n) => Array.from({ length: n }, (_, i) => ({ branch: i + 1, follow_ups: [raw('What is the Baker Hughes rig count in June?')], ends: null })) })
     assert.equal((await write({ maxDepth: 2 })).stats.repeated.length, 1)
+})
+
+test('months: kept as whole months from 0 to 36, missing is null; only a question answered within 6 months is near', () => {
+    assert.deepEqual([2.4, -3, 99, null, undefined, 'x'].map(m => shapeQuestion(raw('Q?', { months: m }), CODES).months), [2, 0, 36, null, null, null])
+    assert.deepEqual([{ months: 0 }, { months: NEAR_MONTHS }, { months: 7 }, { months: null }, {}].map(isNearQ), [true, true, false, false, false])
+})
+
+test('writeTrees: the gaps count only NEAR questions — a far question naming an industry, or pointed to, does not cover it', async () => {
+    let asked = ''
+    model({
+        stories: [raw('Far?', { industries: ['35101010'], months: 12 }), raw('Near?', { tree: 'n', months: 2 })],
+        gaps: (user) => { asked = user; return { industries: [{ code: '35101010', covered_by: 1, nothing_open: null }, { code: '35202010', covered_by: 2, nothing_open: null }], questions: [] } },
+    })
+    const r = await write({ sectors: ['35'], maxDepth: 1 })
+    assert.match(asked, /WITHIN 6 MONTHS NAMES \(2\)/)                      // the far one's industry is still open
+    assert.match(asked, /Far\?[^\n]*\[answered in about 12 months\]/)
+    assert.deepEqual(r.questions.map(q => q.industries), [['35101010'], ['35202010']])   // only the near one is told
+    assert.deepEqual(r.stats.coverage[0], { sector: '35', industries: 2, open: 2, by_new: 0, by_tree: 1, nothing: 0 })
+})
+
+test('writeTrees: every trend gets its cause and rival — the missing ones asked once, only those taken, still missing is a gap', async () => {
+    const trend = raw('Capex?', { tree: 'ai_capex', role: 'trend' })
+    let asked = ''
+    const seen = model({
+        stories: [trend, raw('Why?', { tree: 'ai_rev', role: 'cause', of: 'ai_capex' }), raw('Orphan?', { tree: 'x', role: 'rival', of: 'nothing' }), raw('Jobs?', { tree: 'jobs', role: 'trend' })],
+        core: (user) => { asked = user; return [raw('Cheap?', { tree: 'cheap', role: 'rival', of: 'AI capex' }), raw('Again?', { tree: 'again', role: 'cause', of: 'ai_capex' }), raw('Dup?', { tree: 'dup', role: 'rival', of: 'ai_capex' })] },
+    })
+    const r = await write({ maxDepth: 1 })
+    assert.match(asked, /- tree ai_capex: "Capex\?" needs: rival \(what could break it: technology, demand or competition\)\n/)
+    assert.match(asked, /- tree jobs: "Jobs\?" needs: cause \(why it keeps going\) and rival/)
+    assert.deepEqual(r.questions.map(q => [q.question, q.role, q.role_of]), [
+        ['Capex?', 'trend', null], ['Why?', 'cause', 'ai_capex'], ['Orphan?', 'decision', null], ['Jobs?', 'trend', null], ['Cheap?', 'rival', 'ai_capex']])
+    assert.deepEqual(lackingCompanions(r.questions).map(t => [t.q.tree, t.want]), [['jobs', ['cause', 'rival']]])
+    assert.match(r.gaps.join(), /the trend jobs has no cause or rival story/)
+    assert.deepEqual(r.stats.roles, { decision: 1, trend: 2, cause: 1, rival: 1 })
+    assert.equal(seen.filter(a => a.systemPrompt === 'stories').length, 2)
+    // A trend with both companions, and every core subject: one call only.
+    const cores = ['inflation_fed_rates', 'growth_jobs', 'energy', 'tariffs_trade', 'geopolitics'].map(c => raw(`${c}?`, { core: c, tree: c }))
+    const one = model({ stories: [...cores, trend, raw('W?', { tree: 'w', role: 'cause', of: 'ai_capex' }), raw('R?', { tree: 'r', role: 'rival', of: 'ai_capex' })] })
+    assert.deepEqual((await write({ maxDepth: 1 })).gaps, [])
+    assert.equal(one.length, 1)
 })

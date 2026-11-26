@@ -26,7 +26,9 @@ export const BUCKETS = Object.freeze(['small', 'medium', 'large'])
 /** When an effect starts after its branch happens, and how long it lasts — in order (horizon.js has the days). */
 export const STARTS = Object.freeze(['now', 'months', 'next_year'])
 export const LASTS = Object.freeze(['weeks', 'quarters', 'years'])
-export const DROP_REASONS = Object.freeze(['low_impact', 'nearly_settled', 'duplicate', 'too_far_out', 'cap', 'story_full', 'long_full', 'reworded', 'parent_resolved'])
+export const DROP_REASONS = Object.freeze(['low_impact', 'nearly_settled', 'duplicate', 'too_far_out', 'cap', 'story_full', 'long_full', 'starts_full', 'reworded', 'parent_resolved'])
+/** What a starting question is (trees §5.1): a DECISION, a TREND, or a trend's CAUSE (why it keeps going) or RIVAL (what could break it). */
+export const STORY_ROLES = Object.freeze(['decision', 'trend', 'cause', 'rival'])
 export const EVENT_DECISIONS = Object.freeze(['moves_option', 'new_option', 'new_question', 'resolves', 'outside'])
 
 /** A settled node has one option at or above this; below it the node is open (§3: "one option dominates"). */
@@ -216,8 +218,11 @@ export function checkNode(input = {}) {
     // Its ORIGIN: the layer it was born in (sectors.originOf) — differs from `layer` only once it was promoted.
     const origin = input.origin == null ? layer : input.origin
     if (!isLayer(origin)) return bad(`"${question.slice(0, 40)}": origin must be macro or a sector code`)
+    // A starting question's ROLE (trees §5.1) and, for a cause or rival, the tree of the trend it is about. Null before trees.
+    const role = STORY_ROLES.includes(input.role) ? input.role : null
+    const role_of = (role === 'cause' || role === 'rival') ? (text(input.role_of, 40) || null) : null
     return ok({
-        given, anchor, impact, woken, layer, origin,
+        given, anchor, impact, woken, layer, origin, role, role_of,
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,

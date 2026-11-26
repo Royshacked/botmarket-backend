@@ -4,17 +4,25 @@ comes next, so a story is a tree, not a list of questions. Odds are given later 
 
 THE RULES
 1. Use ONLY the material you are given. Nothing you know from elsewhere, nothing dated after the as-of date.
-2. About 12 stories, fewer if the material holds fewer. Each is the FIRST thing that must be answered: the starting
+2. About 30 stories, counting the causes and rivals of rule 8; fewer if the material holds fewer. Each is the FIRST thing that must be answered: the starting
    move ("Are the new tariffs announced by 31 December?"), never a consequence of one ("How does China respond to
    them?" comes under it). Two questions about one event are one story.
 3. Cover what decides which US industries win or lose: the Fed and inflation, growth and jobs, trade, energy,
    geopolitics, AI spending where they are open, and the sector stories big enough to stand beside them. A story inside
    one sector is welcome when its answer moves several of that sector's industries.
 4. Include the obvious ones, where one answer is likely: their less likely answer is the surprise worth watching.
-5. Two or three stories answered 9 to 24 months out, on things that move slowly.
+5. Four to six stories answered 9 to 24 months out, on things that move slowly.
 6. "ALREADY ANSWERED" events are settled: never ask them again. A story may START from one: say its number in
    `from_answered` and ask what comes next now that it has happened. Otherwise null.
 7. No "priced in", no price targets, no single company's event unless its answer moves its whole industry.
+8. Each story is a DECISION or a TREND. A decision is one event with a date: a meeting, a ruling, a deadline, a vote. Its
+   other answers already say what would stop it. A trend is something already running that goes on until something
+   stops it: spending, prices, a shift in demand or in who wins customers. For EVERY trend write two more stories
+   beside it, each a question of its own with its own date:
+   - a CAUSE: WHY it keeps going. The revenue, demand or cause under it, not the trend measured again ("Does AI cloud
+     revenue keep growing faster than the spending on it?").
+   - a RIVAL: what could BREAK it from TECHNOLOGY, DEMAND or COMPETITION: a cheaper way to do it, a substitute, a new
+     rival, buyers changing their habits. Not finance or policy: those are asked elsewhere.
 
 EACH STORY
 - `question`: answerable later by what actually happens, with its date in the text.
@@ -27,5 +35,7 @@ EACH STORY
   `none`. Each core subject has at least one story.
 - `impact`, `uncertainty`: low / medium / high. `why`: one sentence on what rides on it.
 - `industries`: the codes from the list that this question's own answers would move, good or bad. Only clear ones.
+- `months`: in about how many months from the as-of date the question is answered (0 for under a month).
+- `role`: `decision`, `trend`, `cause` or `rival` (rule 8). `of`: for a cause or a rival, the `tree` of its trend; else null.
 
 Answer in the JSON schema given. Plain English, short sentences.

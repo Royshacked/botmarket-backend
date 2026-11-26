@@ -256,7 +256,9 @@ export const LINKS_SYSTEM = 'You link NEW questions into the house\'s situation 
     + 'large), lag in days and why in one sentence. Each question names its LAYER: Macro, or a sector. Links may cross layers — '
     + 'macro → sector is the most common (a Fed hike raises "biotech funding dries up"), sector → sector happens (AI capex raises '
     + '"utilities sign power deals"), sector → macro is rarer (bank failures raise "the Fed cuts"). Only strong, direct channels you can '
-    + 'explain in one sentence: fewer, stronger links. Not every pair is linked; none is fine. Answer in the JSON schema.'
+    + 'explain in one sentence: fewer, stronger links. Not every pair is linked; none is fine. A question marked "why the trend X '
+    + 'keeps going" or "what could break the trend X" is about the trend whose tree is X: link its options to that trend\'s question '
+    + 'where they move it. Answer in the JSON schema.'
 
 export function linksSchema() {
     return { type: 'object', additionalProperties: false, required: ['links'], properties: { links: networkSchema().properties.links } }
@@ -270,8 +272,10 @@ export function linksPrompt(nodes, newIds, newOptions = []) {
     const freshOpt = new Set(newOptions.map(x => optKey(x.node_id, x.option)))
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const under = (n) => { const p = n.given ? byId.get(n.given.node_id) : null; return p ? `(only if "${p.question}" → ${p.options.find(o => o.key === n.given.option)?.label ?? n.given.option}) ` : '' }
+    // A trend's cause or rival (trees §5.1) says which trend it is about: it is joined to it by links, not by the tree.
+    const about = (n) => n.role === 'cause' && n.role_of ? ` · why the trend ${n.role_of} keeps going` : n.role === 'rival' && n.role_of ? ` · what could break the trend ${n.role_of}` : ''
     return [`THE QUESTIONS (${nodes.length}):`,
-        ...nodes.map((n, i) => `${i + 1}. ${fresh.has(n.node_id) ? 'NEW ' : ''}[${layerName(layerOf(n))} · ${n.tree}] ${under(n)}${n.question}\n   options: ${n.options.map(o => `${o.key} = ${o.label}${freshOpt.has(optKey(n.node_id, o.key)) ? ' (NEW option)' : ''}`).join('; ')}`),
+        ...nodes.map((n, i) => `${i + 1}. ${fresh.has(n.node_id) ? 'NEW ' : ''}[${layerName(layerOf(n))} · ${n.tree}${about(n)}] ${under(n)}${n.question}\n   options: ${n.options.map(o => `${o.key} = ${o.label}${freshOpt.has(optKey(n.node_id, o.key)) ? ' (NEW option)' : ''}`).join('; ')}`),
         '', newOptions.length
             ? "Give the links that start or end on a NEW question or a NEW option (an old question's other options keep the links they have)."
             : 'Give the links that start or end on a NEW question.'].join('\n')

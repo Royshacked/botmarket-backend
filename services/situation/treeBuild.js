@@ -21,8 +21,12 @@ import { logger } from '../logger.service.js'
 
 const LOG = '[situation.treeBuild]'
 
-/** The limits (design §5), judgment until the unlimited dry build: `null` leaves them all off. */
-export const LIMITS = Object.freeze({ macro: 60, perStory: 6, longStarts: 8, sectorStarts: true, depth: MAX_DEPTH, minWorth: 0 })
+/**
+ * The limits (design §5), set by Roy 2026-11-26 from the unlimited dry build: depth 2 (a start and one level of
+ * follow-ups), at most 35 starting stories, at most 100 open questions in all. `perStory`, `longStarts` and the sector
+ * places are kept from before. `null` leaves them all off.
+ */
+export const LIMITS = Object.freeze({ total: 100, starts: 35, perStory: 6, longStarts: 8, sectorStarts: true, depth: 2, minWorth: 0 })
 
 const _io = {
     state: (asOf) => buildState(asOf, { questions: false }), sectors: (o) => buildSectorStates({ ...o, questions: false }), exposures: (names) => buildExposures(names),
@@ -34,25 +38,32 @@ export function _setIO(io) { Object.assign(_io, io) }
 /**
  * The nodes the limits move out → `Map(id → reason)`. Ranked by branch's chance × impact × uncertainty × reach; a question
  * ranks at least as high as anything under it, so it is never cut to keep its own follow-up. Only live OPEN questions are
- * counted; a cut one takes all under it. `industries` sets each sector's places for starting questions. Pure.
+ * counted; a cut one takes all under it. `industries` sets each sector's places for starting questions. A trend's cause and
+ * rival (trees §5.1) rank at least as high as their trend, so they go before filler. Pure.
  */
 export function limitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
     if (!limits) return new Map()
     const map = new Map(nodes.map(n => [n.node_id, n])), roots = storyRoots(nodes)
     const own = new Map(nodes.map(n => [n.node_id, rankOf(n) * reach(nodes, n.node_id, map)])), best = new Map(own)
     for (const n of nodes) for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); best.set(g.node_id, Math.max(best.get(g.node_id), own.get(n.node_id))) }
+    const trendBest = new Map(nodes.filter(n => n.role === 'trend' && !n.given).map(n => [n.tree, best.get(n.node_id)]))
+    for (const n of nodes) if ((n.role === 'cause' || n.role === 'rival') && trendBest.has(n.role_of)) best.set(n.node_id, Math.max(best.get(n.node_id), trendBest.get(n.role_of)))
     const order = nodes.filter(n => n.status === 'live' && n.kind === 'open').sort((a, b) => best.get(b.node_id) - best.get(a.node_id) || depthOf(a, map) - depthOf(b, map))
-    const out = new Map(), used = { macro: 0, long: 0, story: new Map(), sector: new Map() }
+    const out = new Map(), used = { total: 0, macro: 0, starts: 0, long: 0, story: new Map(), sector: new Map() }
     const places = new Map(SECTOR_CODES.map(c => [c, gapPlaces(industries.filter(i => sectorOf(i.code) === c).length)]))
     const gone = (n) => { for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); if (out.has(g.node_id)) return out.get(g.node_id) } return null }
     for (const n of order) {
         const layer = layerOf(n), root = roots.get(n.node_id), start = root === n.node_id, story = used.story.get(root) ?? 0
-        const why = gone(n) ?? (story >= limits.perStory ? 'story_full'
-            : start && layer === MACRO && isLong(n, asOf) && used.long >= limits.longStarts ? 'long_full'
-                : layer === MACRO && used.macro >= limits.macro ? 'cap'
-                    : start && layer !== MACRO && limits.sectorStarts && (used.sector.get(layer) ?? 0) >= places.get(layer) ? 'cap' : null)
+        const why = gone(n) ?? (limits.perStory != null && story >= limits.perStory ? 'story_full'
+            : start && limits.starts != null && used.starts >= limits.starts ? 'starts_full'
+                : start && layer === MACRO && limits.longStarts != null && isLong(n, asOf) && used.long >= limits.longStarts ? 'long_full'
+                    : limits.total != null && used.total >= limits.total ? 'cap'
+                        : limits.macro != null && layer === MACRO && used.macro >= limits.macro ? 'cap'
+                            : start && layer !== MACRO && limits.sectorStarts && (used.sector.get(layer) ?? 0) >= places.get(layer) ? 'cap' : null)
         if (why) { out.set(n.node_id, why); continue }
         used.story.set(root, story + 1)
+        used.total++
+        if (start) used.starts++
         if (layer === MACRO) used.macro++
         if (start && layer === MACRO && isLong(n, asOf)) used.long++
         if (start && layer !== MACRO) used.sector.set(layer, (used.sector.get(layer) ?? 0) + 1)
@@ -60,7 +71,7 @@ export function limitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
     return new Map(withDescendants(nodes, out.keys()).map(id => [id, out.get(id) ?? 'cap']))
 }
 
-const NOTE = Object.freeze({ cap: 'over the limit of its layer', story_full: 'its story was full', long_full: 'the places for long questions were full' })
+const NOTE = Object.freeze({ cap: 'over the limit of questions', story_full: 'its story was full', long_full: 'the places for long questions were full', starts_full: 'the places for starting stories were full' })
 
 /** The limits applied: kept nodes (a branch whose follow-ups all went says so in `ends`), links, forecasts, dropped. Pure. */
 export function applyLimits({ nodes, links, forecasts, dropped }, limits, opts = {}) {

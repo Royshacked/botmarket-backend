@@ -1,4 +1,4 @@
-# The situation network, widened: sector layer, industry layer, training
+# The situation network, widened: sector layer, company layer, training
 
 > Roy, 2026-11-23. **BUILT 2026-11-23** (§13; first live sector build on dev: 11 sectors, $4.53). It extends `situation-network.md` (the macro network, built and live
 > 2026-11-23) and replaces its §7 (companies) with a layered plan. Decisions from the 2026-11-23 discussion
@@ -26,13 +26,13 @@ The fix is a layer under the macro layer, not a bigger macro prompt.
 macro state     → macro trees           ┐
 sector states   → sector trees          ┘ ONE network → industry scores
                                             ↓ only the industries the layer above flags (§8)
-industry states → industry trees → company scores
+industry states → company trees → company scores   (the company layer, §8)
 ```
 
 - Each layer **describes its own level**, reads the summary of the layer above, and **outputs a ranking of
   the level below**.
 - The **descriptions** flow down only. The **network** flows both ways (§5).
-- Macro + sector together score industries. The industry layer is the company stage the first design
+- Macro + sector together score industries. The company layer (§8) is the company stage the first design
   deferred (`situation-network.md` §7); its sections (exposure, ability to absorb, big money, own story,
   prices, calendar, open questions) carry over unchanged.
 
@@ -139,7 +139,7 @@ origin, so the comparison of the layers stays clean (Roy, 2026-11-23).
   are rebuilt.
 - The Mermaid board gets a **filter**: macro only / one sector with its macro parents / everything.
 
-## 8. The industry layer (companies)
+## 8. The company layer (an industry state per flagged industry; renamed from "the industry layer" 2026-11-26)
 
 - An industry state is built **only for industries the layer above flags**: a high chance of winning or
   losing, or a would-be entry crossing 30 / 50 / 70%. With 74 industries, perhaps 5–10 at a time.
@@ -251,7 +251,7 @@ The LLM's weights stay fixed. The layer around it trains, in the order the data 
 5. Sector news affects macro through **links and promotion**, not through the macro description. *(Replaced
    2026-11-25, `situation-network-trees.md`: read separately, ask together. The macro DESCRIPTION still does not read the
    sectors, but the stories are written from the joined state; promotion goes.)*
-6. The industry layer is the company stage, built for flagged industries only.
+6. The company layer is the company stage, built for flagged industries only.
 
 ## 12. Open questions
 

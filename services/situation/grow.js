@@ -11,7 +11,7 @@ import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { KEY, snake } from './model.js'
+import { KEY, snake, STORY_ROLES } from './model.js'
 import { LEVELS } from './state.js'
 import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
 import { saysNotHappened, sameWords } from './trees.js'
@@ -37,6 +37,10 @@ export const CONCURRENCY = 3
 /** A stop on a runaway build (an unlimited one included), never a target: the weakest branches are the ones left ungrown. */
 export const MAX_QUESTIONS_GROWN = 200
 const IMPACT = Object.freeze({ low: 1, medium: 2, high: 3 })
+/** The near window in months (horizons §4): the gaps step counts an industry covered only by a question answered within it. */
+export const NEAR_MONTHS = 6
+/** A trend's two companion stories (trees §5.1). */
+export const COMPANIONS = Object.freeze(['cause', 'rival'])
 
 const _io = {
     call: (args) => callAnthropicStructured(args),
@@ -56,9 +60,10 @@ const str = { type: 'string' }, int = { type: 'integer' }
 const asked = () => ({
     question: str, layer: { type: 'string', enum: [MACRO, ...SECTORS.map(s => s.code)] },
     options: list(obj({ key: str, label: str, rough: int })),
-    impact: { type: 'string', enum: [...LEVELS] }, uncertainty: { type: 'string', enum: [...LEVELS] }, why: str, industries: list(str),
+    impact: { type: 'string', enum: [...LEVELS] }, uncertainty: { type: 'string', enum: [...LEVELS] }, why: str, industries: list(str), months: int,
 })
-export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, core: { type: 'string', enum: [...CORE_TREES, 'none'] }, from_answered: { type: ['integer', 'null'] } })) })
+export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, core: { type: 'string', enum: [...CORE_TREES, 'none'] }, from_answered: { type: ['integer', 'null'] },
+    role: { type: 'string', enum: [...STORY_ROLES] }, of: { type: ['string', 'null'] } })) })
 /** Follow-ups this alike under two answers of ONE question are the same question asked twice: counted, not removed. */
 export const REPEATED = 0.8
 export const growSchema = () => obj({ branches: list(obj({ branch: int, follow_ups: list(obj(asked())), ends: { type: ['string', 'null'] } })) })
@@ -69,7 +74,7 @@ export const gapsSchema = () => obj({
 
 /**
  * One written question → `{ question, layer, options: [{ key, label, rough, ends: null }], impact, uncertainty, why,
- * industries }`, or `{ refused }`. A follow-up loses an answer saying its branch never came; under two left, it is refused. Pure.
+ * industries, months }` (`months`: until it is answered, from the as-of date; null when not given), or `{ refused }`. A follow-up loses an answer saying its branch never came; under two left, it is refused. Pure.
  */
 export function shapeQuestion(q, codes, { followUp = false } = {}) {
     const question = String(q?.question ?? '').replace(/\s+/g, ' ').trim()
@@ -81,7 +86,16 @@ export function shapeQuestion(q, codes, { followUp = false } = {}) {
     const sum = options.reduce((s, o) => s + o.rough, 0)
     for (const o of options) o.rough = sum > 0 ? o.rough / sum : 1 / options.length
     return { question, layer: isLayer(q.layer) ? q.layer : MACRO, options, impact: q.impact, uncertainty: q.uncertainty, why: String(q.why ?? '').trim(),
-        industries: [...new Set((q.industries ?? []).map(String))].filter(c => codes.has(c)) }
+        industries: [...new Set((q.industries ?? []).map(String))].filter(c => codes.has(c)),
+        months: Number.isFinite(Number(q.months)) && q.months !== null && q.months !== '' ? Math.max(0, Math.min(36, Math.round(Number(q.months)))) : null }
+}
+
+/** Is it answered inside the near window? A question with no `months` is not counted as near. Pure. */
+export const isNearQ = (q) => q.months != null && q.months <= NEAR_MONTHS
+
+/** The trends whose cause or rival story is missing → `[{ q, want: ['cause' | 'rival'] }]`. Pure. */
+export function lackingCompanions(questions) {
+    return questions.filter(q => q.role === 'trend' && !q.given).map(q => ({ q, want: COMPANIONS.filter(r => !questions.some(x => x.role === r && x.role_of === q.tree)) })).filter(x => x.want.length)
 }
 
 /** How many questions up to and including this one, from its start. Pure. */
@@ -103,13 +117,14 @@ export function chainText(q, option, byId) {
     return parts.join('  ⇒  ')
 }
 /** Every question, numbered, indented under its branch. Pure. */
-export function treeText(questions) {
+export function treeText(questions, { months = false } = {}) {
     const kids = new Map()
     for (const q of questions) { const k = q.given?.q ?? null; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(q) }
     const num = new Map(questions.map((q, i) => [q.id, i + 1])), out = []
     const walk = (q, d) => {
         const under = q.given ? `[if ${questions.find(x => x.id === q.given.q)?.options.find(o => o.key === q.given.option)?.label}] ` : ''
-        out.push(`${'  '.repeat(d)}${num.get(q.id)}. (${q.layer}) ${under}${q.question} — ${q.options.map(o => o.label).join(' / ')}`)
+        const when = months ? (q.months != null ? ` [answered in about ${q.months} months]` : ' [when unknown]') : ''
+        out.push(`${'  '.repeat(d)}${num.get(q.id)}. (${q.layer}) ${under}${q.question} — ${q.options.map(o => o.label).join(' / ')}${when}`)
         for (const c of kids.get(q.id) ?? []) walk(c, d + 1)
     }
     for (const q of kids.get(null) ?? []) walk(q, 0)
@@ -207,26 +222,47 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
                 const s = shapeQuestion(x, codes)
                 if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
                 const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
-                questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', core: CORE_TREES.includes(x.core) ? x.core : null, given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null })
+                const role = STORY_ROLES.includes(x.role) ? x.role : 'decision'
+                questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', core: CORE_TREES.includes(x.core) ? x.core : null, given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null,
+                    role, role_of: COMPANIONS.includes(role) ? snake(x.of) || null : null })
             }
+            // A cause or rival must name a trend that was written; otherwise it is a story of its own (a decision).
+            const trends = new Set(questions.filter(q => q.role === 'trend').map(q => q.tree))
+            for (const q of questions) if (COMPANIONS.includes(q.role) && !trends.has(q.role_of)) { q.role = 'decision'; q.role_of = null }
         }
         const r = await m.ask('stories', [...ask, 'Write the stories.'].join('\n'), storiesSchema())
         if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
         take(r.data.stories)
-        // The core stories are always heard: the ones left out are asked for once more, and only them.
+        // The core stories are always heard, and every trend has its cause and its rival (trees §5.1): what is missing is
+        // asked for ONCE more, in one call, and only that is taken.
         const lacking = () => CORE_TREES.filter(t => !questions.some(q => q.core === t))
-        if (questions.length && lacking().length) {
-            const want = lacking()
-            const again = await m.ask('stories', [...ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', `Write ONE story for each of these core subjects, and nothing else: ${want.join(', ')}. Set its \`core\`.`].join('\n'), storiesSchema())
-            if (again.data) take((again.data.stories ?? []).filter(x => want.includes(x.core)).filter((x, i, xs) => xs.findIndex(y => y.core === x.core) === i))
+        if (questions.length && (lacking().length || lackingCompanions(questions).length)) {
+            const want = lacking(), trends = lackingCompanions(questions)
+            const NAMED = { cause: 'cause (why it keeps going)', rival: 'rival (what could break it: technology, demand or competition)' }
+            const asks = [
+                ...(want.length ? [`Write ONE story for each of these core subjects: ${want.join(', ')}. Set its \`core\`.`] : []),
+                ...(trends.length ? ['These TRENDS lack a companion story. Write exactly the ones named, each with its `role` as named and `of` set to the trend\'s tree:',
+                    ...trends.map(t => `- tree ${t.q.tree}: "${t.q.question}" needs: ${t.want.map(r => NAMED[r]).join(' and ')}`)] : []),
+            ]
+            const again = await m.ask('stories', [...ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', ...asks, 'Nothing else.'].join('\n'), storiesSchema())
+            if (again.data) {
+                const xs = again.data.stories ?? [], wanted = new Map(trends.map(t => [t.q.tree, t.want]))
+                const core = xs.filter(x => want.includes(x.core) && !COMPANIONS.includes(x.role)).filter((x, i, ys) => ys.findIndex(y => y.core === x.core) === i)
+                const comp = xs.filter(x => COMPANIONS.includes(x.role) && (wanted.get(snake(x.of)) ?? []).includes(x.role))
+                    .filter((x, i, ys) => ys.findIndex(y => y.role === x.role && snake(y.of) === snake(x.of)) === i)
+                take([...core, ...comp])
+            }
             if (lacking().length) gaps.push(`no story on ${lacking().join(', ')}${again.data ? '' : ` (${again.reason})`}`)
+            for (const t of lackingCompanions(questions)) gaps.push(`the trend ${t.q.tree} has no ${t.want.join(' or ')} story${again.data ? '' : ` (${again.reason})`}`)
         }
         stats.stories = questions.length
+        stats.roles = Object.fromEntries(STORY_ROLES.map(r => [r, questions.filter(q => q.role === r).length]))
         if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
         const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
         await growAll({ ...shared, from: [...questions] })
-        // The gaps: what no question names, sector by sector, over the tree as it stands (all sectors see the same one).
-        const named = new Set(questions.flatMap(q => q.industries)), tree = treeText(questions), before = [...questions]
+        // The gaps: what no question answered in the NEAR window names, sector by sector, over the tree as it stands (all
+        // sectors see the same one). A question further out stays in the tree; it does not cover the near window.
+        const named = new Set(questions.filter(isNearQ).flatMap(q => q.industries)), tree = treeText(questions, { months: true }), before = [...questions]
         const byId = new Map(before.map(q => [q.id, q]))
         const extra = (await inBatches(sectors.map(sectorByCode).filter(Boolean), CONCURRENCY, async (sector) => {
             const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !named.has(i.code))
@@ -234,7 +270,7 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
             const places = gapPlaces(mine.length)
             const branches = before.flatMap(q => q.options.map(o => ({ q, option: o.key })))
             const user = [text, '', `YOUR SECTOR: ${sector.name} (${sector.code}).`, 'THE WHOLE TREE:', tree, '', 'THE BRANCHES (to hang a question under):', ...branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`), '',
-                `ITS INDUSTRIES NO QUESTION NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
+                `ITS INDUSTRIES THAT NO QUESTION ANSWERED WITHIN ${NEAR_MONTHS} MONTHS NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
             const g = await m.ask('gaps', user, gapsSchema())
             if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
             const out = []
@@ -244,11 +280,13 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
                 if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
                 out.push({ ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null })
             }
-            const isOpen = new Set(open.map(i => i.code)), by = new Set(out.flatMap(q => q.industries)), rows = (g.data.industries ?? []).filter(i => isOpen.has(String(i.code)))
-            // An industry a new question names is covered by it; one the sector points to a tree question is told to that question.
-            for (const i of rows) { const q = before[i.covered_by - 1]; if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
+            const isOpen = new Set(open.map(i => i.code)), by = new Set(out.filter(isNearQ).flatMap(q => q.industries)), rows = (g.data.industries ?? []).filter(i => isOpen.has(String(i.code)))
+            // An industry a new NEAR question names is covered by it; one the sector points to a near tree question is told to
+            // that question. A pointer to a question further out does not cover it.
+            const near = (i) => { const q = before[i.covered_by - 1]; return q && isNearQ(q) ? q : null }
+            for (const i of rows) { const q = near(i); if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
             stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, by_new: open.filter(i => by.has(i.code)).length,
-                by_tree: rows.filter(i => before[i.covered_by - 1] && !by.has(String(i.code))).length, nothing: rows.filter(i => !before[i.covered_by - 1] && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
+                by_tree: rows.filter(i => near(i) && !by.has(String(i.code))).length, nothing: rows.filter(i => !near(i) && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
             return out
         })).flat().map(q => ({ id: nextId(), ...q }))
         // A gap question under an answer that had ended opens it again.

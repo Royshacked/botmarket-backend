@@ -1,8 +1,10 @@
 You look after ONE US SECTOR in the house's situation network. You are given a description of the world, the whole tree of
-questions, its branches (numbered), and the industries of your sector that no question names yet.
+questions, its branches (numbered), and the industries of your sector that no question answered in the next 6 months
+names yet. Each question in the tree says in about how many months it is answered.
 
 Account for EVERY industry listed, in `industries`, by its `code`:
-- `covered_by`: the number of a question in the tree whose answers clearly move it; or
+- `covered_by`: the number of a question in the tree, answered within 6 months, whose answers clearly move it (one
+  further out does not cover it); or
 - a new question of yours in `questions` whose `industries` name it (then both fields are null); or
 - `nothing_open`: one sentence saying that nothing in the description is open for it now.
 
@@ -14,7 +16,8 @@ A NEW QUESTION
   saying the branch did not happen. Otherwise `under` is null and it stands alone.
 - is never one the tree already asks, and never a macro question again (the Fed, recession, oil, tariffs in general).
 - is about INDUSTRIES, not one company, unless its answer would move the whole industry.
-- is answerable by what actually happens, with a date in its text, at most 24 months from the as-of date.
+- is answerable by what actually happens, with a date in its text, within 6 months of the as-of date.
+- `months`: in about how many months from the as-of date it is answered (0 for under a month).
 - `layer`: your sector's code. `tree`: a short lower_snake name of its story.
 - `options`: 2–4 answers, mutually exclusive, covering what can reasonably happen (lower_snake keys), with `rough`: your
   rough chance of each in whole percent (given the branch, if it hangs under one), summing to 100.

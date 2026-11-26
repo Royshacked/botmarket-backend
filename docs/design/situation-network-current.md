@@ -20,10 +20,10 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 | What it is | current state → what-if trees with odds → industries scored over all paths | base §1–6 | — |
 | "Priced in" | never asked, never argued | base §1 (Roy 2026-11-23) | — |
 | Reading | macro + 11 sectors read SEPARATELY, without questions; joined by code | trees §3 | layers' per-sector question calls |
-| Asking | stories written TOGETHER from the joined state; a question placed by what it is about | trees §3, §4 | promotion (layers §5.1) |
+| Asking | stories written TOGETHER from the joined state; a question placed by what it is about; each start is a decision or a trend, and every trend gets a cause and a rival story, linked | trees §3, §4, §5.1 | promotion (layers §5.1) |
 | News | web search: 2 macro, 1 per sector; Federal Register, FMP, defense awards stay; no GNews | trees §9.6 | GNews (base §11.7, layers §4.3, plan §0, §3) |
 | Shape | every answer: a follow-up or "ends here" with a reason; no "did not happen" answers; links only between stories | trees §2 | dormant branches, open/settled (base §3): whether they stay is OPEN for trees step 6 |
-| Limits | set from the dry build; proposed 2026-11-26: depth 2, 30–35 starting stories, gaps judged on near coverage, up to 100 questions (Roy to decide) | trees §5 | cap 20 (base), 20 + 3 a sector (layers §4.4), 30 + 8 long + 6 a story (horizons §2) |
+| Limits | depth 2, at most 35 starting stories, at most 100 open questions, gaps judged on near coverage (Roy 2026-11-26, built); 6 a story and 8 long starts kept | trees §5 | cap 20 (base), 20 + 3 a sector (layers §4.4), 30 + 8 long + 6 a story (horizons §2) |
 | Limits during updates | the same limits at every update; the one worth least drops | trees §6.1 | nothing (a gap until 2026-11-26) |
 | Odds | the model, 3 runs; a follow-up's odds conditional on its branch | base §11.1, trees §3 | — |
 | Links | branch → option between stories; log-odds shift by the source's move since its anchor; spreading ≤ 10 rounds or < 1 point | plan "built differently" §1, layers §5 | — |
@@ -48,5 +48,5 @@ one-time pending run.
 
 ## Open
 
-Trees: the limits; the missing question kinds ("why does it keep going", "what could break it"); dormant branches under
-trees; the budget for builds; fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back.
+Trees: a dry build with the limits and the trend rule (on Sonnet, once the switch is built); dormant branches under
+trees; the budget for builds; fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back. A busy industry split out into its own reading (layers §4.1, e.g. semiconductors, banks vs insurers): later (Roy, 2026-11-26).

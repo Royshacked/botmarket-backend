@@ -110,3 +110,12 @@ test('scoring a tree: a follow-up acts only where its branch was drawn — no im
     assert.ok(Math.abs(r.p_win - 0.5) < 0.03, `${r.p_win}`)
     assert.ok(Math.abs(r.p_lose - 0.25) < 0.03, `${r.p_lose}`)
 })
+
+test('a trend\'s cause and rival keep their role on the node and say which trend in the links prompt; a follow-up has none', () => {
+    const qs = [q('t', { tree: 'ai', role: 'trend' }), q('r', { tree: 'cheap', role: 'rival', role_of: 'ai' }), q('k', { given: { q: 't', option: 'yes' }, role: 'cause', role_of: 'ai' }), q('o')]
+    const { nodes } = toNodes(qs, new Map(qs.map(x => [x.id, odd()])), asOf)
+    assert.deepEqual(nodes.map(n => [n.role, n.role_of]), [['trend', null], ['rival', 'ai'], [null, null], [null, null]])
+    const text = linksPrompt(nodes, nodes.map(n => n.node_id))
+    assert.match(text, /\[Macro · cheap · what could break the trend ai\]/)
+    assert.doesNotMatch(text, /keeps going/)
+})

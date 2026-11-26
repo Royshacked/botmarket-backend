@@ -28,5 +28,6 @@ EACH FOLLOW-UP
   `rough`: your rough chance of each in whole percent GIVEN the branch, summing to 100. It only decides what is grown next.
 - `impact`, `uncertainty`: low / medium / high. `why`: one sentence.
 - `industries`: codes from the list that its answers move beyond what the branch itself already moves. Only clear ones.
+- `months`: in about how many months from the as-of date it is answered (0 for under a month).
 
 Answer in the JSON schema given. Plain English, short sentences.
