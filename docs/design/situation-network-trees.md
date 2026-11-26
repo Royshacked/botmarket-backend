@@ -128,7 +128,8 @@ a close cousin (professional services payrolls).
 - **An answer arrives:** siblings' follow-ups are dropped (`dropOrphans`, as now); the follow-ups of the answer that happened
   become unconditional. Its branch is grown again if it has room.
 - **The weekly run** grows unhandled branches and new questions with the SAME Grow call as the build, after the news is
-  applied, and runs the gap step for sectors that had news. The missing-outcomes review keeps attacking the options.
+  applied, and runs the gap step for sectors that had news. The missing-outcomes review keeps attacking the options, and
+  only that: it writes no follow-ups (Roy, 2026-11-26); an answer it adds is grown by the next weekly Grow.
 - **The rebuild** re-reads, then treats the fresh stories as candidates, as now.
 - **The daily news look** is unchanged.
 
@@ -144,8 +145,12 @@ a close cousin (professional services payrolls).
   UNDECIDED, with no odds. Every branch keeps its odds in the network; odds are set by the odds call from the news and
   the data, and moved by updates. So last week's 70% never comes back as this week's "fact".
 - **The same news counted once.** Macro runs first in an update; if a sector question then moves on the same article, its
-  link must not push macro a second time. To check in code with a test before step 6 is built (does macro's anchor take
-  the sector's new value?).
+  link must not push macro a second time. **Checked 2026-11-26** (`tests/unit/situationDoubleCount.test.js`, through
+  `runUpdate`): every layer's answer is applied BEFORE any anchor is taken, so macro's anchor holds the sector's new value
+  and the link pushes by 0, either way round and in a loop. When only the sector moves, its link pushes macro once, by its
+  move. Step 6 must keep that order: all answers (and Grow's new questions) first, anchors after, then spreading.
+  Left as it is: a macro call that saw the article and left macro alone still gets the sector's push; the article then
+  counts once, through the link.
 - **No endless rewording.** The review leaves alone a question it changed in the last 4 weeks.
 - **What already holds:** spreading stops after 10 rounds or under a point; a link pushes by its source's MOVE since its
   anchor, so one move is not applied again every week; the macro description does not read the sectors', so a run has no

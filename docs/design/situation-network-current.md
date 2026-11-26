@@ -32,7 +32,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 | Calls | 60% to win or lose | base §11.5 | — |
 | Answered questions | carried while their effect lasts (`carryAnswered`); events before the network left out; fading: to be discussed | horizons §3, trees §8 | — |
 | Missing outcomes | a weekly review attacks the options; resolutions checked against what the option assumed | outcomes §2, §3 | — |
-| Follow-ups from the review | as built (20%, two levels) until trees step 6, then held to the tree limits or removed | outcomes §6 | — |
+| Follow-ups from the review | REMOVED in trees step 6 (Roy 2026-11-26): the review only adds missing answers and rewords; every follow-up comes from Grow, inside the limits. As built (20%, two levels) until then | outcomes §6, trees §6 | — |
 | The description each week | rewritten from news and the live questions as WHAT IS UNDECIDED, no odds | layers §13.2, trees §6.1 | — |
 | Watcher | one look a day (22:00 UTC); material news waits as `pending` | outcomes §7, §7b | every 3 hours (plan §9) |
 | Budget | $10 a week, event updates only; a tree build spends it alone | watch.js, trees §6.1 | — |
@@ -42,7 +42,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 
 ## Loop guards (trees §6.1)
 
-Growth: limits at every update. Self-belief: the description carries no odds. Double counting: to test before step 6.
+Growth: limits at every update. Self-belief: the description carries no odds. Double counting: checked, none (answers first, anchors after; `situationDoubleCount.test.js`).
 Rewording: not within 4 weeks. Already holding: spreading caps, links by move, no description circle, the watcher's
 one-time pending run.
 
