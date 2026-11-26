@@ -203,6 +203,47 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
 }
 
 /**
+ * THE GAPS STEP over `questions` as they stand (changed in place: industries told, ended answers reopened, the new
+ * questions pushed) → the questions it added, ungrown. `sectors`: the codes to look at. Counts into `stats`.
+ */
+async function fillGaps({ text, questions, codes, inds: industries, m, stats, gaps, nextId, sectors }) {
+    // The gaps: what no question answered in the NEAR window names, sector by sector, over the tree as it stands (all
+    // sectors see the same one). A question further out stays in the tree; it does not cover the near window.
+    const named = new Set(questions.filter(isNearQ).flatMap(q => q.industries)), tree = treeText(questions, { months: true }), before = [...questions]
+    const byId = new Map(before.map(q => [q.id, q]))
+    const extra = (await inBatches(sectors.map(sectorByCode).filter(Boolean), CONCURRENCY, async (sector) => {
+        const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !named.has(i.code))
+        if (!open.length) { stats.coverage.push({ sector: sector.code, industries: mine.length, open: 0 }); return [] }
+        const places = gapPlaces(mine.length)
+        const branches = before.flatMap(q => q.options.map(o => ({ q, option: o.key })))
+        const user = [text, '', `YOUR SECTOR: ${sector.name} (${sector.code}).`, 'THE WHOLE TREE:', tree, '', 'THE BRANCHES (to hang a question under):', ...branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`), '',
+            `ITS INDUSTRIES THAT NO QUESTION ANSWERED WITHIN ${NEAR_MONTHS} MONTHS NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
+        const g = await m.ask('gaps', user, gapsSchema())
+        if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
+        const out = []
+        for (const x of (g.data.questions ?? []).slice(0, places)) {
+            const b = Number.isInteger(x.under) ? branches[x.under - 1] : null
+            const s = shapeQuestion(x, codes, { followUp: Boolean(b) })
+            if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+            out.push({ ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null })
+        }
+        const isOpen = new Set(open.map(i => i.code)), by = new Set(out.filter(isNearQ).flatMap(q => q.industries)), rows = (g.data.industries ?? []).filter(i => isOpen.has(String(i.code)))
+        // An industry a new NEAR question names is covered by it; one the sector points to a near tree question is told to
+        // that question. A pointer to a question further out does not cover it.
+        const near = (i) => { const q = before[i.covered_by - 1]; return q && isNearQ(q) ? q : null }
+        for (const i of rows) { const q = near(i); if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
+        stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, by_new: open.filter(i => by.has(i.code)).length,
+            by_tree: rows.filter(i => near(i) && !by.has(String(i.code))).length, nothing: rows.filter(i => !near(i) && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
+        return out
+    })).flat().map(q => ({ id: nextId(), ...q }))
+    // A gap question under an answer that had ended opens it again.
+    for (const q of extra) if (q.given) { const o = byId.get(q.given.q)?.options.find(x => x.key === q.given.option); if (o) o.ends = null }
+    stats.gap_questions = extra.length
+    questions.push(...extra)
+    return extra
+}
+
+/**
  * Write the trees → `{ ok: true, questions, stats, gaps, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`. `text` is
  * the joined state; `industries` `[{ code, name }]`; `answered` the answered questions still at work, in the order the text
  * numbers them: a story may start from one (`from_answered` becomes `given: { answered, option }`). A question is
@@ -263,39 +304,7 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
         const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
         await growAll({ ...shared, from: [...questions] })
-        // The gaps: what no question answered in the NEAR window names, sector by sector, over the tree as it stands (all
-        // sectors see the same one). A question further out stays in the tree; it does not cover the near window.
-        const named = new Set(questions.filter(isNearQ).flatMap(q => q.industries)), tree = treeText(questions, { months: true }), before = [...questions]
-        const byId = new Map(before.map(q => [q.id, q]))
-        const extra = (await inBatches(sectors.map(sectorByCode).filter(Boolean), CONCURRENCY, async (sector) => {
-            const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !named.has(i.code))
-            if (!open.length) { stats.coverage.push({ sector: sector.code, industries: mine.length, open: 0 }); return [] }
-            const places = gapPlaces(mine.length)
-            const branches = before.flatMap(q => q.options.map(o => ({ q, option: o.key })))
-            const user = [text, '', `YOUR SECTOR: ${sector.name} (${sector.code}).`, 'THE WHOLE TREE:', tree, '', 'THE BRANCHES (to hang a question under):', ...branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`), '',
-                `ITS INDUSTRIES THAT NO QUESTION ANSWERED WITHIN ${NEAR_MONTHS} MONTHS NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
-            const g = await m.ask('gaps', user, gapsSchema())
-            if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
-            const out = []
-            for (const x of (g.data.questions ?? []).slice(0, places)) {
-                const b = Number.isInteger(x.under) ? branches[x.under - 1] : null
-                const s = shapeQuestion(x, codes, { followUp: Boolean(b) })
-                if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
-                out.push({ ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null })
-            }
-            const isOpen = new Set(open.map(i => i.code)), by = new Set(out.filter(isNearQ).flatMap(q => q.industries)), rows = (g.data.industries ?? []).filter(i => isOpen.has(String(i.code)))
-            // An industry a new NEAR question names is covered by it; one the sector points to a near tree question is told to
-            // that question. A pointer to a question further out does not cover it.
-            const near = (i) => { const q = before[i.covered_by - 1]; return q && isNearQ(q) ? q : null }
-            for (const i of rows) { const q = near(i); if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
-            stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, by_new: open.filter(i => by.has(i.code)).length,
-                by_tree: rows.filter(i => near(i) && !by.has(String(i.code))).length, nothing: rows.filter(i => !near(i) && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
-            return out
-        })).flat().map(q => ({ id: nextId(), ...q }))
-        // A gap question under an answer that had ended opens it again.
-        for (const q of extra) if (q.given) { const o = byId.get(q.given.q)?.options.find(x => x.key === q.given.option); if (o) o.ends = null }
-        stats.gap_questions = extra.length
-        questions.push(...extra)
+        const extra = await fillGaps({ ...shared, sectors })
         await growAll({ ...shared, from: extra })
         for (const q of questions) q.answered ??= null
         const kids = questions.filter(q => q.given)
@@ -304,6 +313,57 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         return { ok: true, questions, stats: { ...stats, calls: m.calls }, gaps, cost_usd: m.cost }
     } catch (err) {
         logger.warn(LOG, 'writing the trees failed', { error: err.message })
+        return { ok: false, reason: err.message, gaps, cost_usd: m.cost }
+    }
+}
+
+// ─── THE WEEKLY GROW (situation-network-trees.md §6) ───
+// The live network as questions, grown with the SAME calls as the build: every unhandled answer gets follow-ups or `ends`,
+// and the gaps step runs for the sectors that had news. Depth counts from the first question still OPEN: a follow-up of an
+// answer that happened starts a level of its own, so its branch can grow again.
+
+const DAY = 864e5
+/**
+ * The live nodes as the writer's questions: `id` = node_id, `rough` = the odds, `given` only under a live parent (under an
+ * answered one the chain starts again), `industries` from the mapped effects, `months` from `resolve_by`. Pure.
+ */
+export function nodesAsQuestions(nodes, asOf) {
+    const live = nodes.filter(n => n.status === 'live'), ids = new Set(live.map(n => n.node_id))
+    const months = (n) => (n.resolve_by ? Math.max(0, Math.round((Date.parse(`${n.resolve_by}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / (30.4 * DAY))) : null)
+    return live.map(n => ({
+        id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
+        why: String(n.reasoning ?? '').slice(0, 300), months: months(n), role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
+        industries: [...new Set(n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code))))],
+        options: n.options.map(o => ({ key: o.key, label: o.label, rough: o.p, ends: o.ends ?? null })),
+        given: n.given && ids.has(n.given.node_id) ? { q: n.given.node_id, option: n.given.option } : null,
+    }))
+}
+
+/**
+ * Grow the live network → `{ ok: true, questions, added, ends, stats, gaps, cost_usd }`: `added` the new questions (parents
+ * first; a `given.q` names a node_id or another added question), `ends` the existing answers whose `ends` changed (ended
+ * now, or reopened by a gap question). `sectors`: the codes the gaps step looks at (those with news). Never throws.
+ */
+export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [] }) {
+    const gaps = []
+    const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [] }
+    const m = await meter()
+    try {
+        const codes = new Set(industries.map(i => i.code))
+        const questions = nodesAsQuestions(nodes, asOf), had = new Set(questions.map(q => q.id))
+        const was = new Map(questions.map(q => [q.id, new Map(q.options.map(o => [o.key, o.ends]))]))
+        let n = 0
+        const nextId = () => `g${++n}`
+        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
+        await growAll({ ...shared, from: [...questions] })
+        const extra = sectors.length ? await fillGaps({ ...shared, sectors }) : []
+        await growAll({ ...shared, from: extra })
+        const added = questions.filter(q => !had.has(q.id))
+        const ends = questions.filter(q => had.has(q.id)).flatMap(q => q.options.filter(o => o.ends !== was.get(q.id).get(o.key)).map(o => ({ node_id: q.id, option: o.key, ends: o.ends })))
+        logger.info(LOG, 'the network grown', { added: added.length, grown: stats.grown, ended: stats.ended, failed: stats.failed, calls: m.calls, cost_usd: m.cost.toFixed(2) })
+        return { ok: true, questions, added, ends, stats: { ...stats, calls: m.calls }, gaps, cost_usd: m.cost }
+    } catch (err) {
+        logger.warn(LOG, 'growing the network failed', { error: err.message })
         return { ok: false, reason: err.message, gaps, cost_usd: m.cost }
     }
 }

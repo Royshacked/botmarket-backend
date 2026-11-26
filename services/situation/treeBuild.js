@@ -96,13 +96,15 @@ export function scoreTrees(nodes, links, industries, asOf) {
  * Build, and save unless `save: false` → `{ ok: true, run_id, stats, bundle, before }` (`before`: the network ahead of the
  * limits, `{ nodes, links, forecasts, dropped, industries }`) or `{ ok: false, stage, reason, cost_usd }`. Never throws.
  */
-export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10), limits = LIMITS, save = true, cache = null, maxQuestions = MAX_QUESTIONS_GROWN } = {}) {
+export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10), limits = LIMITS, save = true, cache = null, maxQuestions = MAX_QUESTIONS_GROWN, ceiling = Infinity } = {}) {
     const cost = {}
     const total = () => Object.values(cost).reduce((s, x) => s + x, 0)
     const fail = (stage, reason) => { logger.warn(LOG, `the build failed at ${stage}`, { reason }); return { ok: false, stage, reason, cost_usd: total() } }
-    // A paid stage: from the cache when it is there; kept once it worked.
+    // A paid stage: from the cache when it is there; kept once it worked. Past the builds' weekly ceiling (watch.js passes
+    // what is left) no paid stage starts: the build stops and saves nothing.
     const stage = async (name, fn) => {
         const hit = await cache?.get(name)
+        if (!hit && total() >= ceiling) throw Object.assign(new Error(`the weekly ceiling for builds would be passed before ${name} ($${total().toFixed(2)} spent); nothing saved`), { ceilingAt: name })
         const v = hit ?? await fn()
         cost[name] = v?.cost_usd ?? 0
         if (!hit && v?.ok !== false) await cache?.put(name, v)
@@ -158,6 +160,7 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         logger.info(LOG, 'built', { run_id: saved.run_id, cost_usd: total().toFixed(2), nodes: nodes.length })
         return { ok: true, run_id: saved.run_id, stats, bundle, before }
     } catch (err) {
+        if (err.ceilingAt) return { ...fail(err.ceilingAt, err.message), ceiling: true }
         logger.warn(LOG, 'the build failed', { error: err.message })
         return { ok: false, stage: 'unexpected', reason: err.message, cost_usd: total() }
     }

@@ -28,7 +28,13 @@ import { capOut, capDrop, promote, anchorLinks, withMacroScores } from './layers
 import { mapByLayer } from './build.js'
 import { macroBackdrop, sectorPriceItems, rewriteSectorState } from './sectorState.js'
 import { rewriteState } from './state.js'
-import { reviewOutcomes, applyOutcomes, effectLine, checkResolutions } from './outcomes.js'
+import { reviewOutcomes, applyOutcomes, effectLine, checkResolutions, REVIEW_QUIET_DAYS } from './outcomes.js'
+import { growNetwork } from './grow.js'
+import { giveOdds, toNodes, mapTrees } from './odds.js'
+import { LIMITS, applyLimits } from './treeBuild.js'
+import { joinText } from './join.js'
+import { carryAnswered } from './build.js'
+import { storyRoots, treeChecks } from './trees.js'
 import { longStatus } from './horizon.js'
 import { MACRO, SECTORS, SECTOR_CODES, layerOf, originOf, layerName, topNames } from './sectors.js'
 import { config } from '../config.js'
@@ -63,6 +69,7 @@ const _io = {
     sectorsOn: () => config.situationSectors,
     links: (nodes, ids, options) => linksFor(nodes, ids, options), data: (asOf) => buildDataSections(asOf),
     save: (b) => saveRun(b), grade: (nodeId, option, on) => gradeForecasts(nodeId, option, on),
+    grow: (o) => growNetwork(o), odds: (o) => giveOdds(o), mapTrees: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -333,18 +340,79 @@ export const CALL_CONCURRENCY = 4
 export const sectorHeader = (s) => `SECTOR: ${s.name} (GICS ${s.code}). THE NETWORK below is THIS SECTOR's questions only; the macro questions are updated `
     + 'in their own call. A new_question here must be particular to this sector; news that is only macro is `none` here.'
 
+/** Is this run's network built as TREES (treeBuild.js)? Then the update follows trees step 6. Pure. */
+export const isTreeRun = (run) => Boolean(run?.run?.stats?.trees ?? run?.stats?.trees)
+
+/** The text the weekly Grow reads: the joined description as of today, then this week's news, by layer. Pure. */
+export function growText(prev, nodes, results, asOf, names = new Map()) {
+    const base = joinText({ state: { ...prev.state, as_of: asOf }, sectorStates: prev.sector_states ?? [], codes: SECTORS.map(x => x.code), answered: carryAnswered(nodes, asOf), names })
+    const news = results.filter(r => r.news?.articles?.length).flatMap(r => ['', `THIS WEEK'S NEWS, ${layerName(r.layer)} (${r.news.articles.length}):`, articleLines(r.news.articles)])
+    return [base, ...news].join('\n')
+}
+
+/**
+ * THE WEEKLY GROW (trees §6): every unhandled answer of the live network gets follow-ups or `ends`, the gaps step runs for
+ * the sectors that had news, and the new questions get odds (only theirs), nodes under their parents and chain-aware
+ * effects. → `{ ok, nodes, grown: [node_id], stats, gaps, cost_usd }`; failed → the network as it was, and the reason.
+ */
+export async function growWeekly({ nodes, prev, results, asOf, exposures, names = new Map(), woken = [] }) {
+    let cost = 0
+    const gaps = []
+    // An answer WOKEN this update (its signpost fired) is looked at again: its "ends here" was written while it was unlikely
+    // (trees §6, Roy 2026-11-26). Only when nothing hangs under it yet.
+    const wake = new Set(woken.filter(w => !nodes.some(n => n.status === 'live' && n.given?.node_id === w.node_id && n.given.option === w.option)).map(w => `${w.node_id}|${w.option}`))
+    if (wake.size) nodes = nodes.map(n => (n.options.some(o => wake.has(`${n.node_id}|${o.key}`)) ? { ...n, options: n.options.map(o => (wake.has(`${n.node_id}|${o.key}`) ? { ...o, ends: null } : o)) } : n))
+    const text = growText(prev, nodes, results, asOf, names)
+    const sectors = results.filter(r => r.layer !== MACRO && r.news?.articles?.length).map(r => r.layer)
+    const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name }))
+    const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors })
+    cost += g.cost_usd ?? 0
+    if (!g.ok) return { ok: false, nodes, grown: [], stats: null, gaps: [`the weekly Grow failed (${g.reason}); no tree grew this week`], cost_usd: cost }
+    gaps.push(...(g.gaps ?? []))
+    const setEnds = (cur, list) => {
+        const by = new Map(list.map(e => [`${e.node_id}|${e.option}`, e.ends]))
+        return cur.map(n => (n.options.some(o => by.has(`${n.node_id}|${o.key}`)) ? { ...n, options: n.options.map(o => (by.has(`${n.node_id}|${o.key}`) ? { ...o, ends: by.get(`${n.node_id}|${o.key}`) } : o)) } : n))
+    }
+    let cur = setEnds(nodes, g.ends ?? [])
+    if (!g.added.length) return { ok: true, nodes: cur, grown: [], stats: g.stats, gaps, cost_usd: cost }
+    const od = await _io.odds({ text, questions: g.questions, asOf, only: new Set(g.added.map(q => q.id)) })
+    cost += od.cost_usd ?? 0
+    gaps.push(...(od.gaps ?? []))
+    const known = new Map(cur.map(n => [n.node_id, n]))
+    const made = toNodes(g.added, od.ok ? od.odds : new Map(), asOf, { known })
+    // A follow-up under an existing answer that did not become a node ends that answer, so it is not asked every week. Not
+    // when the odds call failed: that is passing, and the answer is asked again next week.
+    const held = new Set(made.nodes.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
+    const lost = (od.ok ? g.added : []).filter(q => q.given && known.has(q.given.q) && !held.has(`${q.given.q}|${q.given.option}`))
+        .filter(q => !cur.some(n => n.status === 'live' && n.given?.node_id === q.given.q && n.given.option === q.given.option))
+        .map(q => ({ node_id: q.given.q, option: q.given.option, ends: 'Its follow-up was dropped.' }))
+    cur = setEnds(cur, lost)
+    if (!made.nodes.length) return { ok: true, nodes: cur, grown: [], stats: g.stats, gaps: [...gaps, `${g.added.length} grown questions were dropped (${made.dropped.map(d => d.note).filter(Boolean)[0] ?? 'no odds'})`], cost_usd: cost }
+    const mp = await _io.mapTrees(made.nodes, exposures, cur)
+    cost += mp.cost_usd ?? 0
+    const mapped = mp.ok ? made.nodes.map(n => ({ ...n, options: n.options.map(o => ({ ...o, effects: mp.effects.get(`${n.node_id}|${o.key}`) ?? [] })) })) : made.nodes
+    if (!mp.ok) gaps.push(`the grown questions were not mapped (${mp.reason}); they rank without reach`)
+    return { ok: true, nodes: [...cur, ...mapped], grown: mapped.map(n => n.node_id), dropped: made.dropped, stats: g.stats, gaps, cost_usd: cost }
+}
+
 /**
  * Run one update → `{ ok: true, run_id, stats }` or `{ ok: false, reason, cost_usd }`. `kind`: 'weekly', 'event' (then
  * `trigger` names it) or 'rebuild' (then `fresh` carries the fresh states: `{ state, questions, gaps, cost_usd,
  * sectors: [{ sector, state, questions }] }`). `layers` limits an event update to the layers its news touched ('macro'
  * and / or sector codes); a weekly update and a rebuild run every layer. Never throws.
  */
-export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Date().toISOString().slice(0, 10), fresh = null, layers = null } = {}) {
+export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Date().toISOString().slice(0, 10), fresh = null, layers = null, ceiling = Infinity } = {}) {
     let cost = fresh?.cost_usd ?? 0
+    // The builds' weekly ceiling (watch.js passes what is left): checked before each paid step after the news calls; past
+    // it the update stops and saves nothing, so the network stays as it was (Roy, 2026-11-26).
+    const over = (step) => (cost >= ceiling ? { ok: false, reason: `the weekly ceiling for builds would be passed before ${step} ($${cost.toFixed(2)} spent of $${ceiling.toFixed(2)} left); nothing saved`, cost_usd: cost, ceiling: true } : null)
     try {
         const head = await _io.latest()
         if (!head) return { ok: false, reason: 'no complete run to update — build first', cost_usd: cost }
         const prev = await _io.read(head.run_id)
+        // A network built as TREES follows trees step 6: the weekly grows it, the tree limits hold, no promotion, the review
+        // writes no follow-ups and leaves a question it changed alone for four weeks. The layered network is unchanged.
+        const trees = isTreeRun(prev)
         const days = Math.min(14, Math.max(1, Math.round((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${head.as_of}T00:00:00Z`)) / 864e5)))
         let payer = null
         try { payer = await _io.payer() } catch { /* unbooked */ }
@@ -420,10 +488,12 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         let outcomes = { added: [], reworded: [], followUps: [], dropped: [], skipped: [], ran: false }
         const outcomeGaps = []
         if (kind === 'weekly' || kind === 'rebuild') {
+            const stop = over('the missing-outcomes review')
+            if (stop) return stop
             const rv = await _io.outcomes(nodes, asOf, indNames)
             cost += rv.cost_usd ?? 0
             if (rv.ok) {
-                const a = applyOutcomes(rv.data, rv.list, nodes, asOf)
+                const a = applyOutcomes(rv.data, rv.list, nodes, asOf, trees ? { followUps: false, quietDays: REVIEW_QUIET_DAYS } : {})
                 nodes = a.nodes
                 applied.created.push(...a.created); applied.newOptions.push(...a.newOptions)
                 for (const id of a.needMap) applied.needMap.add(id)
@@ -440,9 +510,27 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         // exposures are keyed by basket (`level:code`), as build.js keys them.
         const basketNames = new Map((prev.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
         let exp = null
+        // THE WEEKLY GROW (trees §6): a tree network, on the weekly only (event updates never grow, Roy 2026-11-26). After the
+        // news, the review and the orphans; before the limits, the links, the anchors and the spreading (§6.1: answers first,
+        // anchors after, so the same news is counted once).
+        let growth = null
+        if (trees && kind === 'weekly') {
+            const stop = over('the weekly Grow')
+            if (stop) return stop
+            exp = await _io.exposures(basketNames)
+            // Woken this week, by this update or an event since the last weekly (once: a week later it is not reopened again).
+            const weekAgo = addDays(asOf, -7)
+            const woken = [...applied.woken, ...nodes.filter(n => n.status === 'live').flatMap(n => (n.woken ?? []).filter(w => w.on && w.on > weekAgo).map(w => ({ node_id: n.node_id, option: w.option })))]
+            growth = await growWeekly({ nodes, prev, results, asOf, exposures: exp.industries ?? [], names: indNames, woken })
+            cost += growth.cost_usd ?? 0
+            nodes = growth.nodes
+            for (const id of growth.grown) applied.rejudged.add(id)
+        }
         const unmapped = new Set()   // their mapping failed: no reach to rank by
         if (applied.needMap.size) {
-            exp = await _io.exposures(basketNames)
+            const stop = over('the mapping')
+            if (stop) return stop
+            exp = exp ?? await _io.exposures(basketNames)
             const m = await mapByLayer(nodes.filter(n => applied.needMap.has(n.node_id)), exp.industries, _io.map)
             cost += m.cost_usd ?? 0
             if (m.ok) nodes = nodes.map(n => (applied.needMap.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: m.effects.get(`${n.node_id}|${o.key}`) ?? o.effects ?? [] })) } : n))
@@ -450,24 +538,39 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         }
         // Promotion (a sector question reaching many sectors moves up), then the caps per layer — every node hanging under a
         // dropped one goes with it.
-        const pr = promote(nodes)
+        // Under trees: no promotion (trees §4), and the TREE limits at every update (§6.1): the question worth least goes,
+        // flagged, with all under it; its branch says so.
+        const pr = trees ? { nodes, promoted: [] } : promote(nodes)
         nodes = pr.nodes
-        const out = capOut(nodes, { unmapped, asOf })
-        const capDrops = nodes.filter(n => out.has(n.node_id)).map(n => capDrop(n, out.get(n.node_id), asOf))
-        nodes = nodes.map(n => (out.has(n.node_id) ? { ...n, status: 'dropped' } : n))
+        let capDrops
+        if (trees) {
+            const lim = applyLimits({ nodes, links: [], forecasts: [], dropped: [] }, LIMITS, { asOf, industries: prev.industries ?? [] })
+            capDrops = lim.dropped
+            nodes = lim.nodes
+        } else {
+            const out = capOut(nodes, { unmapped, asOf })
+            capDrops = nodes.filter(n => out.has(n.node_id)).map(n => capDrop(n, out.get(n.node_id), asOf))
+            nodes = nodes.map(n => (out.has(n.node_id) ? { ...n, status: 'dropped' } : n))
+        }
         // Links: the ones still between two kept nodes, plus new ones for the questions this update added.
         const keptIds = new Set(nodes.filter(n => n.status !== 'dropped').map(n => n.node_id))
         let links = (prev.links ?? []).filter(l => keptIds.has(l.from.node_id) && keptIds.has(l.to.node_id))
         const created = applied.created.filter(id => nodes.some(n => n.node_id === id && n.status === 'live'))
+        const grownLive = (growth?.grown ?? []).filter(id => nodes.some(n => n.node_id === id && n.status === 'live'))
         let linksAdded = 0
         // A new OPTION on an old question gets its own links too: it shapes the network from the day it exists.
         const liveIds = new Set(nodes.filter(n => n.status === 'live').map(n => n.node_id))
         const newOptions = applied.newOptions.filter(x => liveIds.has(x.node_id) && !created.includes(x.node_id))
-        if (created.length || newOptions.length) {
-            const nl = await _io.links(nodes, created, newOptions)
+        if (created.length || grownLive.length || newOptions.length) {
+            const stop = over('the links')
+            if (stop) return stop
+            const nl = await _io.links(nodes, [...created, ...grownLive], newOptions)
             cost += nl.cost_usd ?? 0
-            linksAdded = nl.links?.length ?? 0
-            links = [...links, ...(nl.links ?? [])]
+            // Under trees a link inside one story is dropped: the tree already says it (trees §2).
+            const root = trees ? storyRoots(nodes) : null
+            const fresh = (nl.links ?? []).filter(l => !root || root.get(l.from.node_id) !== root.get(l.to.node_id))
+            linksAdded = fresh.length
+            links = [...links, ...fresh]
         }
         // Anchors for every node whose numbers were set this update; a new link into any other node counts from now. Then spread.
         nodes = nodes.map(n => (applied.rejudged.has(n.node_id) ? { ...n, anchor: anchorFor(nodes, links, n.node_id, asOf) } : n))
@@ -491,6 +594,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         for (const a of outcomes.added) if (liveIds.has(a.node_id)) review.push({ node_id: a.node_id, option: a.option, why: 'outcome_added' })
         for (const r of outcomes.reworded) if (liveIds.has(r.node_id)) review.push({ node_id: r.node_id, why: 'reworded', from: r.from })
         for (const f of outcomes.followUps) if (liveIds.has(f.node_id)) review.push({ node_id: f.node_id, why: 'follow_up', parent: f.parent, option: f.option })
+        for (const id of grownLive) { const n = nodes.find(x => x.node_id === id); review.push({ node_id: id, why: 'follow_up', parent: n?.given?.node_id ?? null, option: n?.given?.option ?? null }) }
         // Forecasts: every number SET this update is logged, with its layer; resolutions grade every logged forecast of their node.
         const forecasts = nodes.filter(n => applied.rejudged.has(n.node_id) && n.status === 'live').flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n) })))
         const liveNow = nodes.filter(n => n.status === 'live')
@@ -513,6 +617,8 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         let dataGaps = [], rows = null
         const liveOf = (layer) => keep.filter(n => n.status === 'live' && layerOf(n) === layer)
         if (!fresh?.state && kind === 'weekly' && state) {
+            const stop = over('the weekly rewrite')
+            if (stop) return stop
             const data = await _io.data(asOf).catch(err => ({ sections: null, gaps: [`data sections: ${err.message}`] }))
             dataGaps = data.gaps ?? []
             rows = data.numbers?.industries ?? null
@@ -557,7 +663,9 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         const stats = {
             cost_usd: cost, decisions: applied.decisions, woken: early, resolved: applied.resolved, created: applied.created,
             changes: spread.changes, rounds: spread.rounds, settled: spread.settled, review, entries,
-            gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...dataGaps],
+            gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...dataGaps],
+            // A tree network stays one: the marker carried, with this update's growing and the checks.
+            ...(trees ? { trees: { built_as: 'trees', weekly: growth ? { ...(growth.stats ?? {}), added: growth.grown.length, ran: growth.ok } : null, checks: treeChecks(keep, inds, { asOf, maxDepth: LIMITS.depth }) } } : {}),
             long: longStatus(keep, links, asOf), links_added: linksAdded, promoted: pr.promoted, outcomes,
             unforeseen: applied.resolved.filter(r => r.unforeseen).map(r => r.node_id),
             layers: results.map(r => ({ layer: r.layer, articles: r.news?.articles?.length ?? 0, decisions: (r.data?.events ?? []).length, ran: Boolean(r.data), skipped: Boolean(r.skipped) })),

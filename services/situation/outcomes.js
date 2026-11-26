@@ -37,6 +37,8 @@ export const EFFECTS_SHOWN = 3
 export const VERDICTS = Object.freeze(['add_option', 'reword', 'follow_up'])
 /** A follow-up hangs only under an option at least this likely (or one whose signpost has fired). */
 export const FOLLOW_UP_MIN_P = 0.2
+/** Under trees, the days the review leaves a question it changed alone (trees §6.1). */
+export const REVIEW_QUIET_DAYS = 28
 
 const _io = {
     call: (args) => callAnthropicStructured(args),
@@ -168,8 +170,10 @@ export async function checkResolutions(items, asOf, names = new Map()) {
  * from new ids. A change that does not fit (a full question, probabilities that do not fit, a question with sub-questions
  * hanging under it reworded) is SKIPPED with its reason, never forced.
  */
-export function applyOutcomes(data, list, nodes, asOf) {
+export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowUps = true, quietDays = null } = {}) {
     let cur = nodes
+    // Under trees (trees §6, §6.1): follow-ups come from Grow only (`followUps: false`), and a question the review changed
+    // less than `quietDays` ago is left alone, so it cannot be reworded week after week.
     const at = (k) => list.find(x => x.n === k)?.node.node_id ?? null
     const get = (id) => cur.find(n => n.node_id === id)
     const added = [], reworded = [], followUps = [], dropped = [], created = [], newOptions = [], skipped = [], needMap = new Set(), rejudged = new Set()
@@ -180,6 +184,8 @@ export function applyOutcomes(data, list, nodes, asOf) {
         const skip = (reason) => skipped.push({ node_id: id, verdict: c.verdict, reason })
         if (!n || n.status !== 'live') { skip('no such live question'); continue }
         if (done.has(id)) { skip('changed once already in this review'); continue }
+        if (quietDays && n.changed_on && Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${n.changed_on}T00:00:00Z`) < quietDays * 864e5) { skip(`the review changed it on ${n.changed_on}; it is left alone for ${quietDays} days`); continue }
+        if (c.verdict === 'follow_up' && !writeFollowUps) { skip('under trees the follow-ups come from the weekly Grow'); continue }
         if (c.verdict === 'add_option' && c.new_option) {
             const key = KEY.test(c.new_option.key) ? c.new_option.key : snake(c.new_option.key || c.new_option.label)
             if (!key || n.options.some(o => o.key === key)) { skip('the option is there already'); continue }
@@ -187,7 +193,7 @@ export function applyOutcomes(data, list, nodes, asOf) {
             const p = fitProbabilities([...n.options.map(o => o.key), key], c.probabilities)
             if (!p || p[p.length - 1] <= 0) { skip('its probabilities did not fit, or gave the new option nothing'); continue }
             const option = { key, label: String(c.new_option.label).slice(0, 160), p: 0, signpost: signpostOr(c.new_option.signpost), effects: [] }
-            cur = cur.map(x => (x.node_id !== id ? x : withKind({ ...x, options: [...x.options, option].map((o, i) => ({ ...o, p: p[i] })) })))
+            cur = cur.map(x => (x.node_id !== id ? x : withKind({ ...x, changed_on: asOf, options: [...x.options, option].map((o, i) => ({ ...o, p: p[i] })) })))
             added.push({ node_id: id, option: key, label: option.label, reasoning })
             newOptions.push({ node_id: id, option: key }); needMap.add(id); rejudged.add(id); done.add(id)
         } else if (c.verdict === 'reword' && c.reworded?.question) {
@@ -197,6 +203,7 @@ export function applyOutcomes(data, list, nodes, asOf) {
             const checked = p ? checkNode({
                 node_id: newId('node'), tree: n.tree, question: c.reworded.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: n.given,
                 options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: n.lag, resolve_by: n.resolve_by, reasoning, split_from: id,
+                role: n.role, role_of: n.role_of, changed_on: asOf,
             }) : { ok: false, reason: 'its probabilities did not fit its options' }
             if (!checked.ok) { skip(checked.reason); continue }
             const node = { ...checked.value, impact: n.impact, review: null }

@@ -221,8 +221,11 @@ export function checkNode(input = {}) {
     // A starting question's ROLE (trees §5.1) and, for a cause or rival, the tree of the trend it is about. Null before trees.
     const role = STORY_ROLES.includes(input.role) ? input.role : null
     const role_of = (role === 'cause' || role === 'rival') ? (text(input.role_of, 40) || null) : null
+    // The day the missing-outcomes review last CHANGED it (an option added, or this question written as a rewording):
+    // the review leaves it alone for REVIEW_QUIET_DAYS after (trees §6.1, no endless rewording). Null: never changed.
+    const changed_on = realDate(input.changed_on) ? input.changed_on : null
     return ok({
-        given, anchor, impact, woken, layer, origin, role, role_of,
+        given, anchor, impact, woken, layer, origin, role, role_of, changed_on,
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,

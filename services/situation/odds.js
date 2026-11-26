@@ -87,11 +87,13 @@ export function oddsPrompt(text, questions, batch, answeredText = () => null) {
  * Every question's odds → `{ ok: true, odds: Map(id → combined), gaps, cost_usd }`, or `{ ok: false, reason, gaps,
  * cost_usd }` when no question got any. A batch needs two answers of its RUNS; without them it is a gap. Never throws.
  */
-export async function giveOdds({ text, questions, asOf, answeredText }) {
+export async function giveOdds({ text, questions, asOf, answeredText, only = null }) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const odds = new Map(), gaps = []
-    const batches = pack(stories(questions), ODDS_BATCH)
+    // `only`: the ids to answer (the weekly's new questions); the rest are shown in the tree but already have their odds.
+    const asked = (s) => (only ? s.filter(q => only.has(q.id)) : s)
+    const batches = pack(stories(questions).map(asked).filter(s => s.length), ODDS_BATCH)
     const run = async (batch) => {
         const user = oddsPrompt(text, questions, batch, answeredText)
         const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
@@ -102,7 +104,7 @@ export async function giveOdds({ text, questions, asOf, answeredText }) {
         for (const [n, c] of combineRuns(runs, batch, asOf).nodes) odds.set(batch[n - 1].id, c)
     }
     for (let i = 0; i < batches.length; i += CONCURRENCY) await Promise.all(batches.slice(i, i + CONCURRENCY).map(run))
-    const missing = questions.filter(q => !odds.has(q.id)).length
+    const missing = questions.filter(q => (!only || only.has(q.id)) && !odds.has(q.id)).length
     if (!odds.size) return { ok: false, reason: gaps.join('; ') || 'no odds were given', gaps, cost_usd: cost }
     if (missing && !gaps.length) gaps.push(`${missing} questions got no odds`)
     return { ok: true, odds, gaps, cost_usd: cost }
@@ -113,11 +115,12 @@ export async function giveOdds({ text, questions, asOf, answeredText }) {
  * first in `questions`. A question with no odds, of low impact or failing its check is dropped with all under it; the branch
  * it was the last follow-up of says so in `ends`. A follow-up never resolves before the question above it. Pure (but ids).
  */
-export function toNodes(questions, odds, asOf) {
+export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
     const nodes = new Map(), dropped = [], ids = new Map(questions.map(q => [q.id, newId('node')]))
+    // `known`: the nodes already in the network (the weekly grow): a new follow-up may hang under one of them.
     const drop = (q, reason, note) => dropped.push({ question: q.question, options: q.options.map(o => o.label), reason, note, duplicate_of: null, flagged: false, layer: q.layer })
     for (const q of questions) {
-        const c = odds.get(q.id), parent = q.given ? nodes.get(q.given.q) : null
+        const c = odds.get(q.id), parent = q.given ? nodes.get(q.given.q) ?? known.get(q.given.q) ?? null : null
         if (q.given && !parent) { drop(q, 'low_impact', 'it hangs under a question that was dropped'); continue }
         if (!c) { drop(q, 'low_impact', 'it got no odds'); continue }
         if (q.impact === 'low') { drop(q, 'low_impact', q.why || null); continue }
@@ -136,7 +139,7 @@ export function toNodes(questions, odds, asOf) {
     }
     const kept = [...nodes.values()], held = new Set(kept.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
     for (const q of questions) {
-        if (!q.given || nodes.has(q.id) || !nodes.has(q.given.q)) continue
+        if (!q.given || nodes.has(q.id) || !nodes.has(q.given.q)) continue   // under a known node: its `ends` is the caller's
         const n = nodes.get(q.given.q), o = n.options.find(x => x.key === q.given.option)
         if (o && !o.ends && !held.has(`${n.node_id}|${o.key}`)) o.ends = 'Its follow-up was dropped.'
     }

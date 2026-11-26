@@ -9,7 +9,9 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 ## Status
 
 - **Live build:** the layered build (macro + 11 sectors, separate questions). The tree build (`treeBuild.js`) is built
-  through trees step 5 and NOT wired; one unlimited dry build ran on dev (2026-11-25, $35.59, nothing saved).
+  through trees step 6 and NOT wired: its update rules (weekly Grow, tree limits, no promotion, no review follow-ups,
+  the 4-week guard) switch on only when the run before was built as trees (`stats.trees`). Dry builds: unlimited Opus
+  2026-11-25 ($35.59), limited Sonnet 2026-11-26 ($5.09); nothing saved.
 - **Forward test:** NOT started. It starts on `SITUATION_TEST_START` (horizons §5).
 - **Scope:** industries only. The company layer is designed, not built (layers §8, §8.1, §8.2).
 
@@ -48,4 +50,4 @@ one-time pending run.
 
 ## Open
 
-Trees: step 6 (updates), every choice made 2026-11-26 (the review writes no follow-ups; dormant answers stay; events do not grow; a second ceiling for builds); fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back. A busy industry split out into its own reading (layers §4.1, e.g. semiconductors, banks vs insurers): later (Roy, 2026-11-26).
+Trees: step 6 BUILT 2026-11-26; next a dev check on Sonnet (a tree build saved to dev, then one weekly) to see follow-ups appear, resolve and drop, and to set `SITUATION_BUILD_WEEKLY_USD` (unset = no ceiling). Open: a rebuild of a tree network (today it would add the fresh states' questions as candidates, not rebuild the trees); fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back. A busy industry split out into its own reading (layers §4.1, e.g. semiconductors, banks vs insurers): later (Roy, 2026-11-26).

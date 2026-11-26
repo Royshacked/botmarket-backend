@@ -71,6 +71,8 @@ const _io = {
     // The control, once per scheduled run, over the industries the network scored (the same universe).
     control: async (run_id) => { const run = await readRun(run_id); return run?.state ? runControl(run.state, (run.industries ?? []).map(i => ({ code: i.code, name: i.name, level: i.level })), run.run.as_of) : null },
     budget: () => config.situationWeeklyUsd,
+    // The second weekly ceiling (Roy, 2026-11-26, trees §6.1): builds, rebuilds, weeklies and sector runs only. Unset → none.
+    buildBudget: () => { const v = Number(process.env.SITUATION_BUILD_WEEKLY_USD); return v > 0 ? v : Infinity },
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -144,17 +146,22 @@ export function triagePrompt(list, articles) {
         '', `THE ARTICLES (${articles.length}):`, articleLines(articles)].join('\n')
 }
 
+/** The run kinds the schedule starts: their spending is the builds' side of the week (the rest is the events'). */
+export const SCHEDULED_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'sectors'])
+
 /**
- * Everything the network spent in the last seven days: saved runs (their stats), the watcher's own calls, FAILED attempts
- * (recorded in its costs too) and the control's calls (code review 2026-11-23: failures and the control went uncounted).
+ * What the network spent in the last seven days, on one SIDE (Roy, 2026-11-26: two ceilings). `events`: event runs, the
+ * watcher's own calls and failed events. `builds`: scheduled runs, their failures and the control's calls. A saved run by
+ * its stats; a failed attempt from the watcher's costs (code review 2026-11-23: failures and the control went uncounted).
  */
-async function spentThisWeek(db, now) {
+export async function spentThisWeek(db, now, side = 'events') {
     const since = new Date(now.getTime() - 7 * 864e5).toISOString()
-    const runs = await db.collection(COLLECTIONS.runs).find({ complete: true, finished_at: { $gte: since } }, { projection: { 'stats.cost_usd': 1 } }).toArray()
+    const builds = side === 'builds', mine = (k) => SCHEDULED_KINDS.includes(k) === builds
+    const runs = await db.collection(COLLECTIONS.runs).find({ complete: true, finished_at: { $gte: since } }, { projection: { kind: 1, 'stats.cost_usd': 1 } }).toArray()
     const w = await db.collection(WATCH).findOne({ _id: 'watch' })
-    const watched = (w?.costs ?? []).filter(c => c.at >= since).reduce((s, c) => s + (c.usd ?? 0), 0)
-    const control = (await db.collection(CONTROL).find({ as_of: { $gte: since.slice(0, 10) } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, c) => s + (c.cost_usd ?? 0), 0)
-    return runs.reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control
+    const watched = (w?.costs ?? []).filter(c => c.at >= since && mine(c.failed)).reduce((s, c) => s + (c.usd ?? 0), 0)
+    const control = builds ? (await db.collection(CONTROL).find({ as_of: { $gte: since.slice(0, 10) } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, c) => s + (c.cost_usd ?? 0), 0) : 0
+    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control
 }
 
 // ─── ONE run at a time (Roy's "Run now" beside the schedule, 2026-11-25) ───
@@ -262,23 +269,27 @@ export async function tick() {
         // A scheduled job, run under the busy flag (overrides wait for it), its failure recorded with its cost and backed off.
         const scheduled = async (k, job) => {
             if (backingOff(w.failed, k, now)) return { did: k, waiting: `the last ${k} failed at ${w.failed.at} (${w.failed.reason}); it is tried again a day later` }
+            // The builds' own weekly ceiling: spent → the run waits; otherwise the run gets what is left, checked before its
+            // paid steps (a run that would pass it stops, nothing saved).
+            const cap = _io.buildBudget(), left = Number.isFinite(cap) ? cap - await spentThisWeek(db, now, 'builds') : Infinity
+            if (left <= 0) return { did: k, waiting: `the weekly ceiling for builds ($${cap}) is spent` }
             if (!claim(k)) return { did: 'busy' }
-            const r = await underFlag(k, job)
+            const r = await underFlag(k, () => job(left))
             if (r.ok) { await save({ failed: null, pending: null }); await _io.card(r.run_id); await _io.control(r.run_id) }
             else await save({ failed: { kind: k, at: now.toISOString(), reason: String(r.reason ?? 'failed').slice(0, 300) }, costs: keepCosts([{ at: now.toISOString(), usd: r.cost_usd ?? 0, failed: k }]) })
             return { did: k, ...r }
         }
-        if (kind === 'build') return scheduled('build', () => _io.build({ asOf: today, kind: 'build' }))
+        if (kind === 'build') return scheduled('build', (ceiling) => _io.build({ asOf: today, kind: 'build', ceiling }))
         if (kind === 'sectors') return scheduled('sectors', () => _io.sectors({ asOf: today }))
-        if (kind === 'rebuild') return scheduled('rebuild', async () => {
+        if (kind === 'rebuild') return scheduled('rebuild', async (ceiling) => {
             const st = await _io.state(today)
             if (!st.ok) return { ok: false, reason: st.reason, cost_usd: st.cost_usd ?? 0 }
             // The sectors' fresh states too: their questions reach the network as candidates, like the macro ones.
             const ss = _io.sectorsOn() ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [] }) : { sectors: [], cost_usd: 0, gaps: [] }
             const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
-            return _io.update({ kind: 'rebuild', asOf: today, fresh })
+            return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling })
         })
-        if (kind === 'weekly') return scheduled('weekly', () => _io.update({ kind: 'weekly', asOf: today }))
+        if (kind === 'weekly') return scheduled('weekly', (ceiling) => _io.update({ kind: 'weekly', asOf: today, ceiling }))
         // An event update: the day's one, inside the weekly budget. Spent whether it saved or not (a failure's cost counted);
         // the pending story goes with it.
         const gapOpen = !w.last_event_at || now - new Date(w.last_event_at) >= EVENT_MIN_GAP_MS

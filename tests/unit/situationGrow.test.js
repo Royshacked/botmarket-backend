@@ -1,7 +1,7 @@
 // Writing the trees (services/situation/grow.js; docs/design/situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, isNearQ, lackingCompanions, NEAR_MONTHS, _setIO } from '../../services/situation/grow.js'
+import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, isNearQ, lackingCompanions, NEAR_MONTHS, nodesAsQuestions, growNetwork, _setIO } from '../../services/situation/grow.js'
 
 const INDS = [{ code: '35101010', name: 'Devices' }, { code: '35202010', name: 'Pharma' }, { code: '45301020', name: 'Semis' }]
 const CODES = new Set(INDS.map(i => i.code))
@@ -172,4 +172,36 @@ test('writeTrees: every trend gets its cause and rival — the missing ones aske
     const one = model({ stories: [...cores, trend, raw('W?', { tree: 'w', role: 'cause', of: 'ai_capex' }), raw('R?', { tree: 'r', role: 'rival', of: 'ai_capex' })] })
     assert.deepEqual((await write({ maxDepth: 1 })).gaps, [])
     assert.equal(one.length, 1)
+})
+
+// ── the weekly grow (trees §6) ──
+const liveNode = (node_id, over = {}) => ({ node_id, question: `${node_id}?`, tree: 't', layer: 'macro', status: 'live', kind: 'open', impact: 'high', resolve_by: '2025-04-07', given: null, reasoning: 'r',
+    options: [{ key: 'yes', label: 'YES', p: 0.6, ends: null, effects: [{ code: '45301020', direction: 'up', bucket: 'small' }] }, { key: 'no', label: 'NO', p: 0.4, ends: null, effects: [] }], ...over })
+
+test('nodesAsQuestions: live only; under an ANSWERED parent the chain starts again; odds as rough, months from resolve_by', () => {
+    const ns = [liveNode('r', { status: 'resolved' }), liveNode('a', { given: { node_id: 'r', option: 'yes' } }), liveNode('b', { given: { node_id: 'a', option: 'no' } })]
+    const qs = nodesAsQuestions(ns, '2025-01-07')
+    assert.deepEqual(qs.map(q => [q.id, q.given]), [['a', null], ['b', { q: 'a', option: 'no' }]])
+    assert.deepEqual([qs[0].months, qs[0].options.map(o => o.rough), qs[0].industries], [3, [0.6, 0.4], ['45301020']])
+    const byId = new Map(qs.map(q => [q.id, q]))
+    assert.deepEqual(qs.map(q => levelOf(q, byId)), [1, 2])     // depth counts from the first question still open
+})
+
+test('growNetwork: only unhandled answers below the depth are asked; ends that changed and the new questions come back; gaps only where asked', async () => {
+    const ns = [liveNode('a', { options: [{ key: 'yes', label: 'YES', p: 0.6, ends: 'done', effects: [] }, { key: 'no', label: 'NO', p: 0.4, ends: null, effects: [] }] }),
+        liveNode('b', { given: { node_id: 'a', option: 'yes' } }), liveNode('c', { tree: 'c' })]
+    let asked = []
+    const seen = model({ grow: (n, user) => { asked = user.split('\n').filter(l => /^\d+\. "/.test(l)); return Array.from({ length: n }, (_, i) => (i === 0 ? { branch: 1, follow_ups: [raw('New?')], ends: null } : END(i + 1))) } })
+    const r = await growNetwork({ text: 'T', nodes: ns, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [] })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(asked.length, 3)                                 // a.no, c.yes, c.no — not a.yes (ended), not b (at the depth)
+    assert.ok(asked.every(l => !/"b\?"/.test(l.split('⇒').at(-1))))
+    assert.match(asked[0], /^1\. "c\?" → YES/)                   // the worthiest first: 60% × high
+    assert.deepEqual(r.added.map(q => [q.question, q.given]), [['New?', { q: 'c', option: 'yes' }]])
+    assert.deepEqual(r.ends.map(e => [e.node_id, e.option, e.ends]), [['a', 'no', 'stops'], ['c', 'no', 'stops']])
+    assert.equal(seen.filter(a => a.systemPrompt === 'gaps').length, 0)
+    const gapped = model({ gaps: () => ({ industries: [], questions: [] }) })
+    await growNetwork({ text: 'T', nodes: [liveNode('z', { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] })], industries: INDS, asOf: '2025-01-07', sectors: ['35'] })
+    assert.equal(gapped.filter(a => a.systemPrompt === 'gaps').length, 1)
+    assert.equal(gapped.filter(a => a.systemPrompt === 'grow').length, 0)   // nothing unhandled: no grow call
 })
