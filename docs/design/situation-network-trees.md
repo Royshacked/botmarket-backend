@@ -132,6 +132,12 @@ a close cousin (professional services payrolls).
   only that: it writes no follow-ups (Roy, 2026-11-26); an answer it adds is grown by the next weekly Grow.
 - **The rebuild** re-reads, then treats the fresh stories as candidates, as now.
 - **The daily news look** is unchanged.
+- **Event updates do not grow** (Roy, 2026-11-26): they move odds, answer, wake and add questions as now; the follow-ups
+  of an answer that happened take over at once (already written). A new question, a woken or added answer waits for the
+  weekly Grow (a week at most). Events stay cheap and inside the $10.
+- **Dormant answers stay** (Roy, 2026-11-26): a settled question's minority answers keep their signposts and wake as
+  now. Grow handles them like any answer; their small chance ranks their follow-ups last under the limits. A woken
+  answer with no follow-up is grown by the next weekly Grow.
 
 ### 6.1 Loop guards (2026-11-26, Roy: no chaos, no endless loops)
 
@@ -156,7 +162,10 @@ a close cousin (professional services payrolls).
   anchor, so one move is not applied again every week; the macro description does not read the sectors', so a run has no
   circle; a waiting watcher story runs once.
 - **The budget.** `SITUATION_WEEKLY_USD` ($10) holds only the event updates (`watch.js`), never a build or a weekly; a
-  tree build ($19–36 measured or estimated) spends it alone, so that week's event updates wait. To be set in step 6.
+  tree build ($19–36 measured or estimated) spends it alone, so that week's event updates wait. **Decided (Roy,
+  2026-11-26):** a SECOND weekly ceiling for builds, rebuilds and weekly runs only, checked before each paid step; a run
+  that would pass it stops, the network stays as it was, and the card says so as a gap. The $10 stays the events' own.
+  Its amount is set from the first dev build and weekly, with a margin (a guess: about $30 on prod).
 
 ## 7. Grading
 
