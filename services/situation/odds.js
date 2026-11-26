@@ -19,6 +19,7 @@ import { isLong } from './horizon.js'
 import { storyRoots } from './trees.js'
 import { treeText, chainText } from './grow.js'
 import { logger } from '../logger.service.js'
+import { modelFor, runsFor, neededOf } from './testModel.js'
 
 const LOG = '[situation.odds]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -93,11 +94,11 @@ export async function giveOdds({ text, questions, asOf, answeredText }) {
     const batches = pack(stories(questions), ODDS_BATCH)
     const run = async (batch) => {
         const user = oddsPrompt(text, questions, batch, answeredText)
-        const one = () => _io.call({ model: NETWORK_MODEL, effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
+        const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
             .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
-        const runs = (await Promise.all(Array.from({ length: RUNS }, one))).filter(Boolean)
-        if (runs.length < 2) { gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${RUNS} runs answered`); return }
+        const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean)
+        if (runs.length < neededOf(asked)) { gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${asked} runs answered`); return }
         for (const [n, c] of combineRuns(runs, batch, asOf).nodes) odds.set(batch[n - 1].id, c)
     }
     for (let i = 0; i < batches.length; i += CONCURRENCY) await Promise.all(batches.slice(i, i + CONCURRENCY).map(run))

@@ -20,6 +20,7 @@ import { agreeTimes, effectEnded, windowOf } from './horizon.js'
 import { marginal } from './propagate.js'
 import { exposureLine } from './exposure.js'
 import { logger } from '../logger.service.js'
+import { modelFor, runsFor } from './testModel.js'
 
 const LOG = '[situation.industries]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -139,11 +140,11 @@ export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))
-    const one = () => _io.call({ model: MAP_MODEL, effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(branches, industries), schema: mapSchema(),
+    const one = () => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(branches, industries), schema: mapSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         .then(r => (r?.data ? shapeEffects(r.data, branches, codes) : null))
         .catch(err => { logger.warn(LOG, 'a mapping run failed', { error: err.message }); return null })
-    const runs = (await Promise.all(Array.from({ length: MAP_RUNS }, one))).filter(Boolean)
+    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered', cost_usd: cost }
     if (runs.length === 1) return { ok: true, effects: runs[0].effects, dropped: runs[0].dropped, disagreed: null, runs: 1, cost_usd: cost }
     const agreed = agreeEffects(runs[0].effects, runs[1].effects)

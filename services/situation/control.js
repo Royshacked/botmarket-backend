@@ -8,6 +8,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { getDb } from '../../providers/mongodb.provider.js'
 import { CONTROL } from './scorecard.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.control]'
 export const CONTROL_MODEL = 'claude-opus-5-5'
@@ -37,14 +38,14 @@ export async function runControl(state, industries, asOf) {
     try {
         const sec = Object.entries(state.sections).map(([n, xs]) => `${n.toUpperCase()}:\n${xs.map(i => `- ${i.as_of} [${i.tag}] ${i.text}`).join('\n')}`)
         const user = [`AS-OF DATE: ${asOf}.`, '', ...sec, '', 'THE INDUSTRIES:', ...industries.map(i => `${i.code} ${i.name}`)].join('\n')
-        const res = await _io.call({ model: CONTROL_MODEL, effort: CONTROL_EFFORT, systemPrompt: SYSTEM, user, schema: controlSchema(),
+        const res = await _io.call({ model: modelFor(CONTROL_MODEL), effort: CONTROL_EFFORT, systemPrompt: SYSTEM, user, schema: controlSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const known = new Map(industries.map(i => [i.code, i]))
         const rows = (res?.data?.industries ?? []).filter(r => known.has(r.code) && r.p_win >= 0 && r.p_lose >= 0 && r.p_win + r.p_lose <= 1.01)
             .map(r => ({ code: r.code, level: known.get(r.code).level, name: known.get(r.code).name, p_win: r.p_win, p_lose: r.p_lose,
                 far: r.far_win >= 0 && r.far_lose >= 0 && r.far_win + r.far_lose <= 1.01 ? { p_win: r.far_win, p_lose: r.far_lose } : null }))
         const db = await _io.db()
-        await db.collection(CONTROL).updateOne({ as_of: asOf }, { $set: { as_of: asOf, rows, cost_usd: cost, model: CONTROL_MODEL } }, { upsert: true })
+        await db.collection(CONTROL).updateOne({ as_of: asOf }, { $set: { as_of: asOf, rows, cost_usd: cost, model: modelFor(CONTROL_MODEL) } }, { upsert: true })
         return { ok: true, rows: rows.length, cost_usd: cost }
     } catch (err) {
         logger.warn(LOG, 'the control failed', { error: err.message })

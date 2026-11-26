@@ -17,6 +17,7 @@ import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
 import { saysNotHappened, sameWords } from './trees.js'
 import { CORE_TREES } from './layers.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.grow]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -141,7 +142,7 @@ async function meter() {
     m.ask = async (kind, user, schema) => {
         m.calls[kind]++
         try {
-            const r = await _io.call({ model: GROW_MODEL, effort: EFFORT[kind], systemPrompt: _io.system(kind), user, schema,
+            const r = await _io.call({ model: modelFor(GROW_MODEL), effort: EFFORT[kind], systemPrompt: _io.system(kind), user, schema,
                 onUsage: (usage, model) => { m.cost += calcCost(model, usage); if (payer) _io.record(payer, model, usage).catch(() => {}) } })
             return r?.data ? { data: r.data } : { reason: `no answer (${r?.stopReason ?? 'unknown'})` }
         } catch (err) { return { reason: err.message } }

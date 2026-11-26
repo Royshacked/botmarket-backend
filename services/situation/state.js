@@ -14,6 +14,7 @@ import { buildDataSections } from './state.data.js'
 import { fetchNews, articleLines } from './news.js'
 import { checkState, SECTIONS, TAGS, KEY, snake } from './model.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.state]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -143,7 +144,7 @@ export async function buildState(asOf = new Date().toISOString().slice(0, 10), {
     let res
     try {
         res = await _io.call({
-            model: STATE_MODEL, effort: STATE_EFFORT, systemPrompt: _io.system() + (questions ? '' : READ_NOTE), user: statePrompt(asOf, data.sections, articles, gaps, { questions }), schema: questions ? stateSchema() : readOnly(stateSchema()),
+            model: modelFor(STATE_MODEL), effort: STATE_EFFORT, systemPrompt: _io.system() + (questions ? '' : READ_NOTE), user: statePrompt(asOf, data.sections, articles, gaps, { questions }), schema: questions ? stateSchema() : readOnly(stateSchema()),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
         })
     } catch (err) {
@@ -185,7 +186,7 @@ export async function rewriteState(asOf, { data, articles = [], gaps = [], quest
     const user = `${statePrompt(asOf, data.sections, articles, gaps)}\n\nTHE NETWORK'S LIVE QUESTIONS (${questions.length}; describe what they rest on):\n${questionLines(questions)}`
     let res
     try {
-        res = await _io.call({ model: STATE_MODEL, effort: STATE_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: stateSchema(),
+        res = await _io.call({ model: modelFor(STATE_MODEL), effort: STATE_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: stateSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
     } catch (err) {
         return { ok: false, reason: `the rewrite call failed: ${err.message}`, cost_usd: cost }

@@ -10,6 +10,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { realDate } from './model.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.webNews]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -68,7 +69,7 @@ async function search(name, kind, user, { from, until, model = WEB_MODEL }) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const r = await _io.call({ model, systemPrompt: _io.system(kind), user, maxUses: WEB_SEARCHES,
+        const r = await _io.call({ model: modelFor(model), systemPrompt: _io.system(kind), user, maxUses: WEB_SEARCHES,
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const { articles, refused } = readItems(r.text, r.results, from, until)
         logger.info(LOG, `${name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })

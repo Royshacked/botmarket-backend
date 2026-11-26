@@ -31,6 +31,7 @@ import { postReviewCard } from './review.js'
 import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.watch]'
 export const TRIAGE_MODEL = 'claude-sonnet-5-5'
@@ -306,7 +307,7 @@ export async function tick() {
         const prev = await _io.read(head.run_id)
         let cost = 0, payer = null
         try { payer = await _io.payer() } catch { /* unbooked */ }
-        const res = await _io.call({ model: TRIAGE_MODEL, effort: TRIAGE_EFFORT, systemPrompt: TRIAGE_SYSTEM, user: triagePrompt(numbered(prev.nodes), fresh), schema: triageSchema(),
+        const res = await _io.call({ model: modelFor(TRIAGE_MODEL), effort: TRIAGE_EFFORT, systemPrompt: TRIAGE_SYSTEM, user: triagePrompt(numbered(prev.nodes), fresh), schema: triageSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const material = Boolean(res?.data?.material)
         const why = String(res?.data?.why ?? (res?.data ? '' : 'the triage returned no answer')).slice(0, 280)

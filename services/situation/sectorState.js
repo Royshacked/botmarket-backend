@@ -15,6 +15,7 @@ import { checkSectorState, SECTOR_SECTIONS } from './model.js'
 import { shapeAnswer, stateSchema, LEVELS, questionLines, REWRITE_NOTE, READ_NOTE, readOnly } from './state.js'
 import { sectorOf } from './sectors.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.sector]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -127,7 +128,7 @@ export async function buildSectorState(sector, asOf, macroState, industryRows = 
     const ask = async () => {
         let out = null
         const r = await _io.call({
-            model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system() + (asks ? '' : READ_NOTE), user, schema: asks ? sectorSchema() : readOnly(sectorSchema()),
+            model: modelFor(SECTOR_MODEL), effort: SECTOR_EFFORT, systemPrompt: _io.system() + (asks ? '' : READ_NOTE), user, schema: asks ? sectorSchema() : readOnly(sectorSchema()),
             onUsage: (usage, m) => { cost += calcCost(m, usage); out = usage?.output_tokens ?? null; if (payer) _io.record(payer, m, usage).catch(() => {}) },
         })
         const a = r?.data ? readAnswer(asks ? r.data : { ...r.data, questions: [] }, asOf, articles) : null
@@ -176,7 +177,7 @@ export async function rewriteSectorState(sector, asOf, macroState, industryRows,
     const prices = sectorPriceItems(sector.code, industryRows)
     const user = `${sectorPrompt(sector, asOf, backdrop, prices, articles)}\n\nTHE SECTOR'S LIVE QUESTIONS (${questions.length}; describe what they rest on):\n${questionLines(questions)}`
     const ask = async () => {
-        const r = await _io.call({ model: SECTOR_MODEL, effort: SECTOR_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: sectorSchema(),
+        const r = await _io.call({ model: modelFor(SECTOR_MODEL), effort: SECTOR_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: sectorSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         return r?.data ? readAnswer({ ...r.data, questions: [] }, asOf, articles) : null
     }

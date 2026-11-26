@@ -20,6 +20,7 @@ import { checkNode, newId, KEY, snake, realDate, fitProbabilities, withKind, MAX
 import { NO_SIGNPOST } from './network.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.outcomes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -105,7 +106,7 @@ export async function reviewOutcomes(nodes, asOf, names = new Map()) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: OUTCOMES_MODEL, effort: OUTCOMES_EFFORT, systemPrompt: _io.system(), user: outcomesPrompt(asOf, list, names), schema: outcomesSchema(),
+        const res = await _io.call({ model: modelFor(OUTCOMES_MODEL), effort: OUTCOMES_EFFORT, systemPrompt: _io.system(), user: outcomesPrompt(asOf, list, names), schema: outcomesSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         if (!res?.data) return { ok: false, reason: `the outcomes review returned no answer (${res?.stopReason ?? 'unknown'})`, cost_usd: cost }
         return { ok: true, data: res.data, list, cost_usd: cost }
@@ -148,7 +149,7 @@ export async function checkResolutions(items, asOf, names = new Map()) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: OUTCOMES_MODEL, effort: CHECK_EFFORT, systemPrompt: _io.checkSystem(), user: checkPrompt(asOf, items, names), schema: checkSchema(),
+        const res = await _io.call({ model: modelFor(OUTCOMES_MODEL), effort: CHECK_EFFORT, systemPrompt: _io.checkSystem(), user: checkPrompt(asOf, items, names), schema: checkSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         if (!res?.data) return { ok: false, reason: `the resolution check returned no answer (${res?.stopReason ?? 'unknown'})`, cost_usd: cost }
         const checks = items.map((_, i) => {

@@ -36,7 +36,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 | The description each week | rewritten from news and the live questions as WHAT IS UNDECIDED, no odds | layers §13.2, trees §6.1 | — |
 | Watcher | one look a day (22:00 UTC); material news waits as `pending` | outcomes §7, §7b | every 3 hours (plan §9) |
 | Budget | $10 a week, event updates only; a tree build spends it alone | watch.js, trees §6.1 | — |
-| Models | Opus 5.5 everywhere, Sonnet 5.5 for the watcher's triage; a cheaper test model to be compared later | plan "built differently" §3 | the house model setting (plan §4) |
+| Models | Opus 5.5 everywhere, Sonnet 5.5 for the watcher's triage. TESTS (Roy 2026-11-26): `SITUATION_TEST_MODEL=claude-sonnet-5-5` on dev (`DB_NAME=axl_dev`) runs every call on Sonnet, odds and mapping once each; never honoured on prod (`testModel.js`). Measured: Sonnet $8.45 vs Opus ~$29, close in structure; Haiku too thin | plan "built differently" §3 | the house model setting (plan §4) |
 | Grading | the pass rule on NEAR, unchanged; follow-ups graded only if their branch happened; per layer by origin | base §11.5, horizons §5, trees §7 | — |
 | Access | Roy and Marce only (allow-list); Axl is its voice | base §11.6 | — |
 

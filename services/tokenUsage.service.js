@@ -16,6 +16,9 @@ const PRICING = {
     // price (the pricing page, read 2026-09-20). It was carried at $3/$15 until then on purpose —
     // over-reporting is the safe direction for a ceiling — and that reason has expired.
     'claude-sonnet-5':          { input: 2.00,  output: 10.00, cacheRead: 0.20,  cacheWrite: 2.50  },
+    // Sonnet 5.5: $2/$10 (read 2026-11-26); the cache columns at the standard 0.1x / 1.25x. The situation watcher's
+    // triage and the network's test model run on it; it was booked at the $3/$15 default until this row.
+    'claude-sonnet-5-5':        { input: 2.00,  output: 10.00, cacheRead: 0.20,  cacheWrite: 2.50  },
     'claude-sonnet-4-6':        { input: 3.00,  output: 15.00, cacheRead: 0.30,  cacheWrite: 3.75  },
     // Opus 5.5 is CHEAPER than Opus 5 on every axis, and its cache read uses a non-standard 0.05x
     // multiplier ($0.20, not the 0.1x $0.40 the other models' arithmetic would predict) — read off

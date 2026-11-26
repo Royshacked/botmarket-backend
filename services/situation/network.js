@@ -21,6 +21,7 @@ import { anchorFor } from './propagate.js'
 import { isLong } from './horizon.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
+import { modelFor, runsFor, neededOf } from './testModel.js'
 
 const LOG = '[situation.network]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -237,11 +238,11 @@ export async function buildNetwork(state, questions, { cap = OPEN_CAP, layer = '
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const user = networkPrompt(state, questions, title)
     const one = () => _io.call({
-        model: NETWORK_MODEL, effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: networkSchema(),
+        model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: networkSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
     }).then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'a network run failed', { error: err.message }); return null })
-    const runs = (await Promise.all(Array.from({ length: RUNS }, one))).filter(Boolean)
-    if (runs.length < 2) return { ok: false, reason: `only ${runs.length} of ${RUNS} network runs answered`, cost_usd: cost }
+    const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean)
+    if (runs.length < neededOf(asked)) return { ok: false, reason: `only ${runs.length} of ${asked} network runs answered`, cost_usd: cost }
     const combined = combineRuns(runs, questions, state.as_of)
     return { ok: true, ...assemble(questions, combined, state.as_of, { cap, layer }), cost_usd: cost, runs: runs.length }
 }
@@ -293,7 +294,7 @@ export async function linksFor(nodes, newIds = [], newOptions = []) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: NETWORK_MODEL, effort: LINKS_EFFORT, systemPrompt: LINKS_SYSTEM, user: linksPrompt(live, newIds, newOptions), schema: linksSchema(),
+        const res = await _io.call({ model: modelFor(NETWORK_MODEL), effort: LINKS_EFFORT, systemPrompt: LINKS_SYSTEM, user: linksPrompt(live, newIds, newOptions), schema: linksSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const fresh = new Set(newIds)
         const freshOpt = new Set(newOptions.map(x => optKey(x.node_id, x.option)))

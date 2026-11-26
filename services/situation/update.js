@@ -35,6 +35,7 @@ import { config } from '../config.js'
 import { buildDataSections } from './state.data.js'
 import { saveRun, latestRun, readRun, gradeForecasts } from './store.js'
 import { logger } from '../logger.service.js'
+import { modelFor } from './testModel.js'
 
 const LOG = '[situation.update]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -373,7 +374,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             // A sector with no live question and no news has nothing to decide.
             if (job.layer !== MACRO && !news.articles?.length && !job.candidates.length) return { ...job, news, list, data: null, skipped: true }
             try {
-                const res = await _io.call({ model: UPDATE_MODEL, effort: UPDATE_EFFORT, systemPrompt: _io.system(), user: updatePrompt(asOf, head.as_of, list, news.articles, job.candidates, job.header, { names: indNames, routed }), schema: updateSchema(), onUsage })
+                const res = await _io.call({ model: modelFor(UPDATE_MODEL), effort: UPDATE_EFFORT, systemPrompt: _io.system(), user: updatePrompt(asOf, head.as_of, list, news.articles, job.candidates, job.header, { names: indNames, routed }), schema: updateSchema(), onUsage })
                 return { ...job, news, list, data: res?.data ?? null, stop: res?.stopReason ?? null }
             } catch (err) {
                 return { ...job, news, list, data: null, error: err.message }
