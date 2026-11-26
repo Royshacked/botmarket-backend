@@ -57,7 +57,7 @@ test('buildState: data + news + one call → a checked state with the code secti
     let asked = null
     _setIO({
         data: async () => ({ sections: { regime: [{ text: '10-year 4.5%', value: 4.5, as_of: '2025-01-31', source: 'FRED DGS10', tag: 'fact' }], prices: [], money: [], calendar: [] }, numbers: { x: 1 }, gaps: ['g1'] }),
-        news: async () => ({ articles, gaps: ['g2'] }),
+        news: async () => ({ articles, gaps: ['g2'], cost_usd: 0.8 }),
         payer: async () => 'roy',
         record: async (p, m, u) => { booked.push([p, m, u.output_tokens]) },
         system: () => 'SYSTEM',
@@ -74,7 +74,7 @@ test('buildState: data + news + one call → a checked state with the code secti
     assert.equal(r.state.articles.length, 2, 'the articles are stored on the state')
     assert.deepEqual(r.gaps, ['g1', 'g2'])
     assert.equal(r.questions.length, 1)
-    assert.ok(Math.abs(r.cost_usd - (10000 * 4 + 2000 * 20) / 1e6) < 1e-9)
+    assert.ok(Math.abs(r.cost_usd - 0.8 - (10000 * 4 + 2000 * 20) / 1e6) < 1e-9, 'the search it paid for is in its cost')
     assert.deepEqual(booked, [['roy', 'claude-opus-5-5', 2000]])
 })
 

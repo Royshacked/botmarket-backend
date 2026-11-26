@@ -3,24 +3,17 @@
 // One dated feed for the state's reading sections and the event watcher. Sources, shared, not copied:
 //   · Echo's intake readers (echoIntake.service): the Federal Register (tariffs, export controls, sanctions, subsidies,
 //     critical minerals), FMP's general news, the Defense Department's large awards;
-//   · GNews, on the network's macro topics (GNEWS_API_KEY; skipped, and said, without one).
+//   · web searches on the macro topics (webNews.js; GNews until 2026-11-25).
 // Every article is dated, deduped (by URL, else by title), and nothing after `asOf` is kept — the hindsight rule. The
 // articles a state is built from are stored on it (model.js checkState's `articles`), so any week can be audited.
 
 import { echoIntakeService } from '../echoIntake.service.js'
-import { fetchGNews } from '../../providers/gnews.provider.js'
 import { fetchStockNews } from '../../providers/fmp.provider.js'
-import { searchSector } from './webNews.js'
-import { config } from '../config.js'
+import { searchSector, searchMacro } from './webNews.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.news]'
 
-/** The macro topics GNews is asked about, one query each (the free plan's daily quota is about 100). */
-export const GNEWS_TOPICS = Object.freeze([
-    'tariffs trade war', 'Federal Reserve interest rates', 'inflation economy', 'sanctions', 'OPEC oil supply',
-    'China economy stimulus', 'Russia Ukraine', 'Iran', 'Taiwan China', 'AI data center spending',
-])
 export const MAX_ARTICLES = 200
 /** FMP's general news runs to hundreds a day; at most this many per day, so a week is a week and not its last day. */
 export const FMP_PER_DAY = 10
@@ -32,11 +25,9 @@ const _io = {
     policy: (now, days) => echoIntakeService.policy(now, { days }),
     fmpNews: (now, days) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),
     defense: (now) => echoIntakeService.defense(now),
-    gnews: (q, from, to) => fetchGNews({ query: q, from, to, max: 10 }),
-    web: (sector, o) => searchSector(sector, o),
+    web: (sector, o) => searchSector(sector, o), webMacro: (o) => searchMacro(o),
     sectorPolicy: (now, days, terms) => echoIntakeService.policy(now, { days, terms }),
     stockNews: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
-    hasGnews: () => Boolean(config.gnewsApiKey),
     now: () => new Date(),
 }
 export function _setIO(io) { Object.assign(_io, io) }
@@ -99,7 +90,7 @@ export function articleLines(articles) {
 }
 
 /**
- * The feed for the `days` up to `asOf` → `{ articles, gaps }`. A source that fails is a named gap; never throws.
+ * The feed for the `days` up to `asOf` → `{ articles, gaps, cost_usd }`. A source that fails is a named gap; never throws.
  */
 export async function fetchNews({ days = 7, asOf = null } = {}) {
     const now = _io.now()
@@ -114,17 +105,11 @@ export async function fetchNews({ days = 7, asOf = null } = {}) {
     ])
     const lists = [policy.map(r => toArticle(r, 'Federal Register')), capPerDay(fmp.map(r => toArticle(r, 'FMP news')).filter(a => !isNoise(a.title))), defense.map(r => toArticle(r, 'Defense contracts'))]
 
-    if (_io.hasGnews()) {
-        const from = new Date(Date.parse(`${until}T00:00:00Z`) - days * 864e5).toISOString()
-        const to = `${until}T23:59:59Z`
-        for (const q of GNEWS_TOPICS) {
-            const j = await guard(`GNews "${q}"`, () => _io.gnews(q, from, to))
-            lists.push((j?.articles ?? []).map(r => toArticle(r, 'GNews')))
-        }
-    } else {
-        gaps.push('GNews: no GNEWS_API_KEY — the feed runs on the Federal Register, FMP and Defense only')
-    }
-    return { articles: mergeArticles(lists, until), gaps }
+    const from = new Date(Date.parse(`${until}T00:00:00Z`) - days * 864e5).toISOString().slice(0, 10)
+    const web = await _io.webMacro({ from, until })
+    gaps.push(...(web.gaps ?? []))
+    lists.unshift(web.articles ?? [])
+    return { articles: mergeArticles(lists, until), gaps, cost_usd: web.cost_usd ?? 0 }
 }
 
 /** A sector's articles are fewer than the macro feed's: its prompt is small. */

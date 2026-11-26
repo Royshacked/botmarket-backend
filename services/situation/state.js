@@ -137,7 +137,7 @@ export async function buildState(asOf = new Date().toISOString().slice(0, 10), {
     const news = await _io.news(asOf)
     const gaps = [...(data.gaps ?? []), ...(news.gaps ?? [])]
     const articles = news.articles ?? []
-    let cost = 0
+    let cost = news.cost_usd ?? 0
     let payer = null
     try { payer = await _io.payer() } catch { /* booked nowhere; the cost is still returned */ }
     let res

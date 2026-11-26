@@ -1,6 +1,6 @@
-// A SECTOR'S NEWS BY WEB SEARCH (docs/design/situation-network-trees.md §9.6, Roy 2026-11-25): in place of GNews' two topics a
-// sector, whose feed was half off topic and whose daily quota (100) one build and a half used up. One call per sector
-// (prompts/situation_web_news.md) searches and lists items; CODE keeps an item only when its URL is one the searches
+// THE NEWS BY WEB SEARCH (docs/design/situation-network-trees.md §9.6, Roy 2026-11-25): in place of GNews' ten macro topics and two
+// a sector, whose feed was half off topic and whose daily quota (100) a build on dev and one on prod used up. One call per
+// sector (prompts/situation_web_news.md) and two for the big picture (prompts/situation_web_macro.md) search and list items; CODE keeps an item only when its URL is one the searches
 // returned and its date is inside the window, so nothing is written from memory and nothing is dated after `asOf`.
 
 import { fileURLToPath } from 'url'
@@ -13,7 +13,10 @@ import { logger } from '../logger.service.js'
 
 const LOG = '[situation.webNews]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const _system = makePromptLoader(join(__dirname, '../../prompts/situation_web_news.md'), LOG)
+const _prompts = {
+    sector: makePromptLoader(join(__dirname, '../../prompts/situation_web_news.md'), LOG),
+    macro: makePromptLoader(join(__dirname, '../../prompts/situation_web_macro.md'), LOG),
+}
 
 export const WEB_MODEL = 'claude-opus-5-5'
 export const WEB_SEARCHES = 5
@@ -22,7 +25,7 @@ const _io = {
     call: (args) => callAnthropicWebSearch(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
-    system: () => _system(),
+    system: (kind) => _prompts[kind](),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -54,25 +57,40 @@ export function readItems(text, results, from, until) {
     return { articles, refused }
 }
 
-/** The user message. Pure. */
+/** The user message of a sector's search. Pure. */
 export function webPrompt(sector, from, until, industries = []) {
     return [`SECTOR: ${sector.name} (US).`, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`,
         industries.length ? `ITS INDUSTRIES: ${industries.join(', ')}.` : null, '', 'Search, then list the items.'].filter(x => x !== null).join('\n')
 }
 
-/** One sector's items for the window → `{ articles, gaps, cost_usd, searches, refused }`. A failure is a gap; never throws. */
-export async function searchSector(sector, { from, until, industries = [], model = WEB_MODEL } = {}) {
+/** One search call → `{ articles, gaps, cost_usd, searches, refused }`. A failure is a gap; never throws. */
+async function search(name, kind, user, { from, until, model = WEB_MODEL }) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const r = await _io.call({ model, systemPrompt: _io.system(), user: webPrompt(sector, from, until, industries), maxUses: WEB_SEARCHES,
+        const r = await _io.call({ model, systemPrompt: _io.system(kind), user, maxUses: WEB_SEARCHES,
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const { articles, refused } = readItems(r.text, r.results, from, until)
-        logger.info(LOG, `${sector.name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })
-        const gaps = articles.length ? [] : [`${sector.name} web search: no usable item (${r.searches} searches, ${r.stopReason ?? 'unknown stop'})`]
+        logger.info(LOG, `${name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })
+        const gaps = articles.length ? [] : [`${name} web search: no usable item (${r.searches} searches, ${r.stopReason ?? 'unknown stop'})`]
         return { articles, gaps, cost_usd: cost, searches: r.searches, refused }
     } catch (err) {
-        logger.warn(LOG, `${sector.name}: the web search failed`, { error: err.message })
-        return { articles: [], gaps: [`${sector.name} web search: ${err.message}`], cost_usd: cost, searches: 0, refused: null }
+        logger.warn(LOG, `${name}: the web search failed`, { error: err.message })
+        return { articles: [], gaps: [`${name} web search: ${err.message}`], cost_usd: cost, searches: 0, refused: null }
     }
+}
+
+/** One sector's items for the window. */
+export const searchSector = (sector, { from, until, industries = [], model } = {}) => search(sector.name, 'sector', webPrompt(sector, from, until, industries), { from, until, model })
+
+/** The macro topics, one call each group (GNews' ten queries until 2026-11-25, its quota spent by two builds). */
+export const MACRO_TOPICS = Object.freeze([
+    ['Macro economy', ['the Federal Reserve and interest rates', 'inflation', 'growth, jobs and consumers', 'tariffs and trade policy', 'the US budget, taxes and Treasury yields', 'banks, private credit and financial stress']],
+    ['Macro world', ['China: economy, trade and technology', 'Taiwan', 'Russia and Ukraine', 'Iran and the Middle East', 'oil, gas and OPEC', 'sanctions and export controls', 'AI and data-center spending']],
+])
+/** The macro news for the window, every group → `{ articles, gaps, cost_usd }`. Never throws. */
+export async function searchMacro({ from, until, model } = {}) {
+    const res = await Promise.all(MACRO_TOPICS.map(([name, topics]) => search(name, 'macro',
+        [`THE TOPICS: ${topics.join('; ')}.`, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then list the items.'].join('\n'), { from, until, model })))
+    return { articles: res.flatMap(r => r.articles), gaps: res.flatMap(r => r.gaps), cost_usd: res.reduce((s, r) => s + r.cost_usd, 0) }
 }

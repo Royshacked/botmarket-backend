@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { toArticle, mergeArticles, articleLines, fetchNews, _setIO, GNEWS_TOPICS } from '../../services/situation/news.js'
+import { toArticle, mergeArticles, articleLines, fetchNews, _setIO } from '../../services/situation/news.js'
 import { checkState } from '../../services/situation/model.js'
 
 test('toArticle: every source to one shape; a bare date becomes midnight UTC', () => {
@@ -25,27 +25,22 @@ test('articleLines: numbered, dated, cited by number', () => {
     assert.equal(lines, '[1] 2025-01-29 · Reuters · Fed holds — Rates unchanged')
 })
 
-test('fetchNews: every source merged; a failed source is a gap; no GNews key is said; articles pass the state check', async () => {
-    const asked = []
+test('fetchNews: every source merged; a failed source is a gap; the search and its cost told; articles pass the state check', async () => {
+    let asked = null
     _setIO({
         now: () => new Date('2025-01-07T12:00:00Z'),
         policy: async () => [{ title: 'Export controls rule', date: '2025-01-06', url: 'https://fr/9' }],
         fmpNews: async () => { throw new Error('FMP 429') },
         defense: async () => [],
-        hasGnews: () => true,
-        gnews: async (q, from, to) => { asked.push([q, from, to]); return { articles: [{ title: `On ${q}`, publishedAt: '2025-01-05T08:00:00Z', url: `https://g/${q}` }] } },
+        webMacro: async (o) => { asked = o; return { articles: [{ title: 'Fed holds', published_at: '2025-01-05T00:00:00Z', url: 'https://w/1', source: 'Reuters', text: 't' }], gaps: ['Macro world web search: down'], cost_usd: 0.8 } },
     })
     const r = await fetchNews({ days: 7 })
-    assert.equal(r.articles.length, 1 + GNEWS_TOPICS.length)
-    assert.ok(r.gaps.some(g => /FMP general news: FMP 429/.test(g)))
-    assert.equal(asked[0][1], '2024-12-31T00:00:00.000Z')
-    assert.equal(asked[0][2], '2025-01-07T23:59:59Z')
+    assert.equal(r.articles.length, 2)
+    assert.ok(r.gaps.some(g => /FMP general news: FMP 429/.test(g)) && r.gaps.includes('Macro world web search: down'))
+    assert.deepEqual(asked, { from: '2024-12-31', until: '2025-01-07' })
+    assert.equal(r.cost_usd, 0.8)
     const sections = { regime: [], policy: [], money: [], stories: [], prices: [], calendar: [] }
     assert.equal(checkState({ as_of: '2025-01-07', sections, articles: r.articles }).ok, true)
-
-    _setIO({ hasGnews: () => false, fmpNews: async () => [] })
-    const r2 = await fetchNews({ days: 7 })
-    assert.ok(r2.gaps.some(g => /no GNEWS_API_KEY/.test(g)))
 })
 
 test('capPerDay: at most n per publication day, undated dropped', async () => {

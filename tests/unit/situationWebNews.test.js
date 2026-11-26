@@ -1,7 +1,7 @@
 // A sector's news by web search (services/situation/webNews.js) and the provider call under it.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readItems, urlKey, webPrompt, searchSector, _setIO } from '../../services/situation/webNews.js'
+import { readItems, urlKey, webPrompt, searchSector, searchMacro, MACRO_TOPICS, _setIO } from '../../services/situation/webNews.js'
 import { callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
 
 const S = { code: '35', name: 'Health Care' }
@@ -30,6 +30,16 @@ test('searchSector: items, the cost, and a gap when nothing is usable or the cal
     _setIO({ call: async () => { throw new Error('overloaded') } })
     assert.match((await searchSector(S, W)).gaps[0], /Health Care web search: overloaded/)
     assert.ok(!/INDUSTRIES/.test(webPrompt(S, W.from, W.until)))
+})
+
+test('searchMacro: one call a topic group with the macro prompt; one group failing keeps the other', async () => {
+    const seen = []
+    _setIO({ payer: async () => null, system: (k) => k, call: async (a) => { seen.push(a.systemPrompt); a.onUsage({ input_tokens: 1000, output_tokens: 10 }, 'claude-opus-5-5'); if (/Taiwan/.test(a.user)) throw new Error('down'); assert.match(a.user, /2025-01-01 to 2025-01-07/); return { text: '2025-01-06 | https://stat.com/a | STAT | T | x', results, searches: 5, stopReason: 'end_turn' } } })
+    const r = await searchMacro(W)
+    assert.deepEqual(seen, MACRO_TOPICS.map(() => 'macro'))
+    assert.equal(r.articles.length, 1)
+    assert.deepEqual(r.gaps, ['Macro world web search: down'])
+    assert.ok(r.cost_usd > 0)
 })
 
 test('callAnthropicWebSearch: gathers text and returned links over a paused turn, counts searches, books every turn', async () => {
