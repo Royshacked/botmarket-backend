@@ -25,7 +25,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 | Asking | stories written TOGETHER from the joined state; a question placed by what it is about; each start is a decision or a trend, and every trend gets a cause and a rival story, linked | trees §3, §4, §5.1 | promotion (layers §5.1) |
 | News | web search: 2 macro, 1 per sector; Federal Register, FMP, defense awards stay; no GNews | trees §9.6 | GNews (base §11.7, layers §4.3, plan §0, §3) |
 | Shape | every answer: a follow-up or "ends here" with a reason; no "did not happen" answers; links only between stories | trees §2 | — (dormant answers STAY, Roy 2026-11-26: signposts and waking as in base §3; Grow handles them like any answer, so the limits cut their follow-ups first; a woken one with none is grown by the next weekly Grow) |
-| Limits | depth 2, at most 35 starting stories, at most 100 open questions, gaps judged on near coverage (Roy 2026-11-26, built); 6 a story and 8 long starts kept | trees §5 | cap 20 (base), 20 + 3 a sector (layers §4.4), 30 + 8 long + 6 a story (horizons §2) |
+| Limits | depth 2, at most 35 starting stories, at most 100 open questions, gaps judged on near coverage (Roy 2026-11-26, built); 6 a story and 8 long starts kept; a question due within 14 days, with those above it, is kept ahead of all others (Roy 2026-11-26) | trees §5 | cap 20 (base), 20 + 3 a sector (layers §4.4), 30 + 8 long + 6 a story (horizons §2) |
 | Limits during updates | the same limits at every update; the one worth least drops | trees §6.1 | nothing (a gap until 2026-11-26) |
 | Odds | the model, 3 runs; a follow-up's odds conditional on its branch | base §11.1, trees §3 | — |
 | Links | branch → option between stories; log-odds shift by the source's move since its anchor; spreading ≤ 10 rounds or < 1 point | plan "built differently" §1, layers §5 | — |
@@ -38,7 +38,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 | The description each week | rewritten from news and the live questions as WHAT IS UNDECIDED, no odds | layers §13.2, trees §6.1 | — |
 | Watcher | one look a day (22:00 UTC); material news waits as `pending` | outcomes §7, §7b | every 3 hours (plan §9) |
 | Budget | $10 a week, event updates only. Builds, rebuilds and weeklies: a second weekly ceiling, checked before each paid step, stop = gap (Roy 2026-11-26; amount from the first dev weekly, built in step 6) | watch.js, trees §6.1 | — |
-| Models | Opus 5.5 everywhere, Sonnet 5.5 for the watcher's triage. TESTS (Roy 2026-11-26): `SITUATION_TEST_MODEL=claude-sonnet-5-5` on dev (`DB_NAME=axl_dev`) runs every call on Sonnet, odds and mapping once each; never honoured on prod (`testModel.js`). Measured: Sonnet $8.45 vs Opus ~$29, close in structure; Haiku too thin | plan "built differently" §3 | the house model setting (plan §4) |
+| Models | Roy 2026-11-26: Sonnet 5.5 for the network on prod as well, NOT YET applied ("nothing on prod yet"): it is `SITUATION_MODEL=claude-sonnet-5-5` on Render when Roy says; repeated runs kept (odds 3, mapping 2). Until then prod: Opus 5.5, Sonnet 5.5 for the watcher's triage. Tests on dev: `SITUATION_TEST_MODEL` (axl_dev only, runs once each) | plan "built differently" §3, `testModel.js` | the house model setting (plan §4) |
 | Grading | the pass rule on NEAR, unchanged; follow-ups graded only if their branch happened; per layer by origin | base §11.5, horizons §5, trees §7 | — |
 | Access | Roy and Marce only (allow-list); Axl is its voice | base §11.6 | — |
 

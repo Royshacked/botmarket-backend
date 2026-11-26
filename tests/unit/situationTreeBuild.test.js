@@ -127,3 +127,10 @@ test('limitOut: the starts and total limits; a trend\'s cause and rival rank wit
     assert.deepEqual([...limitOut(ns, { ...off, total: 2 }, { asOf })], [['f', 'cap']])
     assert.deepEqual([...limitOut(ns.map(n => ({ ...n, role_of: null })), { ...off, total: 2 }, { asOf })], [['r', 'cap']])
 })
+
+test('limitOut: a question due within two weeks is kept ahead of all others, with the questions above it', () => {
+    // b would be cut (low impact, last); due in 10 days it stays, and so does its parent p; the better a goes instead.
+    const ns = [node('a', { tree: 'a' }), node('p', { tree: 'p', impact: 'low' }), node('b', { ...under('p'), tree: 'p', impact: 'low', resolve_by: '2025-01-17' })]
+    assert.deepEqual([...limitOut(ns, { ...off, total: 2 }, { asOf })], [['a', 'cap']])
+    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, resolve_by: '2025-03-01' })), { ...off, total: 2 }, { asOf })], [['b', 'cap']])
+})

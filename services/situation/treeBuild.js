@@ -28,6 +28,9 @@ const LOG = '[situation.treeBuild]'
  */
 export const LIMITS = Object.freeze({ total: 100, starts: 35, perStory: 6, longStarts: 8, sectorStarts: true, depth: 2, minWorth: 0 })
 
+/** A question answered within this many days of the as-of date is kept ahead of every other under the limits. */
+export const DUE_SOON_DAYS = 14
+
 const _io = {
     state: (asOf) => buildState(asOf, { questions: false }), sectors: (o) => buildSectorStates({ ...o, questions: false }), exposures: (names) => buildExposures(names),
     write: (o) => writeTrees(o), odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
@@ -48,7 +51,12 @@ export function limitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
     for (const n of nodes) for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); best.set(g.node_id, Math.max(best.get(g.node_id), own.get(n.node_id))) }
     const trendBest = new Map(nodes.filter(n => n.role === 'trend' && !n.given).map(n => [n.tree, best.get(n.node_id)]))
     for (const n of nodes) if ((n.role === 'cause' || n.role === 'rival') && trendBest.has(n.role_of)) best.set(n.node_id, Math.max(best.get(n.node_id), trendBest.get(n.role_of)))
-    const order = nodes.filter(n => n.status === 'live' && n.kind === 'open').sort((a, b) => best.get(b.node_id) - best.get(a.node_id) || depthOf(a, map) - depthOf(b, map))
+    // DUE SOON (Roy, 2026-11-26): a question answered within DUE_SOON_DAYS goes first, with the questions above it (cutting a
+    // parent cuts it): it is about to be graded, and the dev check cut "OPEC+ on 29 November" three days before.
+    const soon = new Set()
+    const by = asOf ? new Date(Date.parse(`${asOf}T00:00:00Z`) + DUE_SOON_DAYS * 864e5).toISOString().slice(0, 10) : null
+    for (const n of nodes) if (by && n.status === 'live' && n.resolve_by && n.resolve_by <= by) for (let g = n, seen = new Set(); g && !seen.has(g.node_id); g = g.given ? map.get(g.given.node_id) : null) { seen.add(g.node_id); soon.add(g.node_id) }
+    const order = nodes.filter(n => n.status === 'live' && n.kind === 'open').sort((a, b) => soon.has(b.node_id) - soon.has(a.node_id) || best.get(b.node_id) - best.get(a.node_id) || depthOf(a, map) - depthOf(b, map))
     const out = new Map(), used = { total: 0, macro: 0, starts: 0, long: 0, story: new Map(), sector: new Map() }
     const places = new Map(SECTOR_CODES.map(c => [c, gapPlaces(industries.filter(i => sectorOf(i.code) === c).length)]))
     const gone = (n) => { for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); if (out.has(g.node_id)) return out.get(g.node_id) } return null }
