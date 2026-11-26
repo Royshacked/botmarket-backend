@@ -97,6 +97,27 @@ have 2 or fewer), and it rewards duplicates. Instead the board shows how many di
 - **The rebuild** re-reads, then treats the fresh stories as candidates, as now.
 - **The daily news look** is unchanged.
 
+### 6.1 Loop guards (2026-11-26, Roy: no chaos, no endless loops)
+
+- **Growth is wanted; growth without a ceiling is not.** Chains are meant to grow along what happens. But every source of
+  new questions (Grow on unhandled branches, an answer grown again, the review's options and follow-ups, the gap step,
+  later the company layer) adds to the count, and the count drives the cost (odds, mapping and review all scale with it),
+  double-counts a story (scores add up) and invites filler. So the build's limits (§5) hold at EVERY update: when a new
+  question would pass a limit, the one worth least (branch chance × impact × uncertainty × reach) goes to the dropped list,
+  flagged; answered questions and ended effects leave on their own. The size settles; it does not climb.
+- **The network does not convince itself.** The weekly rewrite lists the live questions in the description as WHAT IS
+  UNDECIDED, with no odds. Every branch keeps its odds in the network; odds are set by the odds call from the news and
+  the data, and moved by updates. So last week's 70% never comes back as this week's "fact".
+- **The same news counted once.** Macro runs first in an update; if a sector question then moves on the same article, its
+  link must not push macro a second time. To check in code with a test before step 6 is built (does macro's anchor take
+  the sector's new value?).
+- **No endless rewording.** The review leaves alone a question it changed in the last 4 weeks.
+- **What already holds:** spreading stops after 10 rounds or under a point; a link pushes by its source's MOVE since its
+  anchor, so one move is not applied again every week; the macro description does not read the sectors', so a run has no
+  circle; a waiting watcher story runs once.
+- **The budget.** `SITUATION_WEEKLY_USD` ($10) holds only the event updates (`watch.js`), never a build or a weekly; a
+  tree build ($19–36 measured or estimated) spends it alone, so that week's event updates wait. To be set in step 6.
+
 ## 7. Grading
 
 - A follow-up is graded only if its branch happened: its odds were conditional. Otherwise it is dropped, ungraded, as now.
@@ -134,7 +155,8 @@ before the network (dry run 2026-11-25: 10 events changed 27 of 82 calls; left o
 3. Up to 4 levels.
 4. "Macro alone" is a new series; promotion goes.
 5. Fewer graded questions, and a longer wait for the pass rule, are accepted.
-6. A web search per sector (`webNews.js`, Opus, 5 searches, about $0.41) REPLACES its two GNews topics; GNews stays for macro.
+6. A web search per sector (`webNews.js`, Opus, 5 searches, about $0.41) REPLACES its two GNews topics, and two more replace
+   the ten macro ones (Roy, 2026-11-25): the network no longer uses GNews.
    Compared on Health Care: FMP by industry is mostly stock picks; Sonnet 5 is cheaper and thinner. An item is kept only when
    its link is one the searches returned and its date is inside the window.
 7. The Nvidia answer of 2026-11-23 is left out.

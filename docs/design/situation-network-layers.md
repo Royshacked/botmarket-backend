@@ -75,6 +75,9 @@ The hindsight rule holds: nothing after `asOf`, and every snapshot stores the ar
 
 ### 4.3 News per sector
 
+> **Replaced 2026-11-25** (`situation-network-trees.md` §9.6): a web search per sector and two for macro; GNews is
+> no longer used. The Federal Register and FMP stay. Kept below as history.
+
 - **GNews:** one or two topics per sector, e.g. health care "drug pricing FDA Medicare", "pharma biotech
   policy". The free plan allows about 100 queries a day; 11 sectors × 2 fit beside the 10 macro topics.
 - **Federal Register:** the network's **own** terms per sector (for example drug pricing, Medicare, Food
@@ -83,6 +86,9 @@ The hindsight rule holds: nothing after `asOf`, and every snapshot stores the ar
 - **Triage** wakes only the sector the news touches.
 
 ### 4.4 Sector trees and caps
+
+> **Replaced:** the caps by `situation-network-horizons.md` §2 (2026-11-25), then by the tree limits of
+> `situation-network-trees.md` §5 (to be set from the dry build). Kept below as history.
 
 - Each layer has **its own cap**: macro stays at 20 open questions; sectors about 2–3 each, about 30 in all.
   Sector questions never push macro questions out, or the reverse.
@@ -106,6 +112,9 @@ The hindsight rule holds: nothing after `asOf`, and every snapshot stores the ar
   rounds, and shown on the board.
 
 ### 5.1 Promotion
+
+> **Replaced 2026-11-25** (`situation-network-trees.md` §4, §9.4): promotion goes; a question is placed by what it is
+> about from the start, and the stories are written together from the joined state. Kept below as history.
 
 A sector question that starts moving **many industries, or the market question itself**, moves up to the
 macro layer (example: Nvidia's governance crisis, 2026-11). It then counts against the macro cap and is updated by
@@ -138,6 +147,70 @@ origin, so the comparison of the layers stays clean (Roy, 2026-11-23).
   data (Prometheus coverage, the Pythia money data, Proteus' profile).
 - Its trees ask company questions ("Does Lilly's GLP-1 share hold?"); its output is company scores.
 - Company evidence flows back up as signposts (many companies in an industry missing).
+
+### 8.1 Finding a new theme (Roy, 2026-11-26: open, for when the company stage comes back)
+
+As written above, this layer would mostly MISS a theme that is just starting (example: quantum chips):
+
+1. **Top-down only.** A company state opens only for an industry the layers above flag. A theme starting in a
+   corner nobody flagged never gets one.
+2. **Flows up only into questions that exist.** Company evidence confirms or weakens a live branch; nothing turns
+   "the same new story in several companies" into a NEW question.
+3. **Big names first.** If names are picked by size, the small names where a theme shows first are left out.
+4. **Industries are too coarse.** A theme sits inside an industry (quantum inside Semiconductors) and barely moves
+   its score.
+
+Yet company stories are where a theme shows first: new contracts, launches, capex on a new line, insider buying, a new
+competitor, the same words on several earnings calls. Two additions would use that:
+
+- **Theme promotion**, the same mechanism as sector → macro promotion (§5.1): a story found in N companies, possibly
+  across industries, becomes a new question with its own odds, even though no layer above asked it. N is open.
+- **A wider way in**: besides the flagged industries, a cheap scan of company news and earnings calls for repeated new
+  topics chooses some companies by "new story", not only by size.
+
+Open with them: a theme's own level (a named group of companies, below industries) and how it is scored; how hype is
+told from a real start (a theme is a question with odds, graded like every other); the cost of the scan.
+
+### 8.2 Flagged from below (Roy, 2026-11-26: open, for when the company stage comes back)
+
+**The gap.** Flagging only from above, the network sees nothing that STARTS in companies until a layer above notices
+it: a credit blow-up that spreads (subprime lenders in 2007), a key supplier failing, many companies quietly cutting
+guidance in an industry nobody flagged. By then the early signal is gone.
+
+**The fix: a second way to flag an industry, from below.**
+
+1. **Code, no model, every company, every week:** guidance cuts and raises, earnings surprises, 8-K events (defaults,
+   auditor changes, layoffs, large contracts), insider buying, credit stress, the price against its own industry.
+   Most inputs exist: the earnings calendar, EDGAR filings, Prometheus coverage, the Pythia money data, Proteus' profile.
+2. **Added up per industry** against its own usual level ("40% of its companies cut guidance this quarter, 10% usually").
+   An industry far from its usual level is flagged from below, whatever the layers above say.
+3. **Only flagged companies get a model-written state:** the cost follows what is happening, not the number of names.
+
+An industry gets the company layer when it is flagged from above OR from below. The theme scan (§8.1) runs in the same
+weekly check: one mechanism, two uses.
+
+**Signals decide where to look, never what will happen.** The 2026-10 tests found no predictive value in what is known
+about companies, fundamentally or technically (the industry-forecasting tests, 2026-10-10); here those signals only open a
+state. The forecast still comes from the questions and their odds, graded like every other.
+
+**The loop it joins** (the existing rule: descriptions flow down only, the network both ways, §2 and §5):
+
+1. Flagged from below → industry and company states → new company questions ("Does a second large subprime lender fail
+   by June?").
+2. **Up by the joined reading** (promotion is gone, `situation-network-trees.md` §4 and §9.4): what the company layer
+   finds is read with everything else, and the stories are written TOGETHER, so a story that is really about the whole
+   economy ("credit stress spreads") is written as a macro story, by what it is about.
+3. **Up by links:** its answers move the linked questions above ("credit stress spreads", "the Fed cuts").
+4. **Down by the descriptions:** the weekly rewrite puts what changed into the macro picture as what is undecided (no
+   odds, `situation-network-trees.md` §6); the sector states are rewritten under it, and the industry and company states
+   read it. New questions further down are asked with it in view.
+
+Guards that already exist: spreading stops after 10 rounds or when nothing moves more than a point; grading by origin
+shows whether ideas born at the company level help. **The new risk:** company noise crowding the macro layer with small
+stories; the weekly limits of `situation-network-trees.md` §6 hold it.
+
+Open: what "far from usual" is for each signal; how many industries may be flagged from below at once; whether a company
+flag may link straight to a macro question (a lender's default raising "credit stress").
 
 ## 9. Training
 
@@ -175,7 +248,9 @@ The LLM's weights stay fixed. The layer around it trains, in the order the data 
 2. **Option B:** separate sector states; the macro state is not widened.
 3. **Sectors** (GICS 11) for states; **industries** for questions and scores; split a busy industry out.
 4. **One network** across layers; links in all three directions.
-5. Sector news affects macro through **links and promotion**, not through the macro description.
+5. Sector news affects macro through **links and promotion**, not through the macro description. *(Replaced
+   2026-11-25, `situation-network-trees.md`: read separately, ask together. The macro DESCRIPTION still does not read the
+   sectors, but the stories are written from the joined state; promotion goes.)*
 6. The industry layer is the company stage, built for flagged industries only.
 
 ## 12. Open questions
@@ -189,10 +264,15 @@ The LLM's weights stay fixed. The layer around it trains, in the order the data 
 7. **Prediction markets as a control:** compare our macro probabilities with Kalshi / Polymarket where the
    question matches?
 8. **A "sector signals" line in the macro state:** later, once the macro baseline has a few weeks behind it?
+9. **New themes from companies (§8.1):** theme promotion (how many companies make a theme), the wider way in (a
+   scan of company news and calls), a theme's own level below industries. Not before the company stage returns.
+10. **Flagged from below (§8.2):** the signals and their "far from usual" lines, how many industries at once, company
+   flags linking straight to macro questions. Not before the company stage returns.
 
 ## 13. Build plan (Roy, 2026-11-23: "let's go for it")
 
-The macro layer's forward test began the same day, so it may change (Roy: "nothing to damage"). The §12 answers
+The macro layer's forward test began the same day, so it may change (Roy: "nothing to damage"). *(Corrected
+2026-11-26: the forward test has NOT started; it starts on `SITUATION_TEST_START`, `situation-network-horizons.md` §5.)* The §12 answers
 below are Claude's DEFAULTS, built as constants Roy can overturn:
 
 | §12 | Default |
@@ -200,7 +280,7 @@ below are Claude's DEFAULTS, built as constants Roy can overturn:
 | 1 When | now; per-layer grading from day one |
 | 2 Caps | 3 open per sector, 30 across all sectors; macro stays 20 |
 | 3 News | two GNews topics and two Federal Register terms per sector (`sectors.js`); FMP news on each sector's 8 largest names (`gics_companies` by market cap) |
-| 4 Promotion | a sector question whose branches move industries in 3 or more sectors moves to the macro layer |
+| 4 Promotion | a sector question whose branches move industries in 3 or more sectors moves to the macro layer (gone with the trees, 2026-11-25) |
 | 5 Split | not automatic yet: a split is a new entry in `sectors.js` (an industry code instead of a sector) |
 | 6 Company layer | not in this build |
 | 7 Prediction markets | not in this build |

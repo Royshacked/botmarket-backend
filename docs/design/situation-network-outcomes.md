@@ -84,6 +84,10 @@ Another rule in the same prompt would be a plaster.
 
 ## 6. Follow-up questions (2026-11-24, Roy: "who this CEO can be")
 
+> **To be replaced in the trees' step 6** (`situation-network-trees.md` §2, §5, §6): every answer is handled, up to the
+> tree depth, by the Grow call. The review's own `follow_up` (20%, two levels) is then either removed or held to the
+> same limits. Until step 6 it stays as built.
+
 - **The structure was there; nothing used it.** A question can hang under one option of another (`given`); its odds are
   conditional on that option and it weighs in the industry scores only as much as the option is likely. Prod and dev had
   **zero**: the build prompt said "do not invent chains", and an update cannot make one (its `new_question` has no

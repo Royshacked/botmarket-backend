@@ -45,6 +45,11 @@ the format only. **Scoring is forward only** (Roy, 2026-11-23).
 
 ## 3. Stage 2: questions and nodes
 
+> **Changed since:** the cap of 20 → `situation-network-horizons.md` §2 → the tree limits of
+> `situation-network-trees.md` §5. Every answer is now handled (a follow-up or "ends here", trees §2), so whether
+> dormant branches, signposts and woken branches (below, and §11.9) stay as a separate mechanism is OPEN for the
+> trees' step 6. The current rules: `situation-network-current.md`.
+
 - Every question is a **node with 2–4 options** (branches). Nothing is fully settled.
 - **Open node:** no option dominates (for example 30/45/25). Fully expanded. **The cap of 20 applies to
   open nodes only**, ranked by impact on industries × uncertainty.
@@ -214,6 +219,8 @@ the Prometheus scorecard pattern (commit, then grade).
    uses, and/or FMP news) is the backbone: the event watcher matches it to nodes. Web search adds depth for
    the open nodes at build time. **Every snapshot stores the exact articles it used**, so any week's state can
    be rebuilt and audited. To check before building: Render had no GNews key (memory, 2026-09).
+   *(Replaced 2026-11-25, `situation-network-trees.md` §9.6: web searches in place of GNews, which is no longer used;
+   the Federal Register, FMP and defense awards stay. Every snapshot still stores its articles.)*
 8. ~~The company stage.~~ **Decided (Roy, 2026-11-23): industries only for now.** Stage 5 (§7) stays in
    the design and is **not built**. Its open points stay open until Roy brings it back: when a company node
    opens, how many names per industry, and when to build it.

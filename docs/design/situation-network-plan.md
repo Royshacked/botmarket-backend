@@ -2,6 +2,8 @@
 
 > The plan for `situation-network.md` (design + decisions, Roy 2026-11-23). Scope: **industries only**.
 > Nothing here is built. Each step ends with its tests and a check before the next one starts.
+> Since built and changed several times: the current rules are in `situation-network-current.md` (GNews is no
+> longer used, 2026-11-25).
 > Pattern to copy: **Echo's pipeline** (a Node house job behind an opt-in flag, a forward test, its own
 > collections: `services/echoPipeline.service.js`, `monitoring/echoPipeline.monitor.service.js`).
 

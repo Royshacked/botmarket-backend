@@ -39,7 +39,8 @@ Read from the dev network, run_54c4ab11 (weekly, 2026-11-24): 57 live questions,
 - **At most 6 open questions per tree** in the macro layer: scores add up, so many questions on one story count it many
   times. A dropped one says so (a new drop reason, `story_full`).
 - `tree` is free text in the update; code matches the core list by exact name only. No schema change.
-- **A promoted question** competes for a macro place like any other.
+- **A promoted question** competes for a macro place like any other. *(Promotion goes with the trees,
+  `situation-network-trees.md` §9.4; this section's places are replaced by the tree limits, trees §5.)*
 
 ## 3. When an effect starts and how long it lasts (`industries.mapBranches`)
 

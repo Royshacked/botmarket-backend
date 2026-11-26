@@ -1,0 +1,52 @@
+# The situation network: the rules that hold now (2026-11-26)
+
+One page over the six design docs. Each later doc changed parts of the earlier ones; where two disagree, the row below
+says which one holds. When a rule changes, change its row here AND mark the old text where it stands.
+
+Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers `situation-network-layers.md` · outcomes
+`situation-network-outcomes.md` · horizons `situation-network-horizons.md` · trees `situation-network-trees.md`.
+
+## Status
+
+- **Live build:** the layered build (macro + 11 sectors, separate questions). The tree build (`treeBuild.js`) is built
+  through trees step 5 and NOT wired; one unlimited dry build ran on dev (2026-11-25, $35.59, nothing saved).
+- **Forward test:** NOT started. It starts on `SITUATION_TEST_START` (horizons §5).
+- **Scope:** industries only. The company layer is designed, not built (layers §8, §8.1, §8.2).
+
+## The rules
+
+| Part | Holds now | Decided in | Replaces |
+|---|---|---|---|
+| What it is | current state → what-if trees with odds → industries scored over all paths | base §1–6 | — |
+| "Priced in" | never asked, never argued | base §1 (Roy 2026-11-23) | — |
+| Reading | macro + 11 sectors read SEPARATELY, without questions; joined by code | trees §3 | layers' per-sector question calls |
+| Asking | stories written TOGETHER from the joined state; a question placed by what it is about | trees §3, §4 | promotion (layers §5.1) |
+| News | web search: 2 macro, 1 per sector; Federal Register, FMP, defense awards stay; no GNews | trees §9.6 | GNews (base §11.7, layers §4.3, plan §0, §3) |
+| Shape | every answer: a follow-up or "ends here" with a reason; no "did not happen" answers; links only between stories | trees §2 | dormant branches, open/settled (base §3): whether they stay is OPEN for trees step 6 |
+| Limits | set from the dry build; proposed 2026-11-26: depth 2, 30–35 starting stories, gaps judged on near coverage, up to 100 questions (Roy to decide) | trees §5 | cap 20 (base), 20 + 3 a sector (layers §4.4), 30 + 8 long + 6 a story (horizons §2) |
+| Limits during updates | the same limits at every update; the one worth least drops | trees §6.1 | nothing (a gap until 2026-11-26) |
+| Odds | the model, 3 runs; a follow-up's odds conditional on its branch | base §11.1, trees §3 | — |
+| Links | branch → option between stories; log-odds shift by the source's move since its anchor; spreading ≤ 10 rounds or < 1 point | plan "built differently" §1, layers §5 | — |
+| Mapping | direction + small/medium/large + `starts` / `lasts`, 2 runs, from exposure data and past reactions | base §11.3, horizons §3 | — |
+| Windows | near 0–6 months, far 6–24; an effect counts once, in the window it starts in | horizons §4 | — |
+| Calls | 60% to win or lose | base §11.5 | — |
+| Answered questions | carried while their effect lasts (`carryAnswered`); events before the network left out; fading: to be discussed | horizons §3, trees §8 | — |
+| Missing outcomes | a weekly review attacks the options; resolutions checked against what the option assumed | outcomes §2, §3 | — |
+| Follow-ups from the review | as built (20%, two levels) until trees step 6, then held to the tree limits or removed | outcomes §6 | — |
+| The description each week | rewritten from news and the live questions as WHAT IS UNDECIDED, no odds | layers §13.2, trees §6.1 | — |
+| Watcher | one look a day (22:00 UTC); material news waits as `pending` | outcomes §7, §7b | every 3 hours (plan §9) |
+| Budget | $10 a week, event updates only; a tree build spends it alone | watch.js, trees §6.1 | — |
+| Models | Opus 5.5 everywhere, Sonnet 5.5 for the watcher's triage; a cheaper test model to be compared later | plan "built differently" §3 | the house model setting (plan §4) |
+| Grading | the pass rule on NEAR, unchanged; follow-ups graded only if their branch happened; per layer by origin | base §11.5, horizons §5, trees §7 | — |
+| Access | Roy and Marce only (allow-list); Axl is its voice | base §11.6 | — |
+
+## Loop guards (trees §6.1)
+
+Growth: limits at every update. Self-belief: the description carries no odds. Double counting: to test before step 6.
+Rewording: not within 4 weeks. Already holding: spreading caps, links by move, no description circle, the watcher's
+one-time pending run.
+
+## Open
+
+Trees: the limits; the missing question kinds ("why does it keep going", "what could break it"); dormant branches under
+trees; the budget for builds; fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back.
