@@ -172,7 +172,7 @@ export function absentRows(open, option, on) {
         if (rows.some(f => f.option === option)) continue
         const f = rows[0]
         out.push({ forecast_id: newId('fc'), run_id, node_id: f.node_id, option, p: 0, set_by: f.set_by ?? 'llm', llm_p: f.set_by === 'roy' ? 0 : null,
-            reviewed: false, resolve_by: f.resolve_by ?? null, layer: f.layer ?? 'macro', outcome: 1, resolved_on: on, brier: 1, absent: true })
+            reviewed: false, resolve_by: f.resolve_by ?? null, layer: f.layer ?? 'macro', follow_up: f.follow_up === true, outcome: 1, resolved_on: on, brier: 1, absent: true })
     }
     return out
 }

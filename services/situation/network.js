@@ -224,7 +224,7 @@ export function assemble(questions, combined, asOf, { cap = OPEN_CAP, layer = 'm
             duplicate_of: d.duplicate_of ? questions[d.duplicate_of - 1]?.question ?? null : null, flagged: d.reason === 'cap', layer,
         })),
     }
-    const forecasts = anchored.flatMap(x => x.options.map(o => ({ node_id: x.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: x.resolve_by, layer })))
+    const forecasts = anchored.flatMap(x => x.options.map(o => ({ node_id: x.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: x.resolve_by, layer, follow_up: Boolean(x.given) })))
     return { nodes: anchored, links, dropped, forecasts }
 }
 

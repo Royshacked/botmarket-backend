@@ -14,6 +14,7 @@ import { effectsFromNodes } from './build.js'
 import { withMacroScores } from './layers.js'
 import { layerOf, originOf, layerName } from './sectors.js'
 import { canSeeSituation } from './access.js'
+import { isFollowUp } from './model.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.review]'
@@ -105,7 +106,7 @@ export async function overrideNode(node_id, p, userId) {
     const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level }))
     const effects = effectsFromNodes(spread.nodes)
     const industries = withMacroScores(scoreIndustries(spread.nodes, prev.links, effects, inds, { asOf }), spread.nodes, prev.links, effects, inds, { asOf })
-    const forecasts = n.options.map((o, i) => ({ node_id, option: o.key, p: xs[i] / sum, set_by: 'roy', llm_p: o.p, resolve_by: n.resolve_by, layer: originOf(n) }))
+    const forecasts = n.options.map((o, i) => ({ node_id, option: o.key, p: xs[i] / sum, set_by: 'roy', llm_p: o.p, resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
     // The network must still be where this override started from.
     if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and re-enter your numbers' }
     const saved = await _io.save({

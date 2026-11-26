@@ -322,8 +322,14 @@ export function checkForecast(input = {}) {
         forecast_id: input.forecast_id ?? newId('fc'), node_id: input.node_id, option: input.option,
         p: input.p, set_by: input.set_by, llm_p: input.llm_p ?? null, reviewed: input.reviewed === true,
         resolve_by: input.resolve_by ?? null, outcome: null, resolved_on: null, layer: isLayer(input.layer) ? input.layer : MACRO,
+        // Set on a FOLLOW-UP (trees §7): its odds were conditional on a branch still open, so it is graded apart from the
+        // starting questions. A row from before the trees is a starting question.
+        follow_up: input.follow_up === true,
     })
 }
+
+/** Is this node a follow-up whose odds are CONDITIONAL now: it hangs under a branch of a question still live? Pure. */
+export const isFollowUp = (n, nodes) => Boolean(n?.given) && nodes.some(p => p.node_id === n.given.node_id && p.status === 'live')
 
 /** An event outside the network (§11.11): it hits named industries and no node. */
 export function checkOutside(input = {}) {

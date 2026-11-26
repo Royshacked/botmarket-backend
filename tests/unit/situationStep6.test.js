@@ -9,6 +9,7 @@ import { giveOdds, toNodes, _setIO as setOddsIO } from '../../services/situation
 import { anchorFor } from '../../services/situation/propagate.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { LIMITS } from '../../services/situation/treeBuild.js'
+import { scoresByKind } from '../../services/situation/scorecard.js'
 
 const asOf = '2025-01-07', on = '2025-01-14'
 const node = (node_id, over = {}) => ({
@@ -158,4 +159,24 @@ test('a failed odds call leaves the grown answer open for next week; a follow-up
     const none = await update({ nodes: [node('m')], grow: followUp('m'), odds: async () => ({ ok: true, odds: new Map(), gaps: [], cost_usd: 0 }) })
     assert.equal(none.r.ok, true, none.r.reason)
     assert.equal(none.saved.nodes[0].options.find(o => o.key === 'yes').ends, 'Its follow-up was dropped.')
+})
+
+// ── step 7: the scorecard splits starting questions from follow-ups (trees §7) ──
+test('a forecast set on a follow-up under a branch still open is marked follow_up; one under an answered question is not', async () => {
+    const { saved } = await update({ nodes: [node('m'), node('done', { status: 'resolved', kind: 'settled', resolved: { option: 'yes', evidence: 'e', on: asOf, by: 'llm', unforeseen: false } }),
+        node('after', { given: { node_id: 'done', option: 'yes' } })], grow: followUp('m') })
+    const f = saved.nodes.find(n => n.question === 'Then what?')
+    assert.ok(saved.forecasts.filter(x => x.node_id === f.node_id).every(x => x.follow_up === true))
+    const qs = [{ id: 'r', question: 'r?', tree: 'r', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'a', label: 'A', rough: 0.5 }, { key: 'b', label: 'B', rough: 0.5 }], given: null, answered: { node_id: 'old', option: 'yes' } },
+        { id: 'k', question: 'k?', tree: 'r', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'a', label: 'A', rough: 0.5 }, { key: 'b', label: 'B', rough: 0.5 }], given: { q: 'r', option: 'a' } }]
+    const c = { p: [0.5, 0.5], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2025-03-01', signposts: { a: 's', b: 's' } }
+    const made = toNodes(qs, new Map([['r', c], ['k', c]]), asOf)
+    assert.deepEqual(made.forecasts.map(x => x.follow_up), [false, false, true, true])   // r starts from an answer; k hangs under r
+})
+
+test('scoresByKind: starting questions and follow-ups scored apart; a row from before the trees is a start', () => {
+    const row = (node_id, p, outcome, follow_up) => ({ run_id: 'r', node_id, option: outcome ? 'yes' : 'no', p, set_by: 'llm', outcome, ...(follow_up === undefined ? {} : { follow_up }) })
+    const k = scoresByKind([row('a', 0.9, 1), row('a', 0.1, 0), row('b', 0.6, 1, false), row('b', 0.4, 0, false), row('c', 0.2, 1, true), row('c', 0.8, 0, true)])
+    assert.deepEqual([k.starts.questions, k.follow_ups.questions], [2, 1])
+    assert.ok(k.starts.brier < k.follow_ups.brier)
 })

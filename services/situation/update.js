@@ -17,7 +17,7 @@ import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS } from './model.js'
+import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, isFollowUp } from './model.js'
 import { propagate, resolve, anchorFor, dropOrphans } from './propagate.js'
 import { fetchNews, fetchSectorNews, articleLines } from './news.js'
 import { buildExposures } from './exposure.js'
@@ -596,7 +596,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         for (const f of outcomes.followUps) if (liveIds.has(f.node_id)) review.push({ node_id: f.node_id, why: 'follow_up', parent: f.parent, option: f.option })
         for (const id of grownLive) { const n = nodes.find(x => x.node_id === id); review.push({ node_id: id, why: 'follow_up', parent: n?.given?.node_id ?? null, option: n?.given?.option ?? null }) }
         // Forecasts: every number SET this update is logged, with its layer; resolutions grade every logged forecast of their node.
-        const forecasts = nodes.filter(n => applied.rejudged.has(n.node_id) && n.status === 'live').flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n) })))
+        const forecasts = nodes.filter(n => applied.rejudged.has(n.node_id) && n.status === 'live').flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, nodes) })))
         const liveNow = nodes.filter(n => n.status === 'live')
         const prevDropped = prev.dropped?.dropped ?? []
         const dropped = {

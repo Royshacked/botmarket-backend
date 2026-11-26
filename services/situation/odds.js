@@ -143,7 +143,9 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
         const n = nodes.get(q.given.q), o = n.options.find(x => x.key === q.given.option)
         if (o && !o.ends && !held.has(`${n.node_id}|${o.key}`)) o.ends = 'Its follow-up was dropped.'
     }
-    const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n) })))
+    // A follow-up's odds are conditional on its branch (a question under an ANSWERED one starts again: not conditional).
+    const conditional = new Set(questions.filter(q => q.given && nodes.has(q.id)).map(q => nodes.get(q.id).node_id))
+    const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: conditional.has(n.node_id) })))
     return { nodes: kept, forecasts, dropped }
 }
 

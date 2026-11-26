@@ -79,6 +79,14 @@ export function nodeScores(rows) {
 }
 
 /**
+ * Starting questions apart from FOLLOW-UPS (trees §7): a follow-up's odds were conditional on its branch, and it is graded
+ * only when that branch happened. A row from before the trees is a starting question. Pure.
+ */
+export function scoresByKind(rows) {
+    return { starts: nodeScores(rows.filter(f => f.follow_up !== true)).all, follow_ups: nodeScores(rows.filter(f => f.follow_up === true)).all }
+}
+
+/**
  * Each scored date's long-minus-short against the equal-weight average of all baskets, from `from` bars after the call
  * (0: the call itself) to `h` bars after it. `calls` is
  * `[{ as_of, long: [basket], short: [basket] }]`; `index` the industry_index docs. A date without `h` bars after it is
@@ -228,6 +236,7 @@ export async function buildScorecard() {
     const nodes = nodeScores(counted)
     // Brier per layer: the macro questions, and every sector's together (a row from before the layers is macro).
     const layers = { macro: nodeScores(counted.filter(f => (f.layer ?? 'macro') === 'macro')).all, sectors: nodeScores(counted.filter(f => (f.layer ?? 'macro') !== 'macro')).all }
+    const kinds = scoresByKind(counted)
     // UNFORESEEN (situation-network-outcomes.md §4): resolved questions won by an outcome some forecast of theirs did not have
     // as an option (the grading's `absent` rows). The missing-outcomes review works if this share falls.
     const unforeseen = unforeseenCount(counted)
@@ -237,5 +246,5 @@ export async function buildScorecard() {
     const net = { m3: spreadSummary(spreads(calls, index, HORIZONS.m3)), m6: spreadSummary(spreads(calls, index, HORIZONS.m6)) }
     const macroOnly = { m3: spreadSummary(spreads(macroCalls, index, HORIZONS.m3)), m6: spreadSummary(spreads(macroCalls, index, HORIZONS.m6)) }
     const plain = { m3: spreadSummary(spreads(ctrl, index, HORIZONS.m3)), m6: spreadSummary(spreads(ctrl, index, HORIZONS.m6)) }
-    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, distance, unforeseen, industries: net, far, macro_only: macroOnly, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
 }
