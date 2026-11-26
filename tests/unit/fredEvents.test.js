@@ -35,3 +35,8 @@ test('fed: no releases and no in-window FOMC yields an empty list', () => {
     const out = _assembleFedEvents([], '2026-07-01', '2026-07-10', ['2026-07-29'])
     assert.deepEqual(out, [])
 })
+
+test('fed: the 2027 rate decisions are the REVISED schedule (2026-11-12) — no decision on the October strategy meeting, November not December', () => {
+    const out = _assembleFedEvents([], '2027-01-01', '2028-01-31').filter(e => e.kind === 'fomc').map(e => e.date)
+    assert.deepEqual(out, ['2027-01-27', '2027-03-17', '2027-04-28', '2027-06-09', '2027-07-28', '2027-09-15', '2027-11-17', '2028-01-26'])
+})

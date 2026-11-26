@@ -35,11 +35,16 @@ const MACRO_RELEASES = {
     180: { event: 'Jobless Claims',              short: 'Claims',  impact: 'low',    time: '8:30a',  desc: 'Weekly new unemployment filings' },
 }
 
-// FOMC rate-decision dates (announcement day) — federalreserve.gov 2026 schedule.
+// FOMC rate-decision dates (announcement day, the meeting's second day) — federalreserve.gov schedules.
 // Update this list each year when the Fed publishes the next calendar.
+// 2027: the REVISED tentative schedule of 2026-11-12 (press release monetary20261112a). The October 26-27 meeting is
+// strategy only, with no policy decision, so it is not listed; the December meeting moved to November 16-17.
 const FOMC_DATES = [
     '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17',
     '2026-07-29', '2026-09-16', '2026-10-28', '2026-12-09',
+    '2027-01-27', '2027-03-17', '2027-04-28', '2027-06-09',
+    '2027-07-28', '2027-09-15', '2027-11-17',
+    '2028-01-26',
 ]
 
 // The window shifts slowly, so a few-hours cache is plenty.
