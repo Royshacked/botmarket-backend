@@ -36,7 +36,7 @@ const _io = {
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),
-    links: (nodes, ids) => linksFor(nodes, ids), map: (nodes, inds, opts) => mapBranches(nodes, inds, opts),
+    links: (nodes, ids, opts = {}) => linksFor(nodes, ids, [], opts), map: (nodes, inds, opts) => mapBranches(nodes, inds, opts),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -144,12 +144,37 @@ export function toNodes(questions, odds, asOf) {
     return { nodes: kept, forecasts, dropped }
 }
 
-/** The links between stories → `{ ok, links, cost_usd, inside }` (`inside`: how many sat inside one story, dropped). */
+/** The trends' causes and rivals (trees §5.1) with no link to or from their trend → `[{ c, t }]`. Pure. */
+export function unlinkedCompanions(nodes, links) {
+    const trend = new Map(nodes.filter(n => n.role === 'trend' && !n.given).map(n => [n.tree, n]))
+    const joined = (a, b) => links.some(l => (l.from.node_id === a && l.to.node_id === b) || (l.from.node_id === b && l.to.node_id === a))
+    return nodes.filter(n => (n.role === 'cause' || n.role === 'rival') && !n.given && trend.has(n.role_of))
+        .map(c => ({ c, t: trend.get(c.role_of) })).filter(({ c, t }) => !joined(c.node_id, t.node_id))
+}
+export const COMPANION_NOTE = 'Each NEW question is the cause or the rival of a trend, named in its brackets. Give the links between '
+    + "each NEW question and its OWN trend's question only: which of its options raise or lower which of the trend's options."
+
+/**
+ * The links between stories → `{ ok, links, cost_usd, inside, companions }` (`inside`: how many sat inside one story,
+ * dropped). A trend's cause or rival left unlinked to its trend is asked once more, for that pair only (the Sonnet dry
+ * build of 2026-11-26 linked none of three): `companions` `{ asked, unlinked }` counts it.
+ */
 export async function storyLinks(nodes, extra = []) {
-    const r = await _io.links([...extra, ...nodes], nodes.map(n => n.node_id))
-    const root = storyRoots([...extra, ...nodes])
-    const links = (r.links ?? []).filter(l => root.get(l.from.node_id) !== root.get(l.to.node_id))
-    return { ok: r.ok, links, cost_usd: r.cost_usd ?? 0, inside: (r.links ?? []).length - links.length }
+    const all = [...extra, ...nodes]
+    const r = await _io.links(all, nodes.map(n => n.node_id))
+    const root = storyRoots(all)
+    let links = (r.links ?? []).filter(l => root.get(l.from.node_id) !== root.get(l.to.node_id))
+    const inside = (r.links ?? []).length - links.length
+    let cost_usd = r.cost_usd ?? 0
+    const lone = unlinkedCompanions(nodes, links)
+    if (lone.length) {
+        const own = new Map(lone.map(({ c, t }) => [c.node_id, t.node_id]))
+        const again = await _io.links(all, [...own.keys()], { note: COMPANION_NOTE })
+        cost_usd += again.cost_usd ?? 0
+        links = [...links, ...(again.links ?? []).filter(l => own.get(l.from.node_id) === l.to.node_id || own.get(l.to.node_id) === l.from.node_id)]
+    }
+    return { ok: r.ok, links, cost_usd, inside,
+        companions: { asked: lone.length, unlinked: unlinkedCompanions(nodes, links).length } }
 }
 
 /** Anchors, once the links are known. Pure. */

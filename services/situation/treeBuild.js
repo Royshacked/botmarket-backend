@@ -131,6 +131,7 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         if (!made.nodes.length) return fail('nodes', 'no question became a node')
         const ln = await stage('links', () => _io.links(made.nodes, answered))
         if (ln.ok === false) gaps.push('the links call failed: the stories are not linked')
+        if (ln.companions?.unlinked) gaps.push(`${ln.companions.unlinked} causes or rivals are not linked to their trend`)
         const mapped = await stage('mapping', () => _io.map(made.nodes, inds, answered))
         if (!mapped.ok) return fail('mapping', mapped.reason)
         const full = { nodes: withEffects(made.nodes, mapped.effects), links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
@@ -141,7 +142,7 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         const counts = { open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length, resolved: nodes.filter(n => n.status === 'resolved').length }
         const stats = {
             cost_usd: total(), cost_by_stage: cost, gaps: [...(st.gaps ?? []), ...(sec.gaps ?? []), ...(exp.gaps ?? []), ...(tr.gaps ?? []), ...(od.gaps ?? []), ...gaps],
-            nodes: nodes.length, links: cut.links.length, links_inside: ln.inside ?? 0, dropped: cut.dropped.length, carried: answered.length, effects_dropped: mapped.dropped, effects_disagreed: mapped.disagreed,
+            nodes: nodes.length, links: cut.links.length, links_inside: ln.inside ?? 0, links_companions: ln.companions ?? null, dropped: cut.dropped.length, carried: answered.length, effects_dropped: mapped.dropped, effects_disagreed: mapped.disagreed,
             entries: wouldBeEntries(prev?.industries ?? [], industries, asOf), long: longStatus(nodes, cut.links, asOf),
             trees: { ...tr.stats, checks: treeChecks(nodes, inds, { asOf, maxDepth: limits?.depth ?? MAX_DEPTH }) },
             sectors: { built: sec.sectors.map(s => s.sector.code), failed: sec.failed ?? [], counts: sec.counts ?? [], promoted: [] },

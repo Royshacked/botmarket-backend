@@ -268,7 +268,7 @@ export function linksSchema() {
 const optKey = (node_id, option) => `${node_id}|${option}`
 
 /** The live nodes numbered, the new ones marked NEW, and a NEW option on an old question marked too. Pure. */
-export function linksPrompt(nodes, newIds, newOptions = []) {
+export function linksPrompt(nodes, newIds, newOptions = [], note = null) {
     const fresh = new Set(newIds)
     const freshOpt = new Set(newOptions.map(x => optKey(x.node_id, x.option)))
     const byId = new Map(nodes.map(n => [n.node_id, n]))
@@ -279,7 +279,7 @@ export function linksPrompt(nodes, newIds, newOptions = []) {
         ...nodes.map((n, i) => `${i + 1}. ${fresh.has(n.node_id) ? 'NEW ' : ''}[${layerName(layerOf(n))} · ${n.tree}${about(n)}] ${under(n)}${n.question}\n   options: ${n.options.map(o => `${o.key} = ${o.label}${freshOpt.has(optKey(n.node_id, o.key)) ? ' (NEW option)' : ''}`).join('; ')}`),
         '', newOptions.length
             ? "Give the links that start or end on a NEW question or a NEW option (an old question's other options keep the links they have)."
-            : 'Give the links that start or end on a NEW question.'].join('\n')
+            : 'Give the links that start or end on a NEW question.', ...(note ? ['', note] : [])].join('\n')
 }
 
 /**
@@ -288,13 +288,13 @@ export function linksPrompt(nodes, newIds, newOptions = []) {
  * options ADDED to old questions — an option shapes the links from the day it exists (Roy, 2026-11-24), so it gets its
  * own. Never throws.
  */
-export async function linksFor(nodes, newIds = [], newOptions = []) {
+export async function linksFor(nodes, newIds = [], newOptions = [], { note = null } = {}) {
     const live = nodes.filter(n => n.status === 'live')
     if ((!newIds?.length && !newOptions?.length) || live.length < 2) return { ok: true, links: [], cost_usd: 0 }
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: modelFor(NETWORK_MODEL), effort: LINKS_EFFORT, systemPrompt: LINKS_SYSTEM, user: linksPrompt(live, newIds, newOptions), schema: linksSchema(),
+        const res = await _io.call({ model: modelFor(NETWORK_MODEL), effort: LINKS_EFFORT, systemPrompt: LINKS_SYSTEM, user: linksPrompt(live, newIds, newOptions, note), schema: linksSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const fresh = new Set(newIds)
         const freshOpt = new Set(newOptions.map(x => optKey(x.node_id, x.option)))

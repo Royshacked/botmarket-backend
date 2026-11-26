@@ -163,6 +163,7 @@ test('writeTrees: every trend gets its cause and rival — the missing ones aske
     assert.deepEqual(r.questions.map(q => [q.question, q.role, q.role_of]), [
         ['Capex?', 'trend', null], ['Why?', 'cause', 'ai_capex'], ['Orphan?', 'decision', null], ['Jobs?', 'trend', null], ['Cheap?', 'rival', 'ai_capex']])
     assert.deepEqual(lackingCompanions(r.questions).map(t => [t.q.tree, t.want]), [['jobs', ['cause', 'rival']]])
+    assert.deepEqual(r.questions.map(q => q.tree), ['ai_capex', 'ai_capex_cause', 'x', 'jobs', 'ai_capex_rival'])   // a companion is its own story
     assert.match(r.gaps.join(), /the trend jobs has no cause or rival story/)
     assert.deepEqual(r.stats.roles, { decision: 1, trend: 2, cause: 1, rival: 1 })
     assert.equal(seen.filter(a => a.systemPrompt === 'stories').length, 2)

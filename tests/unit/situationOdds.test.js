@@ -1,7 +1,7 @@
 // Odds, nodes, links and mapping of the written trees (services/situation/odds.js; situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pack, stories, oddsSchema, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, MAP_BATCH, _setIO } from '../../services/situation/odds.js'
+import { pack, stories, oddsSchema, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, MAP_BATCH, unlinkedCompanions, _setIO } from '../../services/situation/odds.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { branchList, mapPrompt, scoreIndustries } from '../../services/situation/industries.js'
 import { linksPrompt } from '../../services/situation/network.js'
@@ -118,4 +118,22 @@ test('a trend\'s cause and rival keep their role on the node and say which trend
     const text = linksPrompt(nodes, nodes.map(n => n.node_id))
     assert.match(text, /\[Macro · cheap · what could break the trend ai\]/)
     assert.doesNotMatch(text, /keeps going/)
+})
+
+test('storyLinks: a cause or rival left unlinked to its trend is asked once more, for that pair only; still none is counted', async () => {
+    const qs = [q('t', { tree: 'ai', role: 'trend' }), q('c', { tree: 'ai_cause', role: 'cause', role_of: 'ai' }), q('r', { tree: 'ai_rival', role: 'rival', role_of: 'ai' }), q('o', { tree: 'o' })]
+    const { nodes } = toNodes(qs, new Map(qs.map(x => [x.id, odd()])), asOf)
+    const [t, c, r, o] = nodes.map(n => n.node_id)
+    const L = (a, b) => ({ link_id: `${a}>${b}`, from: { node_id: a, option: 'yes' }, to: { node_id: b, option: 'yes' }, shift: 1 })
+    const seen = []
+    _setIO({ links: async (all, ids, opts = {}) => { seen.push([ids.length, opts.note ?? null]); return seen.length === 1 ? { ok: true, links: [L(r, t), L(o, t)], cost_usd: 1 } : { ok: true, links: [L(c, o), L(t, c)], cost_usd: 0.5 } } })
+    const res = await storyLinks(nodes)
+    assert.deepEqual(seen.map(s => s[0]), [4, 1])                       // the rival was linked: only the cause is asked again
+    assert.match(seen[1][1], /its OWN trend's question only/)
+    assert.deepEqual(res.links.map(l => l.link_id), [`${r}>${t}`, `${o}>${t}`, `${t}>${c}`])   // c → o is not its trend: left out
+    assert.deepEqual([res.cost_usd, res.companions], [1.5, { asked: 1, unlinked: 0 }])
+    assert.deepEqual(unlinkedCompanions(nodes, []).map(x => x.c.node_id), [c, r])
+    _setIO({ links: async () => ({ ok: true, links: [], cost_usd: 0 }) })
+    assert.deepEqual((await storyLinks(nodes)).companions, { asked: 2, unlinked: 2 })
+    assert.match(linksPrompt(nodes, [c], [], 'THE NOTE'), /NEW question\.\n\nTHE NOTE$/)
 })

@@ -15,14 +15,20 @@ THE RULES
 6. "ALREADY ANSWERED" events are settled: never ask them again. A story may START from one: say its number in
    `from_answered` and ask what comes next now that it has happened. Otherwise null.
 7. No "priced in", no price targets, no single company's event unless its answer moves its whole industry.
-8. Each story is a DECISION or a TREND. A decision is one event with a date: a meeting, a ruling, a deadline, a vote. Its
-   other answers already say what would stop it. A trend is something already running that goes on until something
-   stops it: spending, prices, a shift in demand or in who wins customers. For EVERY trend write two more stories
+8. Each story is a DECISION or a TREND, by what it is ABOUT, not by how the question is worded. A decision is about one
+   choice someone makes: a meeting, a ruling, a deadline, a vote, a deal. Its other answers already say what would stop
+   it. A trend is about something already running that goes on until something stops it: spending, prices, jobs,
+   inflation, credit, housing, demand, a cycle, a shift in who wins customers. A dated threshold on a running thing is
+   still a TREND ("Does unemployment reach 4.5% by June?", "Do mortgage rates fall below 7%?", "Do memory prices fall in
+   November?" are trends; "Does the Fed hike in December?" is a decision). For EVERY trend write two more stories
    beside it, each a question of its own with its own date:
    - a CAUSE: WHY it keeps going. The revenue, demand or cause under it, not the trend measured again ("Does AI cloud
      revenue keep growing faster than the spending on it?").
    - a RIVAL: what could BREAK it from TECHNOLOGY, DEMAND or COMPETITION: a cheaper way to do it, a substitute, a new
-     rival, buyers changing their habits. Not finance or policy: those are asked elsewhere.
+     rival, buyers changing their habits. Not finance or policy: those are asked elsewhere. A rival NAMES THE FORCE
+     and asks whether it shows up ("Does Broadcom's custom-chip revenue outgrow Nvidia's?"). It is never the trend's
+     own number again (a forecast of it, a later reading of it, a close cousin of it), and never something that
+     would push the trend further the same way: its likely answer works AGAINST the trend.
 
 EACH STORY
 - `question`: answerable later by what actually happens, with its date in the text.

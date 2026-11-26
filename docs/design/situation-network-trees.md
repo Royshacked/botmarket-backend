@@ -115,6 +115,14 @@ behind a story and rivals beside it; neither is a follow-up. The gap is the shap
 - They are their own stories, joined to the trend by links, not follow-ups: their odds do not assume an answer.
 - They rank before filler under the limits (§5). About 14 more questions at today's 7 trends.
 
+**Checked on Sonnet 2026-11-26** (same reads; `storycheck.mjs`, $0.30 a check): the first wording tagged 2 trends of 33
+(a dated threshold on a running thing was called a decision) and linked none of 3 companions. Fixed: the role follows
+what a story is ABOUT; a companion has its own tree (`<trend>_cause`, `<trend>_rival`); a companion left unlinked to its
+trend is asked once more, for that pair only (`storyLinks`), and one still unlinked is a gap. Then: 5–6 trends, every one
+with both companions, all linked. A rival must name the FORCE and work against the trend, never the trend's own number
+again: after that line 4 of 5 rivals named one (rig count, AI server backlog, PC shipments, discounting); one was still
+a close cousin (professional services payrolls).
+
 ## 6. Updates (the largest part)
 
 - **An answer arrives:** siblings' follow-ups are dropped (`dropOrphans`, as now); the follow-ups of the answer that happened

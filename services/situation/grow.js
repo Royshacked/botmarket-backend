@@ -230,6 +230,8 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
             // A cause or rival must name a trend that was written; otherwise it is a story of its own (a decision).
             const trends = new Set(questions.filter(q => q.role === 'trend').map(q => q.tree))
             for (const q of questions) if (COMPANIONS.includes(q.role) && !trends.has(q.role_of)) { q.role = 'decision'; q.role_of = null }
+            // A companion is its own story with its own tree name, never its trend's.
+            for (const q of questions) if (COMPANIONS.includes(q.role) && !q.given) q.tree = `${q.role_of}_${q.role}`.slice(0, 40)
         }
         const r = await m.ask('stories', [...ask, 'Write the stories.'].join('\n'), storiesSchema())
         if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
