@@ -130,7 +130,12 @@ a close cousin (professional services payrolls).
 - **The weekly run** grows unhandled branches and new questions with the SAME Grow call as the build, after the news is
   applied, and runs the gap step for sectors that had news. The missing-outcomes review keeps attacking the options, and
   only that: it writes no follow-ups (Roy, 2026-11-26); an answer it adds is grown by the next weekly Grow.
-- **The rebuild** re-reads, then treats the fresh stories as candidates, as now.
+- **The rebuild** (Roy 2026-11-26, "B"; built): macro and every sector read fresh WITHOUT questions; the fresh readings are
+  the descriptions; the news is applied to the questions as on a weekly; then ONE stories call sees the whole network and
+  writes only the new stories (a new trend with its cause and rival; one the network already asks, in other words, is
+  dropped and counted), the Grow grows what is unhandled, the gaps step looks at every sector, and the limits trim. The
+  open questions STAY, so they are still graded. ("A", a fresh tree build every four weeks, was refused: every open
+  question would leave the network ungraded.)
 - **The daily news look** is unchanged.
 - **Event updates do not grow** (Roy, 2026-11-26): they move odds, answer, wake and add questions as now; the follow-ups
   of an answer that happened take over at once (already written). A new question, a woken or added answer waits for the

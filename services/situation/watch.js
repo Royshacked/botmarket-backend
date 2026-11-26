@@ -32,6 +32,13 @@ import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
+import { buildTrees } from './treeBuild.js'
+
+/**
+ * THE TREE BUILD WIRED IN (situation-network-trees.md §8): SITUATION_TREES=true makes every build a tree build (treeBuild.js);
+ * its updates follow step 6 by themselves (update.isTreeRun). Unset → the layered build, as before (prod until Roy says).
+ */
+export const treesOn = () => /^(1|true|yes|on)$/i.test(String(process.env.SITUATION_TREES ?? '').trim())
 
 const LOG = '[situation.watch]'
 export const TRIAGE_MODEL = 'claude-sonnet-5-5'
@@ -52,7 +59,8 @@ const _io = {
     now: () => new Date(),
     db: () => getDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
-    build: (o) => buildFull(o), state: (asOf) => buildState(asOf), update: (o) => runUpdate(o),
+    // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
+    build: (o) => (treesOn() ? buildTrees({ asOf: o.asOf, ceiling: o.ceiling ?? Infinity }) : buildFull(o)), state: (asOf, o = {}) => buildState(asOf, o), update: (o) => runUpdate(o),
     sectors: (o) => buildSectors(o), sectorStates: (o) => buildSectorStates(o), sectorsOn: () => config.situationSectors,
     // The watcher's look at each sector: its Federal Register terms and its largest names' FMP news; no web search.
     sectorNews: async (now, days = 1) => {
@@ -261,7 +269,7 @@ export async function tick() {
         }
         // The sector layer: on, and the head has no sector state → add it (situation-network-layers.md §13 step 7). While a
         // failed attempt waits its day, the macro layer's schedule goes on rather than wait behind it.
-        const needsSectors = Boolean(head && _io.sectorsOn() && !backingOff(w.failed, 'sectors', now)
+        const needsSectors = Boolean(head && _io.sectorsOn() && !treesOn() && !backingOff(w.failed, 'sectors', now)
             && !(await db.collection(COLLECTIONS.sectorStates).countDocuments({ run_id: head.run_id }, { limit: 1 })))
         const kind = dueKind(head, lastBuild?.as_of ?? null, today, lastScheduled?.as_of ?? null, needsSectors)
         const save = (set) => db.collection(WATCH).updateOne({ _id: 'watch' }, { $set: set }, { upsert: true })
@@ -282,10 +290,12 @@ export async function tick() {
         if (kind === 'build') return scheduled('build', (ceiling) => _io.build({ asOf: today, kind: 'build', ceiling }))
         if (kind === 'sectors') return scheduled('sectors', () => _io.sectors({ asOf: today }))
         if (kind === 'rebuild') return scheduled('rebuild', async (ceiling) => {
-            const st = await _io.state(today)
+            // Under trees the fresh readings write no questions: the rebuild's stories call writes the new ones, seeing the
+            // whole network (trees §6, Roy 2026-11-26 "B"). Layered: their questions reach the network as candidates.
+            const trees = treesOn()
+            const st = await _io.state(today, trees ? { questions: false } : {})
             if (!st.ok) return { ok: false, reason: st.reason, cost_usd: st.cost_usd ?? 0 }
-            // The sectors' fresh states too: their questions reach the network as candidates, like the macro ones.
-            const ss = _io.sectorsOn() ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [] }) : { sectors: [], cost_usd: 0, gaps: [] }
+            const ss = _io.sectorsOn() || trees ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [], ...(trees ? { questions: false } : {}) }) : { sectors: [], cost_usd: 0, gaps: [] }
             const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
             return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling })
         })

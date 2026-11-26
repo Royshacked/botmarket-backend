@@ -205,3 +205,28 @@ test('growNetwork: only unhandled answers below the depth are asked; ends that c
     assert.equal(gapped.filter(a => a.systemPrompt === 'gaps').length, 1)
     assert.equal(gapped.filter(a => a.systemPrompt === 'grow').length, 0)   // nothing unhandled: no grow call
 })
+
+test('growNetwork on a rebuild: the stories call sees the network and writes only new stories; a NEW trend gets its companions, an old one is not asked', async () => {
+    const ns = [liveNode('old_trend', { tree: 'old', role: 'trend', question: 'Do container freight rates keep falling through March?', options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] })]
+    const again = []
+    const seen = model({ stories: [raw('New trend?', { tree: 'capex', role: 'trend' }), raw('Plain new?', { tree: 'plain' })],
+        core: (user) => { again.push(user); return [raw('Why?', { tree: 'w', role: 'cause', of: 'capex' }), raw('Break?', { tree: 'b', role: 'rival', of: 'capex' }), raw('Old cause?', { tree: 'oc', role: 'cause', of: 'old' })] } })
+    const r = await growNetwork({ text: 'FRESH', nodes: ns, industries: INDS, asOf: '2025-01-07', maxDepth: 1, sectors: [], newStories: true })
+    assert.equal(r.ok, true, r.reason)
+    const first = seen.find(a => a.systemPrompt === 'stories')
+    assert.match(first.user, /THE NETWORK ALREADY ASKS[^\n]*\n1\. \(macro\) Do container freight rates/)
+    assert.match(first.user, /Write only the NEW stories/)
+    assert.deepEqual(r.added.map(q => [q.question, q.role, q.tree]), [['New trend?', 'trend', 'capex'], ['Plain new?', 'decision', 'plain'], ['Why?', 'cause', 'capex_cause'], ['Break?', 'rival', 'capex_rival']])
+    assert.match(again[0], /- tree capex: "New trend\?" needs: cause/)
+    assert.doesNotMatch(again[0], /tree old:/)                          // the old trend is not asked about here
+    assert.equal(r.stats.new_stories, 4)
+})
+
+test('growNetwork on a rebuild: a new story the network already asks, in other words, is dropped and counted', async () => {
+    const ns = [liveNode('Does the Fed raise rates at its December meeting', { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] })]
+    ns[0].question = 'Does the Fed raise rates at its December meeting?'
+    model({ stories: [raw('Does the Fed raise rates at the December meeting?', { tree: 'fed' }), raw('Do tariffs on chips start?', { tree: 'chips' })] })
+    const r = await growNetwork({ text: 'FRESH', nodes: ns, industries: INDS, asOf: '2025-01-07', maxDepth: 1, newStories: true })
+    assert.deepEqual(r.added.map(q => q.question), ['Do tariffs on chips start?'])
+    assert.deepEqual(r.stats.repeated_stories, ['Does the Fed raise rates at the December meeting?'])
+})

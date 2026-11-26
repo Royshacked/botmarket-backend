@@ -355,17 +355,19 @@ export function growText(prev, nodes, results, asOf, names = new Map()) {
  * the sectors that had news, and the new questions get odds (only theirs), nodes under their parents and chain-aware
  * effects. → `{ ok, nodes, grown: [node_id], stats, gaps, cost_usd }`; failed → the network as it was, and the reason.
  */
-export async function growWeekly({ nodes, prev, results, asOf, exposures, names = new Map(), woken = [] }) {
+export async function growWeekly({ nodes, prev, results, asOf, exposures, names = new Map(), woken = [], fresh = null }) {
     let cost = 0
     const gaps = []
     // An answer WOKEN this update (its signpost fired) is looked at again: its "ends here" was written while it was unlikely
     // (trees §6, Roy 2026-11-26). Only when nothing hangs under it yet.
     const wake = new Set(woken.filter(w => !nodes.some(n => n.status === 'live' && n.given?.node_id === w.node_id && n.given.option === w.option)).map(w => `${w.node_id}|${w.option}`))
     if (wake.size) nodes = nodes.map(n => (n.options.some(o => wake.has(`${n.node_id}|${o.key}`)) ? { ...n, options: n.options.map(o => (wake.has(`${n.node_id}|${o.key}`) ? { ...o, ends: null } : o)) } : n))
-    const text = growText(prev, nodes, results, asOf, names)
-    const sectors = results.filter(r => r.layer !== MACRO && r.news?.articles?.length).map(r => r.layer)
+    // THE REBUILD of a tree network (trees §6, Roy 2026-11-26 "B"): the FRESH readings are the text, the stories call writes
+    // only new stories, and the gaps step looks at every sector. The weekly: last week's descriptions and the sectors with news.
+    const text = fresh ? growText({ state: fresh.state, sector_states: (fresh.sectors ?? []).map(x => x.state) }, nodes, results, asOf, names) : growText(prev, nodes, results, asOf, names)
+    const sectors = fresh ? SECTORS.map(x => x.code) : results.filter(r => r.layer !== MACRO && r.news?.articles?.length).map(r => r.layer)
     const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name }))
-    const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors })
+    const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors, newStories: Boolean(fresh) })
     cost += g.cost_usd ?? 0
     if (!g.ok) return { ok: false, nodes, grown: [], stats: null, gaps: [`the weekly Grow failed (${g.reason}); no tree grew this week`], cost_usd: cost }
     gaps.push(...(g.gaps ?? []))
@@ -514,14 +516,14 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         // news, the review and the orphans; before the limits, the links, the anchors and the spreading (§6.1: answers first,
         // anchors after, so the same news is counted once).
         let growth = null
-        if (trees && kind === 'weekly') {
-            const stop = over('the weekly Grow')
+        if (trees && (kind === 'weekly' || kind === 'rebuild')) {
+            const stop = over(kind === 'rebuild' ? 'the new stories of the rebuild' : 'the weekly Grow')
             if (stop) return stop
             exp = await _io.exposures(basketNames)
             // Woken this week, by this update or an event since the last weekly (once: a week later it is not reopened again).
             const weekAgo = addDays(asOf, -7)
             const woken = [...applied.woken, ...nodes.filter(n => n.status === 'live').flatMap(n => (n.woken ?? []).filter(w => w.on && w.on > weekAgo).map(w => ({ node_id: n.node_id, option: w.option })))]
-            growth = await growWeekly({ nodes, prev, results, asOf, exposures: exp.industries ?? [], names: indNames, woken })
+            growth = await growWeekly({ nodes, prev, results, asOf, exposures: exp.industries ?? [], names: indNames, woken, fresh: kind === 'rebuild' ? fresh : null })
             cost += growth.cost_usd ?? 0
             nodes = growth.nodes
             for (const id of growth.grown) applied.rejudged.add(id)

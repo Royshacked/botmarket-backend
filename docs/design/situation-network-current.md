@@ -50,4 +50,5 @@ one-time pending run.
 
 ## Open
 
-Trees: step 6 BUILT 2026-11-26; next a dev check on Sonnet (a tree build saved to dev, then one weekly) to see follow-ups appear, resolve and drop, and to set `SITUATION_BUILD_WEEKLY_USD` (unset = no ceiling). Open: a rebuild of a tree network (today it would add the fresh states' questions as candidates, not rebuild the trees); fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back. A busy industry split out into its own reading (layers §4.1, e.g. semiconductors, banks vs insurers): later (Roy, 2026-11-26).
+Wiring (2026-11-26): `SITUATION_TREES=true` makes every scheduled and manual build a tree build and a rebuild the trees'
+"B" (trees §6); unset on prod, so prod keeps the layered build. Trees: step 6 BUILT 2026-11-26; a dev check on Sonnet (a tree build saved to dev, then one weekly) to see follow-ups appear, resolve and drop, and to set `SITUATION_BUILD_WEEKLY_USD` (unset = no ceiling). Open: a rebuild of a tree network (today it would add the fresh states' questions as candidates, not rebuild the trees); fading. Company layer: layers §12.6, §12.9, §12.10. Minimum net size for a call: held back. A busy industry split out into its own reading (layers §4.1, e.g. semiconductors, banks vs insurers): later (Roy, 2026-11-26).

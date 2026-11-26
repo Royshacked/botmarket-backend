@@ -244,7 +244,56 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
 }
 
 /**
- * Write the trees → `{ ok: true, questions, stats, gaps, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`. `text` is
+ * The stories a call wrote, shaped and pushed onto `ctx.questions` as starting questions with their role. A cause or rival
+ * naming no trend written becomes a decision; a companion gets its own tree. Changes `ctx` in place.
+ */
+function takeStories(xs, { questions, codes, answered = [], stats, nextId }) {
+    for (const x of xs ?? []) {
+        const s = shapeQuestion(x, codes)
+        if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+        const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
+        const role = STORY_ROLES.includes(x.role) ? x.role : 'decision'
+        questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', core: CORE_TREES.includes(x.core) ? x.core : null, given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null,
+            role, role_of: COMPANIONS.includes(role) ? snake(x.of) || null : null })
+    }
+    // A cause or rival must name a trend that was written; otherwise it is a story of its own (a decision).
+    const trends = new Set(questions.filter(q => q.role === 'trend').map(q => q.tree))
+    for (const q of questions) if (COMPANIONS.includes(q.role) && !trends.has(q.role_of)) { q.role = 'decision'; q.role_of = null }
+    // A companion is its own story with its own tree name, never its trend's.
+    for (const q of questions) if (COMPANIONS.includes(q.role) && !q.given && !String(q.tree).startsWith(`${q.role_of}_`)) q.tree = `${q.role_of}_${q.role}`.slice(0, 40)
+}
+
+/**
+ * What is missing, asked for ONCE more in one call, and only that taken: the core subjects with no story (`core: true`, the
+ * build) and every trend lacking its cause or rival — only the trends among `only` when given (a rebuild's new stories).
+ * Changes `ctx` in place; what is still missing is a gap.
+ */
+async function askMissing(ctx, { core = false, only = null } = {}) {
+    const { questions, m, gaps } = ctx
+    const lacking = () => (core ? CORE_TREES.filter(t => !questions.some(q => q.core === t)) : [])
+    const trendsLacking = () => lackingCompanions(questions).filter(t => !only || only.has(t.q.id))
+    if (!lacking().length && !trendsLacking().length) return
+    const want = lacking(), trends = trendsLacking()
+    const NAMED = { cause: 'cause (why it keeps going)', rival: 'rival (what could break it: technology, demand or competition)' }
+    const asks = [
+        ...(want.length ? [`Write ONE story for each of these core subjects: ${want.join(', ')}. Set its \`core\`.`] : []),
+        ...(trends.length ? ['These TRENDS lack a companion story. Write exactly the ones named, each with its `role` as named and `of` set to the trend\'s tree:',
+            ...trends.map(t => `- tree ${t.q.tree}: "${t.q.question}" needs: ${t.want.map(r => NAMED[r]).join(' and ')}`)] : []),
+    ]
+    const again = await m.ask('stories', [...ctx.ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', ...asks, 'Nothing else.'].join('\n'), storiesSchema())
+    if (again.data) {
+        const xs = again.data.stories ?? [], wanted = new Map(trends.map(t => [t.q.tree, t.want]))
+        const cores = xs.filter(x => want.includes(x.core) && !COMPANIONS.includes(x.role)).filter((x, i, ys) => ys.findIndex(y => y.core === x.core) === i)
+        const comp = xs.filter(x => COMPANIONS.includes(x.role) && (wanted.get(snake(x.of)) ?? []).includes(x.role))
+            .filter((x, i, ys) => ys.findIndex(y => y.role === x.role && snake(y.of) === snake(x.of)) === i)
+        takeStories([...cores, ...comp], ctx)
+    }
+    if (lacking().length) gaps.push(`no story on ${lacking().join(', ')}${again.data ? '' : ` (${again.reason})`}`)
+    for (const t of trendsLacking()) gaps.push(`the trend ${t.q.tree} has no ${t.want.join(' or ')} story${again.data ? '' : ` (${again.reason})`}`)
+}
+
+/**
+ * Write the trees →`{ ok: true, questions, stats, gaps, cost_usd }` or `{ ok: false, reason, gaps, cost_usd }`. `text` is
  * the joined state; `industries` `[{ code, name }]`; `answered` the answered questions still at work, in the order the text
  * numbers them: a story may start from one (`from_answered` becomes `given: { answered, option }`). A question is
  * `{ id, question, tree, layer, options, impact, uncertainty, why, industries, given: { q, option } | null, answered }`, parents
@@ -258,47 +307,12 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         const codes = new Set(industries.map(i => i.code))
         let n = 0
         const nextId = () => `q${++n}`
-        const ask = [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), '']
-        const take = (xs) => {
-            for (const x of xs ?? []) {
-                const s = shapeQuestion(x, codes)
-                if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
-                const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
-                const role = STORY_ROLES.includes(x.role) ? x.role : 'decision'
-                questions.push({ id: nextId(), ...s, tree: snake(x.tree) || 'other', core: CORE_TREES.includes(x.core) ? x.core : null, given: null, answered: from ? { node_id: from.node_id, option: from.resolved?.option } : null,
-                    role, role_of: COMPANIONS.includes(role) ? snake(x.of) || null : null })
-            }
-            // A cause or rival must name a trend that was written; otherwise it is a story of its own (a decision).
-            const trends = new Set(questions.filter(q => q.role === 'trend').map(q => q.tree))
-            for (const q of questions) if (COMPANIONS.includes(q.role) && !trends.has(q.role_of)) { q.role = 'decision'; q.role_of = null }
-            // A companion is its own story with its own tree name, never its trend's.
-            for (const q of questions) if (COMPANIONS.includes(q.role) && !q.given) q.tree = `${q.role_of}_${q.role}`.slice(0, 40)
-        }
-        const r = await m.ask('stories', [...ask, 'Write the stories.'].join('\n'), storiesSchema())
+        const ctx = { questions, codes, answered, stats, nextId, m, gaps, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
+        const r = await m.ask('stories', [...ctx.ask, 'Write the stories.'].join('\n'), storiesSchema())
         if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
-        take(r.data.stories)
-        // The core stories are always heard, and every trend has its cause and its rival (trees §5.1): what is missing is
-        // asked for ONCE more, in one call, and only that is taken.
-        const lacking = () => CORE_TREES.filter(t => !questions.some(q => q.core === t))
-        if (questions.length && (lacking().length || lackingCompanions(questions).length)) {
-            const want = lacking(), trends = lackingCompanions(questions)
-            const NAMED = { cause: 'cause (why it keeps going)', rival: 'rival (what could break it: technology, demand or competition)' }
-            const asks = [
-                ...(want.length ? [`Write ONE story for each of these core subjects: ${want.join(', ')}. Set its \`core\`.`] : []),
-                ...(trends.length ? ['These TRENDS lack a companion story. Write exactly the ones named, each with its `role` as named and `of` set to the trend\'s tree:',
-                    ...trends.map(t => `- tree ${t.q.tree}: "${t.q.question}" needs: ${t.want.map(r => NAMED[r]).join(' and ')}`)] : []),
-            ]
-            const again = await m.ask('stories', [...ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', ...asks, 'Nothing else.'].join('\n'), storiesSchema())
-            if (again.data) {
-                const xs = again.data.stories ?? [], wanted = new Map(trends.map(t => [t.q.tree, t.want]))
-                const core = xs.filter(x => want.includes(x.core) && !COMPANIONS.includes(x.role)).filter((x, i, ys) => ys.findIndex(y => y.core === x.core) === i)
-                const comp = xs.filter(x => COMPANIONS.includes(x.role) && (wanted.get(snake(x.of)) ?? []).includes(x.role))
-                    .filter((x, i, ys) => ys.findIndex(y => y.role === x.role && snake(y.of) === snake(x.of)) === i)
-                take([...core, ...comp])
-            }
-            if (lacking().length) gaps.push(`no story on ${lacking().join(', ')}${again.data ? '' : ` (${again.reason})`}`)
-            for (const t of lackingCompanions(questions)) gaps.push(`the trend ${t.q.tree} has no ${t.want.join(' or ')} story${again.data ? '' : ` (${again.reason})`}`)
-        }
+        takeStories(r.data.stories, ctx)
+        // The core stories are always heard, and every trend has its cause and its rival (trees §5.1).
+        if (questions.length) await askMissing(ctx, { core: true })
         stats.stories = questions.length
         stats.roles = Object.fromEntries(STORY_ROLES.map(r => [r, questions.filter(q => q.role === r).length]))
         if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
@@ -344,9 +358,9 @@ export function nodesAsQuestions(nodes, asOf) {
  * first; a `given.q` names a node_id or another added question), `ends` the existing answers whose `ends` changed (ended
  * now, or reopened by a gap question). `sectors`: the codes the gaps step looks at (those with news). Never throws.
  */
-export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [] }) {
+export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false }) {
     const gaps = []
-    const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [] }
+    const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [], new_stories: 0 }
     const m = await meter()
     try {
         const codes = new Set(industries.map(i => i.code))
@@ -355,6 +369,23 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
         let n = 0
         const nextId = () => `g${++n}`
         const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
+        // THE REBUILD (trees §6, Roy 2026-11-26, "B"): the stories call sees the whole network and writes only what the fresh
+        // description shows that it does not ask yet; a new trend gets its cause and rival. Failed → a gap; the rest goes on.
+        if (newStories) {
+            const ctx = { questions, codes, stats, nextId, m, gaps, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
+            const r = await m.ask('stories', [...ctx.ask, 'THE NETWORK ALREADY ASKS (never ask these again, nor what they already cover):', treeText(questions), '',
+                'Write only the NEW stories: what this description shows that the network does not ask yet. They are added to the stories above, so a few, or none, is a good answer.'].join('\n'), storiesSchema())
+            if (r.data) {
+                takeStories(r.data.stories, ctx)
+                // A new story the network already asks (in other words) is dropped, counted: it would push one story twice.
+                const old = questions.filter(q => had.has(q.id))
+                const same = questions.filter(q => !had.has(q.id) && old.some(o => sameWords(o.question, q.question) >= REPEATED))
+                if (same.length) { stats.repeated_stories = same.map(q => q.question); for (const q of same) questions.splice(questions.indexOf(q), 1) }
+                const fresh = new Set(questions.filter(q => !had.has(q.id)).map(q => q.id))
+                if (fresh.size) await askMissing(ctx, { only: fresh })
+            } else gaps.push(`the rebuild wrote no new stories (${r.reason})`)
+            stats.new_stories = questions.filter(q => !had.has(q.id)).length
+        }
         await growAll({ ...shared, from: [...questions] })
         const extra = sectors.length ? await fillGaps({ ...shared, sectors }) : []
         await growAll({ ...shared, from: extra })

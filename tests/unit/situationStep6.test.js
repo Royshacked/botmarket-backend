@@ -22,7 +22,7 @@ const article = { url: 'u1', title: 'Chips', source: 'AP', published_at: '2025-0
 const INDS = [{ code: '45301020', name: 'Semis', level: 'industry', p_win: 0.2, p_lose: 0.1 }]
 
 /** An update over `nodes` on a network built as trees (or not). `grow` answers the weekly Grow. → { r, saved, seen }. */
-async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null }) {
+async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null }) {
     const ns = nodes.map(n => ({ ...n, anchor: anchorFor(nodes, [], n.node_id, asOf) }))
     const seen = { grow: 0, odds: [], links: [], review: 0 }
     let saved = null
@@ -38,14 +38,14 @@ async function update({ nodes, trees = true, kind = 'weekly', grow = null, links
         data: async () => ({ sections: null, gaps: [] }),
         rewriteSector: async (x) => ({ ok: true, state: { ...sstate(x.code), as_of: on }, cost_usd: 0 }),
         exposures: async () => ({ industries: INDS, gaps: [] }),
-        grow: async (o) => { seen.grow++; seen.growText = o.text; seen.growSectors = o.sectors; return grow ? grow(o) : { ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0.5 } },
+        grow: async (o) => { seen.grow++; seen.growText = o.text; seen.growSectors = o.sectors; seen.newStories = o.newStories; return grow ? grow(o) : { ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0.5 } },
         odds: async (o) => { seen.odds.push([...o.only]); if (odds) return odds(o); return { ok: true, odds: new Map([...o.only].map(id => [id, { p: [0.7, 0.3], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2025-02-28', signposts: { a: 's', b: 's' } }])), gaps: [], cost_usd: 0.2 } },
         mapTrees: async (made) => ({ ok: true, effects: new Map(made.map(n => [`${n.node_id}|a`, [{ code: '45301020', direction: 'up', bucket: 'small', starts: 'now', lasts: 'quarters' }]])), cost_usd: 0.1 }),
         map: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }),
         links: async (all, ids) => { seen.links.push(ids); return { ok: true, links: links.map(f => f(all, ids)), cost_usd: 0.05 } },
         save: async (b) => { saved = b; const c = checkBundle(b); return c.ok ? { ok: true, run_id: 'run_2' } : c },
     })
-    const r = await runUpdate({ kind, trigger: kind === 'event' ? 'x' : null, asOf: on, layers: kind === 'event' ? ['macro'] : null })
+    const r = await runUpdate({ kind, trigger: kind === 'event' ? 'x' : null, asOf: on, layers: kind === 'event' ? ['macro'] : null, fresh })
     return { r, saved, seen }
 }
 const followUp = (under, option = 'yes') => (o) => ({ ok: true, questions: [...o.nodes.map(n => ({ id: n.node_id, question: n.question, tree: n.tree, layer: 'macro', options: n.options.map(x => ({ ...x, rough: x.p })), given: null })), { id: 'g1', question: 'Then what?', tree: 'm', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'a', label: 'A', rough: 0.5, ends: null }, { key: 'b', label: 'B', rough: 0.5, ends: null }], given: { q: under, option }, industries: [], months: 2 }],
@@ -179,4 +179,18 @@ test('scoresByKind: starting questions and follow-ups scored apart; a row from b
     const k = scoresByKind([row('a', 0.9, 1), row('a', 0.1, 0), row('b', 0.6, 1, false), row('b', 0.4, 0, false), row('c', 0.2, 1, true), row('c', 0.8, 0, true)])
     assert.deepEqual([k.starts.questions, k.follow_ups.questions], [2, 1])
     assert.ok(k.starts.brier < k.follow_ups.brier)
+})
+
+test('a rebuild of a tree network (B): the fresh readings are the text, new stories are asked for, every sector gets its gaps step, the trees stay', async () => {
+    const freshState = { as_of: on, sections: { ...sections, regime: [{ text: 'FRESH READING', value: null, as_of: on, source: 'reading', tag: 'reading' }] }, articles: [article] }
+    const fresh = { state: freshState, questions: [], gaps: [], cost_usd: 1, sectors: [{ sector: '45', state: { ...sstate('45'), as_of: on }, questions: [] }] }
+    const { r, saved, seen } = await update({ nodes: [node('m'), node('n')], kind: 'rebuild', fresh, grow: followUp('m') })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(seen.newStories, true)
+    assert.equal(seen.growSectors.length, 11)
+    assert.match(seen.growText, /FRESH READING/)
+    assert.ok(['m', 'n'].every(id => saved.nodes.some(x => x.node_id === id)), 'the open questions stay, so they are still graded')
+    assert.ok(saved.nodes.some(x => x.question === 'Then what?'))
+    const weekly = await update({ nodes: [node('m')], grow: followUp('m') })
+    assert.deepEqual([weekly.seen.newStories, weekly.seen.growSectors], [false, ['45']])
 })
