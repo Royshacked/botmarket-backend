@@ -286,12 +286,7 @@ under no branch).
 
 1. **An industry flagged from above:** a CALL under the rule that holds now.
 2. **An industry flagged from below:** far from its usual level on the cheap look (§8.2).
-3. **A theme:** one new story across several companies, possibly across industries — a named group of companies, not an
-   industry. Found by the weekly scan of EVERY company's news, filings and calls for new topics repeating (§8.1's wider
-   way in). Its part holds theme questions ("Do three quantum contracts above $100M get signed by June?") and company
-   questions within it. Whether it is hype or a real start is not judged up front: it is a question with odds, graded.
-   When it grows big enough to move an industry, the stories call writes an industry-level story about it, by what it
-   is about; until then it never moves an industry score.
+3. **A theme** — a unit PARALLEL to an industry, with its own company layer (§8.4).
 4. **A single company:**
    - a **big event**, from a short strict list found by code: a default, missed payment or bankruptcy filing; an auditor
      resigning or a restatement; a guidance cut past a set size; a takeover bid or a very large contract; a price break
@@ -309,6 +304,49 @@ Bounds against noise: a cap on how many items the triage reads a week and on the
 surprise flags is tracked (how many led to questions that moved or resolved meaningfully), and the gate tightens if
 surprises prove noise. One weekly pass feeds both: a surprise flags its company; several surprises on one topic flag a
 theme.
+
+### 8.4 Themes: a unit parallel to industries (Roy, 2026-11-27; DESIGN, not built)
+
+**A theme is a level of its own, beside the industries:** a named group of companies that may cross industries (Grid
+equipment, Quantum, GLP-1 pills). It is **sensitive to what is above**, like an industry, and **has its own company
+layer**, like a flagged industry. (Replaces the first idea of a theme as only a company part that reaches the industries
+when big — and the two-stage variant, early themes in the company layer, mature ones as industry stories.)
+
+- **Moved by the network above.** The mapping maps every branch to the industries AND the live themes ("Grid equipment
+  (theme)", "Quantum (theme)"), with size and timing as for any industry: "the Fed hikes" can hurt a long-dated tech theme,
+  "power prices spike" help Grid equipment, a tariff deal move Reshoring.
+- **Scored and called like an industry**, over the same paths: chances to win or lose; a call needs 60% on every path AND
+  on the open questions alone (`industries.callSide`).
+- **Its own questions are stories in the main network** ("Do three or more quantum contracts above $50M get signed by
+  June 30, 2027?"), with odds, follow-ups that sharpen, links; they move their theme and, by links, industries. Whether a
+  theme is hype or a real start is not judged up front: it is questions with odds, graded.
+- **Its company layer:** its member companies get a company part (§8.3): which of them gain or lose within it.
+- **Graded against a basket of its members' prices**, as an industry against its index — a new piece of data: a price
+  index per theme, built from its members. **Its own series** (like "macro alone"): the industry pass rule is unchanged,
+  and the board shows whether the network reads themes better or worse than industries.
+- **Overlap:** a company may be in an industry and a theme; it is graded against each in its own series, not counted twice.
+
+**How a theme is named — three ways:**
+1. **The company scan** (the cheap weekly look, §8.3): new topics repeating across companies, or a known topic HEATING UP
+   (more companies, more often, with substance: contracts, results, money) — counted against its usual level, not only
+   first mentions (Quantum on 2026-11-27: not new for IBM and NVIDIA, but accelerating). A private company's news counts
+   for its listed owner (Quantinuum → Honeywell).
+2. **The theme finder:** a model with web search, monthly (at the rebuild): "what new themes are emerging that could
+   change which US industries or companies win, with dated evidence?" Like the sector search: only links the searches
+   returned, dates inside the window, substance over talk; its hit rate is tracked, so a finder that only repeats popular
+   themes is seen. About $0.20–0.50 a month on Sonnet.
+3. **Roy names one** directly.
+
+**The first candidates (checked by web search, 2026-11-27):** Quantum (contracts and awards, error correction — early);
+Nuclear for data centres (hyperscaler deals; no new one found in November); Grid equipment (transformer lead times of 2–4
+years, prices 4–6× pre-2022 — strong); Optics in data centres (transceivers and co-packaged optics ~$26B in 2026, +60%);
+Robotaxis and humanoids (Tesla's 8th city on 2026-11-12, Waymo, Zoox); GLP-1 pills (Wegovy pill 3M+ scripts, Foundayo
+approved in April); Reshoring (247k jobs in 2025, slow conversion); Satellite broadband (Starlink 13.6M at Q3 2026); Stablecoins
+(GENIUS Act rules due by 2027-01-18). Several are already industry stories in the network (power for data centres).
+
+**Open:** membership (the scan or the finder proposes, Roy edits); when a theme starts (named) and ends (dropped, or its
+questions all end and nothing moves it for a while); a cap on live themes (each adds a mapping target and a company
+part); the theme price index.
 
 **What it can and cannot do for "the next big thing" (said to Roy, 2026-11-27).** It sees early what listed companies say
 and do, anywhere, and turns it into odds that are graded — a disciplined, checked view most investors never get. It
