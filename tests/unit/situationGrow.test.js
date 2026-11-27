@@ -42,7 +42,7 @@ test('shapeQuestion: rough sums to one, unknown industries go, a follow-up loses
 })
 
 test('writeTrees: every answer is grown or ended, level by level to the depth limit; follow-ups keep their branch and story', async () => {
-    const seen = model({ stories: [raw('Start?')], grow: (n, user) => Array.from({ length: n }, (_, i) => (/→ YES {3}/.test(user.split('\n').find(l => l.startsWith(`${i + 1}. "`))) ? { branch: i + 1, follow_ups: [raw(`Next ${i + 1} of ${n}?`, { layer: '45' })], ends: null } : END(i + 1))) })
+    const seen = model({ stories: [raw('Start?')], grow: (n, user) => Array.from({ length: n }, (_, i) => (/→ YES {3}/.test(user.split('\n').find(l => l.startsWith(`${i + 1}. "`))) ? { branch: i + 1, follow_ups: [raw(`${user.includes('⇒') ? 'Then what happens' : 'Next'} ${i + 1} of ${n}?`, { layer: '45' })], ends: null } : END(i + 1))) })
     const r = await write({ maxDepth: 3 })
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(r.questions.map(q => q.given), [null, { q: 'q1', option: 'yes' }, { q: 'q2', option: 'yes' }])
@@ -229,4 +229,39 @@ test('growNetwork on a rebuild: a new story the network already asks, in other w
     const r = await growNetwork({ text: 'FRESH', nodes: ns, industries: INDS, asOf: '2025-01-07', maxDepth: 1, newStories: true })
     assert.deepEqual(r.added.map(q => q.question), ['Do tariffs on chips start?'])
     assert.deepEqual(r.stats.repeated_stories, ['Does the Fed raise rates at the December meeting?'])
+})
+
+// ── dev build 2026-11-27: one question asked in two stories; questions about an industry's own performance ──
+test('sameQuestion: near-identical, answered within a month, is the same; another date, level or event is not', async () => {
+    const { sameQuestion } = await import('../../services/situation/trees.js')
+    const q = (question, months = 2) => ({ question, months })
+    assert.equal(sameQuestion(q('Does the Fed raise rates again at its 27 January 2027 meeting?'), q('Does the Fed raise rates at its 27 January 2027 meeting?')), true)
+    assert.equal(sameQuestion(q('Does the Fed raise rates at its 27 January 2027 meeting?', 2), q('Does the Fed raise rates at its 27 January 2027 meeting?', 6)), false)
+    assert.equal(sameQuestion(q('Does the Fed cut its target rate at any meeting by 30 September 2027?'), q('What does the Fed do at its 9 December 2026 meeting?')), false)
+    assert.equal(sameQuestion(q('Does unemployment reach 4.4% by 28 February 2027?'), q('Does unemployment reach 4.8% by 30 September 2027?')), false)
+})
+
+test('growing: a follow-up the network already asks (in another story) is dropped and counted; a branch left with none ends, saying where', async () => {
+    const fed = raw('Does the Fed raise rates at its 27 January 2027 meeting?', { months: 2 })
+    model({ stories: [raw('Fed?', { tree: 'fed' }), raw('Inflation?', { tree: 'cpi' })],
+        grow: (n, user) => Array.from({ length: n }, (_, i) => (i < 2 ? { branch: i + 1, follow_ups: [fed], ends: null } : END(i + 1))) })
+    const r = await write({ maxDepth: 2 })
+    assert.equal(r.questions.filter(q => /27 January/.test(q.question)).length, 1)
+    assert.equal(r.stats.duplicates.length, 1)
+    assert.match(r.questions.flatMap(q => q.options).map(o => o.ends).join('|'), /Asked already in the network: "Does the Fed raise rates/)
+})
+
+test('a question about an industry beating the market is refused, by the code too', () => {
+    assert.match(shapeQuestion(raw('Do Semiconductors beat the S&P 500 over the three months to 26 February 2027?'), CODES).refused, /beats the market/)
+    assert.match(shapeQuestion(raw('Do homebuilders underperform the market through March?'), CODES).refused, /beats the market/)
+    assert.equal(shapeQuestion(raw('Does the Nasdaq close 20% below its record by 31 January 2027?'), CODES).refused, undefined)
+    assert.equal(shapeQuestion(raw('Do airlines lag on capacity plans?'), CODES).refused, undefined)
+})
+
+test('the gaps step: a gap question the tree already asks is dropped, counted', async () => {
+    model({ stories: [raw('Does the Fed raise rates at its 27 January 2027 meeting?', { industries: ['45301020'] })],
+        gaps: () => ({ industries: [], questions: [raw('Does the Fed raise rates at its 27 January 2027 meeting?', { layer: '35', tree: 'x' }), raw('Does CMS cut Medicare Advantage rates?', { layer: '35', tree: 'ma' })] }) })
+    const r = await write({ sectors: ['35'], maxDepth: 1 })
+    assert.deepEqual(r.questions.map(q => q.question), ['Does the Fed raise rates at its 27 January 2027 meeting?', 'Does CMS cut Medicare Advantage rates?'])
+    assert.equal(r.stats.duplicates.length, 1)
 })

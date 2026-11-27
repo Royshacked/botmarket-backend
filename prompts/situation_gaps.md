@@ -16,6 +16,7 @@ A NEW QUESTION
   saying the branch did not happen. Otherwise `under` is null and it stands alone.
 - is never one the tree already asks, and never a macro question again (the Fed, recession, oil, tariffs in general).
 - is about INDUSTRIES, not one company, unless its answer would move the whole industry.
+- Never ask whether an industry, a sector or a group of stocks beats, trails or outperforms the market (or each other): that is what the network forecasts, so the answer would explain nothing. Ask about the thing that would make it so.
 - is answerable by what actually happens, with a date in its text, within 6 months of the as-of date.
 - `months`: in about how many months from the as-of date it is answered (0 for under a month).
 - `layer`: your sector's code. `tree`: a short lower_snake name of its story.

@@ -81,7 +81,7 @@ Judgment, not measurement. The dry build (§8) runs without the story, total and
 one level of follow-ups: depths 3–4 changed no near call); at most 35 starting stories (the prompt asks about 30, its
 causes and rivals counted); at most 100 open questions in all; the gaps step judged on NEAR coverage (an industry counts as
 covered only by a question answered within 6 months, and gap questions are answered within 6 months: the dry build
-covered 93 industries in any window but 44 near). 12 a story (Roy, 2026-11-27, raised from 6 for the sharpening follow-ups, the total kept at 100). Kept from before: 8 long starts, the sector
+covered 93 industries in any window but 44 near). 12 a story and 130 in all (Roy, 2026-11-27: raised from 6 and 100 for the sharpening follow-ups; the dev build that day cut 47 at 100). Kept from before: 8 long starts, the sector
 places below. The table is the first proposal, kept as history.
 
 | Limit | Proposed | Why |

@@ -114,7 +114,7 @@ test('buildTrees: each stage failing says which; a failed links call or unreadab
     assert.equal(r.ok, true, r.reason)
     assert.match(r.stats.gaps.join(), /not linked/)
     assert.match(r.stats.gaps.join(), /not carried over/)
-    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.depth, LIMITS.perStory], [100, 35, 2, 12])
+    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.depth, LIMITS.perStory], [130, 35, 2, 12])
 })
 
 test('limitOut: the starts and total limits; a trend\'s cause and rival rank with their trend, ahead of filler', () => {

@@ -26,8 +26,9 @@ const LOG = '[situation.treeBuild]'
  * follow-ups), at most 35 starting stories, at most 100 open questions in all. `perStory`, `longStarts` and the sector
  * places are kept from before. `null` leaves them all off.
  */
-// perStory 12 (Roy, 2026-11-27): up to 4 sharpening follow-ups under an answer need the room; the total stays 100.
-export const LIMITS = Object.freeze({ total: 100, starts: 35, perStory: 12, longStarts: 8, sectorStarts: true, depth: 2, minWorth: 0 })
+// perStory 12 and total 130 (Roy, 2026-11-27): up to 4 sharpening follow-ups under an answer need the room (the dev build
+// of that day cut 47 at 100).
+export const LIMITS = Object.freeze({ total: 130, starts: 35, perStory: 12, longStarts: 8, sectorStarts: true, depth: 2, minWorth: 0 })
 
 /** A question answered within this many days of the as-of date is kept ahead of every other under the limits. */
 export const DUE_SOON_DAYS = 14

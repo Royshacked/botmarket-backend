@@ -14,7 +14,7 @@ import { makePromptLoader } from '../agentUtils.js'
 import { KEY, snake, STORY_ROLES } from './model.js'
 import { LEVELS } from './state.js'
 import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
-import { saysNotHappened, sameWords } from './trees.js'
+import { saysNotHappened, sameWords, sameQuestion } from './trees.js'
 import { CORE_TREES } from './layers.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
@@ -83,6 +83,7 @@ export const gapsSchema = () => obj({
 export function shapeQuestion(q, codes, { followUp = false } = {}) {
     const question = String(q?.question ?? '').replace(/\s+/g, ' ').trim()
     if (!question) return { refused: 'no question' }
+    if (asksPerformance(question)) return { refused: 'it asks whether an industry beats the market: that is what the network forecasts' }
     let options = (q.options ?? []).map(o => ({ key: KEY.test(o?.key) ? o.key : snake(o?.key || o?.label), label: String(o?.label ?? '').trim(), rough: Math.max(0, Math.min(100, Number(o?.rough) || 0)), ends: null })).filter(o => o.key && o.label)
     if (followUp) options = options.filter(o => !saysNotHappened(o))
     if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.key)).size !== options.length) return { refused: `it needs 2–4 answers (${options.length} usable)` }
@@ -93,6 +94,12 @@ export function shapeQuestion(q, codes, { followUp = false } = {}) {
         industries: [...new Set((q.industries ?? []).map(String))].filter(c => codes.has(c)),
         months: Number.isFinite(Number(q.months)) && q.months !== null && q.months !== '' ? Math.max(0, Math.min(36, Math.round(Number(q.months)))) : null }
 }
+
+// AN INDUSTRY'S OWN PERFORMANCE (dev build 2026-11-27: "Do Semiconductors beat the S&P 500 by February?"): the network
+// forecasts it, so a question about it explains nothing. The clear cases only; the prompts say the rest.
+const PERFORMANCE = /\b(?:beat|beats|outperform\w*|underperform\w*|trail|trails|lag|lags)\b[^?]*\b(?:S&P|the market|market index|benchmark|index|Nasdaq|Dow|Russell)\b/i
+/** Does the question ask whether an industry or group beats the market? Pure. */
+export const asksPerformance = (question) => PERFORMANCE.test(String(question ?? ''))
 
 /** Is it answered inside the near window? A question with no `months` is not counted as near. Pure. */
 export const isNearQ = (q) => q.months != null && q.months <= NEAR_MONTHS
@@ -176,30 +183,39 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
         if (ask.length > doing.length) { stats.no_room += ask.length - doing.length; gaps.push(`${ask.length - doing.length} branches were not grown: ${maxQuestions} questions is the stop`) }
         const batches = []
         for (let i = 0; i < doing.length; i += BATCH) batches.push(doing.slice(i, i + BATCH))
-        const tree = treeText(questions)
-        const added = (await inBatches(batches, CONCURRENCY, async (batch) => {
-            const user = [text, '', 'THE INDUSTRIES (code, name):', industryLines(inds), '', 'THE WHOLE TREE SO FAR:', tree, '', `THE BRANCHES TO HANDLE (${batch.length}):`,
+        // ONE BATCH AFTER ANOTHER (dev build 2026-11-27: batches run side by side each asked "the Fed in January" in a
+        // different story): each sees the questions the batches before it wrote. A follow-up that still asks what the
+        // network asks already (strictly, trees.sameQuestion) is dropped, counted; one under another answer of the SAME
+        // question is left to `repeated`, as before.
+        const added = []
+        for (const batch of batches) {
+            const user = [text, '', 'THE INDUSTRIES (code, name):', industryLines(inds), '', 'THE WHOLE TREE SO FAR:', treeText([...questions, ...added]), '', `THE BRANCHES TO HANDLE (${batch.length}):`,
                 ...batch.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}   (layer ${b.q.layer}; about ${pct(pathChance(b.q, b.option, byId))} from the start)`), '', 'Handle every branch.'].join('\n')
             stats.asked += batch.length
             const r = await m.ask('grow', user, growSchema())
-            if (!r.data) { gaps.push(`${batch.length} branches were not grown: ${r.reason}`); stats.failed += batch.length; return [] }
-            const out = [], answered = new Set()
+            if (!r.data) { gaps.push(`${batch.length} branches were not grown: ${r.reason}`); stats.failed += batch.length; continue }
+            const answered = new Set()
             for (const a of r.data.branches ?? []) {
                 const b = batch[a.branch - 1]
                 if (!b || answered.has(a.branch)) continue
                 answered.add(a.branch)
                 const opt = b.q.options.find(o => o.key === b.option)
                 const kids = []
+                let same = null
                 for (const f of (a.follow_ups ?? []).slice(0, PER_BRANCH)) {
                     const s = shapeQuestion(f, codes, { followUp: true })
                     if (s.refused) { stats.refused.push({ question: String(f?.question ?? '').slice(0, 200), reason: s.refused }); continue }
+                    const dup = [...questions, ...added, ...kids].find(x => !(x.given && x.given.q === b.q.id) && sameQuestion(x, s))
+                    if (dup) { stats.duplicates.push([s.question, dup.question]); same = same ?? dup; continue }
                     kids.push({ ...s, tree: b.q.tree, given: { q: b.q.id, option: b.option } })
                 }
-                if (kids.length) { stats.grown++; out.push(...kids) } else if (String(a.ends ?? '').trim()) { opt.ends = String(a.ends).trim().slice(0, 240); stats.ended++ } else stats.failed++
+                if (kids.length) { stats.grown++; added.push(...kids.map(q => ({ id: nextId(), ...q }))) }
+                else if (String(a.ends ?? '').trim()) { opt.ends = String(a.ends).trim().slice(0, 240); stats.ended++ }
+                else if (same) { opt.ends = `Asked already in the network: "${same.question.slice(0, 180)}"`; stats.ended++ }
+                else stats.failed++
             }
             stats.failed += batch.length - answered.size
-            return out
-        })).flat().map(q => ({ id: nextId(), ...q }))
+        }
         questions.push(...added)
         frontier = added
     }
@@ -239,6 +255,12 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
             by_tree: rows.filter(i => near(i) && !by.has(String(i.code))).length, nothing: rows.filter(i => !near(i) && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
         return out
     })).flat().map(q => ({ id: nextId(), ...q }))
+    // The sectors look side by side: a gap question that asks what the tree, or another sector's gap question, asks
+    // already (strictly) is dropped, counted.
+    for (let i = extra.length - 1; i >= 0; i--) {
+        const dup = [...before, ...extra.slice(0, i)].find(x => sameQuestion(x, extra[i]))
+        if (dup) { stats.duplicates.push([extra[i].question, dup.question]); extra.splice(i, 1) }
+    }
     // A gap question under an answer that had ended opens it again.
     for (const q of extra) if (q.given) { const o = byId.get(q.given.q)?.options.find(x => x.key === q.given.option); if (o) o.ends = null }
     stats.gap_questions = extra.length
@@ -304,7 +326,7 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
  */
 export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = SECTORS.map(s => s.code) }) {
     const gaps = [], questions = []
-    const stats = { stories: 0, asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [] }
+    const stats = { stories: 0, asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [] }
     const m = await meter()
     try {
         const codes = new Set(industries.map(i => i.code))
@@ -363,7 +385,7 @@ export function nodesAsQuestions(nodes, asOf) {
  */
 export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false }) {
     const gaps = []
-    const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], gap_questions: 0, coverage: [], new_stories: 0 }
+    const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [], new_stories: 0 }
     const m = await meter()
     try {
         const codes = new Set(industries.map(i => i.code))
@@ -382,7 +404,7 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
                 takeStories(r.data.stories, ctx)
                 // A new story the network already asks (in other words) is dropped, counted: it would push one story twice.
                 const old = questions.filter(q => had.has(q.id))
-                const same = questions.filter(q => !had.has(q.id) && old.some(o => sameWords(o.question, q.question) >= REPEATED))
+                const same = questions.filter(q => !had.has(q.id) && old.some(o => sameQuestion(o, q)))
                 if (same.length) { stats.repeated_stories = same.map(q => q.question); for (const q of same) questions.splice(questions.indexOf(q), 1) }
                 const fresh = new Set(questions.filter(q => !had.has(q.id)).map(q => q.id))
                 if (fresh.size) await askMissing(ctx, { only: fresh })

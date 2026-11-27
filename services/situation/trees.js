@@ -50,6 +50,23 @@ export const saysNotHappened = (o) => NOT_HAPPENED.test(o.key)
 const WORD = /[a-z0-9]{4,}/g
 const STOP = new Set(['what', 'does', 'will', 'when', 'with', 'from', 'that', 'this', 'have', 'than', 'more', 'march', 'january', 'february', 'december', 'june', 'june', 'before', 'after', 'their', 'next', 'other'])
 const words = (s) => new Set((String(s).toLowerCase().match(WORD) ?? []).filter(w => !STOP.has(w) && !/^\d+$/.test(w)))
+// THE SAME QUESTION, strictly (dev build 2026-11-27: "Does the Fed raise rates (again) at its 27 January 2027 meeting?" was
+// asked in two stories). Dates and numbers count, the overlap is over BOTH questions' words, and the two are answered within
+// a month: the same uncertainty at another date or level ("unemployment 4.4% by February" / "4.8% by September") is a
+// different question, joined by links. sameWords is too loose to remove on ("What does the Fed do on 9 December?" and
+// "Does the Fed cut by 30 September?" share every long word).
+const TOKEN = /[a-z]{3,}|\d+(?:\.\d+)?/g
+const QSTOP = new Set(['the', 'and', 'any', 'its', 'for', 'does', 'did', 'will', 'what', 'how', 'who', 'are', 'was', 'with', 'from', 'than', 'again', 'still'])
+const tokens = (s) => new Set((String(s).toLowerCase().match(TOKEN) ?? []).filter(w => !QSTOP.has(w)))
+/** At or above this share of both questions' words, answered within a month, two questions are the same. */
+export const SAME_QUESTION = 0.75
+/** Do `a` and `b` (`{ question, months? }`) ask the same thing, by the strict measure above? Pure. */
+export function sameQuestion(a, b) {
+    if (a?.months != null && b?.months != null && Math.abs(a.months - b.months) > 1) return false
+    const x = tokens(a?.question), y = tokens(b?.question), union = new Set([...x, ...y]).size
+    return union > 0 && [...x].filter(w => y.has(w)).length / union >= SAME_QUESTION
+}
+
 /** The share of the shorter question's words the other holds too. Pure. */
 export function sameWords(a, b) {
     const x = words(a), y = words(b)

@@ -14,7 +14,7 @@ THE RULES
 5. Four to six stories answered 9 to 24 months out, on things that move slowly.
 6. "ALREADY ANSWERED" events are settled: never ask them again. A story may START from one: say its number in
    `from_answered` and ask what comes next now that it has happened. Otherwise null.
-7. No "priced in", no price targets, no single company's event unless its answer moves its whole industry.
+7. No "priced in", no price targets, no single company's event unless its answer moves its whole industry. Never ask whether an industry, a sector or a group of stocks beats, trails or outperforms the market (or each other): that is what the network forecasts, so the answer would explain nothing. Ask about the thing that would make it so.
 8. Each story is a DECISION or a TREND, by what it is ABOUT, not by how the question is worded. A decision is about one
    choice someone makes: a meeting, a ruling, a deadline, a vote, a deal. Its other answers already say what would stop
    it. A trend is about something already running that goes on until something stops it: spending, prices, jobs,

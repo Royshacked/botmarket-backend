@@ -33,6 +33,7 @@ THE RULES
    months from the as-of date.
 6. Use only the description given. Nothing after its as-of date. No "priced in".
 7. A follow-up may belong to a different sector than its branch: set `layer` to what it is ABOUT.
+8. Never ask whether an industry, a sector or a group of stocks beats, trails or outperforms the market (or each other): that is what the network forecasts, so the answer would explain nothing. Ask about the thing that would make it so.
 
 EACH FOLLOW-UP
 - `options`: 2–4 answers, mutually exclusive, covering what can reasonably happen given the branch (lower_snake keys), with
