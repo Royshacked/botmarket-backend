@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert   from 'node:assert/strict'
 
-import { unpackFloats, dailyRows, priceStats, beta, businessStats, estimateStats, orderCandidates, industryCandidates, candidateLine, POOL_MAX }
+import { unpackFloats, unpackDates, dailyRows, priceStats, beta, businessStats, estimateStats, orderCandidates, industryCandidates, candidateLine, POOL_MAX }
     from '../../services/houseScan.candidates.js'
 import { normalizePicks, codePicks, argusPicks, pickText } from '../../services/houseScan.argus.js'
 import { runHouseScan } from '../../services/houseScan.service.js'
@@ -21,8 +21,16 @@ const series = (n, f) => Array.from({ length: n }, (_, i) => f(i))
 
 test('a packed field decodes to its numbers, NaN to null, and stops at the Binary position', () => {
     assert.deepEqual(unpackFloats(packed([1.5, null, 3])), [1.5, null, 3])
-    assert.deepEqual(dailyRows({ format: 'arrays', close: [1, 'x'], volume: [10, 20] }), { close: [1, null], volume: [10, 20] })
-    assert.deepEqual(dailyRows(null), { close: [], volume: [] })
+    assert.deepEqual(dailyRows({ format: 'arrays', close: [1, 'x'], volume: [10, 20] }), { dates: [], close: [1, null], volume: [10, 20] })
+    assert.deepEqual(dailyRows(null), { dates: [], close: [], volume: [] })
+})
+
+test('packed dates decode as days since 1970 (the engine\'s _pack_dates); dailyRows returns them when read', () => {
+    const b = Buffer.alloc(8); b.writeInt32LE(20784, 0); b.writeInt32LE(20787, 4)
+    const bin = { _bsontype: 'Binary', buffer: new Uint8Array(b), position: 8 }
+    assert.deepEqual(unpackDates(bin), ['2026-11-27', '2026-11-30'])
+    assert.deepEqual(dailyRows({ format: 'packed', dates: bin, close: packed([1, 2]), volume: packed([3, 4]) }), { dates: ['2026-11-27', '2026-11-30'], close: [1, 2], volume: [3, 4] })
+    assert.deepEqual(dailyRows({ format: 'arrays', dates: ['2026-11-27'], close: [1], volume: [2] }).dates, ['2026-11-27'])
 })
 
 test('price numbers: returns over 1/3/6/12 months, dollar volume, the 50-day trend', () => {

@@ -71,11 +71,24 @@ export function unpackFloats(bin) {
     return out
 }
 
-/** A daily_prices_recent document → `{ close: [], volume: [] }`, oldest first, either storage format. Pure. */
+/** One packed dates field → ISO days: little-endian int32 days since 1970-01-01 (the engine's _pack_dates). Pure. */
+export function unpackDates(bin) {
+    const u8 = _u8(bin)
+    if (!u8) return []
+    const buf = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength)
+    const out = []
+    for (let i = 0; i + 4 <= buf.length; i += 4) out.push(new Date(buf.readInt32LE(i) * 86400000).toISOString().slice(0, 10))
+    return out
+}
+
+/**
+ * A daily_prices_recent document → `{ dates: [], close: [], volume: [] }`, oldest first, either storage format (`dates`
+ * only when the document was read with them). Pure.
+ */
 export function dailyRows(doc) {
-    if (!doc) return { close: [], volume: [] }
-    if (doc.format === 'packed') return { close: unpackFloats(doc.close), volume: unpackFloats(doc.volume) }
-    return { close: (doc.close ?? []).map(v => (Number.isFinite(v) ? v : null)), volume: (doc.volume ?? []).map(v => (Number.isFinite(v) ? v : null)) }
+    if (!doc) return { dates: [], close: [], volume: [] }
+    if (doc.format === 'packed') return { dates: doc.dates ? unpackDates(doc.dates) : [], close: unpackFloats(doc.close), volume: unpackFloats(doc.volume) }
+    return { dates: Array.isArray(doc.dates) ? doc.dates : [], close: (doc.close ?? []).map(v => (Number.isFinite(v) ? v : null)), volume: (doc.volume ?? []).map(v => (Number.isFinite(v) ? v : null)) }
 }
 
 const _ret = (close, n) => {

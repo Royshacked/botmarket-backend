@@ -195,6 +195,17 @@ export async function searchFullText(query, { cik = null, forms = null, since = 
 const DOC_TTL_MS = 24 * 60 * 60 * 1000
 const _docCache = createTtlCache({ ttlMs: DOC_TTL_MS, max: 60 })
 
+/**
+ * A filing's document list (its `index.json`), from the URL of any document in it — `[{ name, size, type }]` — and the
+ * folder those names sit in. For the earnings release among an 8-K's exhibits (guidance8k.pickExhibit). Throws on a failed read.
+ */
+export async function filingIndex(docUrl) {
+    const base = String(docUrl ?? '').replace(/\/[^/]*$/, '')
+    if (!/^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+$/.test(base)) throw new Error(`not an EDGAR filing URL: ${docUrl}`)
+    const j = await _secGet(`${base}/index.json`)
+    return { base, items: j?.directory?.item ?? [] }
+}
+
 /** A filing document as plain text (tags out, entities out, one space). Cached a day. Throws on a failed read. */
 export async function filingText(url) {
     const hit = _docCache.get(url)

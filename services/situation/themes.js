@@ -62,7 +62,7 @@ export function checkTheme(input = {}) {
     const status = THEME_STATUSES.includes(input.status) ? input.status : 'proposed'
     const members = (Array.isArray(input.members) ? input.members : [])
         .map(m => ({ symbol: text(m?.symbol, 12).toUpperCase(), name: text(m?.name, 80), why: text(m?.why, 200) || null }))
-        .filter(m => /^[A-Z][A-Z0-9.\-]{0,11}$/.test(m.symbol))
+        .filter(m => /^[A-Z][A-Z0-9.-]{0,11}$/.test(m.symbol))
         .filter((m, i, xs) => xs.findIndex(y => y.symbol === m.symbol) === i).slice(0, 40)
     if (status === 'live' && members.length < 2) return { ok: false, reason: `${name}: a live theme needs at least two member companies` }
     const evidence = (Array.isArray(input.evidence) ? input.evidence : [])
