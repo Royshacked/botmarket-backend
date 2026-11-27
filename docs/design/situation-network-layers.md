@@ -263,12 +263,65 @@ they say where to look and how exposed a company is to a possible event.
 **Superseded in §8–§8.2:** promotion (§8.1 "theme promotion") is gone under the trees — a theme comes in through the
 joined reading, written with everything else; "a high chance of winning or losing" (§8) is now a CALL under the rule above.
 
+**The shape (Roy, 2026-11-27: C).** A **company part** per opening (below), attached to the one network:
+
+- Its own limit (about 15–20 questions), NOT counted against the network's 130, so companies never crowd the macro and
+  sector stories.
+- A company question either hangs under a branch of the main network (the sharpening: "the US strikes Iran" → "Is Delta
+  hedged?") or stands alone as the company's own story ("Does Lilly's GLP-1 share hold?").
+- Scored in the same paths as the main network, so a branch's odds carry into the company questions under it.
+- **Company questions move COMPANY scores only**, graded against the company's own industry; they never change an
+  industry's score, so the industry test stays what it is. They reach the layers above only by LINKS ("a second
+  subprime lender fails" raises "credit stress spreads") and by the JOINED READING (what a part finds is read with
+  everything else; a story about the whole economy is written as a macro story, by what it is about).
+- A part closes when what opened it ends (its industry is no longer flagged, its theme fades, its event is settled): its
+  questions run until answered or end here, then the part is gone — the lone-question rule (`situation-network-trees.md`
+  §6.0), one level down.
+
+Rejected: company questions as stories in the one network (crowds the 130, and company effects would feed the industry
+scores, counting a story twice in the test); only as follow-ups under industry branches (a company's own story hangs
+under no branch).
+
+**What opens a company part (Roy, 2026-11-27): four ways.**
+
+1. **An industry flagged from above:** a CALL under the rule that holds now.
+2. **An industry flagged from below:** far from its usual level on the cheap look (§8.2).
+3. **A theme:** one new story across several companies, possibly across industries — a named group of companies, not an
+   industry. Found by the weekly scan of EVERY company's news, filings and calls for new topics repeating (§8.1's wider
+   way in). Its part holds theme questions ("Do three quantum contracts above $100M get signed by June?") and company
+   questions within it. Whether it is hype or a real start is not judged up front: it is a question with odds, graded.
+   When it grows big enough to move an industry, the stories call writes an industry-level story about it, by what it
+   is about; until then it never moves an industry score.
+4. **A single company:**
+   - a **big event**, from a short strict list found by code: a default, missed payment or bankruptcy filing; an auditor
+     resigning or a restatement; a guidance cut past a set size; a takeover bid or a very large contract; a price break
+     far from its industry;
+   - or a **surprising event** — unusual FOR THAT COMPANY, against its own history (a topic it never mentioned, an event
+     type it never had: a first contract in a new field, a new kind of partner; insider buying, hiring, capex or guidance
+     far from its own usual), found by code, then passed by a cheap model TRIAGE (as the watcher's: "is this surprising,
+     and could it change who gains or loses, for it or beyond?"). Code cannot judge "interesting"; the triage reads only
+     what code found unusual.
+   Its part is small (2–4 questions): what happens next to the company, and whether it SPREADS to its peers ("Do other
+   regional banks report outflows above 5% by April?"). When the peers show the same, the industry is flagged from
+   below and the part folds into the industry's.
+
+Bounds against noise: a cap on how many items the triage reads a week and on the parts open at once; the HIT RATE of
+surprise flags is tracked (how many led to questions that moved or resolved meaningfully), and the gate tightens if
+surprises prove noise. One weekly pass feeds both: a surprise flags its company; several surprises on one topic flag a
+theme.
+
+**What it can and cannot do for "the next big thing" (said to Roy, 2026-11-27).** It sees early what listed companies say
+and do, anywhere, and turns it into odds that are graded — a disciplined, checked view most investors never get. It
+cannot see what starts outside listed companies (startups, labs, government programmes, private money) until they talk;
+talk is cheaper than contracts and spending, so its questions must test substance; early leaders are often not the
+winners; and like the rest it is unproven until graded. Sources where things start earlier (government contracts and
+grants, patents, venture rounds, job postings, papers) can be added later, one at a time, if the first scan earns it.
+
 **Open (to decide before it is built):**
-- **The shape:** a company question as its own story, or as a follow-up hanging under the industry-level branch it
-  sharpens (keeps the chain whole and every tree rule; shares the limits), or a separate network per flagged industry
-  with its own limits.
-- **The flags:** which signals and what "far from usual" is for each (§8.2); how many companies make a theme (§8.1);
-  the cap on flagged industries.
+- **The flags:** which signals and what "far from usual" is for each (§8.2, and for a company against its own history);
+  the big-event list and its sizes; how many companies make a theme (§8.1); how the scan tells a new topic from noise.
+- **The caps:** parts open at once (industries, themes, single companies); a part's question limit; the triage's weekly
+  reading.
 - **The names:** how companies are picked inside a flagged industry (not by size only, §8.1.3).
 - **The bridge to trading:** company scores as the natural input to Argus and Mentor — left for after the forward test
   (Roy, 2026-11-27: "leave it now").

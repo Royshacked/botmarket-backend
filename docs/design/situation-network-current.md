@@ -13,7 +13,7 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
   the 4-week guard) switch on only when the run before was built as trees (`stats.trees`). Dry builds: unlimited Opus
   2026-11-25 ($35.59), limited Sonnet 2026-11-26 ($5.09); nothing saved.
 - **Forward test:** NOT started. It starts on `SITUATION_TEST_START` (horizons §5).
-- **Scope:** industries only. The company layer is designed, not built (layers §8–§8.3; §8.3, 2026-11-27, holds: a cheap weekly look at every company in code, the deep look only for industries flagged from above by a call, from below, or by a theme).
+- **Scope:** industries only. The company layer is designed, not built (layers §8–§8.3; §8.3, 2026-11-27, holds: a cheap weekly look at every company in code; a COMPANY PART — its own limit, company scores only, up by links and the joined reading — opens for an industry flagged from above by a call or from below, for a theme, or for a single company with a big or surprising event).
 
 ## The rules
 
