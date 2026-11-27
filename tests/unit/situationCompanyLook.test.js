@@ -3,7 +3,7 @@
 // backfilled on the first look), insider buys. In pieces, the stalest first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { universeOf, priceSignal, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
+import { universeOf, isCommon, priceSignal, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
 
 test('universeOf: liquid-cap companies in an answered sub-industry, each in the basket that answers it', () => {
     const answering = new Map([['20104010', { level: 'sub_industry', code: '20104010' }], ['45301020', { level: 'industry', code: '453010' }]])
@@ -16,6 +16,13 @@ test('universeOf: liquid-cap companies in an answered sub-industry, each in the 
         { symbol: 'NONE', market_cap: 1e10, sub_code: '99999999' },
     ]
     assert.deepEqual(universeOf(cos, answering).map(c => [c.symbol, c.basket]), [['ETN', 'sub_industry:20104010'], ['NVDA', 'industry:453010']])
+})
+
+test('isCommon keeps common shares and share classes, drops preferreds and notes', () => {
+    for (const [symbol, name] of [['AAPL', 'Apple Inc.'], ['PFBC', 'Preferred Bank'], ['BRK-A', 'Berkshire Hathaway Inc.'], ['BF-B', 'Brown-Forman Corporation']]) assert.ok(isCommon({ symbol, name }), symbol)
+    for (const [symbol, name] of [['FITB-PM', 'Fifth Third Bancorp'], ['ATHS', 'Athene Holding Ltd. 7.250% Fixe'], ['XELLL', 'Xcel Energy Inc. 6.25% Junior Subordinated Notes, Series due 2085'],
+        ['SENEM', 'Seneca Foods Corporation PFD $12.00'], ['FCNCN', 'First Citizens BancShares, Inc. Depositary Shares'], ['DDT', 'Dillards Capital Trust I CAP SECS 7.5%']]) assert.ok(!isCommon({ symbol, name }), symbol)
+    assert.deepEqual(universeOf([{ symbol: 'ATHS', name: 'Athene Holding Ltd. 7.250% Fixe', market_cap: 1.8e10, sub_code: '20104010' }], new Map([['20104010', { level: 'sub_industry', code: '20104010' }]])), [])
 })
 
 test('priceSignal: the 5-day return minus the basket\'s, z against the company\'s own steps, the median dollar volume', () => {

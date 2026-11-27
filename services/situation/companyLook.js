@@ -88,6 +88,17 @@ const median = (xs) => { const v = [...xs].sort((a, b) => a - b); return v.lengt
 
 // ─── the universe ───
 /**
+ * A common share, not a preferred or a note (Roy, 2026-11-27): the engine's universe carries ~43 of those with their
+ * parent's market cap (Athene's 7.25% preferred, Fifth Third's FITB-PM, Xcel's notes due 2085). Out: a `-P…` symbol, a
+ * name with a coupon (`7.250%`), preferred, depositary shares, notes, debentures, subordinated, capital securities. Share
+ * classes (BRK-A, BF-B, MOG-A) stay. Pure.
+ */
+export function isCommon(c) {
+    if (/-P[A-Z]?$/i.test(String(c.symbol ?? ''))) return false
+    return !/\d(?:\.\d+)?\s?%|\bpfd\b|preferred (?:stock|shares|units|securities)|perp(?:etual)?\.? pfd|depositary shares|\bnotes?\b(?: due)?|\bdebentures?\b|subordinat|cap(?:ital)? secs?\b|\btrust preferred\b/i.test(String(c.name ?? ''))
+}
+
+/**
  * The companies looked at → `[{ symbol, name, cap, basket }]`: not stale, not a duplicate, market cap ≥ MIN_CAP, and in a
  * sub-industry the engine answers; `basket` is the answering node (`level:code`, industry_index's id). `answering`:
  * `Map(sub code → { level, code })`. Pure.
@@ -95,7 +106,7 @@ const median = (xs) => { const v = [...xs].sort((a, b) => a - b); return v.lengt
 export function universeOf(companies, answering) {
     const out = []
     for (const c of companies) {
-        if (c.stale === true || c.duplicate_of || !((c.market_cap ?? 0) >= MIN_CAP)) continue
+        if (c.stale === true || c.duplicate_of || !((c.market_cap ?? 0) >= MIN_CAP) || !isCommon(c)) continue
         const a = answering.get(c.sub_code)
         if (!a || !FIELD[a.level] || c[FIELD[a.level]] !== a.code) continue
         out.push({ symbol: c.symbol, name: c.name ?? c.symbol, cap: c.market_cap, basket: `${a.level}:${a.code}` })

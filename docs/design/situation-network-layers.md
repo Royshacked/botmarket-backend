@@ -430,6 +430,20 @@ on 3 of 208); a move is BIG from 4σ, and from 3σ to 4σ a surprise for the tri
 below, 14 big events (7 moves), 28 surprises (21 moves; the triage's 20 trims them). Nothing flagged last week (big or
 surprising, riding along too) is flagged again.
 
+**Step 4 built (2026-11-27):** the triage, `services/situation/companyTriage.js` (prompts/situation_company_triage.md), run by
+`scripts/situation-company-triage.mjs` after the flags: the first 20 surprises in the flags' order (moves last), each with
+its week's FMP headlines and, for a first 8-K item, the filing's own words; ONE Sonnet call (low effort) answers pass /
+beyond / why for every item; every verdict is kept on the week's flags (`triage`) for the hit rate. Thin evidence leans
+to NOT passing (the code sees the company again next week). First dry run on dev (week of 2026-11-23): 20 read, 8 cut,
+7 passed — Five9's acquisition, Goosehead's late 10-Q and Nasdaq notice, VPG's $200M equity programme, Novanta's first
+insider buy since 2011, StoneX −24% unexplained, AECOM's $15B India award, Tronox −26% — at $0.026 (the estimate was
+~$0.50). Then (Roy, same day): a move with NO headline gets ONE web search for all such moves (prompts/
+situation_company_movers.md; only its own links, dates in the window; the cause kept with the verdict) — on dev 4
+searched, 1 explained (BellRing: its results and outlook, so no longer passed), $0.154 for the week with the search; and
+preferreds and notes leave the company layer (`isCommon`: 43 of 2,788, each carrying its parent's market cap — they are
+still in the ENGINE's baskets, not touched here). Re-run: 2,745 companies, 7 from below, 14 big, 27 surprises, 8 passed
+(Bill.com's take-private now passed for its peers). Not yet on the watcher; its cost not yet in the builds ceiling.
+
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
 

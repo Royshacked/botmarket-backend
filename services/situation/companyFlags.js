@@ -215,8 +215,8 @@ export function rankSurprises(list) {
 /** The keys of a week's events, the riding-along ones too (`symbol|kind|day`). Pure. */
 export const eventKeys = (events) => new Set((events ?? []).flatMap(e => [e, ...(e.also ?? [])].map(x => `${e.symbol}|${x.kind}|${x.day}`)))
 
-/** The 8-K of `day` carrying `item`: its text, read once (EDGAR). Null when not found. */
-async function readFiling(symbol, day, item) {
+/** The 8-K of `day` carrying `item`: its text, read once (EDGAR). Null when not found. The triage reads it too. */
+export async function readFiling(symbol, day, item) {
     const f = ((await _deps.k8(symbol, day))?.filings ?? []).find(x => x.day === day && String(x.items ?? '').split(',').map(s => s.trim()).includes(item) && x.url)
     return f ? { url: f.url, text: await _deps.text(f.url) } : null
 }
