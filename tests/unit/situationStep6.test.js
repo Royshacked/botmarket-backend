@@ -246,3 +246,13 @@ test('a call needs something undecided: an industry moved only by an answered qu
     assert.deepEqual(callsOf([...rows.values()], asOf), { as_of: asOf, long: [], short: ['industry:HOME'] })
     assert.deepEqual(wouldBeEntries([], [...rows.values()], asOf).map(e => e.code), ['HOME', 'HOME', 'HOME'])
 })
+
+test('the `open` mark survives the save, in both windows (a call rule lost on save would count every saved row as open)', async () => {
+    const { checkIndustry } = await import('../../services/situation/model.js')
+    const { isCall } = await import('../../services/situation/industries.js')
+    const row = { code: 'IT', name: 'IT', level: 'industry', p_win: 1, p_lose: 0, open: false, far: { p_win: 0.7, p_lose: 0, open: true } }
+    const saved = checkIndustry(row).value
+    assert.deepEqual([saved.open, saved.far.open], [false, true])
+    assert.deepEqual([isCall(saved), isCall(saved.far)], [false, true])
+    assert.equal(checkIndustry({ ...row, open: undefined }).value.open, null, 'a row from before: no mark, counted as open')
+})

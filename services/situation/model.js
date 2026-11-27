@@ -290,6 +290,7 @@ const macroOf = (m) => (m && isProb(m.p_win) && isProb(m.p_lose) ? { p_win: m.p_
 const farOf = (f) => (f && isProb(f.p_win) && isProb(f.p_lose) && f.p_win + f.p_lose <= 1 + SUM_TOLERANCE ? {
     p_win: f.p_win, p_lose: f.p_lose, bucket: BUCKETS.includes(f.bucket) ? f.bucket : null, agreement: isProb(f.agreement) ? f.agreement : null,
     expected: typeof f.expected === 'number' && Number.isFinite(f.expected) ? f.expected : null, paths: Array.isArray(f.paths) ? f.paths.slice(0, 50) : [], macro: macroOf(f.macro),
+    open: typeof f.open === 'boolean' ? f.open : null,
 } : null)
 
 export function checkIndustry(input = {}) {
@@ -306,6 +307,8 @@ export function checkIndustry(input = {}) {
         expected: typeof input.expected === 'number' && Number.isFinite(input.expected) ? input.expected : null,
         paths: Array.isArray(input.paths) ? input.paths.slice(0, 50) : [],
         early_warning: input.early_warning ?? null,
+        // A question still open acts on it in this window (industries.isCall: a call needs it). Null on a run from before.
+        open: typeof input.open === 'boolean' ? input.open : null,
         // The chances over the MACRO branches alone (layers §6): the macro layer's own industry score, kept beside.
         macro: macroOf(input.macro),
         // The FAR window's score (horizons §4): the top-level numbers are the near window's. Null on a run from before it.
