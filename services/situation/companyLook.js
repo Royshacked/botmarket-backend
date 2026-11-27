@@ -41,8 +41,9 @@ export const ITEMS = Object.freeze({
 const FIELD = Object.freeze({ sub_industry: 'sub_code', industry: 'industry_code', industry_group: 'group_code', sector: 'sector_code' })
 
 // THE LOOK'S FMP PACE (the 2026-11-27 backfill: ~380 companies lost their earnings and insiders to FMP 429s at five
-// workers, whose quick retries land in the same minute): one FMP call every FMP_GAP_MS, whatever the workers.
-export const FMP_GAP_MS = 300
+// workers, whose quick retries land in the same minute): one FMP call every FMP_GAP_MS, whatever the workers. 300 ms still
+// met bursts of 429s on the re-look of every company (the key is shared); 450 ms met almost none.
+export const FMP_GAP_MS = 450
 let _fmpNext = 0
 async function fmpPace() {
     const now = Date.now(), at = Math.max(now, _fmpNext)
@@ -128,13 +129,16 @@ export function priceSignal(px, line, asOf) {
     return { on: dates[end], rel5: rels[0], z: past.length >= 26 && s > 0 ? (rels[0] - mean(past)) / s : null, weeks: rels.length, dollar_volume: median(dv) }
 }
 
-/** FMP's earnings rows → `{ last: { date, actual, estimate, surprise } | null, history: [surprise], next }`, newest first. Pure. */
+/**
+ * FMP's earnings rows → `{ last: { date, actual, estimate, surprise } | null, history: [{ date, surprise }], next }`, newest
+ * first. The past ones carry their DATES: the flags line up "this quarter" across an industry's companies (§8.5 3). Pure.
+ */
 export function earningsSignal(rows, asOf) {
     const done = (rows ?? []).filter(r => realDate(String(r.date ?? '').slice(0, 10)) && r.date <= asOf && typeof r.epsActual === 'number' && typeof r.epsEstimated === 'number')
         .sort((a, b) => b.date.localeCompare(a.date))
     const surprise = (r) => (r.epsActual - r.epsEstimated) / Math.max(Math.abs(r.epsEstimated), 0.01)
     const next = (rows ?? []).map(r => String(r.date ?? '').slice(0, 10)).filter(d => realDate(d) && d > asOf).sort()[0] ?? null
-    return { last: done[0] ? { date: done[0].date, actual: done[0].epsActual, estimate: done[0].epsEstimated, surprise: surprise(done[0]) } : null, history: done.slice(1, 21).map(surprise), next }
+    return { last: done[0] ? { date: done[0].date, actual: done[0].epsActual, estimate: done[0].epsEstimated, surprise: surprise(done[0]) } : null, history: done.slice(1, 21).map(r => ({ date: r.date.slice(0, 10), surprise: surprise(r) })), next }
 }
 
 /** EDGAR's 8-Ks → `[{ day, items: [code] }]` with the kept items only (ITEMS), oldest first; an 8-K with none is left out. Pure. */
@@ -143,14 +147,30 @@ export function itemsOf(filings) {
         .filter(f => f.items.length).map(({ day, items, url }) => ({ day, items, ...(items.includes('2.02') && url ? { url } : {}) }))
 }
 
-/** FMP's purchase rows → `{ last_buy, buys_90d, value_90d, buys_week }`, open-market buys of MIN_BUY_USD or more. Pure. */
+/**
+ * FMP's purchase rows → `{ last_buy, last_before, buys_90d, value_90d, buys_week }`, open-market buys of MIN_BUY_USD or more;
+ * `last_before` the last one BEFORE this week (the flags' "first buying in 2+ years", §8.5 5). Pure.
+ */
 export function insiderSignal(rows, asOf) {
     const buys = (rows ?? []).filter(r => r.transactionType === 'P-Purchase' && (r.acquisitionOrDisposition ?? 'A') === 'A')
         .map(r => ({ day: String(r.transactionDate ?? '').slice(0, 10), value: Number(r.price) * Number(r.securitiesTransacted) }))
         .filter(b => realDate(b.day) && b.day <= asOf && b.value >= MIN_BUY_USD)
     const from = (days) => iso(Date.parse(`${asOf}T00:00:00Z`) - days * DAY)
     const in90 = buys.filter(b => b.day > from(90)), inWeek = buys.filter(b => b.day > from(7))
-    return { last_buy: buys.map(b => b.day).sort().at(-1) ?? null, buys_90d: in90.length, value_90d: Math.round(in90.reduce((s, b) => s + b.value, 0)), buys_week: inWeek.length }
+    const days = buys.map(b => b.day).sort()
+    return { last_buy: days.at(-1) ?? null, last_before: days.filter(d => d <= from(7)).at(-1) ?? null, buys_90d: in90.length, value_90d: Math.round(in90.reduce((s, b) => s + b.value, 0)), buys_week: inWeek.length }
+}
+
+/**
+ * The feed's reading joined to last week's → the company's insider signal: the latest buy ever seen; the last before this
+ * week from the feed or from what was held (a buy held from earlier THIS week, with no `last_before` on file, is taken as
+ * the last before — so an old document can never make a "first buy in 2 years" by mistake). Pure.
+ */
+export function joinInsider(now, prev, asOf) {
+    const weekFrom = iso(Date.parse(`${asOf}T00:00:00Z`) - 7 * DAY)
+    const held = prev.last_buy && prev.last_buy <= weekFrom ? prev.last_buy : (prev.last_before !== undefined ? prev.last_before : prev.last_buy)
+    const latest = (...xs) => xs.filter(Boolean).sort().at(-1) ?? null
+    return { ...now, last_buy: latest(now.last_buy, prev.last_buy), last_before: latest(now.last_before, held) }
 }
 
 // ─── one company ───
@@ -166,17 +186,16 @@ export async function lookOne(co, { asOf, prev = null, px = null, line = null, f
     const seen = new Set((prev?.k8 ?? []).map(f => `${f.day}|${f.items.join(',')}`))
     const k8 = [...(prev?.k8 ?? []), ...(fresh ?? []).filter(f => !seen.has(`${f.day}|${f.items.join(',')}`))]
         .filter(f => f.day >= iso(Date.parse(`${asOf}T00:00:00Z`) - HISTORY_YEARS * 365 * DAY) && f.day <= asOf)
-    // Earnings: asked again only once the next date held has come (or never asked).
-    const askEarnings = !prev?.eps || !prev.eps.next || prev.eps.next <= asOf
+    // Earnings: asked again only once the next date held has come (or never asked, or held without the past ones' dates).
+    const undated = typeof prev?.eps?.history?.[0] === 'number'
+    const askEarnings = !prev?.eps || !prev.eps.next || prev.eps.next <= asOf || undated
     const eps = askEarnings ? (await guard('earnings', async () => earningsSignal(await _deps.earnings(co.symbol), asOf))) ?? prev?.eps ?? null : prev.eps
     // Insiders: its own history on the first look; after, the shared feed (`feed`: Map symbol → rows, the last FEED_DAYS),
     // keeping the latest buy ever seen. No feed (it failed) → last week's, said.
     let insider
     if (!prev?.insider) insider = (await guard('insiders', async () => insiderSignal(await _deps.insiders(co.symbol), asOf))) ?? null
-    else if (feed) {
-        const now = insiderSignal(feed.get(co.symbol) ?? [], asOf)
-        insider = { ...now, last_buy: [now.last_buy, prev.insider.last_buy].filter(Boolean).sort().at(-1) ?? null }
-    } else { insider = prev.insider; gaps.push("insiders: the feed was not read, last week's kept") }
+    else if (feed) insider = joinInsider(insiderSignal(feed.get(co.symbol) ?? [], asOf), prev.insider, asOf)
+    else { insider = prev.insider; gaps.push("insiders: the feed was not read, last week's kept") }
     // Guidance from the newest release, once: a release already read keeps its reading.
     const release = [...k8].reverse().find(f => f.items.includes('2.02') && f.url)
     let guidance = prev?.guidance ?? null

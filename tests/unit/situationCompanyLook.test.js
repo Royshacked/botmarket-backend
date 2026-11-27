@@ -3,7 +3,7 @@
 // backfilled on the first look), insider buys. In pieces, the stalest first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { universeOf, priceSignal, earningsSignal, itemsOf, insiderSignal, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
+import { universeOf, priceSignal, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
 
 test('universeOf: liquid-cap companies in an answered sub-industry, each in the basket that answers it', () => {
     const answering = new Map([['20104010', { level: 'sub_industry', code: '20104010' }], ['45301020', { level: 'industry', code: '453010' }]])
@@ -38,7 +38,7 @@ test('earningsSignal: the latest reported surprise, the past ones, the next date
     const rows = [{ date: '2027-01-28', epsActual: null, epsEstimated: 1.2 }, { date: '2026-10-28', epsActual: 1.1, epsEstimated: 1.0 },
         { date: '2026-07-28', epsActual: 0.9, epsEstimated: 1.0 }, { date: '2026-04-28', epsActual: 0, epsEstimated: 0 }]
     const e = earningsSignal(rows, '2026-11-27')
-    assert.deepEqual([e.last.date, +e.last.surprise.toFixed(3), e.history.map(x => +x.toFixed(3)), e.next], ['2026-10-28', 0.1, [-0.1, 0], '2027-01-28'])
+    assert.deepEqual([e.last.date, +e.last.surprise.toFixed(3), e.history.map(x => [x.date, +x.surprise.toFixed(3)]), e.next], ['2026-10-28', 0.1, [['2026-07-28', -0.1], ['2026-04-28', 0]], '2027-01-28'])
     assert.deepEqual(earningsSignal([], '2026-11-27'), { last: null, history: [], next: null })
 })
 
@@ -50,7 +50,27 @@ test('itemsOf keeps the watched items (and 2.02 with its URL); insiderSignal cou
         { transactionType: 'P-Purchase', transactionDate: '2026-11-24', price: 5, securitiesTransacted: 100 },
         { transactionType: 'S-Sale', transactionDate: '2026-11-24', price: 50, securitiesTransacted: 1000 },
         { transactionType: 'P-Purchase', transactionDate: '2025-01-01', price: 50, securitiesTransacted: 1000 }]
-    assert.deepEqual(insiderSignal(buys, '2026-11-27'), { last_buy: '2026-11-25', buys_90d: 2, value_90d: 100000, buys_week: 1 })
+    assert.deepEqual(insiderSignal(buys, '2026-11-27'), { last_buy: '2026-11-25', last_before: '2026-10-01', buys_90d: 2, value_90d: 100000, buys_week: 1 })
+})
+
+test('joinInsider: the last buy before this week from the feed or from what was held; an old document never fakes a first buy', () => {
+    const now = { last_buy: '2026-11-25', last_before: null, buys_90d: 1, value_90d: 50000, buys_week: 1 }
+    assert.equal(joinInsider(now, { last_buy: '2023-05-01' }, '2026-11-27').last_before, '2023-05-01', 'held from before the week')
+    assert.equal(joinInsider(now, { last_buy: '2026-11-25', last_before: '2022-01-01' }, '2026-11-27').last_before, '2022-01-01', 'looked at earlier this week: its own last_before')
+    assert.equal(joinInsider(now, { last_buy: '2026-11-25' }, '2026-11-27').last_before, '2026-11-25', 'an old document: taken as the last before, never null')
+    assert.equal(joinInsider(now, { last_buy: null, last_before: null }, '2026-11-27').last_before, null)
+    assert.equal(joinInsider(now, { last_buy: '2023-05-01' }, '2026-11-27').last_buy, '2026-11-25')
+})
+
+test('lookOne asks earnings again when the past ones were held without dates', async () => {
+    let asked = 0
+    _setDeps({ k8: async () => ({ filings: [] }), earnings: async () => { asked++; return [{ date: '2026-10-28', epsActual: 1.1, epsEstimated: 1 }, { date: '2026-07-28', epsActual: 1, epsEstimated: 1 }, { date: '2027-01-28', epsActual: null, epsEstimated: 1 }] }, release: async () => null })
+    const co = { symbol: 'ACME', name: 'Acme', cap: 1e10, basket: 'sub_industry:20104010' }
+    const prev = { k8: [], insider: { last_buy: null }, eps: { last: { date: '2026-10-28', surprise: 0.1 }, history: [0], next: '2027-01-28' } }
+    const a = await lookOne(co, { asOf: '2026-11-27', prev, feed: new Map() })
+    assert.deepEqual([asked, a.eps.history], [1, [{ date: '2026-07-28', surprise: 0 }]])
+    await lookOne(co, { asOf: '2026-11-27', prev: a, feed: new Map() })
+    assert.equal(asked, 1, 'dated now: not asked before its next date')
 })
 
 test('lookOne: the first look backfills 5 years of 8-Ks, reads the newest release\'s guidance once; a later look adds only new ones; a failed source is a gap', async () => {

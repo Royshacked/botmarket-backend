@@ -387,11 +387,13 @@ grants, patents, venture rounds, job postings, papers) can be added later, one a
    (the theme scan's "heating up", §8.4 way 1) read the 8-K press-release text, not earnings calls (transcripts: FMP 402):
    the SECOND version, once the signals work.
 3. **Far from usual (flagged from below):** the share of an industry's companies showing a signal this quarter in the
-   TOP 5% of that industry's own history, with at least 3 companies showing it (a small basket never flags on one name).
+   TOP 5% of that industry's own history, with at least 3 companies showing it (a small basket never flags on one name)
+   — and, since 2026-11-27 (Roy), at least one company more than that line.
    The history is BACKFILLED (8-K items and earnings surprises, 3–5 years from EDGAR and FMP), so "usual" is known from
    the first week rather than after a year.
 4. **The big-event list** (strict, code): 1.03 or 2.04; 4.01 (resignation) or 4.02; a guidance cut; a merger agreement
-   (1.01 with merger terms); a 5-day move against its industry beyond 3σ of the company's own.
+   (1.01 with merger terms); a 5-day move against its industry beyond 3σ of the company's own (4σ since 2026-11-27, Roy:
+   3σ–4σ goes to the triage).
 5. **Surprising events:** unusual for THAT company by code (an 8-K item type not filed in 5 years; insider buying after 2+
    years of none; …), then a cheap TRIAGE reading at most 20 items a week (about $0.50) that passes only what could change
    who gains or loses.
@@ -409,6 +411,24 @@ earnings surprise for 95%, a guidance direction for ~900 (617 raised, 60 cut), 8
 median of 36), insiders for all. FMP is paced (one call every 300 ms: at five workers unpaced, ~380 companies lost data to
 429s) and a company with a gap is looked at again the next day. Known: a re-registered filer's 8-Ks start at its new CIK
 (ExxonMobil, 2026).
+
+**Step 3 built (2026-11-27, code only):** the flags, `services/situation/companyFlags.js` (`situation_company_flags`, one
+document a week), run by `scripts/situation-company-flags.mjs` after the week's look (it waits under 95% looked at). From
+below: the 8-K items of 2 and earnings misses and beats — the signals with a backfilled history; guidance, insiders and
+price keep none yet, so they flag companies, not industries. "This quarter" = the 91 days to the as-of; the history = the
+basket's own 91-day windows stepping back a week, never overlapping it, at least 20. The look now keeps the past earnings'
+DATES (a re-look of every company on dev, 2026-11-27) and the last insider buy before the week. Big events: 4.01 and 1.01
+are READ (the filing's text): a resignation, not a dismissal; a merger agreement ENTERED (a credit line or an indenture
+naming one is not), and which side — `takeover` (it is bought) ranks above `merger` (it buys); one event a company (the
+rest ride along); a move counts on a bar up to 14 days old (the engine refreshes its bars on Sundays), once. Surprises:
+a first 8-K item in 5 years (on file 3+); the first insider buy in 2+ years, while listed 2+ years (Webull's ticker
+carried an older company's buys); an earnings surprise beyond 3σ of its own, ratios clamped to ±100% (Kohl's: 1.76 on an
+estimate of −0.0006 read as a 17,606% beat). The first week on dev: 23 baskets from below (12 of them on earnings beats),
+35 big events (4 takeovers, 2 mergers, 1 guidance cut, 28 moves of 3σ or more), 7 surprises — more than the caps take.
+**Roy, 2026-11-27, both lines changed:** from below needs one company MORE than the top-5% line (Regional Banks had flagged
+on 3 of 208); a move is BIG from 4σ, and from 3σ to 4σ a surprise for the triage, ranked last. Then: 7 baskets from
+below, 14 big events (7 moves), 28 surprises (21 moves; the triage's 20 trims them). Nothing flagged last week (big or
+surprising, riding along too) is flagged again.
 
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
