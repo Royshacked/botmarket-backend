@@ -141,6 +141,61 @@ export async function proposeTheme({ name, note = null, named_by = 'roy', model 
     return saved.ok ? { ...saved, dropped, cost_usd: cost } : { ...saved, cost_usd: cost }
 }
 
+// ─── the theme index (layers §8.4: a theme is graded against a basket of its members, as an industry against its own) ───
+/**
+ * Members' daily closes `Map(symbol → [{ date, close }])` → the equal-weight line `{ dates, levels }`, from 100: each day the
+ * average of the members' returns that day (a member without that day or the day before sits it out; a day with none of
+ * them is not a bar). The industry_index's equal-weight shape, so the scorecard reads both alike. Pure.
+ */
+export function themeLevels(series) {
+    const by = [...series.values()].map(rows => new Map(rows.filter(r => r.close > 0).map(r => [r.date, r.close])))
+    const dates = [...new Set(by.flatMap(m => [...m.keys()]))].sort()
+    const out = { dates: [], levels: [] }
+    let level = 100, prev = null
+    for (const d of dates) {
+        if (prev) {
+            const rs = by.filter(m => m.has(d) && m.has(prev)).map(m => m.get(d) / m.get(prev) - 1)
+            if (!rs.length) continue
+            level *= 1 + rs.reduce((s, x) => s + x, 0) / rs.length
+        }
+        out.dates.push(d); out.levels.push(level); prev = d
+    }
+    return out
+}
+
+export const INDEX_FROM_DAYS = 30
+/** The members' daily bars, by symbol; a failed one is left out. */
+async function _memberBars(symbols, fromMs, toMs) {
+    const { getTickerAggregates } = await import('../../providers/candles.provider.js')
+    const out = new Map()
+    for (const s of symbols) {
+        const bars = await getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from: fromMs, to: toMs }).catch(() => null)
+        // The router's bars are stamped in SECONDS (FMP), milliseconds elsewhere: both read.
+        if (bars?.length) out.set(s, bars.map(b => ({ date: new Date(b.timestamp < 1e12 ? b.timestamp * 1000 : b.timestamp).toISOString().slice(0, 10), close: b.close })))
+    }
+    return out
+}
+_deps.bars = _memberBars
+
+/**
+ * Every theme ever live → its line `{ _id: 'theme:<code>', dates, levels, members }`, from INDEX_FROM_DAYS before it was
+ * confirmed to today, over its CURRENT members (a member's later edit changes the past line: named, a known limit).
+ * A theme with fewer than two members' bars gets no line. → `{ lines, gaps }`.
+ */
+export async function themeIndex() {
+    const all = (await listThemes()).filter(t => t.confirmed_on)
+    const lines = [], gaps = []
+    const toMs = _deps.now().getTime()
+    for (const t of all) {
+        const fromMs = Date.parse(`${t.confirmed_on}T00:00:00Z`) - INDEX_FROM_DAYS * 86400000
+        const series = await _deps.bars(t.members.map(m => m.symbol), fromMs, toMs)
+        if (series.size < 2) { gaps.push(`${t.name}: prices for ${series.size} of ${t.members.length} members, no line`); continue }
+        if (series.size < t.members.length) gaps.push(`${t.name}: no prices for ${t.members.filter(m => !series.has(m.symbol)).map(m => m.symbol).join(', ')}`)
+        lines.push({ _id: `${THEME_LEVEL}:${t.code}`, members: [...series.keys()], ...themeLevels(series) })
+    }
+    return { lines, gaps }
+}
+
 // ─── the store ───
 /** The themes, optionally of one status, oldest first. */
 export async function listThemes({ status = null } = {}) {

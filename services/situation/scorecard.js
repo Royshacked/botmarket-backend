@@ -20,6 +20,7 @@ import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
 
 import { CALL_AT, callSide } from './industries.js'
+import { themeIndex } from './themes.js'
 export { CALL_AT }
 export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 /** The far window's grades, `{ from, to }` in trading days after the call: month 6 to 12, and month 6 to 24. */
@@ -30,13 +31,19 @@ export const BUCKET_EDGES = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1.0001])
 export const PASS = Object.freeze({ minQuestions: 100, calibrationPts: 0.10, minPerBucket: 15, tMin: 2, minMonths: 12 })
 export const CONTROL = 'situation_control'
 
-const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date() }
-export function _setIO(io) { Object.assign(_io, io); _index = null }
+const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex() }
+export function _setIO(io) { Object.assign(_io, io); _index = null; _themes = null }
 
 /** 63 trading days is about 90 calendar days: before that no call has a 3-month result. */
 export const MIN_DAYS_TO_GRADE = 88
 export const INDEX_TTL_MS = 6 * 60 * 60 * 1000
 let _index = null   // { at, lines }
+let _themes = null  // { at, lines, gaps }
+async function _themeLines() {
+    if (_themes && Date.now() - _themes.at < INDEX_TTL_MS) return _themes
+    _themes = { at: Date.now(), ...(await _io.themeIndex()) }
+    return _themes
+}
 async function _indexLines(edb) {
     if (_index && Date.now() - _index.at < INDEX_TTL_MS) return _index.lines
     const lines = await edb.collection('industry_index').find({}, { projection: { dates: 1, levels: 1 } }).toArray()
@@ -100,26 +107,34 @@ export function spreads(calls, index, h, from = 0) {
 
 /**
  * Each scored date's two sides apart, each against the equal-weight average of all baskets: `long` is how much its long
- * calls beat it, `short` how much its short calls trailed it (null: no call that side). Pure.
+ * calls beat it, `short` how much its short calls trailed it (null: no call that side). `legIndex` (THEMES, layers §8.4):
+ * the calls' own lines when they are not industry baskets — the average stays the industries'. Pure.
  */
-export function sides(calls, index, h, from = 0) {
+export function sides(calls, index, h, from = 0, legIndex = null) {
     const out = []
     for (const c of calls) {
         if (!c.long.length && !c.short.length) continue
-        const rets = new Map()
-        for (const d of index) {
-            const i = (d.dates ?? []).findIndex(x => x > c.as_of)
-            if (i < 1 || i - 1 + h >= d.dates.length) continue
-            rets.set(d._id, d.levels[i - 1 + h] / d.levels[i - 1 + from] - 1)
-        }
+        const rets = retsAt(index, c.as_of, h, from)
         if (rets.size < 10) continue
         const avg = mean([...rets.values()])
-        const leg = (xs) => mean(xs.map(b => rets.get(b)).filter(v => typeof v === 'number'))
+        const legRets = legIndex ? retsAt(legIndex, c.as_of, h, from) : rets
+        const leg = (xs) => mean(xs.map(b => legRets.get(b)).filter(v => typeof v === 'number'))
         const L = leg(c.long), S = leg(c.short)
         if (L == null && S == null) continue
         out.push({ as_of: c.as_of, long: L == null ? null : L - avg, short: S == null ? null : avg - S })
     }
     return out
+}
+
+/** Each line's return from `from` to `h` bars after the close on or before `as_of` (a line without them left out). Pure. */
+function retsAt(lines, as_of, h, from) {
+    const rets = new Map()
+    for (const d of lines) {
+        const i = (d.dates ?? []).findIndex(x => x > as_of)
+        if (i < 1 || i - 1 + h >= d.dates.length) continue
+        rets.set(d._id, d.levels[i - 1 + h] / d.levels[i - 1 + from] - 1)
+    }
+    return rets
 }
 
 /**
@@ -172,6 +187,12 @@ export function callsOf(rows, as_of, pick = (r) => r) {
     return { as_of, long: side('win'), short: side('lose') }
 }
 
+/** One run's THEME rows → its long and short themes at CALL_AT, as `theme:<code>` (themes.themeIndex's ids). Pure. */
+export function themeCallsOf(rows, as_of) {
+    const side = (k) => rows.filter(r => r.level === 'theme' && callSide(r, CALL_AT) === k).map(r => `theme:${r.code}`)
+    return { as_of, long: side('win'), short: side('lose') }
+}
+
 /** Forecasts by how far out their question was when they were set (`setOn`: run_id → as_of); undated ones left out. Pure. */
 export function byDistance(rows, setOn) {
     const days = (r) => (r.resolve_by && setOn.get(r.run_id) ? Math.round((Date.parse(r.resolve_by) - Date.parse(setOn.get(r.run_id))) / 864e5) : null)
@@ -219,11 +240,13 @@ export async function buildScorecard() {
     const oldest = [runs[0]?.as_of, control[0]?.as_of].filter(Boolean).sort()[0] ?? null
     const gradable = oldest && (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${oldest}T00:00:00Z`)) / 864e5 >= MIN_DAYS_TO_GRADE
     const index = gradable ? await _indexLines(edb) : []
+    // THE THEMES' own lines (layers §8.4), only when there is something to grade; unreadable → no theme grades, said.
+    let themeLines = [], themeGaps = []
     // ONE scored run per ISO week: its latest SCHEDULED run (build, rebuild, weekly) — never an event update or an
     // override, which would add near-identical, overlapping 6-month windows and inflate the t-stat (code review
     // 2026-11-23). The control likewise, one per week.
     const weekly = scoredRuns(runs)
-    const inds = await db.collection(COLLECTIONS.industries).find({ run_id: { $in: weekly.map(r => r.run_id) } }, { projection: { _id: 0, run_id: 1, level: 1, code: 1, p_win: 1, p_lose: 1, macro: 1, 'far.p_win': 1, 'far.p_lose': 1 } }).toArray()
+    const inds = await db.collection(COLLECTIONS.industries).find({ run_id: { $in: weekly.map(r => r.run_id) } }, { projection: { _id: 0, run_id: 1, level: 1, code: 1, p_win: 1, p_lose: 1, open: 1, held: 1, macro: 1, 'far.p_win': 1, 'far.p_lose': 1 } }).toArray()
     const byRun = new Map()
     for (const i of inds) { if (!byRun.has(i.run_id)) byRun.set(i.run_id, []); byRun.get(i.run_id).push(i) }
     const calls = weekly.map(r => callsOf(byRun.get(r.run_id) ?? [], r.as_of))
@@ -232,6 +255,10 @@ export async function buildScorecard() {
     const macroCalls = weekly.map(r => callsOf((byRun.get(r.run_id) ?? []).map(i => (i.macro ? { ...i, ...i.macro } : i)), r.as_of))
     const ctrl = onePerWeek(control).map(c => callsOf(c.rows ?? [], c.as_of))
     const farCalls = weekly.map(r => callsOf(byRun.get(r.run_id) ?? [], r.as_of, i => i.far))
+    const themeCalls = weekly.map(r => themeCallsOf(byRun.get(r.run_id) ?? [], r.as_of))
+    if (gradable && themeCalls.some(c => c.long.length || c.short.length)) {
+        try { ({ lines: themeLines, gaps: themeGaps } = await _themeLines()) } catch (err) { themeGaps = [`the theme lines could not be built: ${err.message}`] }
+    }
     const farCtrl = onePerWeek(control).map(c => callsOf(c.rows ?? [], c.as_of, i => i.far))
     // Only forecasts logged by a run that was SAVED whole count (a save that failed part-way leaves rows behind).
     const complete = new Set(runs.map(r => r.run_id))
@@ -248,6 +275,8 @@ export async function buildScorecard() {
     const far = { ...farOf(farCalls), control: farOf(farCtrl) }
     const net = { m3: spreadSummary(spreads(calls, index, HORIZONS.m3)), m6: spreadSummary(spreads(calls, index, HORIZONS.m6)) }
     const macroOnly = { m3: spreadSummary(spreads(macroCalls, index, HORIZONS.m3)), m6: spreadSummary(spreads(macroCalls, index, HORIZONS.m6)) }
+    // THEMES: their own series, each side against the industries' average — reported beside, never in the verdict.
+    const themes = { m3: sideSummary(sides(themeCalls, index, HORIZONS.m3, 0, themeLines)), m6: sideSummary(sides(themeCalls, index, HORIZONS.m6, 0, themeLines)), gaps: themeGaps }
     const plain = { m3: spreadSummary(spreads(ctrl, index, HORIZONS.m3)), m6: spreadSummary(spreads(ctrl, index, HORIZONS.m6)) }
-    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
 }

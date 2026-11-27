@@ -124,3 +124,34 @@ test('the proposer: members checked against the listings, evidence only from the
     _setDeps({ listing: async () => null })
     assert.match((await proposeTheme({ name: 'Quantum' })).reason, /fewer than two listed members/)
 })
+
+test('the theme line: equal-weight daily returns from 100; a member missing a day sits it out', async () => {
+    const { themeLevels } = await import('../../services/situation/themes.js')
+    const l = themeLevels(new Map([
+        ['A', [{ date: '2026-11-02', close: 10 }, { date: '2026-11-03', close: 11 }, { date: '2026-11-04', close: 11 }]],
+        ['B', [{ date: '2026-11-02', close: 20 }, { date: '2026-11-04', close: 18 }]],
+    ]))
+    assert.deepEqual(l.dates, ['2026-11-02', '2026-11-03', '2026-11-04'])
+    assert.deepEqual(l.levels.map(x => +x.toFixed(4)), [100, 110, 110], 'B has no 11-03, so it sits out 11-03 and 11-04 (no day before)')
+    assert.deepEqual(themeLevels(new Map()), { dates: [], levels: [] })
+})
+
+test('theme calls: the theme rows alone, each side on its own line, against the INDUSTRIES\' average', async () => {
+    const { themeCallsOf, sides } = await import('../../services/situation/scorecard.js')
+    const rows = [{ level: 'theme', code: 'T_grid_equipment', p_win: 0.7, p_lose: 0.1, held: { p_win: 0.65, p_lose: 0.1 } },
+        { level: 'theme', code: 'T_quantum_computing', p_win: 0.7, p_lose: 0.1, held: { p_win: 0.5, p_lose: 0.1 } },
+        { level: 'sub_industry', code: '20104010', p_win: 0.9, p_lose: 0 }]
+    const c = themeCallsOf(rows, '2026-11-02')
+    assert.deepEqual(c, { as_of: '2026-11-02', long: ['theme:T_grid_equipment'], short: [] }, 'quantum does not hold on the open questions')
+    const dates = ['2026-11-02', '2026-11-03', '2026-11-04']
+    const index = Array.from({ length: 10 }, (_, i) => ({ _id: `sub_industry:${i}`, dates, levels: [100, 100, 101] }))
+    const legs = [{ _id: 'theme:T_grid_equipment', dates, levels: [100, 100, 105] }]
+    const [x] = sides([c], index, 2, 0, legs)
+    assert.equal(+x.long.toFixed(4), 0.04)
+    assert.equal(x.short, null)
+})
+
+test('the scorecard reads open and held, so its calls follow the call rule', async () => {
+    const fs = await import('node:fs')
+    assert.match(fs.readFileSync(new URL('../../services/situation/scorecard.js', import.meta.url), 'utf8'), /p_lose: 1, open: 1, held: 1,/)
+})
