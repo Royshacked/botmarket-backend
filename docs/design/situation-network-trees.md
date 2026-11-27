@@ -176,8 +176,9 @@ inputs (the test would partly measure prices feeding back), and would bring back
    going to happen.
 
 The same holds for an answer that resolves on a branch marked "ends here": nothing is left to forecast on it, so its
-path closes when it is answered. NOT BUILT (2026-11-27): today an answered question is carried while its effect lasts
-(`build.carryAnswered`) and the Grow grows only open questions.
+path closes when it is answered. BUILT 2026-11-27: `horizon.pathClosed` (an answered question whose answer ends here: its
+effect ends at once — in the scores, the carry into a new build, the joined reading); `grow.loneAnswered` (the weekly Grow
+takes the answer that happened, marked HAPPENED, and grows it or ends it).
 
 Left out, small: an event that clearly ends an effect but matches no follow-up (a sudden settlement nobody asked about)
 — a "has this answered effect ended?" check in the weekly is possible, as a separate small call (the update's schema is

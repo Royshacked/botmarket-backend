@@ -29,9 +29,21 @@ export function effectWindow(node, effect, asOf) {
     return { from, to: from + (LAST_DAYS[effect.lasts] ?? LAST_DAYS[DEFAULT_LASTS]) }
 }
 
-/** A RESOLVED question's effect that has run its course by `asOf`: it leaves the scoring. Pure. */
+/**
+ * Has a RESOLVED question's path CLOSED? The answer that happened ends here (`ends` on it: written so, or the weekly Grow
+ * found nothing narrower to ask): it already happened, and the network is about what is going to happen (Roy, 2026-11-27,
+ * trees §6.0). Pure.
+ */
+export const pathClosed = (node) => node?.status === 'resolved' && Boolean(node.options?.find(o => o.key === node.resolved?.option)?.ends)
+
+/**
+ * A RESOLVED question's effect that has run its course by `asOf`, or whose path has CLOSED: it leaves the scoring, the
+ * carry into a new build and the joined reading. Pure.
+ */
 export function effectEnded(node, effect, asOf) {
-    if (node.status !== 'resolved' || !asOf) return false
+    if (node.status !== 'resolved') return false
+    if (pathClosed(node)) return true
+    if (!asOf) return false
     const w = effectWindow(node, effect, asOf)
     return w != null && w.to <= 0
 }

@@ -265,3 +265,29 @@ test('the gaps step: a gap question the tree already asks is dropped, counted', 
     assert.deepEqual(r.questions.map(q => q.question), ['Does the Fed raise rates at its 27 January 2027 meeting?', 'Does CMS cut Medicare Advantage rates?'])
     assert.equal(r.stats.duplicates.length, 1)
 })
+
+// ── Roy, 2026-11-27 (trees §6.0): a lone answered question is grown, or its path closes ──
+const answeredNode = (node_id, over = {}) => liveNode(node_id, { status: 'resolved', kind: 'settled', resolve_by: '2027-05-31',
+    resolved: { option: 'yes', evidence: 'Deere guided higher', on: '2025-01-06', by: 'llm', unforeseen: false },
+    options: [{ key: 'yes', label: 'Recovery', p: 1, ends: null, effects: [{ code: '45301020', direction: 'up', bucket: 'small', lasts: 'years' }] }, { key: 'no', label: 'Decline', p: 0, ends: null, effects: [] }], ...over })
+
+test('loneAnswered: answered, nothing under the answer that happened, its effect still counting; not one with a follow-up, an "ends here" or an ended effect', async () => {
+    const { loneAnswered } = await import('../../services/situation/grow.js')
+    const lone = answeredNode('deere'), followed = answeredNode('fed'), ended = answeredNode('done')
+    ended.options[0].ends = 'nothing further'
+    const kid = liveNode('k', { given: { node_id: 'fed', option: 'yes' } })
+    assert.deepEqual(loneAnswered([lone, followed, ended, kid], '2025-01-07').map(x => x.n.node_id), ['deere'])
+    const qs = nodesAsQuestions([lone], '2025-01-07')
+    assert.deepEqual([qs[0].options.map(o => o.key), qs[0].happened, qs[0].given], [['yes'], '2025-01-06', null])
+})
+
+test('the weekly Grow asks a lone answered question what comes next; its follow-up hangs under the answer, or its "ends here" closes it', async () => {
+    let user = ''
+    model({ grow: (n, u) => { user = u; return [{ branch: 1, follow_ups: [raw('Do Q1 farm-equipment orders rise?')], ends: null }] } })
+    const r = await growNetwork({ text: 'T', nodes: [answeredNode('deere')], industries: INDS, asOf: '2025-01-07', maxDepth: 2 })
+    assert.match(user, /"deere\?" → Recovery {3}\(layer macro; this HAPPENED on 2025-01-06: ask what comes next on it\)/)
+    assert.deepEqual(r.added.map(q => [q.question, q.given]), [['Do Q1 farm-equipment orders rise?', { q: 'deere', option: 'yes' }]])
+    model({ grow: () => [{ branch: 1, follow_ups: [], ends: 'Nothing further would change who gains.' }] })
+    const closed = await growNetwork({ text: 'T', nodes: [answeredNode('deere')], industries: INDS, asOf: '2025-01-07', maxDepth: 2 })
+    assert.deepEqual(closed.ends, [{ node_id: 'deere', option: 'yes', ends: 'Nothing further would change who gains.' }])
+})

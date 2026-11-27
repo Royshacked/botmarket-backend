@@ -338,3 +338,28 @@ test('ungradeForecasts opens the rows a resolution graded and removes its absent
     assert.deepEqual(await lastOdds('iran', '2026-11-22', deps), { yes: 0.2, no: 0.8 })
     assert.equal(await lastOdds('nothing', '2026-11-26', deps), null)
 })
+
+test('a closed path stops counting: its effect leaves the scores, the carry into a new build and the joined reading', async () => {
+    const { pathClosed, effectEnded } = await import('../../services/situation/horizon.js')
+    const { carryAnswered } = await import('../../services/situation/build.js')
+    const { scoreIndustries } = await import('../../services/situation/industries.js')
+    const e = { code: 'MACH', direction: 'up', bucket: 'small', lasts: 'years' }
+    const open = { ...node('deere', { status: 'resolved', kind: 'settled', resolved: { option: 'yes', evidence: 'e', on: asOf, by: 'llm', unforeseen: false } }) }
+    open.options = [{ ...open.options[0], p: 1, effects: [e], ends: null }, { ...open.options[1], p: 0, effects: [] }]
+    const closed = { ...open, options: [{ ...open.options[0], ends: 'Nothing further would change who gains.' }, open.options[1]] }
+    assert.deepEqual([pathClosed(open), pathClosed(closed)], [false, true])
+    assert.deepEqual([effectEnded(open, e, on), effectEnded(closed, e, on), effectEnded(closed, e, null)], [false, true, true])
+    assert.deepEqual([carryAnswered([open], on).length, carryAnswered([closed], on).length], [1, 0])
+    const score = (n) => scoreIndustries([n], [], new Map([['deere|yes', [e]], ['deere|no', []]]), [{ code: 'MACH', name: 'M', level: 'industry' }], { asOf: on })
+    assert.equal(score(open)[0].p_win, 1)
+    assert.equal(score(closed).length, 0, 'nothing acts on it any more')
+})
+
+test('the weekly grows a lone answered question: the follow-up hangs under the answer, dated by itself, not by the old deadline', async () => {
+    const deere = { ...node('deere', { status: 'resolved', kind: 'settled', resolve_by: '2027-05-31', resolved: { option: 'yes', evidence: 'e', on: asOf, by: 'llm', unforeseen: false } }) }
+    deere.options = [{ ...deere.options[0], p: 1, effects: [{ code: '45301020', direction: 'up', bucket: 'small', lasts: 'years', starts: 'now' }] }, { ...deere.options[1], p: 0, effects: [] }]
+    const { saved } = await update({ nodes: [node('m'), deere], grow: followUp('deere', 'yes') })
+    const f = saved.nodes.find(n => n.question === 'Then what?')
+    assert.deepEqual([f.given, f.resolve_by], [{ node_id: 'deere', option: 'yes' }, '2025-02-28'])
+    assert.ok(saved.forecasts.filter(x => x.node_id === f.node_id).every(x => x.follow_up === false), 'its branch happened: plain odds')
+})

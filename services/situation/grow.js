@@ -16,6 +16,7 @@ import { LEVELS } from './state.js'
 import { SECTORS, MACRO, isLayer, sectorOf, sectorByCode } from './sectors.js'
 import { saysNotHappened, sameWords, sameQuestion } from './trees.js'
 import { CORE_TREES } from './layers.js'
+import { effectEnded } from './horizon.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
 
@@ -190,7 +191,7 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
         const added = []
         for (const batch of batches) {
             const user = [text, '', 'THE INDUSTRIES (code, name):', industryLines(inds), '', 'THE WHOLE TREE SO FAR:', treeText([...questions, ...added]), '', `THE BRANCHES TO HANDLE (${batch.length}):`,
-                ...batch.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}   (layer ${b.q.layer}; about ${pct(pathChance(b.q, b.option, byId))} from the start)`), '', 'Handle every branch.'].join('\n')
+                ...batch.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}   (layer ${b.q.layer}; ${b.q.happened ? `this HAPPENED on ${b.q.happened}: ask what comes next on it` : `about ${pct(pathChance(b.q, b.option, byId))} from the start`})`), '', 'Handle every branch.'].join('\n')
             stats.asked += batch.length
             const r = await m.ask('grow', user, growSchema())
             if (!r.data) { gaps.push(`${batch.length} branches were not grown: ${r.reason}`); stats.failed += batch.length; continue }
@@ -369,13 +370,31 @@ const DAY = 864e5
 export function nodesAsQuestions(nodes, asOf) {
     const live = nodes.filter(n => n.status === 'live'), ids = new Set(live.map(n => n.node_id))
     const months = (n) => (n.resolve_by ? Math.max(0, Math.round((Date.parse(`${n.resolve_by}T00:00:00Z`) - Date.parse(`${asOf}T00:00:00Z`)) / (30.4 * DAY))) : null)
-    return live.map(n => ({
+    const asked = live.map(n => ({
         id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
         why: String(n.reasoning ?? '').slice(0, 300), months: months(n), role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
         industries: [...new Set(n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code))))],
         options: n.options.map(o => ({ key: o.key, label: o.label, rough: o.p, ends: o.ends ?? null })),
         given: n.given && ids.has(n.given.node_id) ? { q: n.given.node_id, option: n.given.option } : null,
     }))
+    return [...asked, ...loneAnswered(nodes, asOf).map(({ n, o }) => ({
+        id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
+        why: String(n.resolved?.evidence ?? '').slice(0, 300), months: 0, role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
+        industries: [...new Set((o.effects ?? []).map(e => String(e.code)))],
+        options: [{ key: o.key, label: o.label, rough: 1, ends: null }], given: null, happened: n.resolved?.on ?? null,
+    }))]
+}
+
+/**
+ * The LONE answered questions (Roy, 2026-11-27, trees §6.0): answered, the answer that happened has nothing under it (no
+ * live follow-up, no `ends`) and its effect still counts → `[{ n, o }]`. The weekly Grow asks their follow-ups; where it
+ * ends them instead, their path closes (horizon.pathClosed). Pure.
+ */
+export function loneAnswered(nodes, asOf) {
+    const under = new Set(nodes.filter(n => n.status === 'live' && n.given).map(n => `${n.given.node_id}|${n.given.option}`))
+    return nodes.filter(n => n.status === 'resolved' && n.resolved?.option && !under.has(`${n.node_id}|${n.resolved.option}`))
+        .map(n => ({ n, o: n.options.find(o => o.key === n.resolved.option) }))
+        .filter(({ n, o }) => o && !o.ends && (o.effects ?? []).some(e => !effectEnded(n, e, asOf)))
 }
 
 /**

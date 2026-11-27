@@ -19,6 +19,10 @@ Imagine the branch has happened. Then either:
   would change it. Then `follow_ups` is empty. Otherwise `ends` is null. A BROAD branch, whose effects depend on how it
   plays out, does not end here: sharpen it.
 
+A branch marked HAPPENED has already happened: it is the path the world took. Ask what comes next on it that would
+change who gains and who loses from here (it is already known, so do not ask it again). End it only when nothing further
+on it would change that: then it leaves the network, because the network is about what is going to happen.
+
 THE RULES
 1. Treat the good branches, the bad ones and the dull ones alike. Do not grow only the alarming answers: "no tariffs",
    "guidance raised", "prices fall" get the same thought as their opposites.

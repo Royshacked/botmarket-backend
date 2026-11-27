@@ -124,7 +124,8 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
         if (q.given && !parent) { drop(q, 'low_impact', 'it hangs under a question that was dropped'); continue }
         if (!c) { drop(q, 'low_impact', 'it got no odds'); continue }
         if (q.impact === 'low') { drop(q, 'low_impact', q.why || null); continue }
-        const by = [c.resolve_by, parent?.resolve_by].filter(Boolean).sort().at(-1) ?? null
+        // Never answered before the question above it — unless that one is already answered (a lone question grown).
+        const by = [c.resolve_by, parent?.status === 'resolved' ? null : parent?.resolve_by].filter(Boolean).sort().at(-1) ?? null
         const checked = checkNode({
             node_id: ids.get(q.id), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer: q.layer, asked_on: asOf,
             confidence: isLong({ resolve_by: by }, asOf) && !c.base_rate ? 'low' : c.confidence,
