@@ -30,8 +30,11 @@ const _prompts = {
 export const GROW_MODEL = 'claude-opus-5-5'
 export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium' })
 export const MAX_DEPTH = 4
-/** At most this many follow-ups under one answer. */
-export const PER_BRANCH = 2
+/**
+ * At most this many follow-ups under one answer (Roy, 2026-11-27: several, each pointing at one industry or a few — one per
+ * channel through which the branch helps or hurts).
+ */
+export const PER_BRANCH = 4
 /** Branches per grow call. */
 export const BATCH = 20
 export const CONCURRENCY = 3

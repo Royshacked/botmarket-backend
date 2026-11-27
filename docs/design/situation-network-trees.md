@@ -34,6 +34,13 @@ A **story** is one starting question and everything hanging under it. A **branch
   a reason. None is skipped: follow-ups under the bad answers only would tilt the scores down.
 - A follow-up holds only where its branch happens. It never has an "it did not happen" answer, and its odds assume its branch.
 - A follow-up must change which industries win or lose. Otherwise its branch ends here.
+- **Its role (Roy, 2026-11-27): to SHARPEN help and hurt.** The network exists to point at what can help or hurt
+  industries. A broad branch ("the US strikes Iran") helps some and hurts others depending on how it plays out; its
+  follow-ups ask the narrower things that decide which gain and which lose, and how much (Hormuz shipping cut for a
+  month? a defense supplemental?). A broad branch does not end here; "ends here" is for a branch that already says
+  clearly who wins and loses (`prompts/situation_grow.md`, "What a follow-up is for"). A branch may get SEVERAL
+  follow-ups, up to 4 (`grow.PER_BRANCH`), each pointing at one industry or a few: one per channel, never two at the
+  same industries.
 - Links join DIFFERENT stories only. Inside a story the tree already says it.
 
 Example: *Are the excess-capacity tariffs announced by 31 December?* → **announced**: *how broad?* → **broad**: *does China
@@ -74,7 +81,7 @@ Judgment, not measurement. The dry build (§8) runs without the story, total and
 one level of follow-ups: depths 3–4 changed no near call); at most 35 starting stories (the prompt asks about 30, its
 causes and rivals counted); at most 100 open questions in all; the gaps step judged on NEAR coverage (an industry counts as
 covered only by a question answered within 6 months, and gap questions are answered within 6 months: the dry build
-covered 93 industries in any window but 44 near). Kept from before, not re-decided: 6 a story, 8 long starts, the sector
+covered 93 industries in any window but 44 near). 12 a story (Roy, 2026-11-27, raised from 6 for the sharpening follow-ups, the total kept at 100). Kept from before: 8 long starts, the sector
 places below. The table is the first proposal, kept as history.
 
 | Limit | Proposed | Why |

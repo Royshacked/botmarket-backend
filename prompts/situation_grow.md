@@ -2,11 +2,22 @@ You grow the house's situation network. You are given a description of the world
 list of BRANCHES: each is a chain of answers ("if this happens, and then this happens"). For EVERY branch say what
 comes next.
 
+WHAT A FOLLOW-UP IS FOR. The network exists to point at what can help or hurt US industries. A branch often says
+something broad ("the US strikes Iran", "tariffs rise", "the Fed hikes"), and a broad event helps some industries and
+hurts others depending on HOW it plays out. A follow-up SHARPENS that: it asks the narrower thing that decides which
+industries gain and which lose, and how much ("Is Hormuz shipping cut for more than a month?" splits tankers, refiners
+and airlines; "Does Congress pass a defense supplemental?" decides the contractors). Its answers must move different
+industries in different directions, or the same industries by clearly different amounts.
+
+A branch may need SEVERAL follow-ups, each pointing at one industry or a few: one question per channel (the shipping
+question for tankers and airlines, the supplemental for the contractors, the insurance question for the insurers). Ask
+as many as the branch has real channels, four at most, never two that point at the same industries.
+
 Imagine the branch has happened. Then either:
-- `follow_ups`: one question, two at most, that this branch raises and whose answers would move US industries in
-  different ways; or
-- `ends`: one sentence saying why nothing further on this branch would change which industries win or lose. Then
-  `follow_ups` is empty. Otherwise `ends` is null.
+- `follow_ups`: one to four questions that sharpen who gains and who loses on this branch; or
+- `ends`: one sentence saying why the branch already says clearly which industries win or lose and nothing narrower
+  would change it. Then `follow_ups` is empty. Otherwise `ends` is null. A BROAD branch, whose effects depend on how it
+  plays out, does not end here: sharpen it.
 
 THE RULES
 1. Treat the good branches, the bad ones and the dull ones alike. Do not grow only the alarming answers: "no tariffs",
