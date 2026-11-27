@@ -141,6 +141,9 @@ origin, so the comparison of the layers stays clean (Roy, 2026-11-23).
 
 ## 8. The company layer (an industry state per flagged industry; renamed from "the industry layer" 2026-11-26)
 
+> **Updated 2026-11-27 by §8.3** (Roy): every company gets a cheap weekly look in code, only flagged industries the deep
+> one; flagging from above is a CALL under the current rule; promotion is gone. Where §8–§8.2 differ, §8.3 holds.
+
 - An industry state is built **only for industries the layer above flags**: a high chance of winning or
   losing, or a would-be entry crossing 30 / 50 / 70%. With 74 industries, perhaps 5–10 at a time.
 - It reads the macro and sector summaries, its own news, earnings calendar and price action, and company
@@ -212,6 +215,64 @@ stories; the weekly limits of `situation-network-trees.md` §6 hold it.
 Open: what "far from usual" is for each signal; how many industries may be flagged from below at once; whether a company
 flag may link straight to a macro question (a lender's default raising "credit stress").
 
+### 8.3 The company layer under the trees (Roy, 2026-11-27; DESIGN, not built)
+
+Agreed in conversation, and it updates §8–§8.2 where they differ.
+
+**The premise, as for the whole network.** Roy's 2026-10 tests found no predictive value in what is known today about
+industries and companies, fundamentally or technically. So the company layer, like the layers above, does not forecast
+from the current state: it uses it as a STARTING POINT (what is the right question now?) and as a GUIDE to where to look
+and how exposed each company is. The forecast is what MIGHT happen, as questions with odds, graded forward. (Not a
+"priced in" argument: the reason is what the tests found.)
+
+**Who gets looked at: everyone cheaply, only the flagged deeply.**
+
+| Depth | Who | What | Cost |
+|---|---|---|---|
+| A cheap look | every company, every week | code only, no model: guidance cuts and raises, earnings surprises, 8-K events (defaults, auditor changes, layoffs, large contracts), insider buying, credit stress, price against its industry — added up per industry against its usual level; and the scan for repeated new topics (themes, §8.1) | near nothing: data mostly held already |
+| A deep look | only industries FLAGGED | a company reading per company, company questions with odds, follow-ups, links, mapping | the model; it follows what is happening |
+
+An industry is flagged **from above** (a CALL under the rule that holds now: 60%+ on every path AND on the open questions
+alone — an answered event cannot flag it), **from below** (far from its usual level on the cheap look, §8.2), or **by a
+theme** (one new story in several companies, §8.1). A cap on how many at once (the guess: 5–10).
+
+Why not the deep look for all: the cost would follow the number of companies (roughly $50–150 a week on Sonnet against a
+$25 ceiling); where the network makes no industry call there is no direction to sharpen, and company stories one by one
+are what the tests found no edge in; hundreds of company questions would crowd the macro and sector ones under the
+limits and push scores twice; and the grading would no longer show where an edge comes from. Why not the flagged only
+(§8 as first written): blind to what starts in companies (subprime lenders in 2007, a supplier failing, quiet guidance
+cuts), to themes starting in a corner, and to the layers above being wrong.
+
+**Where the company questions come from.**
+
+1. **From a branch above, sharpening it** (the role of a follow-up, `situation-network-trees.md` §2, one level down): a
+   branch moves an industry; the company questions ask WHICH companies in it gain or lose and how much ("the US strikes
+   Iran" hurts airlines → "Does Delta extend its 2027 fuel hedges above 50%?"). The company data gives the SENSITIVITY:
+   how much of revenue, costs and debt the branch reaches, and the room to absorb it (base §7.1, §7.2).
+2. **From a company's own story**, read from its news, filings, calls, insiders and calendar ("Does Lilly's GLP-1 share
+   hold against the oral pills by Q2?"; flagged from below: "Does a second large subprime lender fail by June?").
+
+They follow every rule of the network: answerable by what happens, with a date; asked only about the future (asked_on);
+odds, links, follow-ups that sharpen, the limits; a call holds only on what is undecided. A company's score comes from
+every path, as an industry's, and is graded **against its own industry** (§6): does the network pick the winners WITHIN
+an industry?
+
+**What the data never does:** forecast. Margins, insider buying, price moves are not a reason for "this company wins";
+they say where to look and how exposed a company is to a possible event.
+
+**Superseded in §8–§8.2:** promotion (§8.1 "theme promotion") is gone under the trees — a theme comes in through the
+joined reading, written with everything else; "a high chance of winning or losing" (§8) is now a CALL under the rule above.
+
+**Open (to decide before it is built):**
+- **The shape:** a company question as its own story, or as a follow-up hanging under the industry-level branch it
+  sharpens (keeps the chain whole and every tree rule; shares the limits), or a separate network per flagged industry
+  with its own limits.
+- **The flags:** which signals and what "far from usual" is for each (§8.2); how many companies make a theme (§8.1);
+  the cap on flagged industries.
+- **The names:** how companies are picked inside a flagged industry (not by size only, §8.1.3).
+- **The bridge to trading:** company scores as the natural input to Argus and Mentor — left for after the forward test
+  (Roy, 2026-11-27: "leave it now").
+
 ## 9. Training
 
 The LLM's weights stay fixed. The layer around it trains, in the order the data arrives:
@@ -264,7 +325,7 @@ The LLM's weights stay fixed. The layer around it trains, in the order the data 
 7. **Prediction markets as a control:** compare our macro probabilities with Kalshi / Polymarket where the
    question matches?
 8. **A "sector signals" line in the macro state:** later, once the macro baseline has a few weeks behind it?
-9. **New themes from companies (§8.1):** theme promotion (how many companies make a theme), the wider way in (a
+9. **New themes from companies (§8.1; see §8.3):** theme promotion (how many companies make a theme), the wider way in (a
    scan of company news and calls), a theme's own level below industries. Not before the company stage returns.
 10. **Flagged from below (§8.2):** the signals and their "far from usual" lines, how many industries at once, company
    flags linking straight to macro questions. Not before the company stage returns.
