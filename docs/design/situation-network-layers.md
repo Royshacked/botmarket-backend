@@ -449,6 +449,66 @@ still in the ENGINE's baskets, not touched here). Re-run: 2,745 companies, 7 fro
 the look, one piece a tick, until every company is fresh; then the flags; then the triage, inside the builds' weekly
 ceiling (its cost counted in `spentThisWeek` 'builds'); then once a day a piece for the gaps. Unset on prod.
 
+### 8.6 Step 5, the company parts: the plan (2026-11-27; PLAN, not built — decisions marked ▶ are Roy's)
+
+**Where it runs.** ▶ In the company tick, after the week's triage, against the network's CURRENT head (its nodes, links
+and calls as they are): its own records, so no network run, the 130 limit or the industry test is touched. (Rejected:
+inside the network's weekly — it would tie the company week to the network's 7-day clock and enlarge every weekly run.)
+
+**1. Which parts open (code), in cap order.** A part is keyed by what opened it:
+- `ind:<basket>` — at most 6: industries CALLED from above first (strongest first), then flagged from below (the flags' order);
+- `theme:<code>` — at most 5: the live themes;
+- `co:<symbol>` — at most 5: big events (BIG_KINDS order), then the triage's passes (`beyond` first).
+A part already open stays open (it keeps its place under the cap); a new one takes a free place only.
+
+**2. The shortlist (code), about 15 a part.** An industry: its basket's companies the cheap look marked this week (a big
+event, a surprise, or showing a flagged signal) first, then the largest by market cap. A theme: its members. A single
+company: the company and up to 6 peers in its basket, the largest first (for "does it spread?").
+
+**3. The company reading (one model call a part, Sonnet).** It reads what opened the part — the branches and paths behind
+a call (questions and odds), the flagged signal and who shows it, or the event with the triage's reason and its evidence
+— and each shortlisted company's look facts (price against its basket, earnings surprise, guidance, insiders, this
+year's 8-K items) and FMP profile. It picks at most 8, the most EXPOSED to what opened the part (the share of revenue,
+costs or debt it reaches, and the room to absorb it), each with one exposure line, and writes the part's questions:
+- under a branch of the main network (`given`: its node and option — the sharpening) or standing alone (the company's
+  own story); a single-company part writes 2–4, one of them whether it SPREADS to the peers;
+- every network rule: answerable by what happens, dated, about the future only (asked_on), no "beats the market";
+- an industry or theme part ≤ 15 questions (its own limit, outside the 130).
+Then the existing calls, unchanged in kind: odds (odds.giveOdds), the mapping onto the part's picked companies as
+targets `C_<symbol>` (industries.mapBranches with the companies as its "industries"), and the links UP to the main
+network's questions (odds.storyLinks).
+
+**4. Scoring (code).** ▶ Company scores come from company questions ONLY (main-network branches are not mapped to
+companies: the sharpening questions under them carry the branch, and an industry story is never counted twice). One
+sampling of the head's nodes and links PLUS the live company questions and their links (industries.scoreIndustries, the
+company effects only) → a row per picked company; a company CALL under the same rule (60% on every path and on the open
+questions alone). Kept weekly, per part.
+
+**5. The weekly after (code + model).** ▶ First version WITHOUT follow-ups: each week, the resolution review of the
+part's due questions (outcomes.reviewOutcomes) and fresh odds on that week's company headlines; follow-ups that sharpen
+(grow) come in a second version, once the first parts have been seen.
+
+**6. Closing.** ▶ An industry part closes after 2 weeks in a row neither called nor flagged; a theme part when the theme
+is dropped; a single-company part when its questions are all answered or ended. Its questions run on until answered or
+"ends here" (the lone-question rule, trees §6.0), then the part is gone.
+
+**7. Grading (code).** Company calls against their OWN basket (the company's return minus the basket's) at 63 and 126
+trading days, a `companies` series on the scorecard beside the verdict, never in it; and the triage's hit rate (how many
+passed items led to questions that moved 15+ points or resolved).
+
+**8. Records.** `situation_company_parts` (key, opened_on, status, shortlist, picked with exposure lines, the why),
+`situation_company_nodes` (the questions: part key, `given`, options, effects on `C_` targets, links), the weekly
+company scores on the part.
+
+**9. Cost (an estimate, to measure).** About $0.60–1.00 a NEW part (the reading and questions, odds, mapping, links on
+Sonnet), so the first week with ~16 parts ≈ $10–16; later weeks only new parts plus the review and odds ≈ $3–6; inside
+the builds' weekly ceiling (the company tick checks it before each part, as the triage does).
+
+**10. The order of the work.** 5a parts and shortlists (code) → 5b the reading, questions, odds, mapping and links →
+5c scoring and the records → a DRY RUN on dev (measured, shown to Roy before anything else) → 5d the weekly review and
+closing → 5e the grading series → 5f the board (a Companies section: the open parts, their companies and calls, their
+questions).
+
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
 
