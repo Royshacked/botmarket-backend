@@ -1,6 +1,6 @@
 import { latestRun, readRun, listRuns, nodeHistory } from '../../services/situation/store.js'
 import { buildScorecard } from '../../services/situation/scorecard.js'
-import { overrideNode } from '../../services/situation/review.js'
+import { overrideNode, reopenNode } from '../../services/situation/review.js'
 import { runNow, manualStatus } from '../../services/situation/watch.js'
 import { canSeeSituation } from '../../services/situation/access.js'
 import { makeHandle } from '../_shared/handle.util.js'
@@ -59,6 +59,17 @@ export const postOverride = handle('postOverride', async (req, res) => {
     const p = req.body?.p
     if (!p || typeof p !== 'object' || Array.isArray(p)) throw httpError(400, 'p is { option: number }')
     const r = await overrideNode(req.params.id, p, req.user.id ?? req.user._id)
+    if (!r.ok) throw httpError(400, r.reason)
+    res.json(r)
+})
+
+/** POST /api/situation/nodes/:id/reopen — Roy reopens a wrong answer, saying why. Admin only. */
+export const postReopen = handle('postReopen', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, 'reopening is the admin\'s')
+    if (!NODE_ID.test(String(req.params.id))) throw httpError(400, 'not a node id')
+    const reason = String(req.body?.reason ?? '').trim()
+    if (!reason) throw httpError(400, 'say why the answer is wrong')
+    const r = await reopenNode(req.params.id, reason, req.user.id ?? req.user._id)
     if (!r.ok) throw httpError(400, r.reason)
     res.json(r)
 })

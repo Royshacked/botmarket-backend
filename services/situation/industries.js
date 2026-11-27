@@ -210,6 +210,7 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
     for (const w of WINDOWS) for (const [k, fx] of inWindow[w]) if (map.get(k.split('|')[0])?.status === 'live') for (const e of fx) open[w].add(e.code)
     const codes = [...new Set(WINDOWS.flatMap(w => [...inWindow[w].values()].flat().map(e => e.code)))]
     const tally = () => ({ win: new Map(codes.map(c => [c, 0])), lose: new Map(codes.map(c => [c, 0])), sumNet: new Map(codes.map(c => [c, 0])),
+        heldWin: new Map(codes.map(c => [c, 0])), heldLose: new Map(codes.map(c => [c, 0])),   // over the OPEN questions alone
         contrib: new Map(codes.map(c => [c, new Map()])) })   // contrib: code → "node|option" → signed weight × count
     const sums = { near: tally(), far: tally() }
     const rand = rng(seed)
@@ -231,12 +232,14 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             drawn.set(n.node_id, pick)
         }
         for (const w of WINDOWS) {
-            const { win, lose, sumNet, contrib } = sums[w]
-            const net = new Map()
+            const { win, lose, sumNet, contrib, heldWin, heldLose } = sums[w]
+            const net = new Map(), held = new Map()
             for (const [id, opt] of drawn) {
+                const isOpen = map.get(id)?.status === 'live'
                 for (const e of inWindow[w].get(`${id}|${opt}`) ?? []) {
                     const v = (e.direction === 'up' ? 1 : -1) * BUCKET_WEIGHT[e.bucket]
                     net.set(e.code, (net.get(e.code) ?? 0) + v)
+                    if (isOpen) held.set(e.code, (held.get(e.code) ?? 0) + v)
                     const c = contrib.get(e.code)
                     c.set(`${id}|${opt}`, (c.get(`${id}|${opt}`) ?? 0) + v)
                 }
@@ -246,10 +249,11 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
                 else if (v < 0) lose.set(code, lose.get(code) + 1)
                 sumNet.set(code, sumNet.get(code) + v)
             }
+            for (const [code, v] of held) { if (v > 0) heldWin.set(code, heldWin.get(code) + 1); else if (v < 0) heldLose.set(code, heldLose.get(code) + 1) }
         }
     }
     const scoreIn = (w, code) => {
-        const { win, lose, sumNet, contrib } = sums[w]
+        const { win, lose, sumNet, contrib, heldWin, heldLose } = sums[w]
         const pw = win.get(code) / samples, pl = lose.get(code) / samples
         const mean = sumNet.get(code) / samples
         const moving = pw + pl
@@ -259,7 +263,9 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             return { node_id, option, question: n?.question ?? null, label: n?.options.find(o => o.key === option)?.label ?? option, weight: v / samples, resolve_by: n?.resolve_by ?? null }
         }).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 6)
         return { p_win: pw, p_lose: pl, bucket: Math.abs(mean) >= 2.5 ? 'large' : Math.abs(mean) >= 1 ? 'medium' : 'small',
-            agreement: moving > 0 ? Math.max(pw, pl) / moving : null, expected: mean, paths, open: open[w].has(code) }
+            agreement: moving > 0 ? Math.max(pw, pl) / moving : null, expected: mean, paths, open: open[w].has(code),
+            // The chances over what is still UNDECIDED (the open questions alone): a call must hold here too (callSide).
+            held: { p_win: heldWin.get(code) / samples, p_lose: heldLose.get(code) / samples } }
     }
     const rows = codes.map(code => ({ level: levels.get(code) ?? 'sub_industry', code, name: names.get(code) ?? code, ...scoreIn('near', code), far: asOf ? scoreIn('far', code) : null }))
     return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
@@ -273,7 +279,15 @@ export const CALL_AT = 0.6
  * a live question; Roy 2026-11-27 — an answered event alone moves the score, it makes no call). A score from before the
  * mark counts as open. Pure.
  */
-export const isCall = (x, at = CALL_AT) => Boolean(x) && (x.p_win >= at || x.p_lose >= at) && x.open !== false
+export function callSide(x, at = CALL_AT) {
+    const side = !x ? null : x.p_win >= at ? 'p_win' : x.p_lose >= at ? 'p_lose' : null
+    if (!side || x.open === false) return null
+    // The tighter rule (Roy, 2026-11-27): the call must hold on the open questions ALONE (`held`) — an answered event
+    // moves the score but cannot be what makes the call. A score from before the mark is taken as it is.
+    if (x.held && !(x.held[side] >= at)) return null
+    return side === 'p_win' ? 'win' : 'lose'
+}
+export const isCall = (x, at = CALL_AT) => callSide(x, at) !== null
 
 /**
  * The would-be entries (§11.4: no trades yet, the record only): an industry whose chance of winning (or losing) crossed

@@ -7,14 +7,14 @@
 // new run: the node at Roy's numbers, re-anchored, spread, the industries re-scored; both numbers are logged.
 
 import { postCard } from '../notifyCard.js'
-import { readRun, latestRun, saveRun, getBusy } from './store.js'
+import { readRun, latestRun, saveRun, getBusy, ungradeForecasts, lastOdds } from './store.js'
 import { anchorFor, propagate } from './propagate.js'
 import { scoreIndustries, wouldBeEntries, isCall } from './industries.js'
 import { effectsFromNodes } from './build.js'
 import { withMacroScores } from './layers.js'
 import { layerOf, originOf, layerName } from './sectors.js'
 import { canSeeSituation } from './access.js'
-import { isFollowUp } from './model.js'
+import { isFollowUp, withKind } from './model.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.review]'
@@ -24,6 +24,7 @@ const _io = {
     post: (card, ctx) => postCard(card, ctx),
     roy: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     now: () => new Date(),
+    ungrade: (id, on) => ungradeForecasts(id, on), lastOdds: (id, before) => lastOdds(id, before),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -113,7 +114,58 @@ export async function overrideNode(node_id, p, userId) {
         run: { kind: 'event', as_of: asOf, trigger: "Roy's override", parent_run_id: head.run_id },
         state: prev.state ? { ...prev.state, as_of: asOf } : null, sector_states: prev.sector_states ?? [], nodes: spread.nodes, links: prev.links, dropped: prev.dropped, industries, forecasts,
         stats: { cost_usd: 0, override: { node_id, by: String(userId), llm: Object.fromEntries(n.options.map(o => [o.key, o.p])) }, changes: spread.changes, rounds: spread.rounds,
-            review: [], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null },
+            review: [], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null,
+            // A tree network stays one: the next update reads this marker (update.isTreeRun). Without it, one override
+            // turned a tree network's next weekly into a layered one.
+            ...(prev.run?.stats?.trees ? { trees: prev.run.stats.trees } : {}) },
     })
     return saved.ok ? { ok: true, run_id: saved.run_id, changes: spread.changes.length } : saved
+}
+
+/**
+ * REOPEN a wrong answer (Roy, 2026-11-27: "Is there a military strike on Iran?" was answered yes by a war already running;
+ * no new strike had happened). The question is live again with its odds as last set before the answer (equal when there are
+ * none), the grading that answer made is undone, and the next weekly's Grow gives its answers follow-ups. A new run, like an
+ * override; `reason` is kept on it. → `{ ok, run_id }` or `{ ok: false, reason }`.
+ */
+export async function reopenNode(node_id, reason, userId) {
+    if (!canSeeSituation(userId)) return { ok: false, reason: 'not allowed' }
+    const why = String(reason ?? '').trim().slice(0, 400)
+    if (!why) return { ok: false, reason: 'say why the answer is wrong' }
+    const busy = await _io.busy()
+    if (busy) return { ok: false, reason: `a ${busy.kind} update is running (since ${busy.since}) — try again in a few minutes` }
+    const head = await _io.latest()
+    if (!head) return { ok: false, reason: 'no network yet' }
+    const prev = await _io.read(head.run_id)
+    const n = prev.nodes.find(x => x.node_id === node_id && x.status === 'resolved')
+    if (!n) return { ok: false, reason: 'no answered question with that id in the latest run' }
+    const asOf = _io.now().toISOString().slice(0, 10)
+    const was = await _io.lastOdds(node_id, n.resolved?.on ?? asOf).catch(() => null)
+    const raw = n.options.map(o => Math.max(0, Number(was?.[o.key]) || 0)), sum = raw.reduce((a, b) => a + b, 0)
+    const p = sum > 0 ? raw.map(x => x / sum) : n.options.map(() => 1 / n.options.length)
+    const reopened = withKind({
+        ...n, status: 'live', resolved: null,
+        options: n.options.map((o, i) => ({ ...o, p: p[i], signpost: o.signpost || 'no signpost was given' })),
+        review: { on: asOf, p: Object.fromEntries(n.options.map((o, i) => [o.key, p[i]])) },
+    })
+    let nodes = prev.nodes.map(x => (x.node_id === node_id ? reopened : x))
+    nodes = nodes.map(x => (x.node_id === node_id ? { ...x, anchor: anchorFor(nodes, prev.links, node_id, asOf) } : x))
+    const spread = propagate(nodes, prev.links)
+    const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level }))
+    const effects = effectsFromNodes(spread.nodes)
+    const industries = withMacroScores(scoreIndustries(spread.nodes, prev.links, effects, inds, { asOf }), spread.nodes, prev.links, effects, inds, { asOf })
+    // Its odds are logged again, to be graded when it really resolves.
+    const forecasts = reopened.options.map(o => ({ node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
+    if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and reopen it then' }
+    const saved = await _io.save({
+        run: { kind: 'event', as_of: asOf, trigger: 'Roy reopened a wrong answer', parent_run_id: head.run_id },
+        state: prev.state ? { ...prev.state, as_of: asOf } : null, sector_states: prev.sector_states ?? [], nodes: spread.nodes, links: prev.links, dropped: prev.dropped, industries, forecasts,
+        stats: { cost_usd: 0, reopened: { node_id, was: n.resolved?.option ?? null, answered_on: n.resolved?.on ?? null, reason: why, by: String(userId), odds_from: sum > 0 ? 'last set' : 'equal' },
+            changes: spread.changes, rounds: spread.rounds, review: [{ node_id, why: 'reopened' }], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null,
+            ...(prev.run?.stats?.trees ? { trees: prev.run.stats.trees } : {}) },
+    })
+    if (!saved.ok) return saved
+    // Only once the reopened network is SAVED: the wrong answer's grading is undone.
+    const ungraded = n.resolved?.on ? await _io.ungrade(node_id, n.resolved.on).catch(err => { logger.warn(LOG, 'undoing the grading failed', { error: err.message }); return null }) : 0
+    return { ok: true, run_id: saved.run_id, ungraded, changes: spread.changes.length }
 }

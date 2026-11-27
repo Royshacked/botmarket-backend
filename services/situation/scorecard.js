@@ -19,7 +19,7 @@ import { getEngineDb } from '../engineDb.js'
 import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
 
-import { CALL_AT } from './industries.js'
+import { CALL_AT, callSide } from './industries.js'
 export { CALL_AT }
 export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 /** The far window's grades, `{ from, to }` in trading days after the call: month 6 to 12, and month 6 to 24. */
@@ -166,9 +166,9 @@ export function testScope(runs, control, start) {
 
 /** One run's rows → its long and short baskets at CALL_AT; `pick` reads the score of a row (null: no score there). Pure. */
 export function callsOf(rows, as_of, pick = (r) => r) {
-    // A call needs something undecided behind it (`open`, industries.isCall); a score from before the mark counts as open.
-    const side = (k) => rows.filter(r => (pick(r)?.[k] ?? 0) >= CALL_AT && pick(r)?.open !== false).map(r => `${r.level}:${r.code}`)
-    return { as_of, long: side('p_win'), short: side('p_lose') }
+    // A call needs it to hold on what is still undecided (industries.callSide); a score from before the marks is as it was.
+    const side = (k) => rows.filter(r => callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
+    return { as_of, long: side('win'), short: side('lose') }
 }
 
 /** Forecasts by how far out their question was when they were set (`setOn`: run_id → as_of); undated ones left out. Pure. */

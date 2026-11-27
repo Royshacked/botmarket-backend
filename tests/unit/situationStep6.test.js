@@ -217,11 +217,11 @@ test('a question shows the day it was asked; a resolution by something from befo
     assert.equal(fine.nodes[0].status, 'resolved')
 })
 
-test('a new question records the day it was asked; one from before has its first review day instead', async () => {
+test('a new question records the day it was asked; one from before has none (its review date moves)', async () => {
     const { askedOn, checkNode } = await import('../../services/situation/model.js')
     const c = checkNode({ ...node('q'), asked_on: '2026-11-27' })
     assert.equal(c.value.asked_on, '2026-11-27')
-    assert.equal(askedOn({ review: { on: '2026-11-20' } }), '2026-11-20')
+    assert.equal(askedOn({ review: { on: '2026-11-20' } }), null, 'the review date moves with the card: never taken as the asked date')
     assert.equal(askedOn({}), null)
     const made = toNodes([{ id: 'a', question: 'a?', tree: 't', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'x', label: 'X', rough: 0.5 }, { key: 'y', label: 'Y', rough: 0.5 }], given: null, answered: null }],
         new Map([['a', { p: [0.5, 0.5], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2025-03-01', signposts: { x: 's', y: 's' } }]]), asOf)
@@ -255,4 +255,86 @@ test('the `open` mark survives the save, in both windows (a call rule lost on sa
     assert.deepEqual([saved.open, saved.far.open], [false, true])
     assert.deepEqual([isCall(saved), isCall(saved.far)], [false, true])
     assert.equal(checkIndustry({ ...row, open: undefined }).value.open, null, 'a row from before: no mark, counted as open')
+})
+
+test('the tighter rule: a call must hold on the open questions alone (an open question that only adds to a certain push is no call)', async () => {
+    const { scoreIndustries, isCall, callSide } = await import('../../services/situation/industries.js')
+    const { checkIndustry } = await import('../../services/situation/model.js')
+    const fx = (code, direction = 'up', bucket = 'small') => [{ code, direction, bucket, starts: 'now', lasts: 'quarters' }]
+    const deere = { ...node('deere', { status: 'resolved', kind: 'settled', resolved: { option: 'yes', evidence: 'e', on: asOf, by: 'llm', unforeseen: false } }) }
+    deere.options = [{ ...deere.options[0], p: 1, effects: fx('MACH') }, { ...deere.options[1], p: 0, effects: [] }]
+    const cat = node('cat'), fed = node('fed')
+    cat.options = [{ ...cat.options[0], p: 0.25, effects: fx('MACH') }, { ...cat.options[1], p: 0.75, effects: [] }]
+    fed.options = [{ ...fed.options[0], p: 0.9, effects: fx('HOME', 'down', 'medium') }, { ...fed.options[1], p: 0.1, effects: [] }]
+    const nodes = [deere, cat, fed], effects = new Map(nodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects])))
+    const rows = new Map(scoreIndustries(nodes, [], effects, [{ code: 'MACH', name: 'Machinery', level: 'industry' }, { code: 'HOME', name: 'Home', level: 'industry' }], { asOf }).map(r => [r.code, r]))
+    const mach = rows.get('MACH'), home = rows.get('HOME')
+    assert.deepEqual([mach.p_win, mach.open], [1, true])                    // wins in every path, and an open question acts on it
+    assert.ok(Math.abs(mach.held.p_win - 0.25) < 0.03, String(mach.held.p_win))   // on the open questions alone: about 25%
+    assert.deepEqual([isCall(mach), callSide(home)], [false, 'lose'])
+    const saved = checkIndustry(mach).value
+    assert.deepEqual([saved.held.p_win > 0.2, isCall(saved)], [true, false])   // survives the save
+    assert.equal(isCall({ p_win: 0.9, p_lose: 0 }), true, 'a score from before the marks is taken as it is')
+})
+
+// ── Roy, 2026-11-27: fix a wrong answer by reopening it ──
+test('reopen: the answered question is live again with its last odds, the wrong grading is undone, the run says why; the tree marker stays', async () => {
+    const { reopenNode, overrideNode, _setIO: setReviewIO } = await import('../../services/situation/review.js')
+    const keep = process.env.SITUATION_USERS
+    try {
+        process.env.SITUATION_USERS = 'roy'
+        const iran = { ...node('iran', { question: 'Is there a military strike on Iran by 31 May 2027?', status: 'resolved', kind: 'settled', resolve_by: '2027-05-31',
+            resolved: { option: 'yes', evidence: 'At war for 267 days', on: '2026-11-26', by: 'llm', unforeseen: false } }) }
+        iran.options = [{ ...iran.options[0], p: 1, effects: [] }, { ...iran.options[1], p: 0, effects: [] }]
+        const other = { ...node('m') }
+        let saved = null, ungraded = null
+        setReviewIO({ busy: async () => null, now: () => new Date('2026-11-27T10:00:00Z'), latest: async () => ({ run_id: 'run_1' }),
+            read: async () => ({ run: { run_id: 'run_1', stats: { trees: { built_as: 'trees' } } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [], nodes: [iran, other], links: [], dropped: { considered: 2, open: 1, settled: 0, resolved: 1, dropped: [] }, industries: [] }),
+            save: async (b) => { saved = b; const c = checkBundle(b); return c.ok ? { ok: true, run_id: 'run_2' } : c },
+            lastOdds: async (id, before) => { assert.deepEqual([id, before], ['iran', '2026-11-26']); return { yes: 0.3, no: 0.7 } },
+            ungrade: async (id, on) => { ungraded = [id, on]; return 2 } })
+        assert.match((await reopenNode('iran', '', 'roy')).reason, /say why/)
+        assert.equal((await reopenNode('iran', 'x', 'someone')).reason, 'not allowed')
+        assert.match((await reopenNode('m', 'x', 'roy')).reason, /no answered question/)
+        const r = await reopenNode('iran', 'No new strike yet: the war was already running when it was asked', 'roy')
+        assert.equal(r.ok, true, r.reason)
+        const n = saved.nodes.find(x => x.node_id === 'iran')
+        assert.deepEqual([n.status, n.resolved, n.options.map(o => o.p)], ['live', null, [0.3, 0.7]])
+        assert.deepEqual(ungraded, ['iran', '2026-11-26'])
+        assert.deepEqual(saved.forecasts.map(f => [f.option, f.p]), [['yes', 0.3], ['no', 0.7]])
+        assert.match(saved.stats.reopened.reason, /war was already running/)
+        assert.equal(saved.stats.reopened.was, 'yes')
+        assert.equal(saved.stats.trees.built_as, 'trees', 'the network stays a tree network')
+        // No odds before it: equal odds.
+        setReviewIO({ lastOdds: async () => null })
+        await reopenNode('iran', 'wrong', 'roy')
+        assert.deepEqual(saved.nodes.find(x => x.node_id === 'iran').options.map(o => o.p), [0.5, 0.5])
+        // The override keeps the tree marker too (it lost it before: the next weekly ran the layered rules).
+        await overrideNode('m', { yes: 3, no: 1 }, 'roy')
+        assert.equal(saved.stats.trees.built_as, 'trees')
+    } finally { if (keep === undefined) delete process.env.SITUATION_USERS; else process.env.SITUATION_USERS = keep }
+})
+
+test('ungradeForecasts opens the rows a resolution graded and removes its absent rows; lastOdds reads the last run before', async () => {
+    const { ungradeForecasts, lastOdds, COLLECTIONS } = await import('../../services/situation/store.js')
+    const rows = [
+        { forecast_id: 'f1', run_id: 'r1', node_id: 'iran', option: 'yes', p: 0.3, outcome: 1, resolved_on: '2026-11-26', brier: 0.49 },
+        { forecast_id: 'f2', run_id: 'r1', node_id: 'iran', option: 'no', p: 0.7, outcome: 0, resolved_on: '2026-11-26', brier: 0.49 },
+        { forecast_id: 'f3', run_id: 'r0', node_id: 'iran', option: 'yes', p: 0, outcome: 1, resolved_on: '2026-11-26', brier: 1, absent: true },
+        { forecast_id: 'f4', run_id: 'r0', node_id: 'iran', option: 'yes', p: 0.2, outcome: null, resolved_on: null },
+        { forecast_id: 'f5', run_id: 'r0', node_id: 'iran', option: 'no', p: 0.8, outcome: null, resolved_on: null },
+    ]
+    const runs = [{ run_id: 'r0', as_of: '2026-11-20', complete: true, finished_at: 'a' }, { run_id: 'r1', as_of: '2026-11-25', complete: true, finished_at: 'b' }]
+    const match = (d, q) => Object.entries(q).every(([k, v]) => (v && typeof v === 'object' ? ('$ne' in v ? d[k] !== v.$ne : '$in' in v ? v.$in.includes(d[k]) : '$lte' in v ? d[k] <= v.$lte : true) : d[k] === v))
+    const coll = (arr) => ({
+        updateMany: async (q, u) => { let n = 0; for (const d of arr) if (match(d, q)) { Object.assign(d, u.$set); n++ } return { modifiedCount: n } },
+        deleteMany: async (q) => { const before = arr.length; for (let i = arr.length - 1; i >= 0; i--) if (match(arr[i], q)) arr.splice(i, 1); return { deletedCount: before - arr.length } },
+        find: (q) => { let out = arr.filter(d => match(d, q)); const c = { sort: () => { out = [...out].sort((a, b) => (b.as_of ?? '').localeCompare(a.as_of ?? '')); return c }, limit: (k) => { out = out.slice(0, k); return c }, toArray: async () => out }; return c },
+    })
+    const deps = { db: async () => ({ collection: (name) => coll(name === COLLECTIONS.forecasts ? rows : runs) }) }
+    assert.equal(await ungradeForecasts('iran', '2026-11-26', deps), 3)
+    assert.deepEqual(rows.map(r => [r.forecast_id, r.outcome]), [['f1', null], ['f2', null], ['f4', null], ['f5', null]])
+    assert.deepEqual(await lastOdds('iran', '2026-11-26', deps), { yes: 0.3, no: 0.7 })
+    assert.deepEqual(await lastOdds('iran', '2026-11-22', deps), { yes: 0.2, no: 0.8 })
+    assert.equal(await lastOdds('nothing', '2026-11-26', deps), null)
 })

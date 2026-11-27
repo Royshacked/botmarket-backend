@@ -202,6 +202,33 @@ export async function gradeForecasts(node_id, option, on, deps = _deps) {
     return open.length + missing.length
 }
 
+/**
+ * UNDO a resolution's grading (Roy reopened a wrong answer, 2026-11-27): the rows it graded on `on` are open again, and
+ * the `absent` rows it added (a run that lacked the option) go — they exist only because of that resolution. → how many
+ * rows changed.
+ */
+export async function ungradeForecasts(node_id, on, deps = _deps) {
+    if (!node_id || !on) return 0
+    const coll = (await deps.db()).collection(COLLECTIONS.forecasts)
+    const a = await coll.updateMany({ node_id, resolved_on: on, absent: { $ne: true } }, { $set: { outcome: null, resolved_on: null, brier: null } })
+    const b = await coll.deleteMany({ node_id, resolved_on: on, absent: true })
+    return (a.modifiedCount ?? 0) + (b.deletedCount ?? 0)
+}
+
+/**
+ * A question's odds as last SET before `before` (its forecasts of the latest complete run dated before it) → `{ option: p }`,
+ * or null when it has none. Reopening restores them.
+ */
+export async function lastOdds(node_id, before, deps = _deps) {
+    const db = await deps.db()
+    const rows = await db.collection(COLLECTIONS.forecasts).find({ node_id, absent: { $ne: true } }, { projection: { _id: 0, run_id: 1, option: 1, p: 1 } }).toArray()
+    if (!rows.length) return null
+    const runs = await db.collection(COLLECTIONS.runs).find({ run_id: { $in: [...new Set(rows.map(r => r.run_id))] }, complete: true, as_of: { $lte: before } }, { projection: { _id: 0, run_id: 1, as_of: 1, finished_at: 1 } })
+        .sort({ as_of: -1, finished_at: -1 }).limit(1).toArray()
+    if (!runs.length) return null
+    return Object.fromEntries(rows.filter(r => r.run_id === runs[0].run_id).map(r => [r.option, r.p]))
+}
+
 /** Set fields on one node of one run (Roy's override from the board or the card). → true when it matched. */
 export async function updateNode(run_id, node_id, set, deps = _deps) {
     const db = await deps.db()
