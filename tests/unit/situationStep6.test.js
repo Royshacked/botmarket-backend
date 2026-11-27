@@ -22,12 +22,12 @@ const article = { url: 'u1', title: 'Chips', source: 'AP', published_at: '2025-0
 const INDS = [{ code: '45301020', name: 'Semis', level: 'industry', p_win: 0.2, p_lose: 0.1 }]
 
 /** An update over `nodes` on a network built as trees (or not). `grow` answers the weekly Grow. → { r, saved, seen }. */
-async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null }) {
+async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null, themes = [] }) {
     const ns = nodes.map(n => ({ ...n, anchor: anchorFor(nodes, [], n.node_id, asOf) }))
     const seen = { grow: 0, odds: [], links: [], review: 0 }
     let saved = null
     _setIO({
-        sectorsOn: () => true, names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0,
+        sectorsOn: () => true, names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0, themes: async () => themes,
         latest: async () => ({ run_id: 'run_1', as_of: asOf }),
         read: async () => ({ run: { run_id: 'run_1', stats: trees ? { trees: { stories: 2 } } : {} }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
             nodes: ns, links: [], dropped: { considered: ns.length, open: ns.length, settled: 0, dropped: [] }, industries: INDS }),

@@ -12,6 +12,11 @@ Each industry comes with its measured exposure, computed from its own prices:
 Ground every effect in that evidence or in a plain business channel (who sells what to whom, who pays the input
 cost). Say which in `why`. Not available, so never assume: import shares, foreign or China revenue by industry.
 
+THEMES. A code starting with `T_` is a THEME: a group of listed companies across industries (Grid equipment, Quantum),
+shown with what it is and its members, and no price history of its own yet. Map a branch to a theme exactly as to an
+industry when the branch helps or hurts that group as a whole (a power-price spike helps Grid equipment; a hike hurts a
+long-dated tech theme), by a plain business channel. A branch may move a theme AND the industries its members sit in.
+
 THE RULES
 1. Only industries from the list, by their code.
 2. `direction`: `up` (helps) or `down` (hurts), relative to the average industry, not to cash.

@@ -30,6 +30,7 @@ import { macroBackdrop, sectorPriceItems, rewriteSectorState } from './sectorSta
 import { rewriteState } from './state.js'
 import { reviewOutcomes, applyOutcomes, effectLine, checkResolutions, REVIEW_QUIET_DAYS } from './outcomes.js'
 import { growNetwork } from './grow.js'
+import { listThemes, withThemes } from './themes.js'
 import { giveOdds, toNodes, mapTrees } from './odds.js'
 import { LIMITS, applyLimits } from './treeBuild.js'
 import { joinText } from './join.js'
@@ -69,6 +70,7 @@ const _io = {
     sectorsOn: () => config.situationSectors,
     links: (nodes, ids, options) => linksFor(nodes, ids, options), data: (asOf) => buildDataSections(asOf),
     save: (b) => saveRun(b), grade: (nodeId, option, on) => gradeForecasts(nodeId, option, on),
+    themes: () => listThemes({ status: 'live' }),
     grow: (o) => growNetwork(o), odds: (o) => giveOdds(o), mapTrees: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
 }
 export function _setIO(io) { Object.assign(_io, io) }
@@ -348,8 +350,8 @@ export const sectorHeader = (s) => `SECTOR: ${s.name} (GICS ${s.code}). THE NETW
 export const isTreeRun = (run) => Boolean(run?.run?.stats?.trees ?? run?.stats?.trees)
 
 /** The text the weekly Grow reads: the joined description as of today, then this week's news, by layer. Pure. */
-export function growText(prev, nodes, results, asOf, names = new Map()) {
-    const base = joinText({ state: { ...prev.state, as_of: asOf }, sectorStates: prev.sector_states ?? [], codes: SECTORS.map(x => x.code), answered: carryAnswered(nodes, asOf), names })
+export function growText(prev, nodes, results, asOf, names = new Map(), themes = []) {
+    const base = joinText({ state: { ...prev.state, as_of: asOf }, sectorStates: prev.sector_states ?? [], codes: SECTORS.map(x => x.code), answered: carryAnswered(nodes, asOf), names, themes })
     const news = results.filter(r => r.news?.articles?.length).flatMap(r => ['', `THIS WEEK'S NEWS, ${layerName(r.layer)} (${r.news.articles.length}):`, articleLines(r.news.articles)])
     return [base, ...news].join('\n')
 }
@@ -359,7 +361,7 @@ export function growText(prev, nodes, results, asOf, names = new Map()) {
  * the sectors that had news, and the new questions get odds (only theirs), nodes under their parents and chain-aware
  * effects. → `{ ok, nodes, grown: [node_id], stats, gaps, cost_usd }`; failed → the network as it was, and the reason.
  */
-export async function growWeekly({ nodes, prev, results, asOf, exposures, names = new Map(), woken = [], fresh = null }) {
+export async function growWeekly({ nodes, prev, results, asOf, exposures, names = new Map(), woken = [], fresh = null, themes = [] }) {
     let cost = 0
     const gaps = []
     // An answer WOKEN this update (its signpost fired) is looked at again: its "ends here" was written while it was unlikely
@@ -368,10 +370,11 @@ export async function growWeekly({ nodes, prev, results, asOf, exposures, names 
     if (wake.size) nodes = nodes.map(n => (n.options.some(o => wake.has(`${n.node_id}|${o.key}`)) ? { ...n, options: n.options.map(o => (wake.has(`${n.node_id}|${o.key}`) ? { ...o, ends: null } : o)) } : n))
     // THE REBUILD of a tree network (trees §6, Roy 2026-11-26 "B"): the FRESH readings are the text, the stories call writes
     // only new stories, and the gaps step looks at every sector. The weekly: last week's descriptions and the sectors with news.
-    const text = fresh ? growText({ state: fresh.state, sector_states: (fresh.sectors ?? []).map(x => x.state) }, nodes, results, asOf, names) : growText(prev, nodes, results, asOf, names)
+    const text = fresh ? growText({ state: fresh.state, sector_states: (fresh.sectors ?? []).map(x => x.state) }, nodes, results, asOf, names, themes) : growText(prev, nodes, results, asOf, names, themes)
     const sectors = fresh ? SECTORS.map(x => x.code) : results.filter(r => r.layer !== MACRO && r.news?.articles?.length).map(r => r.layer)
-    const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name }))
-    const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors, newStories: Boolean(fresh) })
+    // What the Grow may name: the industries and the live themes (the targets the mapping reads), else the run before.
+    const inds = (exposures?.length ? exposures : (prev.industries ?? [])).map(r => ({ code: r.code, name: r.name }))
+    const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors, newStories: Boolean(fresh), themes: themes.map(t => ({ code: t.code, name: t.name })) })
     cost += g.cost_usd ?? 0
     if (!g.ok) return { ok: false, nodes, grown: [], stats: null, gaps: [`the weekly Grow failed (${g.reason}); no tree grew this week`], cost_usd: cost }
     gaps.push(...(g.gaps ?? []))
@@ -419,6 +422,9 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         // A network built as TREES follows trees step 6: the weekly grows it, the tree limits hold, no promotion, the review
         // writes no follow-ups and leaves a question it changed alone for four weeks. The layered network is unchanged.
         const trees = isTreeRun(prev)
+        // The live THEMES (layers §8.4), mapped and scored beside the industries; one confirmed or dropped counts from this run.
+        const liveThemes = trees ? await _io.themes().catch(() => []) : []
+        const targetsOf = (list) => (trees ? withThemes((list ?? []).filter(i => i.level !== 'theme'), liveThemes) : list)
         const days = Math.min(14, Math.max(1, Math.round((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${head.as_of}T00:00:00Z`)) / 864e5)))
         let payer = null
         try { payer = await _io.payer() } catch { /* unbooked */ }
@@ -527,7 +533,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             // Woken this week, by this update or an event since the last weekly (once: a week later it is not reopened again).
             const weekAgo = addDays(asOf, -7)
             const woken = [...applied.woken, ...nodes.filter(n => n.status === 'live').flatMap(n => (n.woken ?? []).filter(w => w.on && w.on > weekAgo).map(w => ({ node_id: n.node_id, option: w.option })))]
-            growth = await growWeekly({ nodes, prev, results, asOf, exposures: exp.industries ?? [], names: indNames, woken, fresh: kind === 'rebuild' ? fresh : null })
+            growth = await growWeekly({ nodes, prev, results, asOf, exposures: targetsOf(exp.industries ?? []), names: indNames, woken, fresh: kind === 'rebuild' ? fresh : null, themes: liveThemes })
             cost += growth.cost_usd ?? 0
             nodes = growth.nodes
             for (const id of growth.grown) applied.rejudged.add(id)
@@ -537,7 +543,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             const stop = over('the mapping')
             if (stop) return stop
             exp = exp ?? await _io.exposures(basketNames)
-            const m = await mapByLayer(nodes.filter(n => applied.needMap.has(n.node_id)), exp.industries, _io.map)
+            const m = await mapByLayer(nodes.filter(n => applied.needMap.has(n.node_id)), targetsOf(exp.industries), _io.map)
             cost += m.cost_usd ?? 0
             if (m.ok) nodes = nodes.map(n => (applied.needMap.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: m.effects.get(`${n.node_id}|${o.key}`) ?? o.effects ?? [] })) } : n))
             else for (const n of nodes) if (applied.needMap.has(n.node_id) && !n.options.some(o => o.effects?.length)) unmapped.add(n.node_id)
@@ -584,7 +590,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         const spread = propagate(nodes, links)
         nodes = spread.nodes
         // Industries re-scored over every path (and over the macro layer alone); early warnings beside the scores.
-        const inds = (exp?.industries?.length ? exp.industries : (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level })))
+        const inds = targetsOf(exp?.industries?.length ? exp.industries : (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level, ...(r.level === 'theme' ? { theme: r.theme } : {}) })))
         const effects = effectsFromNodes(nodes)
         const scored = withMacroScores(scoreIndustries(nodes, links, effects, inds, { asOf }), nodes, links, effects, inds, { asOf })
         const early = applied.woken.map(w => {

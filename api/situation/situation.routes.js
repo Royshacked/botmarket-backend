@@ -1,7 +1,7 @@
 import express from 'express'
 import { log } from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, postOverride, postReopen, getRunStatus, postRun } from './situation.controller.js'
+import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, postOverride, postReopen, getRunStatus, postRun, getThemes, postTheme, postThemeConfirm, postThemeDrop } from './situation.controller.js'
 
 // The situation network's board (docs/design/situation-network.md §11.6): allow-listed users only (gate → 404 off it).
 const router = express.Router()
@@ -18,5 +18,9 @@ router.get('/run',                log, getRunStatus)     // what runs now (admin
 router.post('/run',               log, postRun)          // a build or a weekly, now (admin only)
 router.post('/nodes/:id/override', log, postOverride)    // Roy's numbers → a new run (admin only)
 router.post('/nodes/:id/reopen',  log, postReopen)      // Roy reopens a wrong answer → a new run (admin only)
+router.get('/themes',             log, getThemes)        // every theme (layers §8.4)
+router.post('/themes',            log, postTheme)        // a web search proposes one (admin only, paid)
+router.post('/themes/:code/confirm', log, postThemeConfirm) // live from the next run (admin only)
+router.post('/themes/:code/drop', log, postThemeDrop)    // out from the next run (admin only)
 
 export const situationRoutes = router

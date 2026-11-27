@@ -3,6 +3,7 @@ import { buildScorecard } from '../../services/situation/scorecard.js'
 import { overrideNode, reopenNode } from '../../services/situation/review.js'
 import { runNow, manualStatus } from '../../services/situation/watch.js'
 import { canSeeSituation } from '../../services/situation/access.js'
+import { listThemes, proposeTheme, confirmTheme, dropTheme, MAX_LIVE } from '../../services/situation/themes.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 
@@ -86,4 +87,41 @@ export const postRun = handle('postRun', async (req, res) => {
     const r = await runNow(req.body?.kind)
     if (!r.ok) throw httpError(409, r.reason)
     res.status(202).json({ ok: true, kind: r.kind })
+})
+
+// ─── THEMES (situation-network-layers.md §8.4): units parallel to the industries; the model proposes, Roy confirms ───
+const THEME_CODE = /^T_[a-z0-9_]{1,24}$/
+
+/** GET /api/situation/themes — every theme, proposed, live and dropped. */
+export const getThemes = handle('getThemes', async (req, res) => {
+    res.json({ themes: await listThemes(), max_live: MAX_LIVE })
+})
+
+/** POST /api/situation/themes { name, note? } — a web search proposes its members and evidence (paid). Admin only. */
+export const postTheme = handle('postTheme', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, 'naming a theme is the admin\'s')
+    const name = String(req.body?.name ?? '').trim()
+    if (!name || name.length > 60) throw httpError(400, 'a theme needs a name (60 characters at most)')
+    const r = await proposeTheme({ name, note: req.body?.note ? String(req.body.note) : null, named_by: 'roy' })
+    if (!r.ok) throw httpError(400, r.reason)
+    res.json(r)
+})
+
+/** POST /api/situation/themes/:code/confirm { members? } — it goes live from the next run. Admin only. */
+export const postThemeConfirm = handle('postThemeConfirm', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, 'confirming a theme is the admin\'s')
+    if (!THEME_CODE.test(String(req.params.code))) throw httpError(400, 'not a theme code')
+    const members = Array.isArray(req.body?.members) ? req.body.members.map(m => (typeof m === 'string' ? { symbol: m } : m)) : null
+    const r = await confirmTheme(req.params.code, { members })
+    if (!r.ok) throw httpError(400, r.reason)
+    res.json(r)
+})
+
+/** POST /api/situation/themes/:code/drop — it leaves the network from the next run. Admin only. */
+export const postThemeDrop = handle('postThemeDrop', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, 'dropping a theme is the admin\'s')
+    if (!THEME_CODE.test(String(req.params.code))) throw httpError(400, 'not a theme code')
+    const r = await dropTheme(req.params.code)
+    if (!r.ok) throw httpError(400, r.reason)
+    res.json(r)
 })

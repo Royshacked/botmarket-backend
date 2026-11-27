@@ -227,8 +227,10 @@ export function checkNode(input = {}) {
     // The day it was ASKED (Roy, 2026-11-27): only what happens on or after it answers it, never an event already
     // running ("is there a strike on Iran?" was answered by a war 267 days old). Null on a node from before.
     const asked_on = realDate(input.asked_on) ? input.asked_on : null
+    // The THEMES a story was written to decide (layers §8.4): kept whatever the mapping does, so a theme stays covered.
+    const themes = [...new Set((Array.isArray(input.themes) ? input.themes : []).map(String).filter(c => /^T_[a-z0-9_]+$/.test(c)))].slice(0, 4)
     return ok({
-        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on,
+        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on, ...(themes.length ? { themes } : {}),
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,

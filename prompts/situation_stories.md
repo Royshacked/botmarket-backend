@@ -29,6 +29,10 @@ THE RULES
      and asks whether it shows up ("Does Broadcom's custom-chip revenue outgrow Nvidia's?"). It is never the trend's
      own number again (a forecast of it, a later reading of it, a close cousin of it), and never something that
      would push the trend further the same way: its likely answer works AGAINST the trend.
+9. THE THEMES TO WATCH (when the description lists them; codes starting `T_`) are groups of listed companies across
+   industries. Each gets at least one story whose answers would move it — what would show it is real or not, faster or
+   slower — with its code in `industries` (and the industries it moves too). Test substance (contracts, money, results,
+   launches), not talk.
 
 EACH STORY
 - `question`: answerable later by what actually happens, with its date in the text.

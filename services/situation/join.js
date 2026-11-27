@@ -3,6 +3,7 @@
 
 import { sectorByCode } from './sectors.js'
 import { effectEnded, windowOf } from './horizon.js'
+import { themeLines } from './themes.js'
 
 /** The macro sections, then a sector's own (its backdrop is the macro state again, so it is left out). */
 export const JOIN_MACRO = Object.freeze(['regime', 'policy', 'money', 'stories', 'prices', 'calendar'])
@@ -32,13 +33,15 @@ export function answeredLines(answered, asOf, names = new Map()) {
  * `state` the macro state, `sectorStates` the read sectors', `codes` every sector that should be there, `answered` the
  * answered questions still at work → the joined text. Pure.
  */
-export function joinText({ state, sectorStates = [], codes = [], answered = [], names = new Map() }) {
+export function joinText({ state, sectorStates = [], codes = [], answered = [], names = new Map(), themes = [] }) {
     const by = new Map(sectorStates.map(s => [s.sector, s]))
     const all = [...new Set([...codes, ...by.keys()])].sort()
     return [
         `AS-OF DATE: ${state.as_of}. Nothing after it exists.`, '',
         'THE BIG PICTURE', ...JOIN_MACRO.flatMap(s => block(s, state.sections[s])), '',
         ...all.flatMap(c => [sectorText(c, by.get(c)), '']),
+        // The live THEMES (themes.js, layers §8.4): what each is, its members and latest evidence.
+        ...(themes.length ? [...themeLines(themes), ''] : []),
         'ALREADY ANSWERED, STILL AT WORK (never ask these again; a story may START from one):',
         ...(answered.length ? answeredLines(answered, state.as_of, names) : ['(none)']),
     ].join('\n')

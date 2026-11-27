@@ -130,6 +130,8 @@ const fac = (f, unit) => (f && Math.abs(f.t) >= T_MATERIAL ? `${f.slope >= 0 ? '
 
 /** One industry's evidence as a line for the mapping prompt. Pure. */
 export function exposureLine(ind) {
+    // A THEME (themes.js): no price history of its own yet; what it is and who is in it is its evidence.
+    if (ind.level === 'theme') return `${ind.code} ${ind.name}: a THEME, a group of listed companies across industries — ${ind.theme?.description ?? ''} Members: ${(ind.theme?.members ?? []).join(', ')}.`
     const s = ind.sens
     const parts = []
     if (s) {

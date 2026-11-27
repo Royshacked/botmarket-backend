@@ -59,7 +59,7 @@ function wire(over = {}) {
         odds: mark('odds', { ok: true, odds: new Map([['a', c], ['b', c]]), gaps: [], cost_usd: 4 }),
         links: mark('links', { ok: true, links: [], inside: 1, cost_usd: 0.5 }),
         map: async (nodes) => { seen.calls.push('map'); return { ok: true, effects: new Map(nodes.map(n => [`${n.node_id}|no`, [{ code: '45301020', direction: 'down', bucket: 'large', starts: 'now', lasts: 'quarters' }]])), cost_usd: 5, dropped: 0, disagreed: 0 } },
-        latest: async () => ({ run_id: 'r0' }), read: async () => ({ nodes: [was], industries: [] }),
+        latest: async () => ({ run_id: 'r0' }), read: async () => ({ nodes: [was], industries: [] }), themes: async () => [],
         save: async (b) => { seen.saved = b; const k = checkBundle(b); return k.ok ? { ok: true, run_id: 'new' } : k }, ...over,
     })
     return seen

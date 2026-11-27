@@ -11,6 +11,7 @@ import { scoreIndustries, wouldBeEntries } from './industries.js'
 import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
 import { joinText } from './join.js'
 import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
+import { listThemes, withThemes } from './themes.js'
 import { giveOdds, toNodes, storyLinks, anchored, mapTrees } from './odds.js'
 import { treeChecks, storyRoots, depthOf } from './trees.js'
 import { reach } from './propagate.js'
@@ -37,6 +38,8 @@ const _io = {
     state: (asOf) => buildState(asOf, { questions: false }), sectors: (o) => buildSectorStates({ ...o, questions: false }), exposures: (names) => buildExposures(names),
     write: (o) => writeTrees(o), odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
     latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b),
+    // The LIVE themes (layers §8.4): scored, mapped and asked about beside the industries. Unreadable → none, said.
+    themes: () => listThemes({ status: 'live' }),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -127,13 +130,14 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         const sec = await stage('sectors', () => _io.sectors({ asOf, state: st.state, rows: st.numbers?.industries ?? [] }))
         const exp = await _io.exposures(new Map((st.numbers?.industries ?? []).map(r => [r.basket, r.name])))
         if (!exp.industries.length) return fail('exposures', `no industries: ${exp.gaps.join('; ')}`)
-        const inds = exp.industries, names = new Map(inds.map(i => [i.code, i.name]))
+        const themes = await _io.themes().catch(err => { gaps.push(`the themes could not be read (${err.message}): none this run`); return [] })
+        const inds = withThemes(exp.industries, themes), names = new Map(inds.map(i => [i.code, i.name]))
         const unread = (err) => { gaps.push(`the run before could not be read (${err.message}); its answered questions were not carried over`); return null }
         const prevRun = await _io.latest().catch(unread)
         const prev = prevRun ? await _io.read(prevRun.run_id).catch(unread) : null
         const answered = carryAnswered(prev?.nodes, asOf)
-        const text = joinText({ state: st.state, sectorStates: sec.sectors.map(s => s.state.state), codes: SECTORS.map(s => s.code), answered, names })
-        const tr = await stage('trees', () => _io.write({ text, industries: inds.map(i => ({ code: i.code, name: i.name })), answered, maxDepth: limits?.depth ?? MAX_DEPTH, minWorth: limits?.minWorth ?? 0, maxQuestions }))
+        const text = joinText({ state: st.state, sectorStates: sec.sectors.map(s => s.state.state), codes: SECTORS.map(s => s.code), answered, names, themes })
+        const tr = await stage('trees', () => _io.write({ text, industries: inds.map(i => ({ code: i.code, name: i.name })), answered, themes: themes.map(t => ({ code: t.code, name: t.name })), maxDepth: limits?.depth ?? MAX_DEPTH, minWorth: limits?.minWorth ?? 0, maxQuestions }))
         if (!tr.ok) return fail('trees', tr.reason)
         const was = (q) => { const n = q.answered ? answered.find(a => a.node_id === q.answered.node_id) : null; return n ? `"${n.question}" → ${n.options.find(o => o.key === q.answered.option)?.label ?? q.answered.option}` : null }
         const od = await stage('odds', () => _io.odds({ text, questions: tr.questions, asOf, answeredText: was }))

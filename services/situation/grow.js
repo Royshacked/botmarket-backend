@@ -298,13 +298,17 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
     const { questions, m, gaps } = ctx
     const lacking = () => (core ? CORE_TREES.filter(t => !questions.some(q => q.core === t)) : [])
     const trendsLacking = () => lackingCompanions(questions).filter(t => !only || only.has(t.q.id))
-    if (!lacking().length && !trendsLacking().length) return
-    const want = lacking(), trends = trendsLacking()
+    // Every live THEME is decided by at least one story naming it (layers §8.4).
+    const themesLacking = () => (ctx.themes ?? []).filter(t => !questions.some(q => q.industries.includes(t.code)))
+    if (!lacking().length && !trendsLacking().length && !themesLacking().length) return
+    const want = lacking(), trends = trendsLacking(), themes = themesLacking()
     const NAMED = { cause: 'cause (why it keeps going)', rival: 'rival (what could break it: technology, demand or competition)' }
     const asks = [
         ...(want.length ? [`Write ONE story for each of these core subjects: ${want.join(', ')}. Set its \`core\`.`] : []),
         ...(trends.length ? ['These TRENDS lack a companion story. Write exactly the ones named, each with its `role` as named and `of` set to the trend\'s tree:',
             ...trends.map(t => `- tree ${t.q.tree}: "${t.q.question}" needs: ${t.want.map(r => NAMED[r]).join(' and ')}`)] : []),
+        ...(themes.length ? ['These THEMES have no story deciding them. Write ONE story for each, whose answers would move it, with its code in `industries`:',
+            ...themes.map(t => `- ${t.code} ${t.name}`)] : []),
     ]
     const again = await m.ask('stories', [...ctx.ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', ...asks, 'Nothing else.'].join('\n'), storiesSchema())
     if (again.data) {
@@ -312,9 +316,12 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
         const cores = xs.filter(x => want.includes(x.core) && !COMPANIONS.includes(x.role)).filter((x, i, ys) => ys.findIndex(y => y.core === x.core) === i)
         const comp = xs.filter(x => COMPANIONS.includes(x.role) && (wanted.get(snake(x.of)) ?? []).includes(x.role))
             .filter((x, i, ys) => ys.findIndex(y => y.role === x.role && snake(y.of) === snake(x.of)) === i)
-        takeStories([...cores, ...comp], ctx)
+        const themeOf = (x) => themes.find(t => (x.industries ?? []).map(String).includes(t.code)) ?? null
+        const forThemes = xs.filter(x => !COMPANIONS.includes(x.role) && !want.includes(x.core) && themeOf(x)).filter((x, i, ys) => ys.findIndex(y => themeOf(y) === themeOf(x)) === i)
+        takeStories([...cores, ...comp, ...forThemes], ctx)
     }
     if (lacking().length) gaps.push(`no story on ${lacking().join(', ')}${again.data ? '' : ` (${again.reason})`}`)
+    for (const t of themesLacking()) gaps.push(`the theme ${t.name} has no story deciding it${again.data ? '' : ` (${again.reason})`}`)
     for (const t of trendsLacking()) gaps.push(`the trend ${t.q.tree} has no ${t.want.join(' or ')} story${again.data ? '' : ` (${again.reason})`}`)
 }
 
@@ -325,7 +332,7 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
  * `{ id, question, tree, layer, options, impact, uncertainty, why, industries, given: { q, option } | null, answered }`, parents
  * first. Never throws.
  */
-export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = SECTORS.map(s => s.code) }) {
+export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = SECTORS.map(s => s.code), themes = [] }) {
     const gaps = [], questions = []
     const stats = { stories: 0, asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [] }
     const m = await meter()
@@ -333,7 +340,7 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         const codes = new Set(industries.map(i => i.code))
         let n = 0
         const nextId = () => `q${++n}`
-        const ctx = { questions, codes, answered, stats, nextId, m, gaps, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
+        const ctx = { questions, codes, answered, stats, nextId, m, gaps, themes, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
         const r = await m.ask('stories', [...ctx.ask, 'Write the stories.'].join('\n'), storiesSchema())
         if (!r.data) return { ok: false, reason: `the stories were not written: ${r.reason}`, gaps, cost_usd: m.cost }
         takeStories(r.data.stories, ctx)
@@ -373,7 +380,7 @@ export function nodesAsQuestions(nodes, asOf) {
     const asked = live.map(n => ({
         id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
         why: String(n.reasoning ?? '').slice(0, 300), months: months(n), role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
-        industries: [...new Set(n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code))))],
+        industries: [...new Set([...(n.themes ?? []), ...n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code)))])],
         options: n.options.map(o => ({ key: o.key, label: o.label, rough: o.p, ends: o.ends ?? null })),
         given: n.given && ids.has(n.given.node_id) ? { q: n.given.node_id, option: n.given.option } : null,
     }))
@@ -402,7 +409,7 @@ export function loneAnswered(nodes, asOf) {
  * first; a `given.q` names a node_id or another added question), `ends` the existing answers whose `ends` changed (ended
  * now, or reopened by a gap question). `sectors`: the codes the gaps step looks at (those with news). Never throws.
  */
-export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false }) {
+export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false, themes = [] }) {
     const gaps = []
     const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [], new_stories: 0 }
     const m = await meter()
@@ -415,8 +422,8 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
         const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
         // THE REBUILD (trees §6, Roy 2026-11-26, "B"): the stories call sees the whole network and writes only what the fresh
         // description shows that it does not ask yet; a new trend gets its cause and rival. Failed → a gap; the rest goes on.
+        const ctx = { questions, codes, stats, nextId, m, gaps, themes, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
         if (newStories) {
-            const ctx = { questions, codes, stats, nextId, m, gaps, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
             const r = await m.ask('stories', [...ctx.ask, 'THE NETWORK ALREADY ASKS (never ask these again, nor what they already cover):', treeText(questions), '',
                 'Write only the NEW stories: what this description shows that the network does not ask yet. They are added to the stories above, so a few, or none, is a good answer.'].join('\n'), storiesSchema())
             if (r.data) {
@@ -426,8 +433,12 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
                 const same = questions.filter(q => !had.has(q.id) && old.some(o => sameQuestion(o, q)))
                 if (same.length) { stats.repeated_stories = same.map(q => q.question); for (const q of same) questions.splice(questions.indexOf(q), 1) }
                 const fresh = new Set(questions.filter(q => !had.has(q.id)).map(q => q.id))
-                if (fresh.size) await askMissing(ctx, { only: fresh })
+                await askMissing(ctx, { only: fresh })
             } else gaps.push(`the rebuild wrote no new stories (${r.reason})`)
+            stats.new_stories = questions.filter(q => !had.has(q.id)).length
+        } else if (themes.some(t => !questions.some(q => q.industries.includes(t.code)))) {
+            // A WEEKLY: a live theme no question decides yet (one just confirmed) gets its story now, not at the rebuild.
+            await askMissing(ctx, { only: new Set() })
             stats.new_stories = questions.filter(q => !had.has(q.id)).length
         }
         await growAll({ ...shared, from: [...questions] })

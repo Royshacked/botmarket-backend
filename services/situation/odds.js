@@ -134,6 +134,7 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
             lag: c.lag, resolve_by: by, reasoning: [c.reasoning, c.base_rate ? `Base rate: ${c.base_rate}` : null].filter(Boolean).join(' '),
             given: parent ? { node_id: parent.node_id, option: q.given.option } : q.answered ? { node_id: q.answered.node_id, option: q.answered.option } : null,
             role: q.given ? null : q.role ?? null, role_of: q.given ? null : q.role_of ?? null,
+            themes: q.given ? [] : (q.industries ?? []).filter(c => String(c).startsWith('T_')),
         })
         if (!checked.ok) { drop(q, 'low_impact', `not usable: ${checked.reason}`); continue }
         nodes.set(q.id, checked.value)

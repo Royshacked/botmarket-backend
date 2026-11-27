@@ -167,7 +167,8 @@ export function testScope(runs, control, start) {
 /** One run's rows → its long and short baskets at CALL_AT; `pick` reads the score of a row (null: no score there). Pure. */
 export function callsOf(rows, as_of, pick = (r) => r) {
     // A call needs it to hold on what is still undecided (industries.callSide); a score from before the marks is as it was.
-    const side = (k) => rows.filter(r => callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
+    // THEMES are their own series (layers §8.4): never in the industry baskets the pass rule grades.
+    const side = (k) => rows.filter(r => r.level !== 'theme' && callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
     return { as_of, long: side('win'), short: side('lose') }
 }
 
