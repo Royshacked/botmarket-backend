@@ -151,6 +151,38 @@ a close cousin (professional services payrolls).
   now. Grow handles them like any answer; their small chance ranks their follow-ups last under the limits. A woken
   answer with no follow-up is grown by the next weekly Grow.
 
+### 6.0 After an answer: what happens next, and "fading" (Roy, 2026-11-27)
+
+**What happens after a question is answered depends on the questions under the answer that happened.**
+
+1. The answer is the **chosen path**: its own effect is in every path of the scores while its window lasts (weeks,
+   quarters, years); alone it makes no call (a call must hold on the open questions, `industries.callSide`).
+2. Its **follow-ups take over**: no longer conditional (their branch happened), they carry the story on with their odds;
+   their answers add to the effect or offset it ("Is the tariff struck down by June?" can cancel "tariffs imposed"). The
+   calls on that story come from them.
+3. The weekly Grow grows them as the new first level, so the story moves on one answer at a time, under the limits.
+
+**Fading is settled by this, not by a decay.** An answered effect ends or turns because of an EVENT, asked about in
+advance as a follow-up with odds; the time window is only the backstop. **Prices play no part** (Roy): fading by what an
+industry's price did would be the "priced in" argument he ruled out, would let the graded returns feed the forecast's
+inputs (the test would partly measure prices feeding back), and would bring back inputs his 2026-10 tests found no edge in.
+
+**A lone question (Roy's rule).** An answered question with nothing under the answer that happened — no follow-up, no
+"ends here" — is LONE (the old layered questions are; a tree question rarely is):
+1. **Ask its follow-ups**: the weekly Grow takes the answer that happened like any unhandled answer and writes the
+   questions that sharpen what comes next.
+2. **If none can be asked** (Grow ends it: nothing narrower would change who wins or loses), **the path CLOSES**: the
+   question leaves the network and its effect stops counting. It has already happened; the network is about what is
+   going to happen.
+
+The same holds for an answer that resolves on a branch marked "ends here": nothing is left to forecast on it, so its
+path closes when it is answered. NOT BUILT (2026-11-27): today an answered question is carried while its effect lasts
+(`build.carryAnswered`) and the Grow grows only open questions.
+
+Left out, small: an event that clearly ends an effect but matches no follow-up (a sudden settlement nobody asked about)
+— a "has this answered effect ended?" check in the weekly is possible, as a separate small call (the update's schema is
+at the API's grammar limit), if it is ever needed.
+
 ### 6.1 Loop guards (2026-11-26, Roy: no chaos, no endless loops)
 
 - **Growth is wanted; growth without a ceiling is not.** Chains are meant to grow along what happens. But every source of
@@ -206,7 +238,7 @@ stories (0, 1, 2, 3+) · cost by step.
 
 Cost: a guess of $10–14 a build (dev today $7.79); the dry build measures it.
 
-**Not in this design:** a minimum net size for a call · fading of an answered effect (Roy: to be discussed) · events from
+**Not in this design:** a minimum net size for a call · fading of an answered effect (settled 2026-11-27, §6.0: by events through the follow-ups, never by prices; a lone question is grown, or its path closes) · events from
 before the network (dry run 2026-11-25: 10 events changed 27 of 82 calls; left out).
 
 ## 9. Decided by Roy (2026-11-25)
