@@ -89,9 +89,27 @@ test('lookPiece: the companies not looked at this week, never-looked first then 
     const store = { createIndex: async () => {}, find: (q) => ({ toArray: async () => [...docs.values()].filter(d => !q?.symbol?.$in || q.symbol.$in.includes(d.symbol)) }), findOne: async (q) => docs.get(q.symbol) ?? null,
         updateOne: async (q, u) => { written.push(q.symbol); docs.set(q.symbol, u.$set) } }
     _setDeps({ db: async () => ({ collection: (n) => { assert.equal(n, LOOK); return store } }), engineDb: async () => edb,
-        k8: async () => ({ filings: [] }), earnings: async () => [], insiders: async () => [], release: async () => null })
+        k8: async () => ({ filings: [] }), earnings: async () => [], insiders: async () => [], release: async () => null, purchases: async () => { feedReads++; return [] } })
+    let feedReads = 0
     const r = await lookPiece({ asOf: '2026-11-27', limit: 2 })
+    assert.equal(feedReads, 1, 'D was looked at before: the feed is read, once for the piece')
     assert.deepEqual(written, ['A', 'D'])
     assert.deepEqual([r.looked, r.left, r.universe], [2, 1, 4])
     assert.equal(docs.get('A').illiquid, true, 'no prices: under the floor')
+})
+
+test("insiders: a first look reads the company's own history; later looks the shared feed, keeping the latest buy ever seen; no feed keeps last week's", async () => {
+    let own = 0
+    _setDeps({ k8: async () => ({ filings: [] }), earnings: async () => [], release: async () => null,
+        insiders: async () => { own++; return [{ transactionType: 'P-Purchase', transactionDate: '2023-05-01', price: 20, securitiesTransacted: 1000 }] } })
+    const co = { symbol: 'ACME', name: 'Acme', cap: 1e10, basket: 'sub_industry:20104010' }
+    const a = await lookOne(co, { asOf: '2026-11-20' })
+    assert.deepEqual([own, a.insider.last_buy, a.insider.buys_90d], [1, '2023-05-01', 0])
+    const feed = new Map([['ACME', [{ transactionType: 'P-Purchase', transactionDate: '2026-11-24', price: 30, securitiesTransacted: 1000 }]]])
+    const b = await lookOne(co, { asOf: '2026-11-27', prev: a, feed })
+    assert.deepEqual([own, b.insider.last_buy, b.insider.buys_90d, b.insider.buys_week], [1, '2026-11-24', 1, 1], 'the feed, not its own call')
+    const c = await lookOne(co, { asOf: '2026-12-04', prev: b, feed: new Map() })
+    assert.deepEqual([c.insider.last_buy, c.insider.buys_90d], ['2026-11-24', 0], 'not in the feed: none in 90 days, but the latest buy ever seen stays')
+    const d = await lookOne(co, { asOf: '2026-12-04', prev: b, feed: null })
+    assert.deepEqual([d.insider, d.gaps], [b.insider, ["insiders: the feed was not read, last week's kept"]])
 })

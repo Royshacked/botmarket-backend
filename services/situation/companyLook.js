@@ -5,7 +5,8 @@
 //   · the latest earnings surprise (FMP: actual vs estimate) and its past ones (the company's usual);
 //   · guidance raised or cut, read from the earnings release the SEC holds (guidance8k: stated in about 2 in 5 releases);
 //   · its 8-K item types for 5 years (EDGAR) — the first look is the BACKFILL, later looks add the new ones;
-//   · insider purchases (FMP, open-market buys of $10k or more).
+//   · insider purchases (FMP, open-market buys of $10k or more): a company's own history on its first look, then FMP's one
+//     purchase feed for everyone (a few calls a piece).
 // One document per company in `situation_company_look`. Signals decide where to LOOK, never what will happen (§8.2): the
 // flags (§8.5 3–5) read these documents; nothing here forecasts.
 //
@@ -29,6 +30,7 @@ export const HISTORY_YEARS = 5
 export const PIECE = 200
 export const WORKERS = 5
 export const MIN_BUY_USD = 10_000
+export const FEED_DAYS = 90, FEED_PAGE = 1000, FEED_MAX_PAGES = 25
 /** The 8-K items the look keeps (layers §8.5 2), with what each is. 2.02 (results) is kept to find the release. */
 export const ITEMS = Object.freeze({
     '1.01': 'material agreement', '1.02': 'agreement ended', '1.03': 'bankruptcy', '2.01': 'acquisition or disposal done',
@@ -42,6 +44,19 @@ const _deps = {
     db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
     earnings: (symbol) => getEarningsRowsRaw(symbol, 24),
+    // THE FEED (Roy, 2026-11-27, look bug 1): every open-market purchase FILED since `from`, newest first, by FMP's
+    // purchase-only search — a few pages for everyone, where one call a company was ~2,800 a week.
+    purchases: async (from) => {
+        const rows = []
+        for (let page = 0; page < FEED_MAX_PAGES; page++) {
+            const batch = await fmpGet(`/insider-trading/search?transactionType=P-Purchase&page=${page}&limit=${FEED_PAGE}`, { label: `FMP insider feed p${page}` })
+            if (!Array.isArray(batch) || !batch.length) break
+            rows.push(...batch.filter(r => String(r.filingDate ?? '').slice(0, 10) >= from))
+            if (batch.length < FEED_PAGE || batch.some(r => String(r.filingDate ?? '9999').slice(0, 10) < from)) break
+        }
+        return rows
+    },
+    // A company's OWN history (100 purchases): its first look only, for "the first buying in 2+ years" (§8.5 5).
     insiders: (symbol) => fmpGet(`/insider-trading/search?symbol=${encodeURIComponent(symbol)}&transactionType=P-Purchase&page=0&limit=100`, { label: `FMP insiders ${symbol}` }),
     release: async (docUrl) => {
         const { base, items } = await filingIndex(docUrl)
@@ -131,7 +146,7 @@ export function insiderSignal(rows, asOf) {
  * Look at one company → its document. A failed source is a gap in it, never a failed look. The 8-Ks: the whole 5 years
  * the first time (the backfill), from the last one held after. Guidance: read once per new earnings release.
  */
-export async function lookOne(co, { asOf, prev = null, px = null, line = null }) {
+export async function lookOne(co, { asOf, prev = null, px = null, line = null, feed = null }) {
     const gaps = []
     const guard = async (name, fn) => { try { return await fn() } catch (err) { gaps.push(`${name}: ${err.message}`); return undefined } }
     const since = prev?.k8?.length ? prev.k8.at(-1).day : iso(Date.parse(`${asOf}T00:00:00Z`) - HISTORY_YEARS * 365 * DAY)
@@ -142,7 +157,14 @@ export async function lookOne(co, { asOf, prev = null, px = null, line = null })
     // Earnings: asked again only once the next date held has come (or never asked).
     const askEarnings = !prev?.eps || !prev.eps.next || prev.eps.next <= asOf
     const eps = askEarnings ? (await guard('earnings', async () => earningsSignal(await _deps.earnings(co.symbol), asOf))) ?? prev?.eps ?? null : prev.eps
-    const insider = (await guard('insiders', async () => insiderSignal(await _deps.insiders(co.symbol), asOf))) ?? prev?.insider ?? null
+    // Insiders: its own history on the first look; after, the shared feed (`feed`: Map symbol → rows, the last FEED_DAYS),
+    // keeping the latest buy ever seen. No feed (it failed) → last week's, said.
+    let insider
+    if (!prev?.insider) insider = (await guard('insiders', async () => insiderSignal(await _deps.insiders(co.symbol), asOf))) ?? null
+    else if (feed) {
+        const now = insiderSignal(feed.get(co.symbol) ?? [], asOf)
+        insider = { ...now, last_buy: [now.last_buy, prev.insider.last_buy].filter(Boolean).sort().at(-1) ?? null }
+    } else { insider = prev.insider; gaps.push("insiders: the feed was not read, last week's kept") }
     // Guidance from the newest release, once: a release already read keeps its reading.
     const release = [...k8].reverse().find(f => f.items.includes('2.02') && f.url)
     let guidance = prev?.guidance ?? null
@@ -189,6 +211,15 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
     // Packed or plain (the engine's DAILY_PRICES_FORMAT), read by the one shared reader.
     const pxs = new Map((await edb.collection('daily_prices_recent').find({ _id: { $in: piece.map(c => c.symbol) } }, { projection: { format: 1, dates: 1, close: 1, volume: 1 } }).toArray()).map(d => [d._id, dailyRows(d)]))
     const lines = new Map((await edb.collection('industry_index').find({ _id: { $in: [...new Set(piece.map(c => c.basket))] } }, { projection: { dates: 1, levels: 1 } }).toArray()).map(d => [d._id, d]))
+    // The insider feed, read once for the piece (only when a company here has been looked at before).
+    let feed = null
+    if (piece.some(c => held.has(c.symbol))) {
+        try {
+            const rows = await _deps.purchases(iso(Date.parse(`${today}T00:00:00Z`) - FEED_DAYS * DAY))
+            feed = new Map()
+            for (const r of rows) { const k = String(r.symbol ?? '').toUpperCase(); if (k) feed.set(k, [...(feed.get(k) ?? []), r]) }
+        } catch (err) { logger.warn(LOG, "the insider feed failed: last week's insiders kept", { error: err.message }) }
+    }
     const prevs = new Map((await store.find({ symbol: { $in: piece.map(c => c.symbol) } }, { projection: { _id: 0 } }).toArray()).map(d => [d.symbol, d]))
     let looked = 0, failed = 0
     // WORKERS companies at once: the SEC calls share the provider's one pace (10 a second), so more workers never ask faster.
@@ -196,7 +227,7 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
     await Promise.all(Array.from({ length: Math.min(WORKERS, queue.length) }, async () => {
         for (let co = queue.shift(); co; co = queue.shift()) {
             try {
-                const doc = await lookOne(co, { asOf: today, prev: prevs.get(co.symbol) ?? null, px: pxs.get(co.symbol), line: lines.get(co.basket) })
+                const doc = await lookOne(co, { asOf: today, prev: prevs.get(co.symbol) ?? null, px: pxs.get(co.symbol), line: lines.get(co.basket), feed })
                 doc.illiquid = !(doc.price?.dollar_volume >= MIN_DOLLAR_VOLUME)
                 await store.updateOne({ symbol: co.symbol }, { $set: doc }, { upsert: true })
                 looked++
@@ -204,6 +235,6 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
         }
     }))
     const left = due.length - piece.length
-    logger.info(LOG, 'a piece of the look', { looked, failed, left, universe: all.length })
+    logger.info(LOG, 'a piece of the look', { looked, failed, left, universe: all.length, feed: feed ? [...feed.values()].reduce((s, r) => s + r.length, 0) : null })
     return { looked, failed, left, universe: all.length }
 }
