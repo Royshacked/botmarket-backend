@@ -113,3 +113,20 @@ test("insiders: a first look reads the company's own history; later looks the sh
     const d = await lookOne(co, { asOf: '2026-12-04', prev: b, feed: null })
     assert.deepEqual([d.insider, d.gaps], [b.insider, ["insiders: the feed was not read, last week's kept"]])
 })
+
+test('a company with a gap is looked at again the next day, not the same day', async () => {
+    const docs = new Map([['A', { symbol: 'A', looked_on: '2026-11-26', gaps: ['earnings: FMP 429'] }], ['B', { symbol: 'B', looked_on: '2026-11-27', gaps: ['insiders: FMP 429'] }], ['C', { symbol: 'C', looked_on: '2026-11-26', gaps: [] }]])
+    const col = (rows) => ({ find: () => ({ toArray: async () => rows }), findOne: async () => rows[0] ?? null })
+    const edb = { collection: (n) => ({
+        industry_metrics_runs: { findOne: async () => ({ asof: '2026-11-22' }) },
+        industry_metrics: col([{ code: '20104010', answered_at: { level: 'sub_industry', code: '20104010' } }]),
+        gics_companies: col(['A', 'B', 'C'].map(symbol => ({ symbol, market_cap: 1e10, sub_code: '20104010' }))),
+        daily_prices_recent: col([]), industry_index: col([]),
+    })[n] }
+    const written = []
+    const store = { createIndex: async () => {}, find: (q) => ({ toArray: async () => [...docs.values()].filter(d => !q?.symbol?.$in || q.symbol.$in.includes(d.symbol)) }),
+        updateOne: async (q, u) => { written.push(q.symbol); docs.set(q.symbol, u.$set) } }
+    _setDeps({ db: async () => ({ collection: () => store }), engineDb: async () => edb, k8: async () => ({ filings: [] }), earnings: async () => [], insiders: async () => [], release: async () => null, purchases: async () => [] })
+    await lookPiece({ asOf: '2026-11-27' })
+    assert.deepEqual(written, ['A'])
+})

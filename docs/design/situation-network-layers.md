@@ -402,6 +402,14 @@ grants, patents, venture rounds, job postings, papers) can be added later, one a
    the cheap look marked unusual first, then the largest for the core; the part's company reading picks the 8 most EXPOSED
    to the branches that opened it (the share of revenue, costs or debt the branch reaches). A theme's shortlist is its members.
 
+**Step 1 built (2026-11-27):** the cheap look, `services/situation/companyLook.js` (`situation_company_look`, one document a
+company, ~4.5 KB), run by `scripts/situation-company-look.mjs`; not yet on the watcher. Backfilled on dev the same day:
+2,788 companies in ~35 minutes, no model cost — a price reading for all (98% with a z against their own weeks), an
+earnings surprise for 95%, a guidance direction for ~900 (617 raised, 60 cut), 8-Ks for 96% (84% from before mid-2022, a
+median of 36), insiders for all. FMP is paced (one call every 300 ms: at five workers unpaced, ~380 companies lost data to
+429s) and a company with a gap is looked at again the next day. Known: a re-registered filer's 8-Ks start at its new CIK
+(ExxonMobil, 2026).
+
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
 

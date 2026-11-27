@@ -40,15 +40,27 @@ export const ITEMS = Object.freeze({
 /** GICS level → the company field holding its code (the engine's gics/nodes.py FIELD). */
 const FIELD = Object.freeze({ sub_industry: 'sub_code', industry: 'industry_code', industry_group: 'group_code', sector: 'sector_code' })
 
+// THE LOOK'S FMP PACE (the 2026-11-27 backfill: ~380 companies lost their earnings and insiders to FMP 429s at five
+// workers, whose quick retries land in the same minute): one FMP call every FMP_GAP_MS, whatever the workers.
+export const FMP_GAP_MS = 300
+let _fmpNext = 0
+async function fmpPace() {
+    const now = Date.now(), at = Math.max(now, _fmpNext)
+    _fmpNext = at + _deps.fmpGap
+    if (at > now) await new Promise(r => setTimeout(r, at - now))
+}
+
 const _deps = {
+    fmpGap: FMP_GAP_MS,
     db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
-    earnings: (symbol) => getEarningsRowsRaw(symbol, 24),
+    earnings: async (symbol) => { await fmpPace(); return getEarningsRowsRaw(symbol, 24) },
     // THE FEED (Roy, 2026-11-27, look bug 1): every open-market purchase FILED since `from`, newest first, by FMP's
     // purchase-only search — a few pages for everyone, where one call a company was ~2,800 a week.
     purchases: async (from) => {
         const rows = []
         for (let page = 0; page < FEED_MAX_PAGES; page++) {
+            await fmpPace()
             const batch = await fmpGet(`/insider-trading/search?transactionType=P-Purchase&page=${page}&limit=${FEED_PAGE}`, { label: `FMP insider feed p${page}` })
             if (!Array.isArray(batch) || !batch.length) break
             rows.push(...batch.filter(r => String(r.filingDate ?? '').slice(0, 10) >= from))
@@ -57,7 +69,7 @@ const _deps = {
         return rows
     },
     // A company's OWN history (100 purchases): its first look only, for "the first buying in 2+ years" (§8.5 5).
-    insiders: (symbol) => fmpGet(`/insider-trading/search?symbol=${encodeURIComponent(symbol)}&transactionType=P-Purchase&page=0&limit=100`, { label: `FMP insiders ${symbol}` }),
+    insiders: async (symbol) => { await fmpPace(); return fmpGet(`/insider-trading/search?symbol=${encodeURIComponent(symbol)}&transactionType=P-Purchase&page=0&limit=100`, { label: `FMP insiders ${symbol}` }) },
     release: async (docUrl) => {
         const { base, items } = await filingIndex(docUrl)
         const name = pickExhibit(items, docUrl.split('/').pop())
@@ -202,11 +214,14 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
     const all = await readUniverse(edb)
     const store = db.collection(LOOK)
     if (!_indexed) { await store.createIndex({ symbol: 1 }, { unique: true }); _indexed = true }
-    const held = new Map((await store.find({}, { projection: { _id: 0, symbol: 1, looked_on: 1 } }).toArray()).map(d => [d.symbol, d.looked_on]))
+    const docs = await store.find({}, { projection: { _id: 0, symbol: 1, looked_on: 1, gaps: 1 } }).toArray()
+    const held = new Map(docs.map(d => [d.symbol, d.looked_on]))
+    // A company with a GAP (a source failed) is looked at again the next day, not next week.
+    const retry = new Set(docs.filter(d => d.gaps?.length && d.looked_on < today).map(d => d.symbol))
     const from = weekStart(today)
     // `symbols`: these companies again, fresh or not (a check, an admin's look).
     const want = symbols ? new Set(symbols.map(s => String(s).toUpperCase())) : null
-    const due = all.filter(c => (want ? want.has(c.symbol) : !(held.get(c.symbol) >= from))).sort((a, b) => String(held.get(a.symbol) ?? '').localeCompare(String(held.get(b.symbol) ?? '')))
+    const due = all.filter(c => (want ? want.has(c.symbol) : !(held.get(c.symbol) >= from) || retry.has(c.symbol))).sort((a, b) => String(held.get(a.symbol) ?? '').localeCompare(String(held.get(b.symbol) ?? '')))
     const piece = due.slice(0, limit)
     // Packed or plain (the engine's DAILY_PRICES_FORMAT), read by the one shared reader.
     const pxs = new Map((await edb.collection('daily_prices_recent').find({ _id: { $in: piece.map(c => c.symbol) } }, { projection: { format: 1, dates: 1, close: 1, volume: 1 } }).toArray()).map(d => [d._id, dailyRows(d)]))
