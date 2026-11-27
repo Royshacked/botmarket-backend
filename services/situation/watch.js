@@ -32,6 +32,7 @@ import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
+import { findThemes } from './themes.js'
 import { buildTrees } from './treeBuild.js'
 
 /**
@@ -57,6 +58,7 @@ export const WATCH = 'situation_watch'
 
 const _io = {
     now: () => new Date(),
+    findThemes: (o) => findThemes(o),
     db: () => getDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
     // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
@@ -296,7 +298,10 @@ export async function tick() {
             const st = await _io.state(today, trees ? { questions: false } : {})
             if (!st.ok) return { ok: false, reason: st.reason, cost_usd: st.cost_usd ?? 0 }
             const ss = _io.sectorsOn() || trees ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [], ...(trees ? { questions: false } : {}) }) : { sectors: [], cost_usd: 0, gaps: [] }
-            const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
+            // THE THEME FINDER (layers §8.4 way 2), once a month here: new themes PROPOSED for Roy's confirm, none live.
+            const found = trees ? await _io.findThemes({ asOf: today }).catch(err => ({ proposed: [], gaps: [`the theme finder failed: ${err.message}`], cost_usd: 0 })) : { proposed: [], gaps: [], cost_usd: 0 }
+            if (found.proposed.length) ss.gaps.push(`themes proposed for your confirm: ${found.proposed.join(', ')}`)
+            const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd + found.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps, ...found.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
             return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling })
         })
         if (kind === 'weekly') return scheduled('weekly', (ceiling) => _io.update({ kind: 'weekly', asOf: today, ceiling }))

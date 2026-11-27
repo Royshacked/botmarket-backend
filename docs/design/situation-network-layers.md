@@ -305,7 +305,19 @@ surprise flags is tracked (how many led to questions that moved or resolved mean
 surprises prove noise. One weekly pass feeds both: a surprise flags its company; several surprises on one topic flag a
 theme.
 
-### 8.4 Themes: a unit parallel to industries (Roy, 2026-11-27; DESIGN, not built)
+### 8.4 Themes: a unit parallel to industries (Roy, 2026-11-27; BUILT 2026-11-27 but the company scan's way in and each theme's company layer)
+
+**As built** (services/situation/themes.js, collection `situation_themes`): a live theme is a `T_<words>` row beside the
+industries (level `theme`), so the mapping, scores and call rule need no change; the joined reading lists its members and
+evidence; the stories call must write a story deciding each (asked once more when none does, on a build or a weekly), and
+a story keeps the themes it was written for (`node.themes`) whatever the mapping does. Proposed by one web search
+(`proposeTheme`, prompts/situation_theme_propose.md: members checked against the listings, evidence only the searches' own
+links inside 120 days), live only on Roy's confirm (admin routes `/api/situation/themes`, at most 10). Its line: the
+equal-weight daily returns of its CURRENT members (`themeIndex`; an edit to the members rewrites the past line — a known
+limit). The scorecard's `themes` series grades each side against the industries' average, beside the verdict. THE
+FINDER (`findThemes`, prompts/situation_theme_finder.md) runs at every tree REBUILD: at most 3 new themes, never one on file,
+proposed for Roy (`finderRecord`: proposed / confirmed / dropped / waiting). First five live on dev 2026-11-27: Grid
+equipment, Optics in data centres, GLP-1 pills, Satellite broadband, Quantum computing.
 
 **A theme is a level of its own, beside the industries:** a named group of companies that may cross industries (Grid
 equipment, Quantum, GLP-1 pills). It is **sensitive to what is above**, like an industry, and **has its own company

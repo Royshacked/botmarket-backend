@@ -155,3 +155,39 @@ test('the scorecard reads open and held, so its calls follow the call rule', asy
     const fs = await import('node:fs')
     assert.match(fs.readFileSync(new URL('../../services/situation/scorecard.js', import.meta.url), 'utf8'), /p_lose: 1, open: 1, held: 1,/)
 })
+
+test('the theme finder: blocks read apart; one on file, one without evidence skipped, past the cap of three not read; the rest PROPOSED by the finder', async () => {
+    const { findThemes, readFinder, finderRecord, FINDER_MAX } = await import('../../services/situation/themes.js')
+    const ev = (d, u) => `EVIDENCE | ${d} | ${u} | Src | Something concrete happened.`
+    const answer = [
+        'Here is what I found.',
+        'THEME | Grid equipment', 'DESCRIPTION | Already on file.', ev('2026-11-20', 'https://a.com/1'), 'MEMBER | ETN | Eaton | x', 'MEMBER | GEV | GE Vernova | x',
+        'THEME | Space launch', 'DESCRIPTION | Rockets. Real if launches grow.', ev('2026-11-20', 'https://a.com/2'), 'MEMBER | RKLB | Rocket Lab | pure', 'MEMBER | FLY | Firefly | pure',
+        'THEME | Talk only', 'DESCRIPTION | Buzz.', ev('2026-11-20', 'https://made-up.com/x'), 'MEMBER | AAA | A | x', 'MEMBER | BBB | B | x',
+        'THEME | Private stuff', 'DESCRIPTION | Mostly private.', ev('2026-11-21', 'https://a.com/3'), 'MEMBER | PRIV | P | x', 'MEMBER | RKLB | Rocket Lab | x',
+        'THEME | A fifth', 'DESCRIPTION | Over the cap.', ev('2026-11-21', 'https://a.com/4'), 'MEMBER | XX | X | x', 'MEMBER | YY | Y | x',
+    ].join('\n')
+    const results = ['https://a.com/1', 'https://a.com/2', 'https://a.com/3', 'https://a.com/4'].map(url => ({ url }))
+    const blocks = readFinder(answer, results, '2026-07-30', '2026-11-27')
+    assert.equal(blocks.length, FINDER_MAX)
+    assert.deepEqual(blocks.map(b => [b.name, b.evidence.length, b.members.length]), [['Grid equipment', 1, 2], ['Space launch', 1, 2], ['Talk only', 0, 2]])
+    const saved = [], docs = [{ code: 'T_grid_equipment', name: 'Grid equipment', status: 'live', members: [], named_by: 'roy' }]
+    let asked = null
+    _setDeps({ now: () => new Date('2026-11-27T10:00:00Z'), payer: async () => null, finderSystem: () => 'F',
+        call: async (a) => { asked = a; a.onUsage({ input_tokens: 2000, output_tokens: 300 }, 'claude-sonnet-5-5'); return { text: answer, results } },
+        listing: async (s) => (['RKLB', 'FLY'].includes(s) ? { name: s, activelyTrading: true } : null),
+        db: async () => ({ collection: () => ({
+            find: () => ({ sort: () => ({ toArray: async () => docs }) }),
+            findOne: async (q) => docs.find(d => d.code === q.code) ?? null,
+            updateOne: async (q, u) => { saved.push(u.$set); return { matchedCount: 1 } } }) }) })
+    const r = await findThemes({ asOf: '2026-11-27' })
+    assert.match(asked.user, /ALREADY ON THE LIST[^\n]*Grid equipment/)
+    assert.deepEqual(r.proposed, ['T_space_launch'])
+    assert.deepEqual(r.skipped.map(x => [x.name, x.why.split(' ')[0]]), [['Grid equipment', 'already'], ['Talk only', 'no']])
+    assert.deepEqual([saved[0].named_by, saved[0].status, saved[0].members.map(m => m.symbol)], ['finder', 'proposed', ['RKLB', 'FLY']])
+    assert.ok(r.cost_usd > 0)
+    _setDeps({ call: async () => { throw new Error('down') } })
+    assert.deepEqual((await findThemes({ asOf: '2026-11-27' })).gaps, ["the theme finder's search failed: down"])
+    assert.deepEqual(finderRecord([{ named_by: 'finder', status: 'live', confirmed_on: '2026-11-28' }, { named_by: 'finder', status: 'proposed' }, { named_by: 'finder', status: 'dropped', confirmed_on: null }, { named_by: 'roy', status: 'live' }]),
+        { proposed: 3, confirmed: 1, dropped: 1, waiting: 1 })
+})

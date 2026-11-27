@@ -23,6 +23,7 @@ import { modelFor } from './testModel.js'
 const LOG = '[situation.themes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_theme_propose.md'), LOG)
+const _finderPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_theme_finder.md'), LOG)
 
 export const THEMES = 'situation_themes'
 export const MAX_LIVE = 10
@@ -33,7 +34,7 @@ export const THEME_LEVEL = 'theme'
 
 const _deps = {
     db: () => getDb(), now: () => new Date(),
-    call: (args) => callAnthropicWebSearch(args), system: () => _prompt(),
+    call: (args) => callAnthropicWebSearch(args), system: () => _prompt(), finderSystem: () => _finderPrompt(),
     listing: (symbol) => getListingProfile(symbol),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -130,15 +131,75 @@ export async function proposeTheme({ name, note = null, named_by = 'roy', model 
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
     } catch (err) { return { ok: false, reason: `the search failed: ${err.message}`, cost_usd: cost } }
     const p = readProposal(r.text, r.results ?? [], from, until)
-    const members = [], dropped = []
-    for (const m of p.members) {
-        const l = await _deps.listing(m.symbol).catch(() => null)
-        if (l && l.activelyTrading !== false) members.push({ ...m, name: l.name || m.name }); else dropped.push(m.symbol)
-    }
+    const { members, dropped } = await listedOnly(p.members)
     logger.info(LOG, `${n}: proposed`, { members: members.length, dropped, evidence: p.evidence.length, refused: p.refused, cost_usd: cost.toFixed(2) })
     if (members.length < 2) return { ok: false, reason: `${n}: fewer than two listed members found (${dropped.length ? `not listed: ${dropped.join(', ')}` : 'none named'})`, cost_usd: cost }
     const saved = await proposeThemeRecord({ name: n, description: p.description, members, evidence: p.evidence, named_by })
     return saved.ok ? { ...saved, dropped, cost_usd: cost } : { ...saved, cost_usd: cost }
+}
+
+/** Members the listings know and still trade → `{ members, dropped }` (the listing's name kept). */
+async function listedOnly(list) {
+    const members = [], dropped = []
+    for (const m of list) {
+        const l = await _deps.listing(m.symbol).catch(() => null)
+        if (l && l.activelyTrading !== false) members.push({ ...m, name: l.name || m.name }); else dropped.push(m.symbol)
+    }
+    return { members, dropped }
+}
+
+// ─── the THEME FINDER (layers §8.4 way 2): a model with web search, once a month at the rebuild; proposals only ───
+export const FINDER_MAX = 3
+export const FINDER_SEARCHES = 8
+
+/** The answer's THEME blocks → `[{ name, description, members, evidence, refused }]`, at most FINDER_MAX. Pure. */
+export function readFinder(text, results, from, until) {
+    const blocks = []
+    for (const line of String(text ?? '').split('\n')) {
+        const t = line.trim()
+        if (/^THEME\s*\|/.test(t)) blocks.push({ name: t.split('|').slice(1).join('|').trim(), lines: [] })
+        else if (blocks.length) blocks.at(-1).lines.push(t)
+    }
+    return blocks.filter(b => b.name).slice(0, FINDER_MAX).map(b => ({ name: b.name.slice(0, 60), ...readProposal(b.lines.join('\n'), results, from, until) }))
+}
+
+/**
+ * Look for new themes → each saved as PROPOSED, `named_by: 'finder'` (Roy confirms). One already on file — proposed,
+ * live or dropped, by its code — is never proposed again. Never throws. → `{ proposed: [code], skipped: [{ name, why }], gaps, cost_usd }`.
+ */
+export async function findThemes({ asOf = null, model = WEB_MODEL } = {}) {
+    const until = asOf ?? _deps.now().toISOString().slice(0, 10)
+    const from = new Date(Date.parse(`${until}T00:00:00Z`) - EVIDENCE_DAYS * 86400000).toISOString().slice(0, 10)
+    const out = { proposed: [], skipped: [], gaps: [], cost_usd: 0 }
+    let known
+    try { known = await listThemes() } catch (err) { out.gaps.push(`the theme finder could not read the themes (${err.message}): not run`); return out }
+    let payer = null
+    try { payer = await _deps.payer() } catch { /* unbooked */ }
+    let r
+    try {
+        r = await _deps.call({ model: modelFor(model), systemPrompt: _deps.finderSystem(), maxUses: FINDER_SEARCHES,
+            user: [`THE THEMES ALREADY ON THE LIST (never propose these, in any wording): ${known.map(t => t.name).join('; ') || '(none)'}.`,
+                `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then answer in lines.'].join('\n'),
+            onUsage: (usage, m) => { out.cost_usd += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
+    } catch (err) { out.gaps.push(`the theme finder's search failed: ${err.message}`); return out }
+    const codes = new Set(known.map(t => t.code))
+    for (const f of readFinder(r.text, r.results ?? [], from, until)) {
+        const code = themeCode(f.name)
+        if (codes.has(code)) { out.skipped.push({ name: f.name, why: 'already on file' }); continue }
+        if (!f.evidence.length) { out.skipped.push({ name: f.name, why: 'no evidence from the searches inside the window' }); continue }
+        const { members, dropped } = await listedOnly(f.members)
+        if (members.length < 2) { out.skipped.push({ name: f.name, why: `fewer than two listed members${dropped.length ? ` (not listed: ${dropped.join(', ')})` : ''}` }); continue }
+        const saved = await proposeThemeRecord({ name: f.name, description: f.description, members, evidence: f.evidence, named_by: 'finder', created_on: until })
+        if (saved.ok) { out.proposed.push(saved.theme.code); codes.add(saved.theme.code) } else out.skipped.push({ name: f.name, why: saved.reason })
+    }
+    logger.info(LOG, 'the theme finder ran', { proposed: out.proposed, skipped: out.skipped, cost_usd: out.cost_usd.toFixed(2) })
+    return out
+}
+
+/** The finder's record: what it proposed, what Roy made live, what he dropped (layers §8.4: its hit rate is tracked). Pure. */
+export function finderRecord(themes = []) {
+    const by = themes.filter(t => t.named_by === 'finder')
+    return { proposed: by.length, confirmed: by.filter(t => t.confirmed_on).length, dropped: by.filter(t => t.status === 'dropped').length, waiting: by.filter(t => t.status === 'proposed').length }
 }
 
 // ─── the theme index (layers §8.4: a theme is graded against a basket of its members, as an industry against its own) ───
