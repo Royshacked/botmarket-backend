@@ -16,7 +16,7 @@ import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { checkNode, newId, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, BUCKETS } from './model.js'
+import { checkNode, newId, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, BUCKETS, askedOn } from './model.js'
 import { NO_SIGNPOST } from './network.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
@@ -129,7 +129,7 @@ _io.checkSystem = () => _checkSystem()
 /** The check's user message. `items`: `[{ node, option, evidence }]`. Pure. */
 export function checkPrompt(asOf, items, names = new Map()) {
     return [`AS-OF DATE: ${asOf}.`, '', `THE RESOLUTIONS (${items.length}):`,
-        ...items.map((it, i) => [`${i + 1}. ${it.node.question}`,
+        ...items.map((it, i) => [`${i + 1}. ${it.node.question}${askedOn(it.node) ? ` (ASKED ${askedOn(it.node)})` : ''}`,
             ...it.node.options.map(o => `   ${o.key} = ${o.label}; assumes: ${effectLine(o, names)}`),
             `   RESOLVED TO: ${it.option}. Evidence: ${String(it.evidence ?? '').slice(0, 600)}`].join('\n')),
         '', 'Check every resolution.'].join('\n')
@@ -138,12 +138,12 @@ export function checkPrompt(asOf, items, names = new Map()) {
 /** The check's schema. Pure. */
 export function checkSchema() {
     return { type: 'object', additionalProperties: false, required: ['checks'], properties: { checks: { type: 'array', items: {
-        type: 'object', additionalProperties: false, required: ['item', 'reasoning', 'fits', 'unforeseen'],
-        properties: { item: { type: 'integer' }, reasoning: { type: 'string' }, fits: { type: 'boolean' }, unforeseen: { type: ['string', 'null'] } } } } } }
+        type: 'object', additionalProperties: false, required: ['item', 'reasoning', 'before_asked', 'fits', 'unforeseen'],
+        properties: { item: { type: 'integer' }, reasoning: { type: 'string' }, before_asked: { type: 'boolean' }, fits: { type: 'boolean' }, unforeseen: { type: ['string', 'null'] } } } } } }
 }
 
 /**
- * Check resolutions → `{ ok: true, checks: [{ fits, unforeseen } | null per item], cost_usd }` or `{ ok: false, reason,
+ * Check resolutions → `{ ok: true, checks: [{ fits, unforeseen, before_asked } | null per item], cost_usd }` or `{ ok: false, reason,
  * cost_usd }`. Never throws.
  */
 export async function checkResolutions(items, asOf, names = new Map()) {
@@ -156,7 +156,7 @@ export async function checkResolutions(items, asOf, names = new Map()) {
         if (!res?.data) return { ok: false, reason: `the resolution check returned no answer (${res?.stopReason ?? 'unknown'})`, cost_usd: cost }
         const checks = items.map((_, i) => {
             const c = (res.data.checks ?? []).find(x => x.item === i + 1)
-            return c ? { fits: c.fits !== false, unforeseen: c.fits === false && typeof c.unforeseen === 'string' && c.unforeseen.trim() ? c.unforeseen.trim() : null } : null
+            return c ? { fits: c.fits !== false, unforeseen: c.fits === false && typeof c.unforeseen === 'string' && c.unforeseen.trim() ? c.unforeseen.trim() : null, before_asked: c.before_asked === true } : null
         })
         return { ok: true, checks, cost_usd: cost }
     } catch (err) {
@@ -201,7 +201,7 @@ export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowU
             const opts = (c.reworded.options ?? []).map(o => ({ key: KEY.test(o.key) ? o.key : snake(o.key || o.label), label: o.label, signpost: signpostOr(o.signpost) }))
             const p = fitProbabilities(opts.map(o => o.key), c.probabilities)
             const checked = p ? checkNode({
-                node_id: newId('node'), tree: n.tree, question: c.reworded.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: n.given,
+                node_id: newId('node'), asked_on: asOf, tree: n.tree, question: c.reworded.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: n.given,
                 options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: n.lag, resolve_by: n.resolve_by, reasoning, split_from: id,
                 role: n.role, role_of: n.role_of, changed_on: asOf,
             }) : { ok: false, reason: 'its probabilities did not fit its options' }
@@ -221,7 +221,7 @@ export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowU
             const p = fitProbabilities(opts.map(o => o.key), c.probabilities)
             const by = realDate(f.resolve_by) && f.resolve_by > asOf ? f.resolve_by : n.resolve_by
             const checked = p ? checkNode({
-                node_id: newId('node'), tree: n.tree, question: f.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: { node_id: id, option: under.key },
+                node_id: newId('node'), asked_on: asOf, tree: n.tree, question: f.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: { node_id: id, option: under.key },
                 options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: n.lag, resolve_by: by, reasoning,
             }) : { ok: false, reason: 'its probabilities did not fit its options' }
             if (!checked.ok) { skip(checked.reason); continue }

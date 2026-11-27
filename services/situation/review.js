@@ -9,7 +9,7 @@
 import { postCard } from '../notifyCard.js'
 import { readRun, latestRun, saveRun, getBusy } from './store.js'
 import { anchorFor, propagate } from './propagate.js'
-import { scoreIndustries, wouldBeEntries } from './industries.js'
+import { scoreIndustries, wouldBeEntries, isCall } from './industries.js'
 import { effectsFromNodes } from './build.js'
 import { withMacroScores } from './layers.js'
 import { layerOf, originOf, layerName } from './sectors.js'
@@ -67,7 +67,7 @@ export async function postReviewCard(run_id) {
         if (!lines.length) return null
         const userId = await _io.roy()
         if (!userId || !canSeeSituation(userId)) return null
-        const top = (run.industries ?? []).filter(r => r.p_win >= 0.6 || r.p_lose >= 0.6).slice(0, 6)
+        const top = (run.industries ?? []).filter(r => isCall(r)).slice(0, 6)
             .map(r => `${r.name} ${r.p_win >= 0.6 ? `wins ${pct(r.p_win)}` : `loses ${pct(r.p_lose)}`}`)
         const content = [title, '', ...lines.slice(0, 30), lines.length > 30 ? `…and ${lines.length - 30} more on the board.` : null,
             top.length ? `\nIndustry calls (≥ 60%): ${top.join(' · ')}` : null,

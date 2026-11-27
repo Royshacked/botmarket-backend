@@ -224,8 +224,11 @@ export function checkNode(input = {}) {
     // The day the missing-outcomes review last CHANGED it (an option added, or this question written as a rewording):
     // the review leaves it alone for REVIEW_QUIET_DAYS after (trees §6.1, no endless rewording). Null: never changed.
     const changed_on = realDate(input.changed_on) ? input.changed_on : null
+    // The day it was ASKED (Roy, 2026-11-27): only what happens on or after it answers it, never an event already
+    // running ("is there a strike on Iran?" was answered by a war 267 days old). Null on a node from before.
+    const asked_on = realDate(input.asked_on) ? input.asked_on : null
     return ok({
-        given, anchor, impact, woken, layer, origin, role, role_of, changed_on,
+        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on,
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,
@@ -327,6 +330,9 @@ export function checkForecast(input = {}) {
         follow_up: input.follow_up === true,
     })
 }
+
+/** The day a question was asked: its own date, else its first review (set the day it was built), else null. Pure. */
+export const askedOn = (n) => n?.asked_on ?? n?.review?.on ?? null
 
 /** Is this node a follow-up whose odds are CONDITIONAL now: it hangs under a branch of a question still live? Pure. */
 export const isFollowUp = (n, nodes) => Boolean(n?.given) && nodes.some(p => p.node_id === n.given.node_id && p.status === 'live')

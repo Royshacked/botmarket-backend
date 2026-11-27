@@ -266,7 +266,7 @@ test('checkResolutions: the prompt shows what each option assumes; answers are m
     assert.deepEqual(checkSchema().properties.checks.items.properties.unforeseen, { type: ['string', 'null'] })
     setOutcomesIO({ payer: async () => null, call: async () => ({ data: { checks: [{ item: 2, fits: true, unforeseen: 'ignored' }, { item: 1, fits: false, unforeseen: ' Huang returns ' }] } }) })
     const r = await checkResolutions(items, '2026-11-24')
-    assert.deepEqual(r.checks, [{ fits: false, unforeseen: 'Huang returns' }, { fits: true, unforeseen: null }])
+    assert.deepEqual(r.checks, [{ fits: false, unforeseen: 'Huang returns', before_asked: false }, { fits: true, unforeseen: null, before_asked: false }])
     setOutcomesIO({ call: async () => { throw new Error('boom') } })
     assert.equal((await checkResolutions(items, '2026-11-24')).ok, false)
     assert.deepEqual(await checkResolutions([], '2026-11-24'), { ok: true, checks: [], cost_usd: 0 })

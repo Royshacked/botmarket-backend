@@ -19,7 +19,8 @@ import { getEngineDb } from '../engineDb.js'
 import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
 
-export const CALL_AT = 0.6
+import { CALL_AT } from './industries.js'
+export { CALL_AT }
 export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 /** The far window's grades, `{ from, to }` in trading days after the call: month 6 to 12, and month 6 to 24. */
 export const FAR_HORIZONS = Object.freeze({ m12: { from: 126, to: 252 }, m24: { from: 126, to: 504 } })
@@ -165,7 +166,8 @@ export function testScope(runs, control, start) {
 
 /** One run's rows → its long and short baskets at CALL_AT; `pick` reads the score of a row (null: no score there). Pure. */
 export function callsOf(rows, as_of, pick = (r) => r) {
-    const side = (k) => rows.filter(r => (pick(r)?.[k] ?? 0) >= CALL_AT).map(r => `${r.level}:${r.code}`)
+    // A call needs something undecided behind it (`open`, industries.isCall); a score from before the mark counts as open.
+    const side = (k) => rows.filter(r => (pick(r)?.[k] ?? 0) >= CALL_AT && pick(r)?.open !== false).map(r => `${r.level}:${r.code}`)
     return { as_of, long: side('p_win'), short: side('p_lose') }
 }
 

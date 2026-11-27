@@ -17,7 +17,7 @@ import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, isFollowUp } from './model.js'
+import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, isFollowUp, askedOn } from './model.js'
 import { propagate, resolve, anchorFor, dropOrphans } from './propagate.js'
 import { fetchNews, fetchSectorNews, articleLines } from './news.js'
 import { buildExposures } from './exposure.js'
@@ -128,7 +128,7 @@ export function updatePrompt(asOf, prevAsOf, list, articles, candidates = [], he
     const lines = list.map(({ n, node }) => {
         const due = node.resolve_by && node.resolve_by <= asOf ? ' DUE' : ''
         const opts = node.options.map(o => `   ${o.key} = ${o.label} ${Math.round(o.p * 100)}%${o.dormant ? ` (dormant; signpost: ${o.signpost})` : ''}; assumes: ${effectLine(o, names)}`).join('\n')
-        return `${n}. [${node.tree}] ${node.question} (resolve by ${node.resolve_by ?? 'n/a'})${due}\n${opts}`
+        return `${n}. [${node.tree}] ${node.question} (${askedOn(node) ? `asked ${askedOn(node)}; ` : ''}resolve by ${node.resolve_by ?? 'n/a'})${due}\n${opts}`
     })
     const route = routed.length ? ['', `ROUTED FROM THE MACRO CALL (${routed.length}): stories it found hitting this sector but no macro question. Decide each like any news.`,
         ...routed.map(r => `- ${r.text}${r.articles.length ? ` (articles ${r.articles.join(', ')})` : ''}`)] : []
@@ -201,12 +201,15 @@ export function applyAnswer(data, list, nodes, asOf, layer = MACRO) {
     const at = (k) => list.find(x => x.n === k)?.node.node_id ?? null
     const get = (id) => cur.find(n => n.node_id === id)
     const set = (id, f) => { cur = cur.map(n => (n.node_id === id ? f(n) : n)) }
-    const decisions = [], woken = [], resolved = [], created = [], outside = [], newOptions = [], needMap = new Set(), rejudged = new Set()
+    const decisions = [], woken = [], resolved = [], created = [], outside = [], newOptions = [], needMap = new Set(), rejudged = new Set(), refused = []
     // THE RESOLUTION CHECK (situation-network-outcomes.md §3): an outcome that does not match what its option ASSUMED (the
     // old CEO back on "names a permanent CEO: Yes") is added as its own option and resolved to, so the industries get the
     // push of what happened; when the question is full it resolves to the named option. Either way it is UNFORESEEN:
     // flagged on the resolution and counted by the scorecard. → whether it resolved.
     const resolveChecked = (id, r, fallback) => {
+        // Answered by something from BEFORE the question was asked (the check says so): refused, the question stays open
+        // for the new event (Roy, 2026-11-27: a war already running does not answer "is there a strike?").
+        if (r.before_asked === true) { refused.push({ node_id: id, option: r.option, evidence: String(r.evidence ?? fallback ?? '').slice(0, 300) }); return false }
         let option = r.option
         const unforeseen = r.fits === false
         const u = typeof r.unforeseen === 'string' ? r.unforeseen.trim() : ''
@@ -241,12 +244,13 @@ export function applyAnswer(data, list, nodes, asOf, layer = MACRO) {
             }
         } else if (e.decision === 'resolves' && live && e.resolution) {
             if (resolveChecked(id, e.resolution, e.summary)) { log.applied = true; log.unforeseen = e.resolution.fits === false }
+            else if (e.resolution.before_asked === true) log.reason = 'answered by something from before the question was asked: it stays open'
         } else if (e.decision === 'new_question' && e.new_question) {
             const q = e.new_question
             const opts = (q.options ?? []).map(o => ({ key: KEY.test(o.key) ? o.key : snake(o.key || o.label), label: o.label, signpost: signpostOr(o.signpost) }))
             const p = fitProbabilities(opts.map(o => o.key), q.probabilities)
             const checked = p ? checkNode({
-                node_id: newId('node'), tree: snake(q.tree) || 'other', question: q.question, set_by: 'llm', layer,
+                node_id: newId('node'), tree: snake(q.tree) || 'other', question: q.question, set_by: 'llm', layer, asked_on: asOf,
                 options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: q.lag_days?.min <= q.lag_days?.max ? q.lag_days : null,
                 resolve_by: realDate(q.resolve_by) && q.resolve_by >= asOf ? q.resolve_by : null, reasoning: e.reasoning,
             }) : { ok: false, reason: 'its probabilities did not fit its options' }
@@ -279,7 +283,7 @@ export function applyAnswer(data, list, nodes, asOf, layer = MACRO) {
     // Every node whose numbers were SET this update gets its kind, dormant flags and a fresh anchor; the rest keep theirs
     // and move only through their links.
     cur = cur.map(n => (rejudged.has(n.node_id) ? withKind(n) : n))
-    return { nodes: cur, decisions, woken, resolved, created, outside, newOptions, needMap, rejudged }
+    return { nodes: cur, decisions, woken, resolved, created, outside, newOptions, needMap, rejudged, refused }
 }
 
 /**
@@ -296,7 +300,7 @@ export async function withChecks(data, list, asOf, names, check = _io.check) {
     for (const d of out.due ?? []) if (d.resolved && d.option && nodeAt(d.node)) items.push({ ref: d, node: nodeAt(d.node), option: d.option, evidence: d.evidence })
     if (!items.length) return { data: out, cost_usd: 0, gap: null }
     const rv = await check(items, asOf, names)
-    items.forEach((it, i) => { const c = rv.ok ? rv.checks[i] : null; it.ref.fits = c ? c.fits : true; it.ref.unforeseen = c ? c.unforeseen : null })
+    items.forEach((it, i) => { const c = rv.ok ? rv.checks[i] : null; it.ref.fits = c ? c.fits : true; it.ref.unforeseen = c ? c.unforeseen : null; it.ref.before_asked = c?.before_asked === true })
     return { data: out, cost_usd: rv.cost_usd ?? 0, gap: rv.ok ? null : `the resolution check did not run (${rv.reason}); ${items.length} resolution(s) taken by their label` }
 }
 
@@ -469,7 +473,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         const layerGaps = results.filter(r => !r.data && !r.skipped).map(r => `${layerName(r.layer)}: the update call failed (${r.error ?? r.stop ?? 'no answer'}) — its questions carry over unchanged`)
         // Each layer's answer applied in turn; each call saw only its own layer's questions.
         let nodes = prev.nodes
-        const applied = { decisions: [], woken: [], resolved: [], created: [], outside: [], newOptions: [], needMap: new Set(), rejudged: new Set() }
+        const applied = { decisions: [], woken: [], resolved: [], created: [], outside: [], newOptions: [], needMap: new Set(), rejudged: new Set(), refused: [] }
         const checkGaps = []
         for (const r of results) {
             if (!r.data) continue
@@ -478,7 +482,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             if (ck.gap) checkGaps.push(`${layerName(r.layer)}: ${ck.gap}`)
             const a = applyAnswer(ck.data, r.list, nodes, asOf, r.layer)
             nodes = a.nodes
-            applied.decisions.push(...a.decisions); applied.woken.push(...a.woken); applied.resolved.push(...a.resolved)
+            applied.decisions.push(...a.decisions); applied.woken.push(...a.woken); applied.resolved.push(...a.resolved); applied.refused.push(...a.refused)
             applied.created.push(...a.created); applied.outside.push(...a.outside); applied.newOptions.push(...a.newOptions)
             for (const id of a.needMap) applied.needMap.add(id)
             for (const id of a.rejudged) applied.rejudged.add(id)
@@ -670,6 +674,8 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             ...(trees ? { trees: { built_as: 'trees', weekly: growth ? { ...(growth.stats ?? {}), added: growth.grown.length, ran: growth.ok } : null, checks: treeChecks(keep, inds, { asOf, maxDepth: LIMITS.depth }) } } : {}),
             long: longStatus(keep, links, asOf), links_added: linksAdded, promoted: pr.promoted, outcomes,
             unforeseen: applied.resolved.filter(r => r.unforeseen).map(r => r.node_id),
+            // Resolutions refused: the event came before the question was asked (Roy, 2026-11-27).
+            refused_resolutions: applied.refused,
             layers: results.map(r => ({ layer: r.layer, articles: r.news?.articles?.length ?? 0, decisions: (r.data?.events ?? []).length, ran: Boolean(r.data), skipped: Boolean(r.skipped) })),
             sectors: prev.run?.stats?.sectors ? { ...prev.run.stats.sectors, counts: [], promoted: pr.promoted } : (sector_states.length ? { built: sector_states.map(x => x.sector), failed: [], promoted: pr.promoted } : null),
         }

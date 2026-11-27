@@ -204,6 +204,10 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
         for (const e of fx) { const w = windowOf(n, e, asOf); if (w) { if (!inWindow[w].has(k)) inWindow[w].set(k, []); inWindow[w].get(k).push(e) } }
     }
     const WINDOWS = Object.keys(inWindow)
+    // OPEN: an industry some LIVE question acts on in that window. A call needs it (Roy, 2026-11-27: an answered question
+    // is a path chosen; on it, a call is a forecast only while something is still undecided behind it).
+    const open = { near: new Set(), far: new Set() }
+    for (const w of WINDOWS) for (const [k, fx] of inWindow[w]) if (map.get(k.split('|')[0])?.status === 'live') for (const e of fx) open[w].add(e.code)
     const codes = [...new Set(WINDOWS.flatMap(w => [...inWindow[w].values()].flat().map(e => e.code)))]
     const tally = () => ({ win: new Map(codes.map(c => [c, 0])), lose: new Map(codes.map(c => [c, 0])), sumNet: new Map(codes.map(c => [c, 0])),
         contrib: new Map(codes.map(c => [c, new Map()])) })   // contrib: code → "node|option" → signed weight × count
@@ -255,11 +259,21 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             return { node_id, option, question: n?.question ?? null, label: n?.options.find(o => o.key === option)?.label ?? option, weight: v / samples, resolve_by: n?.resolve_by ?? null }
         }).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 6)
         return { p_win: pw, p_lose: pl, bucket: Math.abs(mean) >= 2.5 ? 'large' : Math.abs(mean) >= 1 ? 'medium' : 'small',
-            agreement: moving > 0 ? Math.max(pw, pl) / moving : null, expected: mean, paths }
+            agreement: moving > 0 ? Math.max(pw, pl) / moving : null, expected: mean, paths, open: open[w].has(code) }
     }
     const rows = codes.map(code => ({ level: levels.get(code) ?? 'sub_industry', code, name: names.get(code) ?? code, ...scoreIn('near', code), far: asOf ? scoreIn('far', code) : null }))
     return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
 }
+
+/** A call is made at this chance of winning or losing (base §11.5). */
+export const CALL_AT = 0.6
+
+/**
+ * Is this score a CALL? Its chance of winning or losing reaches CALL_AT AND something still undecided acts on it (`open`:
+ * a live question; Roy 2026-11-27 — an answered event alone moves the score, it makes no call). A score from before the
+ * mark counts as open. Pure.
+ */
+export const isCall = (x, at = CALL_AT) => Boolean(x) && (x.p_win >= at || x.p_lose >= at) && x.open !== false
 
 /**
  * The would-be entries (§11.4: no trades yet, the record only): an industry whose chance of winning (or losing) crossed
@@ -271,6 +285,7 @@ export function wouldBeEntries(prev, now, asOf) {
     const out = []
     for (const r of now) {
         const b = before.get(r.code)
+        if (r.open === false) continue   // nothing undecided acts on it: no entry (as no call)
         for (const side of ['win', 'lose']) {
             const was = b ? b[`p_${side}`] : 0, is = r[`p_${side}`]
             for (const lv of ENTRY_LEVELS) if (was < lv && is >= lv) out.push({ code: r.code, name: r.name, side, level: lv, p: is, on: asOf })

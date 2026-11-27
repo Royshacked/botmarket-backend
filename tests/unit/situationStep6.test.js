@@ -194,3 +194,55 @@ test('a rebuild of a tree network (B): the fresh readings are the text, new stor
     const weekly = await update({ nodes: [node('m')], grow: followUp('m') })
     assert.deepEqual([weekly.seen.newStories, weekly.seen.growSectors], [false, ['45']])
 })
+
+// ── Roy, 2026-11-27: only what happens after a question is asked answers it ──
+test('a question shows the day it was asked; a resolution by something from before then is refused and the question stays open', async () => {
+    const { checkPrompt } = await import('../../services/situation/outcomes.js')
+    const { updatePrompt, applyAnswer } = await import('../../services/situation/update.js')
+    const n = { ...node('iran', { asked_on: '2026-11-25', question: 'Is there a military strike on Iran by 31 May 2027?' }) }
+    assert.match(updatePrompt(on, asOf, [{ n: 1, node: n }], []), /Iran by 31 May 2027\? \(asked 2026-11-25; resolve by/)
+    assert.match(checkPrompt(on, [{ node: n, option: 'yes', evidence: 'At war for 267 days' }]), /\(ASKED 2026-11-25\)/)
+    const ev = { articles: [1], summary: 's', reasoning: 'r', decision: 'resolves', node: 1, probabilities: [], new_option: null, new_question: null, outside: null, resolution: { option: 'yes', evidence: 'At war for 267 days', fits: true, unforeseen: null, before_asked: true } }
+    const r = applyAnswer({ events: [ev], signposts_fired: [], due: [] }, [{ n: 1, node: n }], [n], on)
+    assert.equal(r.nodes[0].status, 'live')
+    assert.equal(r.resolved.length, 0)
+    assert.deepEqual(r.refused.map(x => x.node_id), ['iran'])
+    assert.match(r.decisions[0].reason, /before the question was asked/)
+    // Due and answered by an old event: refused too, and given a new date.
+    const due = applyAnswer({ events: [], signposts_fired: [], due: [{ node: 1, resolved: true, option: 'yes', evidence: 'old', new_resolve_by: null, before_asked: true }] }, [{ n: 1, node: n }], [n], on)
+    assert.equal(due.nodes[0].status, 'live')
+    assert.ok(due.nodes[0].resolve_by > on)
+    // The same evidence after the asked day resolves it.
+    const fine = applyAnswer({ events: [{ ...ev, resolution: { ...ev.resolution, before_asked: false } }], signposts_fired: [], due: [] }, [{ n: 1, node: n }], [n], on)
+    assert.equal(fine.nodes[0].status, 'resolved')
+})
+
+test('a new question records the day it was asked; one from before has its first review day instead', async () => {
+    const { askedOn, checkNode } = await import('../../services/situation/model.js')
+    const c = checkNode({ ...node('q'), asked_on: '2026-11-27' })
+    assert.equal(c.value.asked_on, '2026-11-27')
+    assert.equal(askedOn({ review: { on: '2026-11-20' } }), '2026-11-20')
+    assert.equal(askedOn({}), null)
+    const made = toNodes([{ id: 'a', question: 'a?', tree: 't', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'x', label: 'X', rough: 0.5 }, { key: 'y', label: 'Y', rough: 0.5 }], given: null, answered: null }],
+        new Map([['a', { p: [0.5, 0.5], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2025-03-01', signposts: { x: 's', y: 's' } }]]), asOf)
+    assert.equal(made.nodes[0].asked_on, asOf)
+})
+
+test('a call needs something undecided: an industry moved only by an answered question is scored but makes no call, no entry', async () => {
+    const { scoreIndustries, isCall, wouldBeEntries } = await import('../../services/situation/industries.js')
+    const { callsOf } = await import('../../services/situation/scorecard.js')
+    const fx = (code, direction = 'up', bucket = 'small') => [{ code, direction, bucket, starts: 'now', lasts: 'quarters' }]
+    const done = { ...node('iran', { status: 'resolved', kind: 'settled', resolved: { option: 'yes', evidence: 'e', on: asOf, by: 'llm', unforeseen: false } }) }
+    done.options = [{ ...done.options[0], p: 1, effects: fx('IT') }, { ...done.options[1], p: 0, effects: [] }]
+    const open = node('fed')
+    open.options = [{ ...open.options[0], p: 0.9, effects: fx('HOME', 'down', 'medium') }, { ...open.options[1], p: 0.1, effects: [] }]
+    const nodes = [done, open]
+    const effects = new Map(nodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects])))
+    const rows = new Map(scoreIndustries(nodes, [], effects, [{ code: 'IT', name: 'IT', level: 'industry' }, { code: 'HOME', name: 'Home', level: 'industry' }], { asOf }).map(r => [r.code, r]))
+    assert.deepEqual([rows.get('IT').p_win, rows.get('IT').open], [1, false])        // the score stays: the path is chosen
+    assert.equal(rows.get('HOME').open, true)
+    assert.deepEqual([isCall(rows.get('IT')), isCall(rows.get('HOME'))], [false, true])
+    assert.equal(isCall({ p_win: 0.9, p_lose: 0 }), true, 'a score from before the mark counts as open')
+    assert.deepEqual(callsOf([...rows.values()], asOf), { as_of: asOf, long: [], short: ['industry:HOME'] })
+    assert.deepEqual(wouldBeEntries([], [...rows.values()], asOf).map(e => e.code), ['HOME', 'HOME', 'HOME'])
+})

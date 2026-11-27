@@ -126,7 +126,7 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
         if (q.impact === 'low') { drop(q, 'low_impact', q.why || null); continue }
         const by = [c.resolve_by, parent?.resolve_by].filter(Boolean).sort().at(-1) ?? null
         const checked = checkNode({
-            node_id: ids.get(q.id), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer: q.layer,
+            node_id: ids.get(q.id), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer: q.layer, asked_on: asOf,
             confidence: isLong({ resolve_by: by }, asOf) && !c.base_rate ? 'low' : c.confidence,
             review: { on: asOf, p: Object.fromEntries(q.options.map((o, i) => [o.key, c.p[i]])) },
             options: q.options.map((o, i) => ({ key: o.key, label: o.label, p: c.p[i], signpost: c.signposts[o.key] ?? NO_SIGNPOST, ends: o.ends })),

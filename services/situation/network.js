@@ -186,7 +186,7 @@ export function assemble(questions, combined, asOf, { cap = OPEN_CAP, layer = 'm
         if (drops.has(n)) continue
         const q = questions[n - 1]
         const input = {
-            node_id: ids.get(n), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer,
+            node_id: ids.get(n), tree: q.tree, question: q.question, set_by: 'llm', impact: q.impact, layer, asked_on: asOf,
             // A long question with no base rate is a guess, whatever the runs said of it (horizons §6).
             confidence: isLong(c, asOf) && !c.base_rate ? 'low' : c.confidence,
             // The drift rule's first baseline: the build's numbers (Roy reviews the open nodes from the first card).

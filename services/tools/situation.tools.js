@@ -14,6 +14,7 @@ import { makeToolHandler } from '../agentUtils.js'
 import { latestRun, readRun } from '../situation/store.js'
 import { buildScorecard } from '../situation/scorecard.js'
 import { isLong } from '../situation/horizon.js'
+import { isCall } from '../situation/industries.js'
 import { canSeeSituation } from '../situation/access.js'
 import { layerOf, layerName, MACRO } from '../situation/sectors.js'
 
@@ -28,7 +29,7 @@ const opts = (n) => n.options.map(o => `${o.label} ${pct(o.p)}${o.dormant ? ' (d
 /** A sector question names its sector (situation-network-layers.md §2). */
 const where = (n) => (layerOf(n) === MACRO ? '' : `[${layerName(layerOf(n))}] `)
 
-const callsIn = (rows) => rows.filter(r => r.p_win >= 0.6 || r.p_lose >= 0.6).map(r => `${r.name} ${r.p_win >= 0.6 ? `wins ${pct(r.p_win)}` : `loses ${pct(r.p_lose)}`}`).join('; ') || 'none — no industry is that one-sided'
+const callsIn = (rows) => rows.filter(r => isCall(r)).map(r => `${r.name} ${r.p_win >= 0.6 ? `wins ${pct(r.p_win)}` : `loses ${pct(r.p_lose)}`}`).join('; ') || 'none — no industry is that one-sided'
 
 /** The summary view. Pure. */
 export function formatSummary(run) {
