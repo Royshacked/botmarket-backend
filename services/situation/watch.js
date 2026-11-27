@@ -34,6 +34,7 @@ import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
 import { findThemes } from './themes.js'
 import { buildTrees } from './treeBuild.js'
+import { FLAGS } from './companyFlags.js'
 
 /**
  * THE TREE BUILD WIRED IN (situation-network-trees.md §8): SITUATION_TREES=true makes every build a tree build (treeBuild.js);
@@ -171,7 +172,9 @@ export async function spentThisWeek(db, now, side = 'events') {
     const w = await db.collection(WATCH).findOne({ _id: 'watch' })
     const watched = (w?.costs ?? []).filter(c => c.at >= since && mine(c.failed)).reduce((s, c) => s + (c.usd ?? 0), 0)
     const control = builds ? (await db.collection(CONTROL).find({ as_of: { $gte: since.slice(0, 10) } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, c) => s + (c.cost_usd ?? 0), 0) : 0
-    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control
+    // The company layer's triage (companyWatch.js) is the builds' side too.
+    const company = builds ? (await db.collection(FLAGS).find({ 'triage.at': { $gte: since } }, { projection: { 'triage.cost_usd': 1 } }).toArray()).reduce((s, f) => s + (f.triage?.cost_usd ?? 0), 0) : 0
+    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company
 }
 
 // ─── ONE run at a time (Roy's "Run now" beside the schedule, 2026-11-25) ───

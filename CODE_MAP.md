@@ -1340,6 +1340,17 @@ services/
                             update runs under the store's BUSY flag; an override waits for it. After each run, Roy's card.
                             A head with no sector state → a `sectors` run first. The watch also reads each sector's terms
                             and largest names; the triage names the LAYERS the news touches (eventLayers).
+  situation/themes.js       THEMES (layers §8.4): T_ rows beside the industries, proposed by web search, live on Roy's
+                            confirm (≤10), an equal-weight member line, their own scorecard series; the finder at a rebuild.
+  situation/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
+                            code only — price vs its basket (z), EPS surprise (dated), guidance from the release, 5 years of
+                            8-K items, insiders (FMP feed) → situation_company_look; in pieces (lookPiece), FMP paced 450 ms.
+  situation/companyFlags.js THE FLAGS (step 3): from below (top 5% of the basket's own history +1 company, 3+ showing), big
+                            events (4.01 / 1.01 read; takeover vs merger; moves from 4σ), surprises → situation_company_flags.
+  situation/companyTriage.js THE TRIAGE (step 4): ≤20 surprises, headlines + filing words + one web search for unexplained
+                            moves, one Sonnet call, every verdict kept on the week's flags.
+  situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
+                            (inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a daily gap piece.
   situation/review.js       cardLines / postReviewCard (to Roy only, botId axl, type situation_review; the first build
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).

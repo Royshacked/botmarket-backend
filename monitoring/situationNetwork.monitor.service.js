@@ -5,12 +5,20 @@
 // daily news watch that may call an event update. SITUATION_NETWORK=true turns it on (opt-in until the forward
 // test starts); off, a tick does nothing.
 
+// The company layer (services/situation/companyWatch.js: the weekly look, flags and triage) runs on its OWN loop at the
+// same interval, so a slow piece of the look never holds the network's tick up. SITUATION_COMPANY=true turns it on.
+
 import { createPollLoop } from './pollLoop.js'
 import { tick } from '../services/situation/watch.js'
+import { companyTick } from '../services/situation/companyWatch.js'
 
 const LOG = '[situationNetwork]'
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000
 
 const _loop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => tick(), eager: true, log: LOG, name: 'situation network' })
+const _companyLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => companyTick(), eager: false, log: LOG, name: 'situation company layer' })
 
-export const situationNetworkMonitorService = { start: () => _loop.start(), stop: () => _loop.stop() }
+export const situationNetworkMonitorService = {
+    start: () => { _loop.start(); _companyLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop()]) },
+}

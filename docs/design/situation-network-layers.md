@@ -442,7 +442,12 @@ situation_company_movers.md; only its own links, dates in the window; the cause 
 searched, 1 explained (BellRing: its results and outlook, so no longer passed), $0.154 for the week with the search; and
 preferreds and notes leave the company layer (`isCommon`: 43 of 2,788, each carrying its parent's market cap — they are
 still in the ENGINE's baskets, not touched here). Re-run: 2,745 companies, 7 from below, 14 big, 27 surprises, 8 passed
-(Bill.com's take-private now passed for its peers). Not yet on the watcher; its cost not yet in the builds ceiling.
+(Bill.com's take-private now passed for its peers).
+
+**On the schedule (2026-11-27):** `services/situation/companyWatch.js`, its own 10-minute loop beside the network's
+(monitoring/situationNetwork.monitor.service.js), on with SITUATION_COMPANY=true (and the network): from Monday 06:00 UTC
+the look, one piece a tick, until every company is fresh; then the flags; then the triage, inside the builds' weekly
+ceiling (its cost counted in `spentThisWeek` 'builds'); then once a day a piece for the gaps. Unset on prod.
 
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
