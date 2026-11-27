@@ -376,6 +376,35 @@ grants, patents, venture rounds, job postings, papers) can be added later, one a
 - **The bridge to trading:** company scores as the natural input to Argus and Mentor — left for after the forward test
   (Roy, 2026-11-27: "leave it now").
 
+### 8.5 The company layer's settings (Roy, 2026-11-27: the seven recommendations; DESIGN, not built)
+
+1. **The cheap look's universe:** the engine's liquid universe (market cap ≥ $300M, ≥ $1M a day traded over 60 days) —
+   the companies the industry baskets are built from, so a company is graded against the basket it is in. Code only.
+2. **What it counts, first version:** the price against its own industry (industry_index, daily bars); the earnings
+   surprise (FMP's calendar, actual vs estimate); guidance raised or cut (guidance8k, from the SEC release — stated in
+   about 2 in 5 releases, so partial); 8-K item types from EDGAR (1.03 bankruptcy, 2.04 default triggered, 4.01 auditor
+   change, 4.02 restatement, 2.05 layoffs, 1.01 material agreement); insider buying (the engine's insider data). **Topics**
+   (the theme scan's "heating up", §8.4 way 1) read the 8-K press-release text, not earnings calls (transcripts: FMP 402):
+   the SECOND version, once the signals work.
+3. **Far from usual (flagged from below):** the share of an industry's companies showing a signal this quarter in the
+   TOP 5% of that industry's own history, with at least 3 companies showing it (a small basket never flags on one name).
+   The history is BACKFILLED (8-K items and earnings surprises, 3–5 years from EDGAR and FMP), so "usual" is known from
+   the first week rather than after a year.
+4. **The big-event list** (strict, code): 1.03 or 2.04; 4.01 (resignation) or 4.02; a guidance cut; a merger agreement
+   (1.01 with merger terms); a 5-day move against its industry beyond 3σ of the company's own.
+5. **Surprising events:** unusual for THAT company by code (an 8-K item type not filed in 5 years; insider buying after 2+
+   years of none; …), then a cheap TRIAGE reading at most 20 items a week (about $0.50) that passes only what could change
+   who gains or loses.
+6. **Caps on open parts:** industry parts 6 (from above or below; calls from above first), theme parts 5, single-company
+   parts 5 (2–4 questions each). The estimate, NOT measured: about $10–20 a week on Sonnet — to be checked against the
+   builds ceiling with the first run.
+7. **Picking companies in a part:** at most 8, never by size alone (the §8.1 blind spot). Code shortlists about 15 — those
+   the cheap look marked unusual first, then the largest for the core; the part's company reading picks the 8 most EXPOSED
+   to the branches that opened it (the share of revenue, costs or debt the branch reaches). A theme's shortlist is its members.
+
+Already settled: company scores graded against the company's own industry, their own series; company questions reach
+the layers above only by links and the joined reading (§8.3).
+
 ## 9. Training
 
 The LLM's weights stay fixed. The layer around it trains, in the order the data arrives:
