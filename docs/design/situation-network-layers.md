@@ -530,7 +530,19 @@ opened again until it is gone. Live check on dev (4 of the dry run's parts, real
 2 questions moved, nothing answered or skipped, **$0.08** in all. Roy, 2026-11-28: a company question whose main
 branch is MISSING from the head (a fresh build gives new ids) stands alone (`was_under` keeps the old branch), not
 dropped; an ANSWERED company question's effect counts until its window ends (v1 grows no follow-ups, so the lone rule's
-"grow it or close it" waits for follow-ups).
+"grow it or close it" waits for follow-ups). Follow-ups in the company layer: after everything else is seen to work
+(Roy, 2026-11-28).
+
+**5e BUILT 2026-11-28** (`companyGrades.js`; scorecard `companies`). Each week's company CALLS are frozen in
+`situation_company_calls`, one a company a week (`<week>|<symbol>`; a company in two parts once, both named), with
+its basket. On the company tick (after the parts) every call 88+ days old is graded at 63 and 126 trading days: the
+company's return minus its basket's (industry_index), the EDGE on the call's side (a lose call's is minus the
+excess), STORED — the engine keeps ~280 daily bars a company, so it is graded while they are there; a call whose start
+bar rolled off is `lost`, counted. The scorecard's `companies` (beside the verdict, from SITUATION_TEST_START when
+set): the weekly mean edge (one number a week, as the industries' spread, so a busy week does not inflate t), win and
+lose apart; and the triage's hit rate — single-company parts with a question that moved 15+ points from its first odds
+(`first_p`, kept at the build) or was answered, the triage's passes beside the big events', with every pass counted.
+Not graded: the far window's company calls (none is frozen yet).
 
 **10. The order of the work.** 5a parts and shortlists (code) → 5b the reading, questions, odds, mapping and links →
 5c scoring and the records → a DRY RUN on dev (measured, shown to Roy before anything else) → 5d the weekly review and

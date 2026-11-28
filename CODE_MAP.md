@@ -1367,6 +1367,12 @@ services/
                             average at 63 / 126 bars; FAR calls bars 126→252 / 504, beside the verdict; byDistance), the declared verdict (5 checks). control.js: the plain question
                             weekly, no network (`situation_control`), scored the same way. Per layer: Brier for macro and
                             for the sectors; the industry spread also for the macro layer alone (`macro_only`).
+                            `companies` beside the verdict: companySeries (the company calls' weekly edge over their own
+                            basket, win / lose apart) and triageHits (single-company parts with a question moved 15+
+                            points or answered, triage passes vs big events).
+  situation/companyGrades.js the company calls FROZEN weekly (callRecords → situation_company_calls, one a company a week)
+                            and graded against the company's own basket at 63 / 126 bars on the company tick, stored
+                            (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
                             summary / industry / question / scorecard, read-only from the latest run; "untested" said.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list

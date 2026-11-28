@@ -30,6 +30,10 @@ export const DISTANCES = Object.freeze([['under_6m', 0, 183], ['6_to_12m', 184, 
 export const BUCKET_EDGES = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1.0001])
 export const PASS = Object.freeze({ minQuestions: 100, calibrationPts: 0.10, minPerBucket: 15, tMin: 2, minMonths: 12 })
 export const CONTROL = 'situation_control'
+/** The company calls, frozen weekly and graded against their own basket (companyGrades.js; layers §8.6 7). */
+export const COMPANY_CALLS = 'situation_company_calls'
+/** The triage's hit (layers §8.6 7): a part it opened with a question that moved this much, or was answered. */
+export const TRIAGE_HIT_MOVE = 0.15
 
 const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex() }
 export function _setIO(io) { Object.assign(_io, io); _index = null; _themes = null }
@@ -204,6 +208,41 @@ export function unforeseenCount(rows) {
     return { questions: new Set(rows.filter(r => r.absent).map(r => r.node_id)).size, of: new Set(rows.map(r => r.node_id)).size }
 }
 
+/**
+ * THE COMPANIES' series (layers §8.6 7): graded company calls → per horizon, each WEEK's mean edge over its own basket
+ * (a WIN call's excess, a LOSE call's minus it), summarised like the industries' spread (one number a week, so a week of
+ * many calls does not inflate t); `win` and `lose` apart; `calls` and `lost` counted. Beside the verdict, never in it. Pure.
+ */
+export function companySeries(calls) {
+    const out = {}
+    for (const k of Object.keys(HORIZONS)) {
+        const graded = calls.filter(c => c[k] && !c[k].lost)
+        const weekly = (xs) => {
+            const m = new Map()
+            for (const c of xs) { if (!m.has(c.week)) m.set(c.week, []); m.get(c.week).push(c[k].edge) }
+            return [...m.keys()].sort().map(w => ({ spread: mean(m.get(w)) }))
+        }
+        out[k] = { ...spreadSummary(weekly(graded)), calls: graded.length, lost: calls.filter(c => c[k]?.lost).length,
+            win: spreadSummary(weekly(graded.filter(c => c.call === 'win'))), lose: spreadSummary(weekly(graded.filter(c => c.call === 'lose'))) }
+    }
+    return { ...out, frozen: calls.length }
+}
+
+/**
+ * THE TRIAGE'S HIT RATE (layers §8.6 7): of the single-company parts, by what opened them (`surprise` = a triage pass,
+ * `big` = a big event, for comparison), how many had a question that MOVED ≥ TRIAGE_HIT_MOVE from its first odds or was
+ * answered. `passed`: every pass the triage made (most never get a place). Pure.
+ */
+export function triageHits(parts, cnodes, passed = 0) {
+    const moved = (n) => n.status === 'resolved' || n.options.some(o => n.first_p?.[o.key] != null && Math.abs(o.p - n.first_p[o.key]) >= TRIAGE_HIT_MOVE)
+    const by = (source) => {
+        const ps = parts.filter(p => p.kind === 'co' && p.source === source)
+        const hits = ps.filter(p => cnodes.some(n => n.part === p.key && n.status !== 'dropped' && moved(n))).length
+        return { parts: ps.length, hits, rate: ps.length ? hits / ps.length : null }
+    }
+    return { passed, surprise: by('surprise'), big: by('big') }
+}
+
 export const SCORED_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'sectors'])
 /** The runs the industry test scores: per ISO week, the latest scheduled run (runs oldest first). Pure. */
 export function scoredRuns(runs) {
@@ -278,5 +317,26 @@ export async function buildScorecard() {
     // THEMES: their own series, each side against the industries' average — reported beside, never in the verdict.
     const themes = { m3: sideSummary(sides(themeCalls, index, HORIZONS.m3, 0, themeLines)), m6: sideSummary(sides(themeCalls, index, HORIZONS.m6, 0, themeLines)), gaps: themeGaps }
     const plain = { m3: spreadSummary(spreads(ctrl, index, HORIZONS.m3)), m6: spreadSummary(spreads(ctrl, index, HORIZONS.m6)) }
-    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    const companies = await companiesCard(db, startedOn)
+    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+}
+
+/**
+ * The company layer's part of the scorecard (layers §8.6 7): the company calls' series (graded and stored by
+ * companyGrades.js; from the test's start when it has one) and the triage's hit rate. Unreadable → `{ error }`, said.
+ */
+async function companiesCard(db, startedOn) {
+    try {
+        // Imported here: companyParts → companyGrades → this module, so a static import would be a cycle.
+        const [{ PARTS, CNODES }, { FLAGS }] = await Promise.all([import('./companyParts.js'), import('./companyFlags.js')])
+        const P = { projection: { _id: 0 } }
+        const [calls, parts, cnodes, flags] = await Promise.all([
+            db.collection(COMPANY_CALLS).find(startedOn ? { as_of: { $gte: startedOn } } : {}, P).toArray(),
+            db.collection(PARTS).find({ kind: 'co' }, { projection: { _id: 0, key: 1, kind: 1, source: 1 } }).toArray(),
+            db.collection(CNODES).find({ part: /^co:/ }, { projection: { _id: 0, part: 1, status: 1, options: 1, first_p: 1 } }).toArray(),
+            db.collection(FLAGS).find({ triage: { $exists: true } }, { projection: { 'triage.verdicts.pass': 1 } }).toArray(),
+        ])
+        const passed = flags.reduce((s, f) => s + (f.triage?.verdicts ?? []).filter(v => v.pass).length, 0)
+        return { calls: companySeries(calls), triage: triageHits(parts, cnodes, passed) }
+    } catch (err) { return { error: err.message } }
 }

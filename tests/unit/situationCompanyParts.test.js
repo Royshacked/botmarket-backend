@@ -204,11 +204,11 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     const writes = []
     const coll = (name) => ({
         find: (q) => ({ toArray: async () => (name === 'situation_company_parts' ? parts.filter(p => q.status.$in.includes(p.status)) : name === 'situation_company_nodes' ? cn.filter(n => q.part.$in.includes(n.part)) : [look('AGNC', 'sub_industry:40204010', 1e10)]) }),
-        updateOne: async (q, u) => { writes.push({ name, q, u }) }, insertMany: async () => {},
+        updateOne: async (q, u) => { writes.push({ name, q, u }) }, insertMany: async () => {}, replaceOne: async (q, d) => { writes.push({ name, q, u: { $set: d } }) },
     })
     const reviewed = []
     _setDeps({ head: async () => ({ ...head, industries: [] }), flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }],
-        db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }),
+        db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }), grade: async () => ({ graded: 3, lost: 0 }),
         call: async (a) => { reviewed.push(a.user); return { data: { events: [], signposts_fired: [], due: [] } } } })
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)
@@ -220,4 +220,5 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     assert.ok(writes.some(w => w.q.key === 'ind:quiet' && w.u.$set.status === 'closed' && w.u.$set.reviewed_on === AS_OF))
     assert.ok(writes.some(w => w.q.key === 'co:DONE' && w.u.$set.status === 'gone'))
     assert.equal(reviewed.length, 0, 'no news and nothing due: no call')
+    assert.deepEqual(r.grades, { frozen: r.scores.get('theme:T_q').filter(x => x.call).length, graded: 3, lost: 0 }, 'the week\'s calls frozen, then the old ones graded')
 })

@@ -1,0 +1,85 @@
+// THE COMPANY CALLS' GRADES (situation-network-layers.md §8.6 7; step 5e). A company CALL (companyParts.scoreParts: 60%
+// on every path and on the open questions alone) is FROZEN the week it is made, one per company a week, and graded
+// against its OWN basket — the company's return minus its industry basket's (industry_index) — at 63 and 126 trading
+// days. Graded on the company tick and STORED: the engine keeps only ~280 daily bars a company, so a call is graded
+// while its bars are there, never recomputed later. The scorecard reports the series BESIDE the verdict, never in it.
+
+import { getDb } from '../../providers/mongodb.provider.js'
+import { getEngineDb } from '../engineDb.js'
+import { dailyRows } from '../houseScan.candidates.js'
+import { logger } from '../logger.service.js'
+import { HORIZONS, MIN_DAYS_TO_GRADE, COMPANY_CALLS } from './scorecard.js'
+import { weekStart } from './companyLook.js'
+
+const LOG = '[situation.companyGrades]'
+export { COMPANY_CALLS }
+
+const _deps = { db: () => getDb(), engineDb: () => getEngineDb() }
+export function _setDeps(d) { Object.assign(_deps, d) }
+
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+
+/**
+ * The week's company calls from the parts' scores → call records, ONE a company a week (a company in two parts has one
+ * score: companyParts.scoreParts), `_id` `<week>|<symbol>` so a rerun the same week replaces it. `scores` Map(part key →
+ * rows), `baskets` Map(symbol → basket). Rows without a call are not frozen. Pure.
+ */
+export function callRecords(scores, baskets, asOf, head = null) {
+    const week = weekStart(asOf), out = new Map()
+    for (const [key, rows] of scores) for (const r of rows) {
+        if (!r.call) continue
+        const id = `${week}|${r.symbol}`
+        if (out.has(id)) { out.get(id).parts.push(key); continue }
+        out.set(id, { _id: id, week, as_of: asOf, symbol: r.symbol, basket: baskets.get(r.symbol) ?? null, call: r.call, p_win: r.p_win, p_lose: r.p_lose, parts: [key], head, m3: null, m6: null })
+    }
+    return [...out.values()]
+}
+
+/** A line's return over `h` bars from the last bar on or before `asOf` → number, or null without the bars. Pure. */
+export function retFrom(dates, levels, asOf, h) {
+    let i = -1
+    for (let k = 0; k < dates.length && dates[k] <= asOf; k++) i = k
+    if (i < 0 || i + h >= dates.length || !(levels[i] > 0) || !(levels[i + h] > 0)) return null
+    return levels[i + h] / levels[i] - 1
+}
+
+/**
+ * One call graded at `h` bars → `{ company, basket, excess, edge }` or null (bars not there yet). `edge` is the excess on
+ * the call's side: a WIN call's excess, a LOSE call's minus it. Pure.
+ */
+export function gradeOne(call, px, line, h) {
+    if (!px || !line) return null
+    const c = retFrom(px.dates, px.close, call.as_of, h), b = retFrom(line.dates, line.levels, call.as_of, h)
+    if (c == null || b == null) return null
+    const excess = c - b
+    return { company: c, basket: b, excess, edge: call.call === 'lose' ? -excess : excess }
+}
+
+/**
+ * Grade every frozen call old enough and not yet graded at a horizon, and store the grades. A call whose bars rolled off
+ * before it was graded is marked `lost` at that horizon (said, never silently missing). → `{ graded, lost }`. Never throws.
+ */
+export async function gradeCalls(today) {
+    try {
+        const db = await _deps.db(), edb = await _deps.engineDb()
+        const due = await db.collection(COMPANY_CALLS).find({ as_of: { $lte: addDays(today, -MIN_DAYS_TO_GRADE) }, $or: [{ m3: null }, { m6: null }] }, { projection: { _id: 1, as_of: 1, symbol: 1, basket: 1, call: 1, m3: 1, m6: 1 } }).toArray()
+        if (!due.length) return { graded: 0, lost: 0 }
+        const pxs = new Map((await edb.collection('daily_prices_recent').find({ _id: { $in: [...new Set(due.map(c => c.symbol))] } }, { projection: { format: 1, dates: 1, close: 1 } }).toArray()).map(d => [d._id, dailyRows(d)]))
+        const lines = new Map((await edb.collection('industry_index').find({ _id: { $in: [...new Set(due.map(c => c.basket).filter(Boolean))] } }, { projection: { dates: 1, levels: 1 } }).toArray()).map(d => [d._id, d]))
+        let graded = 0, lost = 0
+        for (const c of due) {
+            const set = {}
+            for (const [k, h] of Object.entries(HORIZONS)) {
+                if (c[k]) continue
+                const g = gradeOne(c, pxs.get(c.symbol), lines.get(c.basket), h)
+                if (g) { set[k] = { ...g, on: today }; graded++ }
+                else if (pxs.get(c.symbol)?.dates?.[0] > c.as_of) { set[k] = { lost: true, on: today }; lost++ }
+            }
+            if (Object.keys(set).length) await db.collection(COMPANY_CALLS).updateOne({ _id: c._id }, { $set: set })
+        }
+        return { graded, lost }
+    } catch (err) {
+        logger.warn(LOG, 'grading the company calls failed', { error: err.message })
+        return { graded: 0, lost: 0, error: err.message }
+    }
+}

@@ -36,6 +36,7 @@ import { toArticle, isNoise, mergeArticles, PER_NAME } from './news.js'
 import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSystemPrompt } from './update.js'
 import { checkResolutions } from './outcomes.js'
 import { dropOrphans } from './propagate.js'
+import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -68,6 +69,7 @@ const _deps = {
     news: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
     updateSystem: () => updateSystemPrompt(),
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
+    grade: (today) => gradeCalls(today),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -284,7 +286,8 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     if (!o.ok) return { ok: false, reason: `${part.key}: no odds (${o.reason})`, cost_usd: cost }
     gaps.push(...(o.gaps ?? []))
     const built = toNodes(questions, o.odds, asOf, { known: new Map(above.map(n => [n.node_id, n])) })
-    const nodes = built.nodes.map(n => ({ ...n, part: part.key, about: questions.find(q => q.question === n.question)?.about ?? [] }))
+    // `first_p`: the odds it was asked with — the triage's hit rate counts a move from them (scorecard.triageHits).
+    const nodes = built.nodes.map(n => ({ ...n, part: part.key, about: questions.find(q => q.question === n.question)?.about ?? [], first_p: Object.fromEntries(n.options.map(o => [o.key, o.p])) }))
     if (!nodes.length) return { ok: false, reason: `${part.key}: every question was dropped (${built.dropped.map(d => d.note).join('; ')})`, cost_usd: cost }
     // The mapping onto the picked companies (`C_` codes), two runs agreed.
     const targets = picked.map(p => ({ ...p, ...companies.find(c => c.symbol === p.symbol) }))
@@ -491,6 +494,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const openKeys = new Set(parts.map(p => p.key))
     const scored = [...cnodes.filter(n => openKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
     const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames)
+    let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
         for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n })
@@ -502,7 +506,11 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] } } })
+        // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.
+        const frozen = callRecords(scores, new Map(looks.map(d => [d.symbol, d.basket])), today, head.run?.run_id ?? null)
+        for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })
+        grades = { frozen: frozen.length, ...(await _deps.grade(today)) }
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
 }
 
