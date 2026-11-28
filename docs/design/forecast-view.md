@@ -1,0 +1,118 @@
+# The Forecast view: the network takes over from Pythia, Argus goes (Roy, 2026-11-28; PLAN, not built — ▶ Roy's)
+
+The situation network (situation-network-layers.md) now calls the market, industries, themes and companies, and is
+graded. This plan makes it the house's one forecast: every user sees it read-only, Pythia goes to sleep, Argus is
+deleted, and his jobs move to Mentor. Atlas is rebuilt separately (Roy, 2026-11-28) and is out of scope here.
+
+## 1. Decisions (Roy, 2026-11-28)
+
+1. **The Forecast view.** One menu item for EVERY user, the admin included, READ-ONLY. It replaces today's Forecasts
+   item and Pythia's heat map.
+2. **The network replaces Pythia.** Pythia goes to SLEEP: her weekly run stops, her desk is not routed, her code and
+   data stay (not deleted, unlike Kairos).
+3. **Prometheus stays** and analyses the names the network sends (§4) and the names users ask about through Axl.
+4. **Argus is DROPPED ENTIRELY.** His jobs, one by one:
+
+   | Job | Replaced by |
+   |---|---|
+   | A. The chain (Pythia's verdict → Argus's best 5 → Prometheus) | The network sends its names to Prometheus (§4) |
+   | B. Book timing (now / wait on the lists' Buys) | **Mentor's background read** on the lists, combining Prometheus's coverage, Proteus's profile and the network's read; graded |
+   | C. Picking a name for Mentor when the user has none | **Mentor**, from the house lists, the same gate (only names on today's lists) |
+   | D. The "find one for me" card (up to 3 names) | **Mentor** |
+   | E. The house label | **The network's view**, read by Mentor (§5) |
+   | F. Leftovers (old Hotlist summary, replay lab, drives, the desk) | Deleted (§7) |
+
+5. **Who sees what.** The network itself runs admin-only. Today's Situation board stays Roy's and Marce's
+   (`SITUATION_USERS`). The Forecast view is everyone's. Users talk to Axl about it.
+6. **Horizons.** SWING = the network's NEAR window (0–6 months; graded at 3 and 6 months). LONG TERM = FAR (6–24 months).
+
+## 2. The Forecast view
+
+Read-only. One read from the latest run; nothing on it triggers a model.
+
+1. **What's on the table.** A short description of the market (SPY / QQQ / IWM: pushed up / pushed down by the
+   network's events, never a price forecast), the industries and the themes: the live questions that matter most, and
+   what can happen (the main branches, with the scenario reads already cached, scenario.js).
+   Written by the model once a week after the run (one Sonnet call, cached, the same for every user; ~$0.05), with
+   the flags (flags.js) under it (Roy, 2026-11-28: OK).
+2. **The industry heat map.** Every industry the network scores, coloured by its call (win − lose), a Near / Far switch,
+   Near first. Themes beside it as their own row.
+3. **Click an industry:** its description (what pushes it: the questions and branches behind its score, its flags) and
+   its companies: those with a company call first, then the rest of its basket.
+4. **Click a company:** its story. The network's call on it if it is in a company part (and why), the questions that
+   push it, Prometheus's coverage if there is any, and Proteus's bottom lines.
+5. **The Swing list and the Long term list** (§3).
+
+## 3. The lists
+
+Today's Swing / Long term (houseBook) are Prometheus's coverage of the names the chain sent, while Pythia still calls
+their industry (`stillCalled`). They stay Prometheus's coverage, split by the target's horizon (3m / 6m swing,
+12m+ long term), but the source and the "still called" test move to the network:
+
+- **Sent by:** the network (§4), read back from the research_queue row as today.
+- **Still called:** the network still calls the name's company (if it has a call) or its industry or theme to win on
+  the list's window (near for swing, far for long term). It drops off the list when the network stops calling it.
+- **Graded** as today (the move against SPY since the target was set, hit / broken / expired), plus the network's own
+  company grades.
+
+## 4. What the network sends to Prometheus (Roy, 2026-11-28: OK)
+
+After each weekly run, to the research queue (house-owned, the same run, the same coverage):
+
+1. **Every company with a call in a company part** (near).
+2. **The names for the lists:** an industry or theme the network calls to win, with no company part, has no names
+   picked by anyone now that Argus is gone. They come in the code's candidate order (houseScan.candidates: a liquidity
+   floor, the industry's named companies first), up to a few per industry, inside the weekly cap (Roy, 2026-11-28: OK).
+
+About 10–20 names a week. A name already covered is re-read only when its call changed (as the coverage monitor does).
+User-asked names reach Prometheus through Axl, as today.
+
+## 5. One shared read: "how the house sees this name"
+
+Today every reader asks Pythia (industryAssessment.listForBook, industryView.viewsForSymbols, pythiaStance). One new
+service answers instead from the network's latest run, for a symbol or an industry: its company call (if any), its
+industry's and themes' calls, near and far, with the odds and the main reason. ONE mechanism, many readers
+(CLAUDE.md: share the pipe):
+
+| Reader | Today (Pythia) | After |
+|---|---|---|
+| Mentor's starting point (houseLabel) | "on the house's swing list" | "the network calls its industry to win, 68% (near)", or the company's own call |
+| Prometheus (industryCase tool, pythiaStance on calls) | her assessment of the name's industry | the network's read of the name and its industry; his calls freeze the network's stance instead |
+| Axl (get_company_view, industry tools) | her verdicts | the network's read (Axl already has the situation tools) |
+| The lists (houseBook `stillCalled`) | her verdict | §3 |
+| The Forecast view | her map | §2 |
+| Atlas (houseIndustries, industryLimits, sleeveSource) | her verdicts, hype brake, avoid | **Switched OFF** (Roy, 2026-11-28); Atlas is rebuilt separately. The house-industries tool returns none; the hype brake and the Avoid flag no longer apply; sleeve sourcing screens without her long-term industries and named companies. The INDUSTRY CAP (a third of the book per sub-industry) stays: it is classification, not her verdict. |
+
+## 6. Mentor's new work
+
+1. **Picking (C, D):** Mentor gets the house-list tool (horizonList.tools.js) and the gate Argus had: he only picks
+   names on today's lists. His hand-off to Argus goes; the "find one for me" card is filled by him; his prompt gains a
+   short picking section.
+2. **The background read (B):** replaces bookTiming. Weekly, on each Buy on the lists: now or wait (a price, or an event
+   with its date) and what would make that wrong, reading Prometheus's coverage, Proteus's profile and the network's
+   read. The same row for every user, house ledger, batched as bookTiming is. **Graded:** did "now" beat "wait"?
+3. **The house label (E):** his opening reads §5.
+
+## 7. Deleted
+
+- **Argus, the desk:** prompt, tools, routes, his entry in the desk registry and Axl's specialists, the scanner agent,
+  houseScan.argus, hotlist.argus, argusReplay, bookTiming (moved to Mentor), his drives, the CLAUDE.md line. His dev
+  data dropped (prod later). The old admin-only Argus summary on past Hotlist boards goes; the boards keep their names.
+- **Pythia, asleep:** PYTHIA_WEEKLY off, the house scan off, her desk not routed, her map and Forecasts item gone from
+  the menu. Code and data kept.
+- `HouseChip` (orphaned) goes.
+
+## 8. Build order
+
+1. The shared read (§5) and its tests.
+2. The network's feed to Prometheus (§4) and the lists' "still called" (§3).
+3. Mentor: picking (C, D), the label (E), the background read (B) with its grades.
+4. The Forecast view (§2): backend route, then the page; drive it.
+5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs).
+
+Each step: tests, bug hunt, conflict check, Roy's OK before fixes. Nothing on prod.
+
+## 9. Open, for Roy
+
+None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia
+reads are switched off (§5). The switch-off goes in step 5, with Pythia's sleep.

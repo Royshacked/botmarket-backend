@@ -1384,6 +1384,10 @@ services/
   situation/companyGrades.js the company calls FROZEN weekly (callRecords → situation_company_calls, one a company a week)
                             and graded against the company's own basket at 63 / 126 bars on the company tick, stored
                             (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).
+  situation/networkView.js  HOW THE HOUSE SEES A NAME (forecast-view.md §5) — the ONE read replacing Pythia's for every
+                            reader: networkViews(symbols) → the company's own call (open part), its GICS baskets nearest
+                            first, its live themes, near + far; leadCall / stanceOf (swing = near, long term = far) /
+                            viewLine; basketView(code). Latest run kept per run_id; never throws ({} / null).
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
                             summary / industry / question / scorecard, read-only from the latest run; "untested" said.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list
