@@ -4,7 +4,9 @@
 //   1. the cheap LOOK, one piece a tick (companyLook.lookPiece), until every company is fresh this week;
 //   2. the FLAGS once the look is done (companyFlags.flagWeek);
 //   3. the TRIAGE once the flags are in (companyTriage.triageWeek), inside the builds' weekly ceiling (its cost counts there);
-//   4. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day).
+//   4. the COMPANY PARTS once the triage is in (companyParts.runParts: the weekly of the open parts, closing, the new
+//      parts, the scores), inside what is left of the builds' weekly ceiling;
+//   5. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day).
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
 import { getDb } from '../../providers/mongodb.provider.js'
@@ -13,6 +15,7 @@ import { logger } from '../logger.service.js'
 import { lookPiece, weekStart } from './companyLook.js'
 import { flagWeek, readFlags } from './companyFlags.js'
 import { triageWeek } from './companyTriage.js'
+import { runParts } from './companyParts.js'
 import { WATCH, spentThisWeek } from './watch.js'
 
 const LOG = '[situation.companyWatch]'
@@ -26,6 +29,7 @@ const _io = {
     now: () => new Date(), on: () => config.situationNetwork && companyOn(),
     db: () => getDb(),
     look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
+    parts: (o) => runParts(o),
     spent: (db, now) => spentThisWeek(db, now, 'builds'),
     buildBudget: () => { const v = Number(process.env.SITUATION_BUILD_WEEKLY_USD); return v > 0 ? v : Infinity },
 }
@@ -34,8 +38,8 @@ export function _setIO(io) { Object.assign(_io, io) }
 const day = (d) => d.toISOString().slice(0, 10)
 
 /**
- * What the company layer does this tick → 'wait' | 'look' | 'flag' | 'triage' | 'retry' | 'nothing'. `state` the watch
- * record's company slot (`{ week, look_done, retry_day }`), `flags` this week's flags document. Pure.
+ * What the company layer does this tick → 'wait' | 'look' | 'flag' | 'triage' | 'parts' | 'retry' | 'nothing'. `state`
+ * the watch record's company slot (`{ week, look_done, parts_done, retry_day }`), `flags` this week's flags. Pure.
  */
 export function companyDue(now, state, flags) {
     const today = day(now), week = weekStart(today)
@@ -44,6 +48,7 @@ export function companyDue(now, state, flags) {
     if (!mine.look_done) return 'look'
     if (!flags) return 'flag'
     if (!flags.triage) return 'triage'
+    if (!mine.parts_done) return 'parts'
     if (mine.retry_day !== today) return 'retry'
     return 'nothing'
 }
@@ -75,6 +80,15 @@ export async function companyTick() {
             if (Number.isFinite(cap) && (await _io.spent(db, now)) >= cap) return { did: 'triage', waiting: `the weekly ceiling for builds ($${cap}) is spent` }
             const r = await _io.triage({ week })
             return { did: 'triage', ok: r.ok, ...(r.ok ? { read: r.read, passed: r.passed, cost_usd: r.cost_usd } : { reason: r.reason }) }
+        }
+        if (due === 'parts') {
+            const cap = _io.buildBudget()
+            const left = Number.isFinite(cap) ? cap - (await _io.spent(db, now)) : Infinity
+            if (left <= 0) return { did: 'parts', waiting: `the weekly ceiling for builds ($${cap}) is spent` }
+            const r = await _io.parts({ asOf: today, budget: left })
+            // Done for the week when it ran (a part that failed is tried again next week); no head or no flags: next tick.
+            if (r.ok) await save({ parts_done: true, parts_at: now.toISOString(), parts_cost_usd: r.cost_usd ?? 0 })
+            return { did: 'parts', ok: r.ok, ...(r.ok ? { reviewed: r.reviewed.length, closed: r.closed.length, gone: r.gone.length, opened: r.opened.length, failed: r.failed.length, cost_usd: r.cost_usd } : { reason: r.reason }) }
         }
         // 'retry': the companies whose look had a gap, once a day.
         const r = await _io.look({ asOf: today })

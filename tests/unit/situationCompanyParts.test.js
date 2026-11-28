@@ -2,7 +2,7 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK } from '../../services/situation/companyParts.js'
+import { openers, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS } from '../../services/situation/companyParts.js'
 
 const AS_OF = '2026-11-27'
 const row = (code, p_win, p_lose, extra = {}) => ({ level: 'sub_industry', code, name: `Ind ${code}`, p_win, p_lose, open: true, held: { p_win, p_lose }, paths: [], ...extra })
@@ -141,4 +141,83 @@ test('buildPart fails, its cost counted, when the reading gives nothing usable; 
     const d = await runParts({ asOf: AS_OF, save: false })
     assert.deepEqual([d.ok, d.opened.length, wrote], [true, 1, false])
     assert.equal(d.scores.get('ind:sub_industry:40204010')[0].code, 'C_AGNC')
+})
+
+// ─── 5d: the weekly review and closing ───
+const cnode = (id, part, extra = {}) => ({ node_id: id, part, question: `Q ${id}?`, tree: 'p', layer: '40', status: 'live', asked_on: '2026-11-23', resolve_by: '2027-03-31',
+    options: [{ key: 'yes', label: 'Yes', p: 0.5, effects: [{ code: 'C_AGNC', direction: 'down', bucket: 'large' }] }, { key: 'no', label: 'No', p: 0.5, effects: [] }], ...extra })
+
+test('closeVerdict: an industry after 2 quiet weeks (a week in the openings resets it); a theme no longer live; a company with nothing left', () => {
+    const ind = { key: 'ind:a', kind: 'ind' }
+    assert.deepEqual(closeVerdict(ind, { candidateKeys: new Set() }), { close: false, why: null, quiet_weeks: 1 })
+    assert.equal(closeVerdict({ ...ind, quiet_weeks: 1 }, { candidateKeys: new Set() }).close, true)
+    assert.deepEqual(closeVerdict({ ...ind, quiet_weeks: 1 }, { candidateKeys: new Set(['ind:a']) }).quiet_weeks, 0)
+    assert.equal(CLOSE_QUIET_WEEKS, 2)
+    assert.equal(closeVerdict({ kind: 'theme', code: 'T_q' }, { liveThemes: new Set(['T_q']) }).close, false)
+    assert.equal(closeVerdict({ kind: 'theme', code: 'T_q' }, { liveThemes: new Set() }).close, true)
+    assert.equal(closeVerdict({ kind: 'co' }, { liveCount: 1 }).close, false)
+    assert.equal(closeVerdict({ kind: 'co' }, { liveCount: 0 }).close, true)
+})
+
+test('reviewPart: the update on the part\'s questions — moves and resolutions applied, new questions skipped (v1); no news and nothing due: no call', async () => {
+    let asked = null, n = 0
+    const nodes = [cnode('c1', 'ind:x'), cnode('c2', 'ind:x', { resolve_by: '2026-11-25' })]
+    _setDeps({ payer: async () => null, updateSystem: () => 'U',
+        news: async () => [{ symbol: 'AGNC', title: 'AGNC holds its dividend', publishedDate: '2026-11-26 10:00:00', url: 'u1' }],
+        check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null, before_asked: false })), cost_usd: 0.01 }),
+        call: async (a) => { asked = a; n++; return { data: {
+            events: [{ articles: [1], summary: 's', reasoning: 'r', decision: 'moves_option', node: 1, probabilities: [{ option: 'yes', value: 0.2 }, { option: 'no', value: 0.8 }], new_option: null, resolution: null, new_question: null, outside: null },
+                { articles: [1], summary: 'a new one', reasoning: 'r', decision: 'new_question', node: null, probabilities: [], new_option: null, resolution: null, new_question: { question: 'New?', tree: 'p', options: [{ key: 'a', label: 'A', signpost: 's' }, { key: 'b', label: 'B', signpost: 's' }], probabilities: [{ option: 'a', value: 0.5 }, { option: 'b', value: 0.5 }], impact: 'low', uncertainty: 'low', why: 'w', resolve_by: '2027-01-01', lag_days: { min: 0, max: 1 } }, outside: null }],
+            signposts_fired: [], due: [{ node: 2, resolved: true, option: 'no', evidence: 'no cut was announced', new_resolve_by: null }] } } } })
+    const r = await reviewPart({ key: 'ind:x', why: 'opened', picked: [{ symbol: 'AGNC' }] }, nodes, { asOf: AS_OF })
+    assert.equal(r.ok, true, r.reason)
+    assert.match(asked.user, /A COMPANY PART \(ind:x\)/)
+    assert.match(asked.user, /AGNC holds its dividend/)
+    assert.deepEqual(r.moved, ['c1'])
+    assert.deepEqual(r.nodes.find(x => x.node_id === 'c1').options.map(o => o.p), [0.2, 0.8])
+    assert.deepEqual(r.resolved.map(x => `${x.node_id} ${x.option}`), ['c2 no'])
+    assert.equal(r.nodes.length, 2, 'the new question is not added')
+    assert.deepEqual(r.skipped.map(s => s.decision), ['new_question'])
+    _setDeps({ news: async () => [] })
+    const quiet = await reviewPart({ key: 'ind:x', picked: [{ symbol: 'AGNC' }] }, [cnode('c1', 'ind:x')], { asOf: AS_OF })
+    assert.deepEqual([quiet.ok, quiet.cost_usd, n], [true, 0, 1], 'no articles and nothing due: no call')
+})
+
+test('dropFallen: a company question whose main branch was answered another way is dropped, with what hangs under it', () => {
+    const h = { nodes: [{ ...head.nodes[1], status: 'resolved', resolved: { option: 'no' } }, head.nodes[0]] }
+    const r = dropFallen(h, [cnode('c1', 'p', { given: { node_id: 'n2', option: 'yes' } }), cnode('c2', 'p', { given: { node_id: 'c1', option: 'yes' } }), cnode('c3', 'p')])
+    assert.deepEqual(r.dropped.sort(), ['c1', 'c2'])
+    assert.deepEqual(r.cnodes.map(n => `${n.node_id} ${n.status}`), ['c1 dropped', 'c2 dropped', 'c3 live'])
+    // A fresh build: the branch's id is not in the head at all → the question stands alone, nothing is dropped.
+    const fresh = dropFallen({ nodes: [{ ...head.nodes[0], node_id: 'new1' }] }, [cnode('c1', 'p', { given: { node_id: 'n2', option: 'yes' } }), cnode('c2', 'p', { given: { node_id: 'c1', option: 'yes' } })])
+    assert.deepEqual([fresh.dropped, fresh.unhung], [[], ['c1']])
+    assert.deepEqual([fresh.cnodes[0].given, fresh.cnodes[0].was_under, fresh.cnodes[1].status], [null, { node_id: 'n2', option: 'yes' }, 'live'])
+})
+
+test('runParts saved: reviews the parts with live questions, closes a quiet industry (its questions run on), a company with none left is gone; scores only open parts', async () => {
+    const parts = [
+        { key: 'ind:quiet', kind: 'ind', status: 'open', quiet_weeks: 1, picked: [{ symbol: 'AGNC' }], why: 'w', reviewed_on: '2026-11-16' },
+        { key: 'co:DONE', kind: 'co', status: 'open', symbol: 'DONE', picked: [{ symbol: 'DONE' }], why: 'w' },
+        { key: 'theme:T_q', kind: 'theme', code: 'T_q', status: 'open', picked: [{ symbol: 'IONQ' }], why: 'w', reviewed_on: AS_OF },
+    ]
+    const cn = [cnode('c1', 'ind:quiet'), cnode('c9', 'co:DONE', { status: 'resolved', resolved: { option: 'no' } }), cnode('t1', 'theme:T_q')]
+    const writes = []
+    const coll = (name) => ({
+        find: (q) => ({ toArray: async () => (name === 'situation_company_parts' ? parts.filter(p => q.status.$in.includes(p.status)) : name === 'situation_company_nodes' ? cn.filter(n => q.part.$in.includes(n.part)) : [look('AGNC', 'sub_industry:40204010', 1e10)]) }),
+        updateOne: async (q, u) => { writes.push({ name, q, u }) }, insertMany: async () => {},
+    })
+    const reviewed = []
+    _setDeps({ head: async () => ({ ...head, industries: [] }), flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }],
+        db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }),
+        call: async (a) => { reviewed.push(a.user); return { data: { events: [], signposts_fired: [], due: [] } } } })
+    const r = await runParts({ asOf: AS_OF, save: true })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.reviewed.map(x => x.key), ['ind:quiet'], 'the theme was reviewed today already; the company has no live question')
+    assert.deepEqual(r.closed, ['ind:quiet'])
+    assert.deepEqual(r.gone, ['co:DONE'])
+    assert.deepEqual(r.kept, ['theme:T_q'])
+    assert.deepEqual([...r.scores.keys()], ['theme:T_q'])
+    assert.ok(writes.some(w => w.q.key === 'ind:quiet' && w.u.$set.status === 'closed' && w.u.$set.reviewed_on === AS_OF))
+    assert.ok(writes.some(w => w.q.key === 'co:DONE' && w.u.$set.status === 'gone'))
+    assert.equal(reviewed.length, 0, 'no news and nothing due: no call')
 })

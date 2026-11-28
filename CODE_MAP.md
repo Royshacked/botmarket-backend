@@ -1349,8 +1349,14 @@ services/
                             events (4.01 / 1.01 read; takeover vs merger; moves from 4σ), surprises → situation_company_flags.
   situation/companyTriage.js THE TRIAGE (step 4): ≤20 surprises, headlines + filing words + one web search for unexplained
                             moves, one Sonnet call, every verdict kept on the week's flags.
+  situation/companyParts.js THE COMPANY PARTS (layers §8.6, step 5): openers under caps (6 industry / 5 theme / 5 company),
+                            a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping, links,
+                            scores from company questions only; the weekly (reviewPart: update.js's call on the part's
+                            questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
+                            situation_company_parts, situation_company_nodes. runParts = the week.
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
-                            (inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a daily gap piece.
+                            → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
+                            daily gap piece.
   situation/review.js       cardLines / postReviewCard (to Roy only, botId axl, type situation_review; the first build
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).

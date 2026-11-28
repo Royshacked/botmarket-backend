@@ -14,8 +14,9 @@ test('companyDue: waits until Monday 06:00 UTC, then look → flag → triage �
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: '2026-11-23', look_done: true }, null), 'look', 'last week\'s state is not this week\'s')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true }, null), 'flag')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true }, { _id: W }), 'triage')
-    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
-    assert.equal(companyDue(at('2026-12-02T01:00:00Z'), { week: W, look_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'retry')
+    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'parts')
+    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
+    assert.equal(companyDue(at('2026-12-02T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'retry')
 })
 
 function harness({ state = null, flags = null, spent = 0, cap = Infinity, look = { looked: 200, left: 0 } } = {}) {
@@ -42,11 +43,29 @@ test('companyTick: one look piece a tick, marked done when nothing is left; then
     assert.deepEqual([r.did, r.passed, h.did], ['triage', 1, ['triage']])
 })
 
+test('companyTick: the parts after the triage, given what is left of the builds\' ceiling; done for the week, their cost kept', async () => {
+    let got = null
+    const h = harness({ state: { week: W, look_done: true }, flags: { _id: W, triage: {} }, spent: 10, cap: 25 })
+    _setIO({ parts: async (o) => { got = o; return { ok: true, reviewed: [1], closed: [], gone: [], opened: [1, 2], failed: [], cost_usd: 1.2 } } })
+    const r = await companyTick()
+    assert.deepEqual([r.did, r.opened, got.budget, got.asOf], ['parts', 2, 15, '2026-12-01'])
+    assert.deepEqual([h.saved[0].parts_done, h.saved[0].parts_cost_usd], [true, 1.2])
+    const h2 = harness({ state: { week: W, look_done: true }, flags: { _id: W, triage: {} } })
+    _setIO({ parts: async () => ({ ok: false, reason: 'no network to hang the parts on' }) })
+    const r2 = await companyTick()
+    assert.deepEqual([r2.ok, h2.saved.length], [false, 0], 'not done: the next tick tries again')
+})
+
 test("spentThisWeek counts the company triage on the builds' side only", async () => {
     const { spentThisWeek } = await import('../../services/situation/watch.js')
     const rows = { situation_company_flags: [{ triage: { cost_usd: 0.15 } }] }
-    const db = { collection: (n) => ({ find: () => ({ toArray: async () => rows[n] ?? [] }), findOne: async () => null }) }
+    let company = null
+    const db = { collection: (n) => ({ find: () => ({ toArray: async () => rows[n] ?? [] }), findOne: async (q) => (q._id === 'company' ? company : null) }) }
     assert.equal(await spentThisWeek(db, at('2026-12-01T10:00:00Z'), 'builds'), 0.15)
+    company = { parts_at: '2026-11-30T07:00:00Z', parts_cost_usd: 1.5 }
+    assert.equal(await spentThisWeek(db, at('2026-12-01T10:00:00Z'), 'builds'), 1.65, 'the parts\' week too')
+    company = { parts_at: '2026-11-20T07:00:00Z', parts_cost_usd: 1.5 }
+    assert.equal(await spentThisWeek(db, at('2026-12-01T10:00:00Z'), 'builds'), 0.15, 'not a week before')
     assert.equal(await spentThisWeek(db, at('2026-12-01T10:00:00Z'), 'events'), 0)
 })
 

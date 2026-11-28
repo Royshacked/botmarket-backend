@@ -174,7 +174,10 @@ export async function spentThisWeek(db, now, side = 'events') {
     const control = builds ? (await db.collection(CONTROL).find({ as_of: { $gte: since.slice(0, 10) } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, c) => s + (c.cost_usd ?? 0), 0) : 0
     // The company layer's triage (companyWatch.js) is the builds' side too.
     const company = builds ? (await db.collection(FLAGS).find({ 'triage.at': { $gte: since } }, { projection: { 'triage.cost_usd': 1 } }).toArray()).reduce((s, f) => s + (f.triage?.cost_usd ?? 0), 0) : 0
-    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company
+    // ...and its company parts' week (the review, the new parts), kept on the watch record's company slot.
+    const cw = builds ? await db.collection(WATCH).findOne({ _id: 'company' }, { projection: { parts_at: 1, parts_cost_usd: 1 } }) : null
+    const parts = cw?.parts_at >= since ? (cw.parts_cost_usd ?? 0) : 0
+    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company + parts
 }
 
 // ─── ONE run at a time (Roy's "Run now" beside the schedule, 2026-11-25) ───

@@ -518,6 +518,20 @@ the shared odds combiner (network.combineRuns) gave equal odds to a run whose ke
 such a run counts as no answer, and a question no run answers is dropped. Up-links are kept but NOT yet applied to the
 main network's odds (§8.3 says they should; left for later, Roy).
 
+**5d BUILT 2026-11-28** (`companyParts.reviewPart`, `closeVerdict`, `dropFallen`; `runParts` is the week; on the
+company tick after the triage, inside what is left of the builds' ceiling, its cost counted there). The weekly of a part
+is the network's own update call (prompts/situation_update.md and its schema, unchanged) over the part's live questions,
+with its picked companies' FMP news since the last review and a header: only moves, answers and the due questions are
+applied (a new question or option the model writes is listed as skipped: v1); answers pass the resolution check
+(`before_asked` refused). No news and nothing due: no call. A company question whose main branch was answered another way
+is dropped (propagate.dropOrphans). Closing as in 6: an open part that closes frees its place; its live questions run
+on (reviewed, not scored, no calls); when none is left the part is `gone`. A part closed and still running is not
+opened again until it is gone. Live check on dev (4 of the dry run's parts, real news, Sonnet): 12–20 articles a part,
+2 questions moved, nothing answered or skipped, **$0.08** in all. Roy, 2026-11-28: a company question whose main
+branch is MISSING from the head (a fresh build gives new ids) stands alone (`was_under` keeps the old branch), not
+dropped; an ANSWERED company question's effect counts until its window ends (v1 grows no follow-ups, so the lone rule's
+"grow it or close it" waits for follow-ups).
+
 **10. The order of the work.** 5a parts and shortlists (code) → 5b the reading, questions, odds, mapping and links →
 5c scoring and the records → a DRY RUN on dev (measured, shown to Roy before anything else) → 5d the weekly review and
 closing → 5e the grading series → 5f the board (a Companies section: the open parts, their companies and calls, their

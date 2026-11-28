@@ -17,7 +17,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
-import { getListingProfile } from '../../providers/fmp.provider.js'
+import { getListingProfile, fetchStockNews } from '../../providers/fmp.provider.js'
 import { getDb } from '../../providers/mongodb.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
@@ -32,6 +32,10 @@ import { LOOK, ITEMS } from './companyLook.js'
 import { readFlags, signalName } from './companyFlags.js'
 import { MACRO, SECTORS } from './sectors.js'
 import { LEVELS } from './state.js'
+import { toArticle, isNoise, mergeArticles, PER_NAME } from './news.js'
+import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSystemPrompt } from './update.js'
+import { checkResolutions } from './outcomes.js'
+import { dropOrphans } from './propagate.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -61,6 +65,9 @@ const _deps = {
     odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    news: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
+    updateSystem: () => updateSystemPrompt(),
+    check: (items, asOf, names) => checkResolutions(items, asOf, names),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -314,11 +321,109 @@ export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
     return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: r.code.slice(2), call: callSide(r) }))]))
 }
 
+// ─── 5d: the weekly review and closing ───
+/** An industry part closes after this many weeks in a row neither called nor flagged (Roy, 2026-11-27). */
+export const CLOSE_QUIET_WEEKS = 2
+/** The days of company news a review reads (at most; since the last review when sooner). */
+export const REVIEW_DAYS = 7
+/** The update decisions a part's weekly applies: v1 has no follow-ups or new questions (Roy, 2026-11-27). */
+export const REVIEW_DECISIONS = Object.freeze(['moves_option', 'resolves', 'none'])
+
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+
+/**
+ * Does an OPEN part close this week (layers §8.6 6)? → `{ close, why, quiet_weeks }`. An industry: 2 weeks in a row out of
+ * the openings (neither called nor flagged); a theme: no longer live; a single company: no live question left. Pure.
+ */
+export function closeVerdict(part, { candidateKeys = new Set(), liveThemes = new Set(), liveCount = 0 } = {}) {
+    if (part.kind === 'ind') {
+        const quiet = candidateKeys.has(part.key) ? 0 : (part.quiet_weeks ?? 0) + 1
+        return { close: quiet >= CLOSE_QUIET_WEEKS, why: quiet >= CLOSE_QUIET_WEEKS ? `neither called nor flagged for ${quiet} weeks` : null, quiet_weeks: quiet }
+    }
+    if (part.kind === 'theme') return { close: !liveThemes.has(part.code), why: liveThemes.has(part.code) ? null : 'the theme is no longer live', quiet_weeks: 0 }
+    return { close: liveCount === 0, why: liveCount === 0 ? 'every question is answered or ended' : null, quiet_weeks: 0 }
+}
+
+/** The weekly's header: a company part, only moves, resolutions and the due questions. Pure. */
+export function reviewHeader(part) {
+    return [`A COMPANY PART (${part.key}): ${clean(part.why, 600)}`,
+        'THE NETWORK below is this part\'s questions only, about its companies; the articles are those companies\' news.',
+        'Decide only `moves_option`, `resolves` or `none` this week: no new options, no new questions, nothing `outside`.'].join('\n')
+}
+
+/** The part's companies' news `from` → `until` → articles (noise out, at most PER_NAME a company). Never throws. */
+export async function partNews(symbols, from, until) {
+    try {
+        const rows = (await _deps.news(symbols, from, until)).filter(r => !isNoise(r.title))
+        const per = new Map()
+        const kept = rows.filter(r => { const k = r.symbol ?? ''; per.set(k, (per.get(k) ?? 0) + 1); return per.get(k) <= PER_NAME })
+        return { articles: mergeArticles([kept.map(r => toArticle({ ...r, published_at: String(r.publishedDate ?? r.published_at ?? r.date ?? '').replace(' ', 'T') || null, source: { name: r.site ?? r.publisher ?? 'FMP stock news' } }, 'FMP stock news'))], until), gap: null }
+    } catch (err) { return { articles: [], gap: `news: ${err.message}` } }
+}
+
+/**
+ * ONE part's weekly (layers §8.6 5): its companies' news since the last review, the network's own update call
+ * (prompts/situation_update.md, the update's schema whole) on the part's live questions with a company header, the
+ * resolution check, then update.applyAnswer — only moves, resolutions and the due questions are applied (v1: no
+ * follow-ups, no new questions or options; any the model writes are listed `skipped`). No news and nothing due: no call.
+ * → `{ ok, nodes, moved, resolved, refused, skipped, articles, cost_usd, gap }` (`nodes`: the part's, changed). Never throws.
+ */
+export async function reviewPart(part, nodes, { asOf, names = new Map() }) {
+    const live = nodes.filter(n => n.status === 'live')
+    const since = part.reviewed_on && part.reviewed_on > addDays(asOf, -REVIEW_DAYS) ? part.reviewed_on : addDays(asOf, -REVIEW_DAYS)
+    if (!live.length) return { ok: true, nodes, moved: [], resolved: [], refused: [], skipped: [], articles: 0, cost_usd: 0, gap: null }
+    const { articles, gap } = await partNews((part.picked ?? []).map(p => p.symbol), since, asOf)
+    const due = live.some(n => n.resolve_by && n.resolve_by <= asOf)
+    if (!articles.length && !due) return { ok: true, nodes, moved: [], resolved: [], refused: [], skipped: [], articles: 0, cost_usd: 0, gap }
+    let cost = 0, payer = null
+    try { payer = await _deps.payer() } catch { /* unbooked */ }
+    const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
+    const list = numbered(nodes)
+    let res
+    try {
+        res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.updateSystem(), user: updatePrompt(asOf, since, list, articles, [], reviewHeader(part), { names }), schema: updateSchema(), onUsage })
+    } catch (err) { return { ok: false, reason: `${part.key}: the review failed: ${err.message}`, cost_usd: cost } }
+    if (!res?.data) return { ok: false, reason: `${part.key}: the review returned no answer`, cost_usd: cost }
+    const skipped = (res.data.events ?? []).filter(e => !REVIEW_DECISIONS.includes(e.decision)).map(e => ({ decision: e.decision, summary: clean(e.summary, 300) }))
+    const data = { ...res.data, events: (res.data.events ?? []).filter(e => REVIEW_DECISIONS.includes(e.decision)) }
+    const checked = await withChecks(data, list, asOf, names, _deps.check)
+    cost += checked.cost_usd ?? 0
+    const a = applyAnswer(checked.data, list, nodes, asOf, nodes[0]?.layer)
+    const moved = a.decisions.filter(d => d.decision === 'moves_option' && d.applied).map(d => d.node_id)
+    return { ok: true, nodes: a.nodes, moved, resolved: a.resolved, refused: a.refused, skipped, articles: articles.length, cost_usd: cost, gap: [gap, checked.gap].filter(Boolean).join('; ') || null }
+}
+
+/**
+ * The company questions whose main branch can no longer happen (its question answered another way, or dropped) →
+ * dropped, with anything under them (propagate.dropOrphans over the head and the parts together); one whose branch is
+ * missing from the head stands alone. → `{ cnodes, dropped, unhung }`. Pure.
+ */
+export function dropFallen(head, cnodes) {
+    const ids = new Set(cnodes.map(n => n.node_id)), main = new Set((head?.nodes ?? []).map(n => n.node_id))
+    // A main branch no longer in the head at all (a fresh build gives new ids; Roy, 2026-11-28) did not fall: the
+    // question stands alone from now on, the old branch kept as `was_under`. Only an answer the other way, or a branch the
+    // network dropped, drops it.
+    const unhung = []
+    const hung = cnodes.map(n => {
+        if (n.status !== 'live' || !n.given || main.has(n.given.node_id) || ids.has(n.given.node_id)) return n
+        unhung.push(n.node_id)
+        return { ...n, given: null, was_under: n.given }
+    })
+    const r = dropOrphans([...(head?.nodes ?? []), ...hung])
+    return { cnodes: r.nodes.filter(n => ids.has(n.node_id)), dropped: r.dropped.filter(d => ids.has(d.node.node_id)).map(d => d.node.node_id), unhung }
+}
+
 // ─── the week ───
 /**
- * The company parts for a week: the openings against the head, the parts to keep and the new ones (under CAPS), each new
- * one built (inside `budget` dollars: a part is not started once the spend reaches it), then every part scored.
- * `save: false` (the DRY RUN) writes nothing and returns everything. → `{ ok, opened, kept, failed, scores, cost_usd }`.
+ * The company parts for a week (layers §8.6), in order:
+ *   1. the WEEKLY of every part with live questions (open, or closed and still running): reviewPart, inside `budget`;
+ *      then the questions whose main branch fell are dropped (dropFallen);
+ *   2. CLOSING (closeVerdict): an open part that closes frees its place; a closed part with no live question is `gone`;
+ *   3. the openings against the head: the parts still open keep their places, new ones take the free places (CAPS),
+ *      each built inside `budget` (a part is not started once the spend reaches it);
+ *   4. every OPEN part scored (a closed part's questions run on until answered, but it makes no calls).
+ * A part reviewed in the last 6 days is not reviewed again (a rerun the same week). `save: false` (the DRY RUN) reads no
+ * stored part and writes nothing. → `{ ok, reviewed, closed, gone, opened, kept, failed, scores, cost_usd }`.
  */
 export async function runParts({ asOf = null, save = true, budget = Infinity, only = null } = {}) {
     const today = asOf ?? _deps.now().toISOString().slice(0, 10)
@@ -327,13 +432,52 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const flags = await _deps.flags(null)
     if (!flags) return { ok: false, reason: 'no week flagged yet' }
     const db = await _deps.db()
-    const openParts = save ? await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0 } }).toArray() : []
-    const candidates = openers({ industries: head.industries ?? [], flags, themes: await _deps.themes().catch(() => []) })
-    const { keep, open } = chooseParts(only ? candidates.filter(c => only.includes(c.key)) : candidates, openParts)
+    const stored = save ? await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] } }, { projection: { _id: 0 } }).toArray() : []
+    const themes = await _deps.themes().catch(() => [])
     const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
     const names = new Map((head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
+    const coNames = new Map(looks.map(d => [d.symbol, d.name]))
+    const codeNames = new Map(looks.map(d => [companyCode(d.symbol), d.name]))
     let cost = 0
-    const built = [], failed = []
+    const failed = [], reviewed = []
+
+    // 1. The weekly.
+    let cnodes = stored.length ? await db.collection(CNODES).find({ part: { $in: stored.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
+    const before = new Map(cnodes.map(n => [n.node_id, JSON.stringify(n)]))
+    const weekAgo = addDays(today, -(REVIEW_DAYS - 1))
+    for (const p of stored) {
+        const mine = cnodes.filter(n => n.part === p.key)
+        if (!mine.some(n => n.status === 'live') || (p.reviewed_on && p.reviewed_on >= weekAgo)) continue
+        if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent: not reviewed` }); continue }
+        const r = await reviewPart(p, mine, { asOf: today, names: codeNames })
+        cost += r.cost_usd ?? 0
+        if (!r.ok) { failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd }); continue }
+        const got = new Map(r.nodes.map(n => [n.node_id, n]))
+        cnodes = cnodes.map(n => got.get(n.node_id) ?? n)
+        p.reviewed_on = today
+        reviewed.push({ key: p.key, articles: r.articles, moved: r.moved, resolved: r.resolved.map(x => ({ node_id: x.node_id, option: x.option, unforeseen: x.unforeseen })), refused: r.refused.length, skipped: r.skipped, gap: r.gap, cost_usd: r.cost_usd })
+        logger.info(LOG, `${p.key}: reviewed — ${r.articles} articles, ${r.moved.length} moved, ${r.resolved.length} answered${r.skipped.length ? `, ${r.skipped.length} new question(s)/option(s) not applied (v1)` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
+    }
+    const fallen = dropFallen(head, cnodes)
+    cnodes = fallen.cnodes
+
+    // 2. Closing.
+    const candidates = openers({ industries: head.industries ?? [], flags, themes })
+    const candidateKeys = new Set(candidates.map(c => c.key)), liveThemes = new Set(themes.map(t => t.code))
+    const liveOf = (key) => cnodes.filter(n => n.part === key && n.status === 'live').length
+    const stillOpen = [], closed = [], gone = []
+    for (const p of stored) {
+        if (p.status === 'closed') { if (!liveOf(p.key)) gone.push(p); continue }
+        const v = closeVerdict(p, { candidateKeys, liveThemes, liveCount: liveOf(p.key) })
+        if (!v.close) { stillOpen.push({ ...p, quiet_weeks: v.quiet_weeks }); continue }
+        if (liveOf(p.key)) closed.push({ ...p, status: 'closed', closed_on: today, closed_why: v.why }); else gone.push({ ...p, closed_on: today, closed_why: v.why })
+    }
+
+    // 3. The openings (a part closed or gone this week, or closed and still running, is not opened again).
+    const shut = new Set([...closed, ...gone, ...stored.filter(p => p.status === 'closed')].map(p => p.key))
+    const pool = candidates.filter(c => !shut.has(c.key))
+    const { keep, open } = chooseParts(only ? pool.filter(c => only.includes(c.key)) : pool, stillOpen)
+    const built = []
     for (const p of open) {
         if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
         const r = await buildPart(p, { asOf: today, head, looks, flags, names })
@@ -341,18 +485,24 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         if (r.ok) built.push(r); else failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd })
         logger.info(LOG, `${p.key}: ${r.ok ? `built — ${r.part.picked.length} companies, ${r.nodes.length} questions, ${r.links.length} links` : `failed — ${r.reason}`}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
     }
-    const keptNodes = save && keep.length ? await db.collection(CNODES).find({ part: { $in: keep.map(p => p.key) }, status: 'live' }, { projection: { _id: 0 } }).toArray() : []
-    const keptLinks = keep.flatMap(p => p.links ?? [])
-    const parts = [...keep, ...built.map(b => ({ ...b.part, links: b.links }))]
-    const cnodes = [...keptNodes, ...built.flatMap(b => b.nodes)]
-    const coNames = new Map(looks.map(d => [d.symbol, d.name]))
-    const scores = scoreParts(head, parts, cnodes, [...keptLinks, ...built.flatMap(b => b.links)], coNames)
+
+    // 4. The scores of the open parts.
+    const parts = [...keep, ...built.map(b => ({ ...b.part, reviewed_on: today, links: b.links }))]
+    const openKeys = new Set(parts.map(p => p.key))
+    const scored = [...cnodes.filter(n => openKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
+    const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames)
     if (save) {
+        const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
+        for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n })
         for (const b of built) {
-            await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, links: b.links } }, { upsert: true })
+            await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, reviewed_on: today, quiet_weeks: 0, links: b.links }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
             if (b.nodes.length) await db.collection(CNODES).insertMany(b.nodes.map(n => ({ ...n })))
         }
+        for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
+        for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
+        for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] } } })
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, kept: keep.map(p => p.key), opened: built, failed, scores, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, cost_usd: cost }
 }
+

@@ -48,6 +48,9 @@ const LOG = '[situation.update]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _system = makePromptLoader(join(__dirname, '../../prompts/situation_update.md'), LOG)
 
+/** The update's system prompt, for the company parts' weekly (companyParts.reviewPart), which reuses the update whole. */
+export const updateSystemPrompt = () => _system()
+
 export const UPDATE_MODEL = 'claude-opus-5-5'
 export const UPDATE_EFFORT = 'high'
 export const DECISIONS = Object.freeze(['moves_option', 'new_option', 'new_question', 'resolves', 'outside', 'none'])
