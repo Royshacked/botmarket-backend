@@ -1,0 +1,15 @@
+import express from 'express'
+import { log } from '../../middleware/logger.middleware.js'
+import { requireAuth } from '../../middleware/auth.middleware.js'
+import { getForecast, getIndustry, getCompany, postNote } from './forecast.controller.js'
+
+// The Forecast view (docs/design/forecast-view.md §2): every signed-in user, read-only; the note's rewrite is the admin's.
+const router = express.Router()
+
+router.use(requireAuth)
+router.get('/',                    log, getForecast)   // the whole view
+router.get('/industries/:code',    log, getIndustry)   // one industry or theme
+router.get('/companies/:symbol',   log, getCompany)    // one company's story
+router.post('/note',               log, postNote)      // the week's note, written now (admin only)
+
+export const forecastRoutes = router

@@ -36,6 +36,7 @@ import { findThemes, themeLeads } from './themes.js'
 import { buildTrees } from './treeBuild.js'
 import { FLAGS, readFlags } from './companyFlags.js'
 import { weeklyFlags, NETWORK_FLAGS } from './flags.js'
+import { writeNote, NOTES as FORECAST_NOTES } from './forecast.js'
 
 /**
  * THE TREE BUILD WIRED IN (situation-network-trees.md §8): SITUATION_TREES=true makes every build a tree build (treeBuild.js);
@@ -81,6 +82,8 @@ const _io = {
     card: (run_id) => postReviewCard(run_id),
     // The network's own flags of the week (flags.js; layers §8.7), after each scheduled run.
     flags: (run_id) => weeklyFlags(run_id),
+    // The Forecast view's note of the week (forecast.js; forecast-view.md §2 1), after the flags it reads.
+    note: (run_id) => writeNote(run_id),
     busy: (kind) => setBusy(kind), free: () => clearBusy(),
     isBusy: () => getBusy(undefined, { db: () => _io.db(), now: () => _io.now().toISOString() }),
     // The control, once per scheduled run, over the industries the network scored (the same universe).
@@ -183,7 +186,9 @@ export async function spentThisWeek(db, now, side = 'events') {
     const parts = cw?.parts_at >= since ? (cw.parts_cost_usd ?? 0) : 0
     // ...and the network's weekly flags' lines (flags.js).
     const flagged = builds ? (await db.collection(NETWORK_FLAGS).find({ at: { $gte: since } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, f) => s + (f.cost_usd ?? 0), 0) : 0
-    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company + parts + flagged
+    // ...and the Forecast view's note of the week (forecast.js).
+    const noted = builds ? (await db.collection(FORECAST_NOTES).find({ at: { $gte: since } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, f) => s + (f.cost_usd ?? 0), 0) : 0
+    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company + parts + flagged + noted
 }
 
 // ─── ONE run at a time (Roy's "Run now" beside the schedule, 2026-11-25) ───
@@ -297,7 +302,7 @@ export async function tick() {
             if (left <= 0) return { did: k, waiting: `the weekly ceiling for builds ($${cap}) is spent` }
             if (!claim(k)) return { did: 'busy' }
             const r = await underFlag(k, () => job(left))
-            if (r.ok) { await save({ failed: null, pending: null }); await _io.card(r.run_id); await _io.control(r.run_id); await _io.flags(r.run_id) }
+            if (r.ok) { await save({ failed: null, pending: null }); await _io.card(r.run_id); await _io.control(r.run_id); await _io.flags(r.run_id); await _io.note(r.run_id) }
             else await save({ failed: { kind: k, at: now.toISOString(), reason: String(r.reason ?? 'failed').slice(0, 300) }, costs: keepCosts([{ at: now.toISOString(), usd: r.cost_usd ?? 0, failed: k }]) })
             return { did: k, ...r }
         }

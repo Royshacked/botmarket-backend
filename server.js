@@ -77,6 +77,7 @@ import { marketRoutes }      from './api/market/market.routes.js'
 import { calendarRoutes }    from './api/calendar/calendar.routes.js'
 import { hotlistRoutes }     from './api/hotlist/hotlist.routes.js'
 import { situationRoutes }   from './api/situation/situation.routes.js'
+import { forecastRoutes }    from './api/forecast/forecast.routes.js'
 import { talosService }     from './monitoring/talos.monitor.service.js'
 import { coverageMonitorService } from './monitoring/coverage.monitor.service.js'
 import { industryViewMonitorService } from './monitoring/industryView.monitor.service.js'
@@ -230,6 +231,7 @@ app.use('/api/market',      marketRoutes)
 app.use('/api/calendar',    calendarRoutes)
 app.use('/api/hotlist',     hotlistRoutes)
 app.use('/api/situation',   situationRoutes)   // the situation network's board — allow-listed users only (SITUATION_USERS)
+app.use('/api/forecast',    forecastRoutes)    // the Forecast view — the network's results, read-only, every user (forecast-view.md)
 app.use('/api/chat',        chatRoutes)
 
 attachChatWs(server)

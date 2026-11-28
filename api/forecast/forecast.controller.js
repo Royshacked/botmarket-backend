@@ -1,0 +1,48 @@
+import { forecastView, industryStory, companyStory, writeNote } from '../../services/situation/forecast.js'
+import { latestRun } from '../../services/situation/store.js'
+import { makeHandle } from '../_shared/handle.util.js'
+import { httpError } from '../../services/httpError.util.js'
+
+const LOG    = '[forecast:controller]'
+const handle = makeHandle(LOG)
+
+// THE FORECAST VIEW (docs/design/forecast-view.md §2; Roy, 2026-11-28): the situation network's results, READ-ONLY, for
+// EVERY signed-in user (the network's own board stays allow-listed — /api/situation). Writing the week's note is the
+// admin's (it runs after each scheduled run by itself).
+
+/** A GICS basket's code (2–8 digits) or a theme's (T_…). */
+const BASKET = /^(\d{2,8}|T_[a-z0-9_]{1,40})$/
+const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/
+
+/** GET /api/forecast — the whole view (`{ run: null }` before the first run). */
+export const getForecast = handle('getForecast', async (req, res) => {
+    res.json(await forecastView())
+})
+
+/** GET /api/forecast/industries/:code — one industry or theme: its calls, the branches behind them, its companies. */
+export const getIndustry = handle('getIndustry', async (req, res) => {
+    const code = String(req.params.code ?? '')
+    if (!BASKET.test(code)) throw httpError(400, 'not an industry or theme code')
+    const out = await industryStory(code)
+    if (!out) throw httpError(404, 'the network does not score that industry')
+    res.json(out)
+})
+
+/** GET /api/forecast/companies/:symbol — one company's story as the network tells it. */
+export const getCompany = handle('getCompany', async (req, res) => {
+    const symbol = String(req.params.symbol ?? '').toUpperCase()
+    if (!SYMBOL.test(symbol)) throw httpError(400, 'not a ticker')
+    const out = await companyStory(symbol)
+    if (!out) throw httpError(404, 'the network has no read yet')
+    res.json(out)
+})
+
+/** POST /api/forecast/note — write the latest run's note now (admin only; one paid call). */
+export const postNote = handle('postNote', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, 'writing the note is the admin\'s')
+    const head = await latestRun()
+    if (!head) throw httpError(409, 'no run yet')
+    const r = await writeNote(head.run_id)
+    if (!r.ok) throw httpError(502, r.reason)
+    res.json({ ok: true, note: r.note })
+})

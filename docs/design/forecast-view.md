@@ -124,7 +124,10 @@ industry's and themes' calls, near and far, with the odds and the main reason. O
    now / against at 28 days against SPY; wait right when the price was touched within 28 days, else only if buying lost
    to SPY; wait_odds at the week the call comes (price lower than at the read) or when the name leaves the lists; a name
    counted once per 28 days. Dev dry run: 14 read, 13 by the gate (11 wait_odds, 2 against), 1 by the trader.
-4. The Forecast view (§2): backend route, then the page; drive it.
+4. The Forecast view (§2): backend route, then the page; drive it. **BUILT 2026-11-28** (services/situation/forecast.js,
+   api/forecast; FE ForecastViewPanel under the old map's key and panel, labelled "Forecast view"). The map's colour is
+   win − lose over the OPEN questions (the call's own rule) — whole-score colour painted Machinery 100% from an answered
+   event. Pythia's board is not reached from the view (no Board button) ahead of her sleep. Dev note: $0.036.
 5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs). **With the sleep (Roy, 2026-11-28,
    option A):** Pythia's chain names come OFF the Swing / Long term lists unless the network calls them too (houseBook:
    a `pythia` origin's "still called" becomes networkStill) — they stay in Covered companies, coverage live; the lists

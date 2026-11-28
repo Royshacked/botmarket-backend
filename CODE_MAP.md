@@ -1395,6 +1395,11 @@ services/
                             reader: networkViews(symbols) → the company's own call (open part), its GICS baskets nearest
                             first, its live themes, near + far; leadCall / stanceOf (swing = near, long term = far) /
                             viewLine; basketView(code). Latest run kept per run_id; never throws ({} / null).
+  situation/forecast.js     THE FORECAST VIEW (forecast-view.md §2) — the network's results for EVERY user, read-only:
+                            forecastView (note, flags, market, industries by sector — colour = win − lose over the open
+                            questions, themes, tableQuestions, the lists + timing record), industryStory(code),
+                            companyStory(symbol); writeNote → situation_forecast_notes (after each scheduled run,
+                            watch.js; admin POST). Routes api/forecast (requireAuth only); prompt situation_forecast.md.
   situation/feed.js         THE NETWORK'S NAMES TO PROMETHEUS (forecast-view.md §4), companyWatch's weekly 'feed' step
                             after the parts: companies called to win, then PER_BASKET names (houseScan.candidates, any
                             GICS level; a theme's members) of each called basket with no open part; MAX_NAMES a week;
