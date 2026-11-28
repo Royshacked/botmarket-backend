@@ -8,13 +8,14 @@ import { SESSION_AGENTS, CONTEXT_KINDS } from '../../services/session.util.js'
 // that each derived list is EXACTLY what it replaced, so the move changed no route, no gate and no prompt.
 
 test("the pipelines a route may name: the seven it always was less Aether's (2026-11-18), Proteus's `technicals` (2026-11-12, gone 2026-11-21 — proteus-v2.md), `reception`, back to Axl (2026-11-13), and Echo's `events` (2026-11-19)", () => {
-    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'events', 'portfolio', 'reception', 'research', 'scan', 'strategy', 'trade'])
+    // Pythia's `strategy` left with her sleep (2026-11-28, `asleep` in the registry).
+    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'events', 'portfolio', 'reception', 'research', 'scan', 'trade'])
     assert.deepEqual([...PIPELINE_KEYS].sort(), [...VALID_PIPELINES].sort())
 })
 
-test('the admin-only desk is Pythia (Aether went with the event board, 2026-11-18)', () => {
-    assert.deepEqual([...ADMIN_DESKS], ['strategy'])
-    assert.deepEqual([...ADMIN_PIPELINE_KEYS], ['strategy'])
+test('no admin-only desk: Pythia sleeps (2026-11-28; Aether went with the event board, 2026-11-18)', () => {
+    assert.deepEqual([...ADMIN_DESKS], [])
+    assert.deepEqual([...ADMIN_PIPELINE_KEYS], [])
 })
 
 test('the routable desks, IN PROMPT ORDER — research, assist, portfolio, scan, events (appended; Proteus no desk since 2026-11-21)', () => {

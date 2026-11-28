@@ -152,10 +152,11 @@ export function splitEdit(raw) {
 // The Floor's LISTS (Roy, 2026-10-22: "I want Axl to be able to present them all" … "the user should be able to see
 // all lists through Axl") — each opens its window over the chat, the same one its header in the list column opens.
 // Named in the user's words; the client maps them to its desks. `positions` opens the book in a window too (the left
-// column is hidden on a narrower screen); `board` is Pythia's Forecast board. An ADMIN's list would go in ADMIN_SHOWS
+// column is hidden on a narrower screen). `board` (Pythia's Forecast board) left on 2026-11-28 — she sleeps
+// (forecast-view.md); `heatmap` opens the Forecast view. An ADMIN's list would go in ADMIN_SHOWS
 // (a trader's show of it is dropped, `routeFields`) — none since the research queue stopped being a list (2026-10-31).
 // `watchlists` (Argus's scans) left on 2026-11-09 with the list itself (archive/README.md).
-export const SHOW_LISTS = new Set(['positions', 'orders', 'trades', 'portfolios', 'hotlist', 'board'])
+export const SHOW_LISTS = new Set(['positions', 'orders', 'trades', 'portfolios', 'hotlist'])
 const ADMIN_SHOWS = new Set()
 export const SHOW_KINDS = new Set(['setup', 'ticket', 'heatmap', 'calendar', ...SHOW_LISTS])
 // The screens — a show whose ref is optional, because what it opens exists without one.

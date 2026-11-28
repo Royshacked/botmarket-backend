@@ -80,9 +80,9 @@ import { situationRoutes }   from './api/situation/situation.routes.js'
 import { forecastRoutes }    from './api/forecast/forecast.routes.js'
 import { talosService }     from './monitoring/talos.monitor.service.js'
 import { coverageMonitorService } from './monitoring/coverage.monitor.service.js'
-import { industryViewMonitorService } from './monitoring/industryView.monitor.service.js'
+// import (asleep — Pythia, 2026-11-28) { industryViewMonitorService } from './monitoring/industryView.monitor.service.js'
 import { ensureIndustryViewIndexes } from './api/strategy/industryView.service.js'
-import { pythiaWeeklyMonitorService } from './monitoring/pythiaWeekly.monitor.service.js'
+// import (asleep — Pythia, 2026-11-28) { pythiaWeeklyMonitorService } from './monitoring/pythiaWeekly.monitor.service.js'
 import { ensurePythiaWeeklyIndexes } from './services/pythiaWeekly.service.js'
 import { dailyScreenerMonitorService } from './monitoring/dailyScreener.monitor.service.js'
 import { ensureDailyScreenerIndexes } from './services/dailyScreener.service.js'
@@ -92,7 +92,7 @@ import { ensureHotlistOutcomeIndexes } from './services/hotlist.outcomes.js'
 import { ensureIndustryAssessmentIndexes } from './api/strategy/industryAssessment.service.js'
 import { ensurePythiaCallsIndexes } from './api/strategy/pythiaCalls.service.js'
 import { ensureThemeIndexes } from './api/strategy/theme.service.js'
-import { pythiaCallsMonitorService } from './monitoring/pythiaCalls.monitor.service.js'
+// import (asleep — Pythia, 2026-11-28) { pythiaCallsMonitorService } from './monitoring/pythiaCalls.monitor.service.js'
 import { prometheusScorecardMonitorService } from './monitoring/prometheusScorecard.monitor.service.js'
 import { echoReadsMonitorService } from './monitoring/echoReads.monitor.service.js'
 import { echoPipelineMonitorService } from './monitoring/echoPipeline.monitor.service.js'
@@ -298,10 +298,13 @@ function startBackgroundLoops() {
     // when one fires, marks the setup due so the loop above claims it. See guardSweep's header.
     startLoop('guardSweep',   guardSweepService)
     startLoop('coverage',     coverageMonitorService)
-    startLoop('industryView', industryViewMonitorService)
-    startLoop('pythiaWeekly', pythiaWeeklyMonitorService)
+    // PYTHIA ASLEEP since 2026-11-28 (docs/design/forecast-view.md; Roy: the situation network replaces her — code and data
+    // kept): her industry reviews (industryView), her weekly run and house scan (pythiaWeekly) and her call grader
+    // (pythiaCalls) no longer start. Waking her is putting these three lines back.
+    // startLoop('industryView', industryViewMonitorService)
+    // startLoop('pythiaWeekly', pythiaWeeklyMonitorService)
     startLoop('dailyScreener', dailyScreenerMonitorService)   // opt-in: DAILY_SCREENER
-    startLoop('pythiaCalls', pythiaCallsMonitorService)
+    // startLoop('pythiaCalls', pythiaCallsMonitorService)
     startLoop('prometheusScorecard', prometheusScorecardMonitorService)   // Prometheus's calls graded vs SPY
     startLoop('echoReads',   echoReadsMonitorService)   // Echo's lagging names → Prometheus + Proteus (ECHO_READS)
     startLoop('echoPipeline', echoPipelineMonitorService)   // Echo's events through the doc's steps (ECHO_PIPELINE, opt-in)

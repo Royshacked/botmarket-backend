@@ -197,19 +197,13 @@ test('routeFields: validates the desk for the role, sanitizes the symbol, gates 
     const junk = routeFields({ route: 'zeus', routeSymbol: 'NVDA', opening: 'Look at it.' }, 'admin')
     assert.deepEqual(junk, { route: null, routeSymbol: null, edit: null, show: null, opening: null })
 
-    assert.equal(routeFields({ route: 'strategy' }, 'trader').route, null, 'a trader is never sent to the industry strategist')
-    assert.equal(routeFields({ route: 'strategy' }, 'admin').route, 'strategy')
-
-    // The OPENING travels to the admin desks for an admin, and is dropped with the route for a
-    // trader: a sentence for Pythia must never survive the desk it was written for.
-    // Aether, the other admin desk, went with the event board (2026-11-18): its key routes nowhere now.
-    assert.equal(routeFields({ route: 'aether' }, 'admin').route, null)
-    for (const desk of ['strategy']) {
-        const admin = routeFields({ route: desk, opening: 'Change the Technology stance.' }, 'admin')
-        assert.deepEqual([admin.route, admin.opening], [desk, 'Change the Technology stance.'])
-        const trader = routeFields({ route: desk, opening: 'Change the Technology stance.' }, 'trader')
-        assert.deepEqual([trader.route, trader.opening], [null, null])
+    // Pythia sleeps (2026-11-28): her key routes nowhere, for anyone — and the opening goes with the route.
+    // Aether, the other admin desk, went with the event board (2026-11-18).
+    for (const role of ['trader', 'admin']) {
+        const r = routeFields({ route: 'strategy', opening: 'Change the Technology stance.' }, role)
+        assert.deepEqual([r.route, r.opening], [null, null])
     }
+    assert.equal(routeFields({ route: 'aether' }, 'admin').route, null)
     assert.equal(routeFields({ route: 'research', routeSymbol: 'Nvidia Corp' }, 'trader').routeSymbol, null)
     assert.equal(routeFields(null, 'trader').route, null)
 })

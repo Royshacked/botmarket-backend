@@ -152,14 +152,11 @@ export { ADMIN_DESKS }
 
 /** The role paragraph for the prompt tail. Pure; exported for tests. */
 export function buildRoleSection(isAdmin) {
-    if (isAdmin) {
-        return 'USER ROLE: ADMIN. Every desk is open to them, including the industry strategist (`<route>strategy</route>`, to review or change the house industry views).'
-    }
+    // No admin-only desk since Pythia sleeps (2026-11-28): the role is said, and the forecast is everyone's.
     return [
-        'USER ROLE: TRADER. One desk DOES NOT EXIST for this user — the industry strategist (the strategy desk).',
-        "Never route to `strategy`, never offer it, never name the industry strategist as somewhere they can go, and leave it out of any list of the app's desks.",
+        isAdmin ? 'USER ROLE: ADMIN. Every desk is open to them.' : 'USER ROLE: TRADER. Every desk is open to them.',
         "The HOUSE'S FORECAST is theirs to read: on \"what does the house think of semis / my names' industries\", call `get_forecast` and report it as \"the house's forecast\" — the report is the whole answer.",
-        'If they ask to SET or CHANGE a view, say the industry views are set centrally by the strategy desk and are not something they author here, offer to show the current one, and end the turn with NO route.',
+        'If they ask to SET or CHANGE the forecast, say it is made by the house\'s own process, not authored in a chat, offer to show what it says now, and end the turn with NO route.',
     ].join(' ')
 }
 

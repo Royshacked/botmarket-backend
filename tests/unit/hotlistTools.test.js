@@ -13,9 +13,10 @@ import { isToolError, toolErrorText } from '../../services/toolResult.util.js'
 
 test('each list is a screen Axl can show — no ref, like the calendar', () => {
     // Every list (Roy, 2026-10-22: "the user should be able to see all lists through Axl").
-    // `watchlists` left on 2026-11-09 with Argus's scan list (archive/README.md).
-    assert.deepEqual([...SHOW_LISTS], ['positions', 'orders', 'trades', 'portfolios', 'hotlist', 'board'])
+    // `watchlists` left on 2026-11-09 with Argus's scan list (archive/README.md); `board` on 2026-11-28 (Pythia sleeps).
+    assert.deepEqual([...SHOW_LISTS], ['positions', 'orders', 'trades', 'portfolios', 'hotlist'])
     assert.equal(splitShow('watchlists'), null, 'the archived list opens nothing')
+    assert.equal(splitShow('board'), null, 'the sleeping board opens nothing')
     for (const kind of SHOW_LISTS) {
         assert.deepEqual(splitShow(kind), { kind, ref: null }, kind)
         assert.deepEqual(validateShow({ kind, ref: 'ignored junk' }), { kind, ref: null }, `${kind}: a list takes no ref`)
@@ -32,7 +33,7 @@ test("the research queue is no list for anyone — its show opens nothing; every
     assert.equal(showFor('admin', { kind: 'research' }), null)
     assert.equal(showFor('user', { kind: 'research' }), null)
     assert.equal(routeFields({ show: { kind: 'research' } }, 'admin').show, null, 'through the controller too')
-    assert.deepEqual(showFor('user', { kind: 'board' }), { kind: 'board', ref: null })
+    assert.equal(showFor('user', { kind: 'board' }), null, 'Pythia sleeps (2026-11-28)')
     assert.deepEqual(showFor('user', { kind: 'positions' }), { kind: 'positions', ref: null })
 })
 

@@ -81,9 +81,12 @@ export const DESKS = Object.freeze({
     // routable — no desk agent has to know the user's role to write a correct offer); Axl still routes admins
     // to her. She keeps her own panel and session (decision 16). Aether, the event analyst, was the other
     // admin desk until its board was deleted on 2026-11-18.
+    // ASLEEP since 2026-11-28 (forecast-view.md; Roy: the situation network replaces her — code and data kept): no route
+    // reaches her desk (`asleep` takes it off PIPELINE_KEYS), her loops are off (server.js). The agent key stays, for the
+    // sessions and messages she has.
     strategy: Object.freeze({
         agent: 'strategy', desk: 'strategy', brand: 'Pythia', role: 'industry strategist', entityKind: 'industry_view', editable: false, routable: false, does: null,
-        scope: 'strategy', admin: true, maxMessages: 8,
+        scope: 'strategy', admin: true, maxMessages: 8, asleep: true,
     }),
 })
 
@@ -114,11 +117,11 @@ const entries = Object.values(DESKS)
 /** Every agent key. */
 export const AGENT_KEYS = Object.freeze(entries.map(d => d.agent))
 
-/** Every pipeline a <route> may name. */
-export const PIPELINE_KEYS = Object.freeze([...COMPOSITE_PIPELINES, ...entries.filter(d => d.desk).map(d => d.desk)])
+/** Every pipeline a <route> may name — an ASLEEP desk's is not one. */
+export const PIPELINE_KEYS = Object.freeze([...COMPOSITE_PIPELINES, ...entries.filter(d => d.desk && !d.asleep).map(d => d.desk)])
 
 /** Pipelines only an admin is routed to. */
-export const ADMIN_PIPELINE_KEYS = Object.freeze(entries.filter(d => d.admin && d.desk).map(d => d.desk))
+export const ADMIN_PIPELINE_KEYS = Object.freeze(entries.filter(d => d.admin && d.desk && !d.asleep).map(d => d.desk))
 
 /** The kinds an agent's context can be sealed onto — every kind a desk's work produces. */
 export const ENTITY_KINDS = Object.freeze(entries.filter(d => d.entityKind).map(d => d.entityKind))

@@ -312,7 +312,8 @@ test('the routing section itself demands an opening, and says the desk name is n
     assert.match(routing, /EVERY\s+route\s+carries\s+an\s+`<open>`/, 'the opening is not optional here')
     assert.match(routing, /Naming\s+the\s+desk\s+is\s+not\s+the\s+ask/,
         'a user who says where still said what — the verb is the opening')
-    assert.match(routing, /<route>strategy<\/route>/, 'and it is shown on a named-desk route')
+    assert.match(routing, /<route>research NVDA<\/route>/, 'and it is shown on a named-desk route')
+    assert.doesNotMatch(prompt, /<route>strategy<\/route>/, 'Pythia sleeps (2026-11-28): no route reaches her')
 
     // The escape hatch must read as the exception. "No opening is better than a wrong one" was being
     // read as a default, which is how a route with something to carry still arrived empty.
@@ -535,27 +536,28 @@ test('every desk adopt can arrive at is a real desk', () => {
 import { buildRoleSection, ADMIN_DESKS } from '../../services/agents/axl.agent.service.js'
 import { routeFor as _routeFor } from '../../services/routing.util.js'
 
-test('role: the admin desk is the industry strategist', () => {
-    assert.deepEqual([...ADMIN_DESKS], ['strategy'])
-    for (const d of ADMIN_DESKS) assert.ok(VALID_PIPELINES.has(d), `${d} is a real desk`)
+// Pythia ASLEEP since 2026-11-28 (forecast-view.md): no admin-only desk is left; the role is still said, and the house's
+// forecast is everyone's to read.
+test('role: no admin-only desk while Pythia sleeps', () => {
+    assert.deepEqual([...ADMIN_DESKS], [])
+    assert.equal(VALID_PIPELINES.has('strategy'), false)
 })
 
-test('role block: a trader is told the admin desk does not exist, and that the house forecast is still theirs to read', () => {
+test('role block: a trader reads the house forecast; changing it is no one\'s chat; no desk named', () => {
     const t = buildRoleSection(false)
     assert.match(t, /USER ROLE: TRADER/)
-    assert.match(t, /Never route to `strategy`/)
-    assert.doesNotMatch(t, /aether|event analyst/)
+    assert.doesNotMatch(t, /strategy|industry strategist|aether|event analyst/)
     assert.match(t, /get_forecast/)
     assert.match(t, /end the turn with NO route/)
     // undefined / anything not exactly true reads as a trader — the safe default
     assert.equal(buildRoleSection(undefined), t)
 })
 
-test('role block: an admin has every desk, the admin desk named', () => {
+test('role block: an admin, the same forecast line, no desk named', () => {
     const a = buildRoleSection(true)
     assert.match(a, /USER ROLE: ADMIN/)
-    assert.match(a, /<route>strategy<\/route>/)
-    assert.doesNotMatch(a, /aether|event analyst/)
+    assert.match(a, /get_forecast/)
+    assert.doesNotMatch(a, /strategy|aether|event analyst/)
 })
 
 test('the role block rides the prompt TAIL, not the cached base', async () => {
@@ -579,17 +581,18 @@ test('gate: a trader is never handed to an admin desk, whatever the model emitte
 })
 
 test('gate: an admin is handed to every desk, and junk is still junk', () => {
-    assert.equal(_routeFor('admin', 'strategy'), 'strategy')
+    assert.equal(_routeFor('admin', 'strategy'), null, 'Pythia sleeps (2026-11-28)')
+    assert.equal(_routeFor('admin', 'research'), 'research')
     assert.equal(_routeFor('admin', 'aether'), null)   // the event board's desk, deleted 2026-11-18
     assert.equal(_routeFor('admin', 'zeus'), null)
     assert.equal(_routeFor('admin', null), null)
 })
 
-test('the prompt teaches the role line and marks the admin desk', () => {
+test('the prompt teaches the role line; no admin desk to mark while Pythia sleeps', () => {
     const prompt = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../prompts/axl_system_prompt.md'), 'utf8')
     assert.match(prompt, /## Who the user is/)
     assert.match(prompt, /USER ROLE/)
-    assert.match(prompt, /`<route>strategy<\/route>` — \*\*admin only\.\*\*/)
+    assert.doesNotMatch(prompt, /<route>strategy<\/route>|industry strategist|<show>board<\/show>/)
     // Aether's admin desk went with its board (2026-11-18). The event analyst is Echo's now (2026-11-19) — every user's.
     assert.doesNotMatch(prompt, /<route>aether<\/route>/)
     assert.doesNotMatch(prompt, /`<route>events<\/route>` — \*\*admin only/)
