@@ -24,7 +24,7 @@ import { COLLECTION as ASSESSMENTS, longTermYes } from '../api/strategy/industry
 import { addMonths } from './forecastClock.js'
 import { getTickerAggregates } from '../providers/candles.provider.js'
 import { fetchLastPrice } from './lastPrice.service.js'
-import { readsFor as timingReads } from './bookTiming.service.js'
+import { readsFor as timingReads, readTimingRecord } from './bookTiming.service.js'
 import { networkViews, leadCall, BOOK_WINDOW } from './situation/networkView.js'
 import { logger } from './logger.service.js'
 
@@ -50,6 +50,8 @@ const _deps = {
     now:   () => Date.now(),
     // Argus's timing reads (bookTiming); a failed read leaves the rows without one.
     timing: (symbols) => timingReads(symbols),
+    // The trader's timing reads, graded (bookTiming.timingRecord; forecast-view.md §6 2).
+    timingRecord: () => readTimingRecord(),
     // The situation network's calls now, for the names it sent (forecast-view.md §3).
     views: (symbols) => networkViews(symbols),
 }
@@ -449,17 +451,18 @@ export async function houseBook({ deps = _deps } = {}) {
         const onList = out[b].filter(r => r.list === 'on')
         out.record[b] = bookRecord(onList, await _calls(db, onList.map(r => r.symbol), BOOKS[b]))
     }
+    out.record.timing = await Promise.resolve(deps.timingRecord?.()).catch(() => null) ?? null
     return out
 }
 
 /**
- * Argus's timing read for a book row, as the row shows it, or null. Pure. A read made against an earlier target (Prometheus
+ * The trader's timing read for a book row (bookTiming), as the row shows it, or null. Pure. A read made against an earlier target (Prometheus
  * re-set it since — a new `set_at`) times a thesis that is gone: not shown; the next run reads the new one.
  */
 export function timingOf(row, read) {
     if (!read?.verdict || (read.set_at ?? null) !== (row?.set_at ?? null)) return null
-    return { verdict: read.verdict, wait_for: read.wait_for ?? null, wrong_if: read.wrong_if ?? null, why: read.why ?? null,
-        week: read.week ?? null, read_at: read.read_at ?? null, price: read.price ?? null }
+    return { verdict: read.verdict, wait_for: read.wait_for ?? null, wait_price: read.wait_price ?? null, wrong_if: read.wrong_if ?? null, why: read.why ?? null,
+        week: read.week ?? null, read_at: read.read_at ?? null, price: read.price ?? null, by: read.by ?? null }
 }
 
 /**

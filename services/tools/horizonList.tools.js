@@ -48,7 +48,9 @@ export function normalizeHorizon(v) {
 export function bookLine(r) {
     const t = r.timing
     const timing = t?.verdict === 'now' ? 'timing: NOW'
-        : t?.verdict === 'wait' ? `timing: WAIT${t.wait_for ? ` for ${t.wait_for}` : ''}` : 'timing: no read yet'
+        : t?.verdict === 'wait' ? `timing: WAIT${t.wait_for ? ` for ${t.wait_for}` : ''}`
+            : t?.verdict === 'wait_odds' ? `timing: WAIT${t.wait_for ? ` for ${t.wait_for}` : ' for the network to call it'}`
+                : t?.verdict === 'against' ? 'timing: AGAINST — the network calls it to lose' : 'timing: no read yet'
     return [
         `${r.symbol}${r.name ? ` (${r.name})` : ''}`,
         r.industry ?? null,

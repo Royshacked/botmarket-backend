@@ -115,9 +115,21 @@ industry's and themes' calls, near and far, with the odds and the main reason. O
    **3a BUILT 2026-11-28** (C, D, E): services/mentorPicks.service.js behind the "Find one for me" card; Mentor's chat
    reads `get_horizon_list` himself instead of routing to the stock picker; the handed-over name's label is
    networkView.viewLine. The pick call runs on the house chat model (on dev an OpenRouter model whose key was out of
-   credits on 2026-11-28; the live check ran on Sonnet 5.5). 3b (B, the background read) next.
+   credits on 2026-11-28; the live check ran on Sonnet 5.5).
+   **3b BUILT 2026-11-28** (B; Roy: "networks odds for industry and company and prometheus read — they decide if now or
+   wait", "i want proteus chart insight as well"): bookTiming.service is the trader's. Code gates on the network (the
+   company's own call, else its nearest scored basket; themes not read) on the book's window — lose → `against`, no call
+   → `wait_odds` (the odds now against 60%); called to win → Mentor reads the analyst's thesis, the network's line,
+   Proteus's read on the book's scale and the chart → `now`, or `wait` for a PRICE. Graded in `book_timing_history`:
+   now / against at 28 days against SPY; wait right when the price was touched within 28 days, else only if buying lost
+   to SPY; wait_odds at the week the call comes (price lower than at the read) or when the name leaves the lists; a name
+   counted once per 28 days. Dev dry run: 14 read, 13 by the gate (11 wait_odds, 2 against), 1 by the trader.
 4. The Forecast view (§2): backend route, then the page; drive it.
-5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs).
+5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs). **With the sleep (Roy, 2026-11-28,
+   option A):** Pythia's chain names come OFF the Swing / Long term lists unless the network calls them too (houseBook:
+   a `pythia` origin's "still called" becomes networkStill) — they stay in Covered companies, coverage live; the lists
+   become the network's. (On dev all 63 list names were Pythia's chain names on 2026-11-28; the network's feed had not
+   run yet.) Also before Argus's files go: bookTiming's `techLine` moves out of hotlist.argus.js.
 
 Each step: tests, bug hunt, conflict check, Roy's OK before fixes. Nothing on prod.
 

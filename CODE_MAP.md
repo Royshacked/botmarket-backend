@@ -1114,12 +1114,15 @@ services/
                             list is the chain's COVERED names whatever the rating, plus chain picks already
                             covered at the desk. GET /api/hotlist/book. bookSeed — a Mentor hand-off off the lists
                             (scanSeed `book` ref) resolved from the coverage: horizon + the thesis in numbers
-  bookTiming.service.js     ARGUS'S TIMING READ on Swing / Long term (horizon-chains.md, 2026-11-02 — replaced the
-                            rows' "Ask Argus"): each Buy on a list read weekly against last night's chart → now / wait
-                            (for a level or a dated report) + wrong_if, in `book_timing_reads` (one per symbol, the
-                            same for every user, booked to the house ledger). Due: no read this ET week, or the target
-                            re-set (`set_at`). Rides the daily-screener monitor (every 30 min at most, 2×15 names a
-                            run); BOOK_TIMING=false stops it. houseBook attaches `timing` (timingOf) to the rows
+  bookTiming.service.js     THE TRADER'S TIMING READ on Swing / Long term (Argus's 2026-11-02 → 2026-11-28;
+                            forecast-view.md §6 2): each Buy on a list, weekly. CODE gates on the network (company,
+                            else its industry, on the book's window): lose → `against`, no call → `wait_odds`; called
+                            to win → MENTOR reads thesis + network line + Proteus (rowLines) + chart → `now` / `wait`
+                            (a wait_price under the close). Current read in `book_timing_reads`, every read in
+                            `book_timing_history`, graded (gradeReads: now/against vs SPY at GRADE_DAYS, wait = price
+                            touched, wait_odds at the call or leaving) → timingRecord (houseBook record.timing). Rides
+                            the daily-screener monitor (2×15 names a run); BOOK_TIMING=false stops it. houseBook
+                            attaches `timing` (timingOf) to the rows
   hotlist.argus.js (pool)   Argus also reads the board's POOL — quoted names graded on no column (40, poolForArgus) —
                             and SPOTS up to 10 the rules missed (daily-names.md §7.4); scored and in his record
   hotlistBacktest.service.js THE WEEK REPLAY (daily-names.md §7.5): the live This week rules over past sessions —
