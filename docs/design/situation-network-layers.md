@@ -542,7 +542,15 @@ bar rolled off is `lost`, counted. The scorecard's `companies` (beside the verdi
 set): the weekly mean edge (one number a week, as the industries' spread, so a busy week does not inflate t), win and
 lose apart; and the triage's hit rate — single-company parts with a question that moved 15+ points from its first odds
 (`first_p`, kept at the build) or was answered, the triage's passes beside the big events', with every pass counted.
-Not graded: the far window's company calls (none is frozen yet).
+Not graded: the far window's company calls (none is frozen yet). Prices checked 2026-11-28: daily_prices_recent is
+split-adjusted (35 of 35 splits in the last year show no jump on the split day), so a split is never graded as a move.
+
+**5f BUILT 2026-11-28** (GET /api/situation/companies → `companyParts.listParts`; the board's COMPANIES tab, FE
+SituationPanel). The week's company calls in one line; each part open or still running (industries, themes, single
+companies; open first) with what opened it, its dates and open questions, a table of its companies (exposure, wins,
+loses, call); opened, the why and its questions — under their main branch ("If … → …"), answered ones marked, the
+odds with where they started when they moved, and who each option moves. The scorecard tab: the company calls'
+series and the triage's hit rate, beside the verdict.
 
 **10. The order of the work.** 5a parts and shortlists (code) → 5b the reading, questions, odds, mapping and links →
 5c scoring and the records → a DRY RUN on dev (measured, shown to Roy before anything else) → 5d the weekly review and

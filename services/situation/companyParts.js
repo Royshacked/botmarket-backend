@@ -416,6 +416,39 @@ export function dropFallen(head, cnodes) {
     return { cnodes: r.nodes.filter(n => ids.has(n.node_id)), dropped: r.dropped.filter(d => ids.has(d.node.node_id)).map(d => d.node.node_id), unhung }
 }
 
+// ─── 5f: the board ───
+const KIND_ORDER = { ind: 0, theme: 1, co: 2 }
+/**
+ * The board's Companies section (layers §8.6 10): the parts open or closed-and-running, cap order (industries, themes,
+ * single companies) then newest first; each with its companies (name, exposure, the latest score and call) and its
+ * questions (live and answered; dropped left out). Read only. → `{ parts }`.
+ */
+export async function listParts() {
+    const db = await _deps.db()
+    const parts = await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] } }, { projection: { _id: 0 } }).toArray()
+    if (!parts.length) return { parts: [] }
+    const keys = parts.map(p => p.key), symbols = [...new Set(parts.flatMap(p => (p.picked ?? []).map(c => c.symbol)))]
+    const [nodes, looks] = await Promise.all([
+        db.collection(CNODES).find({ part: { $in: keys }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+        db.collection(LOOK).find({ symbol: { $in: symbols } }, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray(),
+    ])
+    const name = new Map(looks.map(d => [d.symbol, d.name]))
+    const shown = parts.map(p => {
+        const rows = new Map((p.scores?.rows ?? []).map(r => [r.symbol, r]))
+        return {
+            key: p.key, kind: p.kind, source: p.source, status: p.status, name: p.name ?? null, symbol: p.symbol ?? null, code: p.code ?? null, basket: p.basket ?? null,
+            why: p.why, opened_on: p.opened_on, reviewed_on: p.reviewed_on ?? null, closed_on: p.closed_on ?? null, closed_why: p.closed_why ?? null, scored_on: p.scores?.as_of ?? null,
+            companies: (p.picked ?? []).map(c => { const r = rows.get(c.symbol); return { symbol: c.symbol, name: name.get(c.symbol) ?? null, exposure: c.exposure, p_win: r?.p_win ?? null, p_lose: r?.p_lose ?? null, call: r?.call ?? null } }),
+            questions: nodes.filter(n => n.part === p.key).sort((a, b) => String(a.resolve_by ?? '9').localeCompare(String(b.resolve_by ?? '9'))).map(n => ({
+                node_id: n.node_id, question: n.question, status: n.status, resolve_by: n.resolve_by ?? null, given: n.given ?? null, was_under: n.was_under ?? null, about: n.about ?? [], resolved: n.resolved ?? null,
+                options: n.options.map(o => ({ key: o.key, label: o.label, p: o.p, first: n.first_p?.[o.key] ?? null, effects: (o.effects ?? []).map(e => ({ symbol: String(e.code).slice(2), direction: e.direction, bucket: e.bucket })) })),
+            })),
+        }
+    })
+    shown.sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || String(b.opened_on).localeCompare(String(a.opened_on)))
+    return { parts: shown }
+}
+
 // ─── the week ───
 /**
  * The company parts for a week (layers §8.6), in order:

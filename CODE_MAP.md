@@ -1353,7 +1353,8 @@ services/
                             a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping, links,
                             scores from company questions only; the weekly (reviewPart: update.js's call on the part's
                             questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
-                            situation_company_parts, situation_company_nodes. runParts = the week.
+                            situation_company_parts, situation_company_nodes. runParts = the week. listParts = the
+                            board's Companies tab (GET /api/situation/companies, allow-listed).
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.

@@ -4,6 +4,7 @@ import { overrideNode, reopenNode } from '../../services/situation/review.js'
 import { runNow, manualStatus } from '../../services/situation/watch.js'
 import { canSeeSituation } from '../../services/situation/access.js'
 import { listThemes, proposeTheme, confirmTheme, dropTheme, MAX_LIVE } from '../../services/situation/themes.js'
+import { listParts } from '../../services/situation/companyParts.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 
@@ -95,6 +96,11 @@ const THEME_CODE = /^T_[a-z0-9_]{1,24}$/
 /** GET /api/situation/themes — every theme, proposed, live and dropped. */
 export const getThemes = handle('getThemes', async (req, res) => {
     res.json({ themes: await listThemes(), max_live: MAX_LIVE })
+})
+
+/** GET /api/situation/companies — the company parts open or still running, their companies and questions (layers §8.6). */
+export const getCompanies = handle('getCompanies', async (req, res) => {
+    res.json(await listParts())
 })
 
 /** POST /api/situation/themes { name, note? } — a web search proposes its members and evidence (paid). Admin only. */

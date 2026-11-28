@@ -2,7 +2,7 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS } from '../../services/situation/companyParts.js'
+import { openers, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts } from '../../services/situation/companyParts.js'
 
 const AS_OF = '2026-11-27'
 const row = (code, p_win, p_lose, extra = {}) => ({ level: 'sub_industry', code, name: `Ind ${code}`, p_win, p_lose, open: true, held: { p_win, p_lose }, paths: [], ...extra })
@@ -141,6 +141,23 @@ test('buildPart fails, its cost counted, when the reading gives nothing usable; 
     const d = await runParts({ asOf: AS_OF, save: false })
     assert.deepEqual([d.ok, d.opened.length, wrote], [true, 1, false])
     assert.equal(d.scores.get('ind:sub_industry:40204010')[0].code, 'C_AGNC')
+})
+
+test('listParts: open and running parts, industries → themes → companies, open before closed; companies with their score; questions by date, dropped out', async () => {
+    const parts = [
+        { key: 'co:CRWD', kind: 'co', source: 'big', status: 'open', symbol: 'CRWD', opened_on: '2026-11-23', why: 'takeover', picked: [{ symbol: 'CRWD', exposure: 'the target' }], scores: { as_of: AS_OF, rows: [{ symbol: 'CRWD', p_win: 0.7, p_lose: 0.1, call: 'win' }] } },
+        { key: 'ind:old', kind: 'ind', status: 'closed', opened_on: '2026-10-01', closed_on: AS_OF, closed_why: 'quiet', picked: [] },
+        { key: 'ind:new', kind: 'ind', status: 'open', opened_on: '2026-11-23', picked: [{ symbol: 'AGNC', exposure: 'all MBS' }] },
+    ]
+    const nodes = [cnode('c2', 'co:CRWD', { resolve_by: '2027-06-30' }), cnode('c1', 'co:CRWD', { resolve_by: '2027-01-31', first_p: { yes: 0.4, no: 0.6 } })]
+    _setDeps({ db: async () => ({ collection: (n) => ({ find: () => ({ toArray: async () => (n === 'situation_company_parts' ? parts : n === 'situation_company_nodes' ? nodes : [{ symbol: 'CRWD', name: 'CrowdStrike' }]) }) }) }) })
+    const { parts: shown } = await listParts()
+    assert.deepEqual(shown.map(p => p.key), ['ind:new', 'ind:old', 'co:CRWD'])
+    const co = shown[2]
+    assert.deepEqual(co.companies, [{ symbol: 'CRWD', name: 'CrowdStrike', exposure: 'the target', p_win: 0.7, p_lose: 0.1, call: 'win' }])
+    assert.deepEqual(co.questions.map(q => q.node_id), ['c1', 'c2'])
+    assert.deepEqual(co.questions[0].options[0], { key: 'yes', label: 'Yes', p: 0.5, first: 0.4, effects: [{ symbol: 'AGNC', direction: 'down', bucket: 'large' }] })
+    assert.equal(shown[0].companies[0].call, null, 'not scored yet')
 })
 
 // ─── 5d: the weekly review and closing ───
