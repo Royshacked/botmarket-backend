@@ -53,6 +53,7 @@ const _deps = {
     db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
     text: (url) => filingText(url),
+    themes: async () => (await import('./themes.js')).listThemes({ status: 'live' }),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -260,6 +261,20 @@ export async function bigEvents(docs, asOf, before = []) {
     return { events: [...byCo.values()], unread }
 }
 
+// ─── a theme heating up (layers §8.7 3; Roy, 2026-11-28) ───
+/**
+ * The live THEMES whose members show a signal far from the theme's own usual: the from-below rule (fromBelow) with the
+ * theme's members as the basket — each member's own five years of filings and reports, so the theme's history is there
+ * from the first week. A member in two themes counts in both. `themes` [{ code, name, members: [{ symbol }] }]. → the
+ * fromBelow rows, `basket` = `theme:<code>`, with `name`. Pure.
+ */
+export function themeHeat(docs, themes, asOf) {
+    const bySymbol = new Map(docs.map(d => [d.symbol, d]))
+    const members = themes.flatMap(t => (t.members ?? []).map(m => bySymbol.get(m.symbol)).filter(Boolean).map(d => ({ ...d, basket: `theme:${t.code}` })))
+    const names = new Map(themes.map(t => [`theme:${t.code}`, t.name]))
+    return fromBelow(members, asOf).map(h => ({ ...h, code: h.basket.slice(6), name: names.get(h.basket) ?? h.basket }))
+}
+
 // ─── the week ───
 /**
  * The week's flags, from the look's documents, stored under the week (re-running in the same week replaces them). Waits
@@ -284,9 +299,11 @@ export async function flagWeek({ asOf = null } = {}) {
     const before = new Set([...eventKeys(last?.big), ...eventKeys(last?.surprising)])
     const surprising = rankSurprises(docs.filter(d => !bigSyms.has(d.symbol)).flatMap(d => surprises(d, today).map(s => ({ symbol: d.symbol, name: d.name, basket: d.basket, ...s })))
         .filter(s => !before.has(`${s.symbol}|${s.kind}|${s.day}`)))
-    const doc = { _id: week, week, as_of: today, made_at: _deps.now(), looked: fresh.length, universe: universe.size, read: docs.length, from_below: below, big: big.events, surprising, gaps: big.unread }
+    // A theme heating up: its members against the theme's own usual (themeHeat).
+    const heat = themeHeat(docs, await _deps.themes().catch(() => []), today)
+    const doc = { _id: week, week, as_of: today, made_at: _deps.now(), looked: fresh.length, universe: universe.size, read: docs.length, from_below: below, heat, big: big.events, surprising, gaps: big.unread }
     await db.collection(FLAGS).replaceOne({ _id: week }, doc, { upsert: true })
-    logger.info(LOG, 'the week flagged', { week, from_below: below.length, big: big.events.length, surprising: surprising.length, gaps: big.unread.length })
+    logger.info(LOG, 'the week flagged', { week, from_below: below.length, heat: heat.length, big: big.events.length, surprising: surprising.length, gaps: big.unread.length })
     return { ok: true, ...doc }
 }
 

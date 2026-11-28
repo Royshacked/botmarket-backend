@@ -1,7 +1,7 @@
 import express from 'express'
 import { log } from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, postOverride, postReopen, getRunStatus, postRun, getThemes, postTheme, postThemeConfirm, postThemeDrop, getCompanies } from './situation.controller.js'
+import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, postOverride, postReopen, getRunStatus, postRun, getThemes, postTheme, postThemeConfirm, postThemeDrop, getCompanies, getFlags, postScenario } from './situation.controller.js'
 
 // The situation network's board (docs/design/situation-network.md §11.6): allow-listed users only (gate → 404 off it).
 const router = express.Router()
@@ -20,6 +20,8 @@ router.post('/nodes/:id/override', log, postOverride)    // Roy's numbers → a 
 router.post('/nodes/:id/reopen',  log, postReopen)      // Roy reopens a wrong answer → a new run (admin only)
 router.get('/themes',             log, getThemes)        // every theme (layers §8.4)
 router.get('/companies',          log, getCompanies)     // the company parts open or running (layers §8.6)
+router.get('/flags',              log, getFlags)         // the network's own flags of the week (layers §8.7)
+router.post('/scenario',          log, postScenario)     // a branch taken as happened, scored again (layers §8.7)
 router.post('/themes',            log, postTheme)        // a web search proposes one (admin only, paid)
 router.post('/themes/:code/confirm', log, postThemeConfirm) // live from the next run (admin only)
 router.post('/themes/:code/drop', log, postThemeDrop)    // out from the next run (admin only)

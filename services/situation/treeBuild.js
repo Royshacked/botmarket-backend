@@ -12,6 +12,7 @@ import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
 import { joinText } from './join.js'
 import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
 import { listThemes, withThemes } from './themes.js'
+import { withMarket } from './market.js'
 import { giveOdds, toNodes, storyLinks, anchored, mapTrees } from './odds.js'
 import { treeChecks, storyRoots, depthOf } from './trees.js'
 import { reach } from './propagate.js'
@@ -131,7 +132,8 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         const exp = await _io.exposures(new Map((st.numbers?.industries ?? []).map(r => [r.basket, r.name])))
         if (!exp.industries.length) return fail('exposures', `no industries: ${exp.gaps.join('; ')}`)
         const themes = await _io.themes().catch(err => { gaps.push(`the themes could not be read (${err.message}): none this run`); return [] })
-        const inds = withThemes(exp.industries, themes), names = new Map(inds.map(i => [i.code, i.name]))
+        // The targets: the industries, the live themes and the market (layers §8.7 1).
+        const inds = withMarket(withThemes(exp.industries, themes)), names = new Map(inds.map(i => [i.code, i.name]))
         const unread = (err) => { gaps.push(`the run before could not be read (${err.message}); its answered questions were not carried over`); return null }
         const prevRun = await _io.latest().catch(unread)
         const prev = prevRun ? await _io.read(prevRun.run_id).catch(unread) : null

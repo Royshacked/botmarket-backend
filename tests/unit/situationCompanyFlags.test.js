@@ -2,7 +2,7 @@
 // industries far from their own usual (from below), the strict big events, the company surprises for the triage.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { quantile, signalDays, windowShare, fromBelow, bigCandidates, readsAsResignation, mergerSide, surprises, rankSurprises, eventKeys, bigEvents, flagWeek, _setDeps, FLAGS } from '../../services/situation/companyFlags.js'
+import { quantile, signalDays, windowShare, fromBelow, bigCandidates, readsAsResignation, mergerSide, surprises, rankSurprises, eventKeys, bigEvents, flagWeek, themeHeat, _setDeps, FLAGS } from '../../services/situation/companyFlags.js'
 
 const AS_OF = '2026-11-27'
 const day = (back) => new Date(Date.parse(`${AS_OF}T00:00:00Z`) - back * 86400000).toISOString().slice(0, 10)
@@ -42,6 +42,19 @@ test('fromBelow: a basket whose share this quarter beats the top 5% of its own p
     // As often as usual: no flag.
     const usual = Array.from({ length: 10 }, (_, i) => mk(`U${i}`, Array.from({ length: 20 }, (_, k) => day(5 + k * 91 + i))))
     assert.equal(fromBelow(usual, AS_OF).filter(x => x.signals.some(s => s.signal === '2.05')).length, 0)
+})
+
+test('themeHeat: a theme\'s members as the basket, against the theme\'s own five years — across their industries; a member in two themes counts in both', () => {
+    // Six quantum members in three industries: material agreements now and then in the past, four this quarter.
+    const mk = (sym, basket, days) => ({ symbol: sym, basket, k8: [{ day: '2021-12-01', items: ['2.02'] }, ...days.map(d => ({ day: d, items: ['1.01'] }))].sort((a, b) => a.day.localeCompare(b.day)) })
+    const baskets = ['sub_industry:45103010', 'sub_industry:45301020', 'sub_industry:45102010']
+    const docs = Array.from({ length: 6 }, (_, i) => mk(`Q${i}`, baskets[i % 3], [day(500 + i * 150)]))
+    for (let i = 0; i < 4; i++) docs[i].k8.push({ day: day(8 + i), items: ['1.01'] })
+    const themes = [{ code: 'T_quantum', name: 'Quantum computing', members: docs.map(d => ({ symbol: d.symbol })) }, { code: 'T_other', name: 'Other', members: [{ symbol: 'Q0' }, { symbol: 'NOPE' }] }]
+    const h = themeHeat(docs, themes, AS_OF)
+    assert.deepEqual(h.map(x => [x.code, x.name, x.basket]), [['T_quantum', 'Quantum computing', 'theme:T_quantum']])
+    assert.deepEqual(h[0].signals.map(s => [s.signal, s.showing.length, s.on_file]), [['1.01', 4, 6]])
+    assert.equal(fromBelow(docs, AS_OF).length, 0, 'no single industry has enough of them to flag')
 })
 
 test('bigCandidates: the strict list inside the week; 4.01 and 1.01 sent to be read; a 3σ move with a fresh bar', () => {

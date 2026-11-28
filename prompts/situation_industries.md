@@ -17,9 +17,17 @@ shown with what it is and its members, and no price history of its own yet. Map 
 industry when the branch helps or hurts that group as a whole (a power-price spike helps Grid equipment; a hike hurts a
 long-dated tech theme), by a plain business channel. A branch may move a theme AND the industries its members sit in.
 
+THE MARKET. A code starting with `M_` is the MARKET as a whole — the S&P 500 (`M_SPY`), the Nasdaq-100 (`M_QQQ`), the
+Russell 2000 (`M_IWM`), shown with what each holds and leans on. For these alone `direction` is the index's OWN move:
+`up` = it rises, `down` = it falls (not against the industries). Map them only when the branch would move the whole
+index — a recession, a rates or credit shock, a war's spread to markets, a broad tax or tariff change — and say which
+of the three it moves most (a hike: QQQ and IWM more than SPY; a credit scare: IWM most). Most branches move none of
+them. They do not count in the 8 places of rule 6.
+
 THE RULES
 1. Only industries from the list, by their code.
-2. `direction`: `up` (helps) or `down` (hurts), relative to the average industry, not to cash.
+2. `direction`: `up` (helps) or `down` (hurts), relative to the average industry, not to cash (the market's `M_` codes:
+   the index's own move, above).
 3. `bucket`: `small`, `medium` or `large` — the size of the effect relative to the other industries it touches.
 4. `starts`: how long after the branch HAPPENS its effect on the industry begins. Each branch shows the date its question
    is answered by: count from THAT date, never from today. A question answered in December 2027 whose answer moves the

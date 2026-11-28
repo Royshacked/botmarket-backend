@@ -1350,8 +1350,9 @@ services/
   situation/companyTriage.js THE TRIAGE (step 4): ≤20 surprises, headlines + filing words + one web search for unexplained
                             moves, one Sonnet call, every verdict kept on the week's flags.
   situation/companyParts.js THE COMPANY PARTS (layers §8.6, step 5): openers under caps (6 industry / 5 theme / 5 company),
-                            a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping, links,
-                            scores from company questions only; the weekly (reviewPart: update.js's call on the part's
+                            a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping
+                            (mapPart: relative to each company's industry, the part's main branches included unless a
+                            company question hangs under them → part.network), links, scores; the weekly (reviewPart: update.js's call on the part's
                             questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
                             situation_company_parts, situation_company_nodes. runParts = the week. listParts = the
                             board's Companies tab (GET /api/situation/companies, allow-listed).
@@ -1371,6 +1372,15 @@ services/
                             `companies` beside the verdict: companySeries (the company calls' weekly edge over their own
                             basket, win / lose apart) and triageHits (single-company parts with a question moved 15+
                             points or answered, triage passes vs big events).
+  situation/market.js       THE MARKET (layers §8.7 1): M_SPY / M_QQQ / M_IWM as targets beside industries and themes
+                            (withMarket; out of the industry test), graded against cash over the router's daily bars
+                            (marketIndex) — scorecard `market`; and `cash` beside every relative grade.
+  situation/scenario.js     THE SCENARIO READ (§8.7 2): a branch fixed as happened, everything scored again (targets and
+                            the parts' companies), the chain in plain words (one Sonnet call), kept per run and branch —
+                            POST /api/situation/scenario; the board's "What if it happens?".
+  situation/flags.js        THE NETWORK'S OWN FLAGS (§8.7): weekly after a scheduled run — move (≥15 pts, called or not),
+                            jump, woken, heat, below — a line each (one Sonnet call) → situation_network_flags;
+                            GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
   situation/companyGrades.js the company calls FROZEN weekly (callRecords → situation_company_calls, one a company a week)
                             and graded against the company's own basket at 63 / 126 bars on the company tick, stored
                             (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).

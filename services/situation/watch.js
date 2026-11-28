@@ -32,9 +32,10 @@ import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
-import { findThemes } from './themes.js'
+import { findThemes, themeLeads } from './themes.js'
 import { buildTrees } from './treeBuild.js'
-import { FLAGS } from './companyFlags.js'
+import { FLAGS, readFlags } from './companyFlags.js'
+import { weeklyFlags, NETWORK_FLAGS } from './flags.js'
 
 /**
  * THE TREE BUILD WIRED IN (situation-network-trees.md §8): SITUATION_TREES=true makes every build a tree build (treeBuild.js);
@@ -59,7 +60,8 @@ export const WATCH = 'situation_watch'
 
 const _io = {
     now: () => new Date(),
-    findThemes: (o) => findThemes(o),
+    // The finder gets the company scan's leads of the latest flagged week (layers §8.7 3).
+    findThemes: async (o) => findThemes({ ...o, leads: themeLeads(await readFlags().catch(() => null)) }),
     db: () => getDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
     // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
@@ -77,6 +79,8 @@ const _io = {
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     card: (run_id) => postReviewCard(run_id),
+    // The network's own flags of the week (flags.js; layers §8.7), after each scheduled run.
+    flags: (run_id) => weeklyFlags(run_id),
     busy: (kind) => setBusy(kind), free: () => clearBusy(),
     isBusy: () => getBusy(undefined, { db: () => _io.db(), now: () => _io.now().toISOString() }),
     // The control, once per scheduled run, over the industries the network scored (the same universe).
@@ -177,7 +181,9 @@ export async function spentThisWeek(db, now, side = 'events') {
     // ...and its company parts' week (the review, the new parts), kept on the watch record's company slot.
     const cw = builds ? await db.collection(WATCH).findOne({ _id: 'company' }, { projection: { parts_at: 1, parts_cost_usd: 1 } }) : null
     const parts = cw?.parts_at >= since ? (cw.parts_cost_usd ?? 0) : 0
-    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company + parts
+    // ...and the network's weekly flags' lines (flags.js).
+    const flagged = builds ? (await db.collection(NETWORK_FLAGS).find({ at: { $gte: since } }, { projection: { cost_usd: 1 } }).toArray()).reduce((s, f) => s + (f.cost_usd ?? 0), 0) : 0
+    return runs.filter(r => mine(r.kind)).reduce((s, r) => s + (r.stats?.cost_usd ?? 0), 0) + watched + control + company + parts + flagged
 }
 
 // ─── ONE run at a time (Roy's "Run now" beside the schedule, 2026-11-25) ───
@@ -291,7 +297,7 @@ export async function tick() {
             if (left <= 0) return { did: k, waiting: `the weekly ceiling for builds ($${cap}) is spent` }
             if (!claim(k)) return { did: 'busy' }
             const r = await underFlag(k, () => job(left))
-            if (r.ok) { await save({ failed: null, pending: null }); await _io.card(r.run_id); await _io.control(r.run_id) }
+            if (r.ok) { await save({ failed: null, pending: null }); await _io.card(r.run_id); await _io.control(r.run_id); await _io.flags(r.run_id) }
             else await save({ failed: { kind: k, at: now.toISOString(), reason: String(r.reason ?? 'failed').slice(0, 300) }, costs: keepCosts([{ at: now.toISOString(), usd: r.cost_usd ?? 0, failed: k }]) })
             return { did: k, ...r }
         }

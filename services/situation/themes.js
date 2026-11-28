@@ -163,11 +163,31 @@ export function readFinder(text, results, from, until) {
     return blocks.filter(b => b.name).slice(0, FINDER_MAX).map(b => ({ name: b.name.slice(0, 60), ...readProposal(b.lines.join('\n'), results, from, until) }))
 }
 
+/** The most leads the finder is shown. */
+export const LEADS_MAX = 30
+
+/**
+ * LEADS from the company scan (layers §8.7 3; Roy, 2026-11-28): the week's flagged companies across industries — big
+ * events, surprises the triage passed, the themes heating up — in one line each, for the finder to search a topic several
+ * of them share that no theme covers. `flags` the company flags of the week. Pure.
+ */
+export function themeLeads(flags) {
+    if (!flags) return []
+    const passed = new Set((flags.triage?.verdicts ?? []).filter(v => v.pass).map(v => `${v.symbol}|${v.kind}|${v.day}`))
+    const lines = [
+        ...(flags.big ?? []).map(e => `${e.symbol} ${text(e.name, 50)}: ${text(e.why ?? e.kind, 160)}`),
+        ...(flags.surprising ?? []).filter(s => passed.has(`${s.symbol}|${s.kind}|${s.day}`)).map(s => `${s.symbol} ${text(s.name, 50)}: ${text(s.why ?? s.kind, 160)}`),
+        ...(flags.heat ?? []).map(h => `the theme ${h.name} is heating up: ${h.signals.map(s => `${s.signal} at ${s.showing.join(', ')}`).join('; ')}`),
+    ]
+    return [...new Set(lines)].slice(0, LEADS_MAX)
+}
+
 /**
  * Look for new themes → each saved as PROPOSED, `named_by: 'finder'` (Roy confirms). One already on file — proposed,
- * live or dropped, by its code — is never proposed again. Never throws. → `{ proposed: [code], skipped: [{ name, why }], gaps, cost_usd }`.
+ * live or dropped, by its code — is never proposed again. `leads` the company scan's (themeLeads), shown as leads, never
+ * as evidence. Never throws. → `{ proposed: [code], skipped: [{ name, why }], gaps, cost_usd }`.
  */
-export async function findThemes({ asOf = null, model = WEB_MODEL } = {}) {
+export async function findThemes({ asOf = null, model = WEB_MODEL, leads = [] } = {}) {
     const until = asOf ?? _deps.now().toISOString().slice(0, 10)
     const from = new Date(Date.parse(`${until}T00:00:00Z`) - EVIDENCE_DAYS * 86400000).toISOString().slice(0, 10)
     const out = { proposed: [], skipped: [], gaps: [], cost_usd: 0 }
@@ -179,7 +199,9 @@ export async function findThemes({ asOf = null, model = WEB_MODEL } = {}) {
     try {
         r = await _deps.call({ model: modelFor(model), systemPrompt: _deps.finderSystem(), maxUses: FINDER_SEARCHES,
             user: [`THE THEMES ALREADY ON THE LIST (never propose these, in any wording): ${known.map(t => t.name).join('; ') || '(none)'}.`,
-                `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then answer in lines.'].join('\n'),
+                `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`,
+                ...(leads.length ? ['', `LEADS FROM THE HOUSE'S COMPANY SCAN (${leads.length}; companies flagged recently, across industries). When several share a topic that no theme on the list covers, it may be a new theme: search it like any other before proposing it. A lead alone is never evidence.`, ...leads.map(l => `- ${l}`)] : []),
+                '', 'Search, then answer in lines.'].join('\n'),
             onUsage: (usage, m) => { out.cost_usd += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
     } catch (err) { out.gaps.push(`the theme finder's search failed: ${err.message}`); return out }
     const codes = new Set(known.map(t => t.code))

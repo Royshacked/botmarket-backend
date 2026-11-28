@@ -9,8 +9,9 @@
 //       (prompts/situation_company_map.md, the mapping's schema, shaping and two-run agreement reused), and the links
 //       (odds.storyLinks against the main questions it touches);
 //   5c  the scores: ONE sampling of the head's nodes and links plus the parts' questions and links, company effects ONLY
-//       (main branches are never mapped to companies: the questions under them carry them) → a row per company, a CALL
-//       under the network's rule (industries.callSide).
+//       → a row per company, a CALL under the network's rule (industries.callSide). Every company effect is RELATIVE TO
+//       THE COMPANY'S OWN INDUSTRY (how its calls are graded), and the main branches behind a part are mapped onto its
+//       companies too, except a branch a company question hangs under (it carries it) — Roy, 2026-11-28 (mapPart).
 // Company questions move company scores only; they reach the layers above by their links and the joined reading — the
 // up-links are KEPT, not yet applied to the main network (an open item).
 
@@ -28,7 +29,7 @@ import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, sc
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
-import { LOOK, ITEMS } from './companyLook.js'
+import { LOOK, ITEMS, readBasketNames } from './companyLook.js'
 import { readFlags, signalName } from './companyFlags.js'
 import { MACRO, SECTORS } from './sectors.js'
 import { LEVELS } from './state.js'
@@ -70,6 +71,7 @@ const _deps = {
     updateSystem: () => updateSystemPrompt(),
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
     grade: (today) => gradeCalls(today),
+    basketNames: () => readBasketNames(),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -85,7 +87,8 @@ const slug = (key) => clean(key, 40).replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase(
  */
 export function openers({ industries = [], flags = null, themes = [] }) {
     const out = []
-    const calls = industries.filter(r => !String(r.code).startsWith('T_') && isCall(r))
+    // Industries only: a theme opens its own part, the market (M_) none.
+    const calls = industries.filter(r => !String(r.code).startsWith('T_') && r.level !== 'market' && isCall(r))
         .map(r => ({ key: `ind:${r.level}:${r.code}`, kind: 'ind', basket: `${r.level}:${r.code}`, name: r.name, source: 'call', side: callSide(r), strength: Math.max(r.p_win, r.p_lose), paths: r.paths ?? [] }))
         .sort((a, b) => b.strength - a.strength)
     out.push(...calls)
@@ -95,7 +98,10 @@ export function openers({ industries = [], flags = null, themes = [] }) {
     // A theme's and a single company's branches: its own row's paths (the theme's; the company's basket's), so its
     // questions can hang under the main network and link up to it (dev's dry run: none had any).
     const basketPaths = new Map(industries.map(r => [`${r.level}:${r.code}`, r.paths ?? []]))
-    for (const t of themes) out.push({ key: `theme:${t.code}`, kind: 'theme', code: t.code, name: t.name, source: 'theme', members: (t.members ?? []).map(m => m.symbol), description: t.description ?? null, paths: rows.get(t.code)?.paths ?? [] })
+    // A theme HEATING UP (the flags' `heat`, layers §8.7 3) opens first among the themes (Roy, 2026-11-28); the caps hold.
+    const hot = new Map((flags?.heat ?? []).map((h, i) => [h.code, i]))
+    const ordered = [...themes].sort((a, b) => (hot.has(a.code) ? hot.get(a.code) : 1e9) - (hot.has(b.code) ? hot.get(b.code) : 1e9))
+    for (const t of ordered) out.push({ key: `theme:${t.code}`, kind: 'theme', code: t.code, name: t.name, source: hot.has(t.code) ? 'heat' : 'theme', members: (t.members ?? []).map(m => m.symbol), description: t.description ?? null, paths: rows.get(t.code)?.paths ?? [], heat: (flags?.heat ?? []).find(h => h.code === t.code)?.signals ?? null })
     const seen = new Set()
     const single = (o) => { if (seen.has(o.symbol)) return; seen.add(o.symbol); out.push({ ...o, paths: basketPaths.get(o.basket) ?? [] }) }
     for (const e of flags?.big ?? []) single({ key: `co:${e.symbol}`, kind: 'co', symbol: e.symbol, basket: e.basket, name: e.name, source: 'big', event: e })
@@ -181,7 +187,7 @@ export function openerText(part, names = new Map()) {
     const where = names.get(part.basket) ?? part.basket
     if (part.kind === 'ind' && part.source === 'call') return `THE OPENING: the network CALLS ${part.name ?? where} to ${part.side === 'win' ? 'WIN' : 'LOSE'} (${Math.round(part.strength * 100)}% of its paths). The branches behind the call are listed below.`
     if (part.kind === 'ind') return `THE OPENING: ${where} is FLAGGED FROM BELOW this week: ${part.signals.map(s => `${signalName(s.signal)} at ${s.showing.length} of ${s.on_file} companies (${Math.round(s.share * 100)}%, against a usual top of ${Math.round(s.p95 * 100)}%): ${s.showing.join(', ')}`).join('; ')}.`
-    if (part.kind === 'theme') return `THE OPENING: the THEME ${part.name}: ${part.description ?? ''} Members: ${part.members.join(', ')}.`
+    if (part.kind === 'theme') return `THE OPENING: the THEME ${part.name}${part.heat ? `, HEATING UP this week (${part.heat.map(s => `${signalName(s.signal)} at ${s.showing.length} of ${s.on_file} members: ${s.showing.join(', ')}`).join('; ')})` : ''}: ${part.description ?? ''} Members: ${part.members.join(', ')}.`
     const e = part.event ?? {}
     return `THE OPENING: a SINGLE COMPANY, ${part.symbol} ${clean(part.name, 60)} (${where}): ${e.why ?? e.kind ?? 'an event'}${e.triage ? `. The triage: ${e.triage}` : ''}${e.also?.length ? `. Also: ${e.also.map(a => a.why).join('; ')}` : ''}${e.web?.length ? `. Found on the web: ${e.web.join(' | ')}` : ''}.`
 }
@@ -242,10 +248,14 @@ export function readAnswer(data, part, { branches = [], shortlisted = [] }) {
     return { picked, questions }
 }
 
-/** The mapping's user turn: the picked companies as `C_` codes with their exposure, the part's branches. Pure. */
-export function mapPromptFor(companies, branches) {
-    return [`THE COMPANIES (${companies.length}; code, name, exposure, facts):`, ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)}: exposure — ${c.exposure}; ${c.fact}`), '',
-        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', 'Map every branch.'].join('\n')
+/**
+ * The mapping's user turn: the picked companies as `C_` codes with their industry and exposure; the part's branches,
+ * then the main network's (`[network]`). Pure.
+ */
+export function mapPromptFor(companies, branches, names = new Map()) {
+    return [`THE COMPANIES (${companies.length}; code, name, its industry, exposure, facts):`,
+        ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)} (industry: ${names.get(c.basket) ?? c.basket ?? 'unknown'}): exposure — ${c.exposure}; ${c.fact}`), '',
+        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.network ? '[network] ' : ''}${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', 'Map every branch.'].join('\n')
 }
 
 /** The live main nodes a part's questions hang under, with every question above them. Pure. */
@@ -289,35 +299,72 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     // `first_p`: the odds it was asked with — the triage's hit rate counts a move from them (scorecard.triageHits).
     const nodes = built.nodes.map(n => ({ ...n, part: part.key, about: questions.find(q => q.question === n.question)?.about ?? [], first_p: Object.fromEntries(n.options.map(o => [o.key, o.p])) }))
     if (!nodes.length) return { ok: false, reason: `${part.key}: every question was dropped (${built.dropped.map(d => d.note).join('; ')})`, cost_usd: cost }
-    // The mapping onto the picked companies (`C_` codes), two runs agreed.
+    // The mapping onto the picked companies (`C_` codes), relative to each one's own industry, two runs agreed: the part's
+    // questions AND the main network's branches it stands on (`network`).
     const targets = picked.map(p => ({ ...p, ...companies.find(c => c.symbol === p.symbol) }))
-    const codes = new Set(targets.map(t => companyCode(t.symbol)))
-    const bl = branchList(nodes, [...above, ...nodes])
-    const one = () => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, bl), schema: mapSchema(), onUsage })
-        .then(r => (r?.data ? shapeEffects(r.data, bl, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
-    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
-    if (!runs.length) return { ok: false, reason: `${part.key}: no mapping run answered`, cost_usd: cost }
-    const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
-    const mapped = nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) }))
+    const m = await mapPart(nodes, targets, { head, above, branches, names, onUsage })
+    if (!m.ok) return { ok: false, reason: `${part.key}: ${m.reason}`, cost_usd: cost }
+    const mapped = m.nodes, network = m.network
     // The links: the part's questions against the main questions it touches (its branches' and their ancestors').
     const touched = new Map([...above, ...branches.map(b => head.nodes.find(n => n.node_id === b.node_id)).filter(Boolean)].map(n => [n.node_id, n]))
     const l = await _deps.links(mapped, [...touched.values()])
     cost += l.cost_usd ?? 0
     if (!l.ok) gaps.push(`${part.key}: the links call failed; the part has none`)
     const record = { key: part.key, kind: part.kind, source: part.source, opened_on: asOf, status: 'open', name: part.name ?? null, basket: part.basket ?? null, symbol: part.symbol ?? null, code: part.code ?? null,
-        why: openerText(part, names), shortlist: list.map(d => d.symbol), picked, cost_usd: cost, dropped: built.dropped.length }
+        why: openerText(part, names), shortlist: list.map(d => d.symbol), picked, network, cost_usd: cost, dropped: built.dropped.length }
     return { ok: true, part: record, nodes: mapped, links: l.links ?? [], cost_usd: cost, gaps }
+}
+
+/**
+ * The main network's branches a part's companies are mapped on (layers §8.6, Roy 2026-11-28): every option of the live main
+ * questions behind the part (partBranches' questions), except a branch that has a company question of the part hanging
+ * under it — that question carries the branch for the companies, so it is never counted twice. Pure.
+ */
+export function networkBranches(nodes, head, branches) {
+    const ids = new Set(branches.map(b => b.node_id))
+    const hung = new Set(nodes.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
+    const main = (head?.nodes ?? []).filter(n => ids.has(n.node_id) && n.status === 'live')
+    return branchList(main, head?.nodes ?? []).filter(b => !hung.has(`${b.node_id}|${b.option}`)).map(b => ({ ...b, network: true }))
+}
+
+/**
+ * The company mapping of one part (prompts/situation_company_map.md): its questions' branches and the main network's
+ * branches it stands on (networkBranches), onto its picked companies as `C_` codes — every effect RELATIVE TO THE
+ * COMPANY'S OWN INDUSTRY, the way its calls are graded — MAP_RUNS runs agreed. → `{ ok, nodes (effects set), network:
+ * [{ node_id, option, effects }] (the main branches that move a company) }` or `{ ok: false, reason }`.
+ */
+export async function mapPart(nodes, targets, { head, above = [], branches = [], names = new Map(), onUsage }) {
+    const codes = new Set(targets.map(t => companyCode(t.symbol)))
+    const net = networkBranches(nodes, head, branches)
+    const bl = [...branchList(nodes, [...above, ...nodes]), ...net]
+    const one = () => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, bl, names), schema: mapSchema(), onUsage })
+        .then(r => (r?.data ? shapeEffects(r.data, bl, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
+    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
+    if (!runs.length) return { ok: false, reason: 'no mapping run answered' }
+    const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
+    return {
+        ok: true,
+        nodes: nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) })),
+        network: net.map(b => ({ node_id: b.node_id, option: b.option, effects: effects.get(`${b.node_id}|${b.option}`) ?? [] })).filter(b => b.effects.length),
+    }
 }
 
 // ─── 5c: the scores ───
 /**
  * The company scores → `Map(part key → [rows])`: ONE sampling of the head's nodes and links plus every part's live
- * questions and links, the company effects only. A row: industries.scoreIndustries' (p_win, p_lose, paths, open, held)
+ * questions and links, the company effects only — the parts' questions' and the main branches' mapped onto the
+ * companies (`part.network`, relative to their industry). A row: industries.scoreIndustries' (p_win, p_lose, paths, open, held)
  * for a `C_` code, and `call` (win | lose | null) by the network's rule. Pure.
  */
 export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
     const nodes = [...(head?.nodes ?? []), ...cnodes]
     const effects = new Map(cnodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects ?? []])))
+    // The main branches mapped onto the parts' companies (mapPart's `network`): a company in two parts takes one effect
+    // a branch (the first part's), never two.
+    for (const p of parts) for (const b of p.network ?? []) {
+        const k = `${b.node_id}|${b.option}`, had = effects.get(k) ?? []
+        effects.set(k, [...had, ...b.effects.filter(e => !had.some(x => x.code === e.code))])
+    }
     const targets = parts.flatMap(p => p.picked.map(c => ({ code: companyCode(c.symbol), name: names.get(c.symbol) ?? c.symbol, level: COMPANY_LEVEL })))
     const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null })
     const byCode = new Map(rows.map(r => [r.code, r]))
@@ -438,6 +485,7 @@ export async function listParts() {
         return {
             key: p.key, kind: p.kind, source: p.source, status: p.status, name: p.name ?? null, symbol: p.symbol ?? null, code: p.code ?? null, basket: p.basket ?? null,
             why: p.why, opened_on: p.opened_on, reviewed_on: p.reviewed_on ?? null, closed_on: p.closed_on ?? null, closed_why: p.closed_why ?? null, scored_on: p.scores?.as_of ?? null,
+            network: (p.network ?? []).map(b => ({ node_id: b.node_id, option: b.option, effects: b.effects.map(e => ({ symbol: String(e.code).slice(2), direction: e.direction, bucket: e.bucket })) })),
             companies: (p.picked ?? []).map(c => { const r = rows.get(c.symbol); return { symbol: c.symbol, name: name.get(c.symbol) ?? null, exposure: c.exposure, p_win: r?.p_win ?? null, p_lose: r?.p_lose ?? null, call: r?.call ?? null } }),
             questions: nodes.filter(n => n.part === p.key).sort((a, b) => String(a.resolve_by ?? '9').localeCompare(String(b.resolve_by ?? '9'))).map(n => ({
                 node_id: n.node_id, question: n.question, status: n.status, resolve_by: n.resolve_by ?? null, given: n.given ?? null, was_under: n.was_under ?? null, about: n.about ?? [], resolved: n.resolved ?? null,
@@ -471,7 +519,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const stored = save ? await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] } }, { projection: { _id: 0 } }).toArray() : []
     const themes = await _deps.themes().catch(() => [])
     const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
-    const names = new Map((head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
+    // A basket's name: the network's own, else the engine's GICS name (a basket flagged from below the network does not score).
+    const names = new Map([...(await _deps.basketNames().catch(() => new Map())), ...(head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name])])
     const coNames = new Map(looks.map(d => [d.symbol, d.name]))
     const codeNames = new Map(looks.map(d => [companyCode(d.symbol), d.name]))
     let cost = 0
@@ -538,7 +587,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
-        for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] } } })
+        // Last week's scores kept beside (flags.js: a company's big move since the week before).
+        for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
         // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.
         const frozen = callRecords(scores, new Map(looks.map(d => [d.symbol, d.basket])), today, head.run?.run_id ?? null)
         for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })

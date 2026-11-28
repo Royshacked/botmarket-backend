@@ -5,6 +5,8 @@ import { runNow, manualStatus } from '../../services/situation/watch.js'
 import { canSeeSituation } from '../../services/situation/access.js'
 import { listThemes, proposeTheme, confirmTheme, dropTheme, MAX_LIVE } from '../../services/situation/themes.js'
 import { listParts } from '../../services/situation/companyParts.js'
+import { readNetworkFlags } from '../../services/situation/flags.js'
+import { scenarioRead } from '../../services/situation/scenario.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 
@@ -101,6 +103,23 @@ export const getThemes = handle('getThemes', async (req, res) => {
 /** GET /api/situation/companies — the company parts open or still running, their companies and questions (layers §8.6). */
 export const getCompanies = handle('getCompanies', async (req, res) => {
     res.json(await listParts())
+})
+
+/** GET /api/situation/flags — the network's own flags of the latest week (layers §8.7). */
+export const getFlags = handle('getFlags', async (req, res) => {
+    res.json((await readNetworkFlags()) ?? { flags: [], as_of: null })
+})
+
+/**
+ * POST /api/situation/scenario { node_id, option } — the scenario read: that branch taken as happened, everything scored
+ * again, the chain in plain words (layers §8.7 2). Kept per head run and branch; a new read costs one cheap call.
+ */
+export const postScenario = handle('postScenario', async (req, res) => {
+    const node_id = String(req.body?.node_id ?? ''), option = String(req.body?.option ?? '')
+    if (!NODE_ID.test(node_id) || !/^[a-z0-9_]{1,40}$/.test(option)) throw httpError(400, 'a scenario needs a question (node_id) and one of its answers (option)')
+    const r = await scenarioRead(node_id, option)
+    if (!r.ok) throw httpError(400, r.reason ?? 'the scenario could not be read')
+    res.json(r)
 })
 
 /** POST /api/situation/themes { name, note? } — a web search proposes its members and evidence (paid). Admin only. */

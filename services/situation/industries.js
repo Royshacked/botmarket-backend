@@ -97,12 +97,15 @@ export function shapeEffects(data, branches, codes) {
         const br = branches[b.branch - 1]
         if (!br) continue
         const effects = []
+        let held = 0   // the industries' and themes' places; the market's three (M_) are on top of them
         for (const e of b.effects ?? []) {
             if (!codes.has(String(e.code)) || !['up', 'down'].includes(e.direction) || !BUCKETS.includes(e.bucket)) { dropped++; continue }
             if (effects.some(x => x.code === String(e.code))) continue
+            const market = /^M_[A-Z]+$/.test(String(e.code))
+            if (!market && held >= MAX_PER_BRANCH) continue
             effects.push({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: String(e.why ?? '').slice(0, 300),
                 ...(STARTS.includes(e.starts) ? { starts: e.starts } : {}), ...(LASTS.includes(e.lasts) ? { lasts: e.lasts } : {}) })
-            if (effects.length >= MAX_PER_BRANCH) break
+            if (!market) held++
         }
         out.set(`${br.node_id}|${br.option}`, effects)
     }

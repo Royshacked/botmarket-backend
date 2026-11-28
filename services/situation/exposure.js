@@ -132,6 +132,8 @@ const fac = (f, unit) => (f && Math.abs(f.t) >= T_MATERIAL ? `${f.slope >= 0 ? '
 export function exposureLine(ind) {
     // A THEME (themes.js): no price history of its own yet; what it is and who is in it is its evidence.
     if (ind.level === 'theme') return `${ind.code} ${ind.name}: a THEME, a group of listed companies across industries — ${ind.theme?.description ?? ''} Members: ${(ind.theme?.members ?? []).join(', ')}.`
+    // THE MARKET (market.js): an index as a whole; its direction is its own, not against the industries.
+    if (ind.level === 'market') return `${ind.code} ${ind.name}: the MARKET, an index as a whole — ${ind.market?.what ?? ''}`
     const s = ind.sens
     const parts = []
     if (s) {

@@ -2,7 +2,7 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts } from '../../services/situation/companyParts.js'
+import { openers, openerText, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
 
 const AS_OF = '2026-11-27'
 const row = (code, p_win, p_lose, extra = {}) => ({ level: 'sub_industry', code, name: `Ind ${code}`, p_win, p_lose, open: true, held: { p_win, p_lose }, paths: [], ...extra })
@@ -20,6 +20,13 @@ test('openers: calls strongest first, then from-below baskets not called; themes
     assert.deepEqual(o.filter(x => x.kind === 'co').map(x => `${x.symbol} ${x.source}`), ['CRWD big', 'ZS big', 'SNEX surprise', 'NOVT surprise'])
     const withPaths = openers({ industries: [row('45103010', 0.2, 0.3, { paths: [{ node_id: 'n9', option: 'yes' }] })], flags: { big: [{ symbol: 'CRWD', basket: 'sub_industry:45103010' }] } })
     assert.deepEqual(withPaths.find(x => x.kind === 'co').paths, [{ node_id: 'n9', option: 'yes' }], 'a single company gets its basket\'s branches')
+})
+
+test('openers: a theme heating up opens first among the themes, said in its opening', () => {
+    const themes = [{ code: 'T_a', name: 'A', members: [{ symbol: 'X' }] }, { code: 'T_q', name: 'Quantum', members: [{ symbol: 'IONQ' }] }]
+    const o = openers({ industries: [], flags: { heat: [{ code: 'T_q', signals: [{ signal: '1.01', showing: ['IONQ', 'RGTI', 'QBTS'], on_file: 6 }] }] }, themes })
+    assert.deepEqual(o.map(p => `${p.key} ${p.source}`), ['theme:T_q heat', 'theme:T_a theme'])
+    assert.match(openerText(o[0]), /THEME Quantum, HEATING UP this week \(8-K 1\.01 \(material agreement\) at 3 of 6 members: IONQ, RGTI, QBTS\)/)
 })
 
 test('chooseParts: open parts keep their places; new ones take the free places under each cap', () => {
@@ -136,7 +143,7 @@ test('buildPart fails, its cost counted, when the reading gives nothing usable; 
     assert.match(r.reason, /0 companies/)
     deps()
     let wrote = false
-    _setDeps({ head: async () => head, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [],
+    _setDeps({ basketNames: async () => new Map(), head: async () => head, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [],
         db: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [look('AGNC', 'sub_industry:40204010', 1e10)] }), updateOne: async () => { wrote = true }, insertMany: async () => { wrote = true } }) }) })
     const d = await runParts({ asOf: AS_OF, save: false })
     assert.deepEqual([d.ok, d.opened.length, wrote], [true, 1, false])
@@ -158,6 +165,38 @@ test('listParts: open and running parts, industries → themes → companies, op
     assert.deepEqual(co.questions.map(q => q.node_id), ['c1', 'c2'])
     assert.deepEqual(co.questions[0].options[0], { key: 'yes', label: 'Yes', p: 0.5, first: 0.4, effects: [{ symbol: 'AGNC', direction: 'down', bucket: 'large' }] })
     assert.equal(shown[0].companies[0].call, null, 'not scored yet')
+})
+
+test('networkBranches: the main questions behind the part, every option, except a branch a company question hangs under', () => {
+    const branches = partBranches({ paths: [{ node_id: 'n2', option: 'yes' }] }, head)
+    const nodes = [{ node_id: 'c1', given: { node_id: 'n2', option: 'yes' }, options: [] }]
+    assert.deepEqual(networkBranches(nodes, head, branches).map(b => `${b.node_id}|${b.option}|${b.network}`), ['n2|no|true'], 'n2 → yes is carried by c1')
+    assert.deepEqual(networkBranches([], head, branches).map(b => `${b.node_id}|${b.option}`), ['n2|yes', 'n2|no'])
+    assert.match(networkBranches([], head, branches)[0].after ?? '', /mortgage rates/i, 'its chain above is shown')
+})
+
+test('mapPart: the part\'s branches and the network\'s in one mapping, relative to the industry; the network\'s effects kept apart; scoreParts counts them', async () => {
+    let user = null
+    deps({ call: async (a) => { user = a.user; return { data: { branches: [
+        { branch: 1, effects: [{ code: 'C_AGNC', direction: 'down', bucket: 'large', starts: 'now', lasts: 'months', why: 'w' }] },
+        { branch: 2, effects: [] },
+        { branch: 3, effects: [{ code: 'C_BXMT', direction: 'up', bucket: 'medium', starts: 'now', lasts: 'quarters', why: 'floating-rate income rises while its peers\' falls' }] },
+        { branch: 4, effects: [] }] } } } })
+    const own = [cnode('c1', 'ind:x', { given: null })]
+    const targets = [{ symbol: 'AGNC', name: 'AGNC', basket: 'sub_industry:40204010', exposure: 'agency MBS', fact: 'f' }, { symbol: 'BXMT', name: 'Blackstone Mortgage', basket: 'sub_industry:40204010', exposure: 'floating CRE loans', fact: 'f' }]
+    const branches = partBranches({ paths: [{ node_id: 'n2', option: 'yes' }] }, head)
+    const m = await mapPart(own, targets, { head, branches, names: new Map([['sub_industry:40204010', 'Mortgage REITs']]) })
+    assert.equal(m.ok, true)
+    assert.match(user, /C_BXMT Blackstone Mortgage \(industry: Mortgage REITs\)/)
+    assert.match(user, /3\. \[network\] \[after .*\] "Does the Fed cut in March\?" → Yes/)
+    assert.deepEqual(m.nodes[0].options[0].effects.map(e => e.code), ['C_AGNC'])
+    assert.deepEqual(m.network, [{ node_id: 'n2', option: 'yes', effects: [{ code: 'C_BXMT', direction: 'up', bucket: 'medium', why: 'floating-rate income rises while its peers\' falls', starts: 'now', lasts: 'quarters' }] }])
+    const parts = [{ key: 'ind:x', picked: [{ symbol: 'BXMT' }], network: m.network }, { key: 'theme:y', picked: [{ symbol: 'BXMT' }], network: m.network }]
+    const s = scoreParts(head, parts, [], [], new Map())
+    // BXMT gains only when n1 → yes (30%) and then n2 → yes (60%): ~18%; one effect, not two, though in two parts.
+    const row = s.get('ind:x')[0]
+    assert.ok(row.p_win > 0.13 && row.p_win < 0.23, `p_win ${row.p_win}`)
+    assert.equal(row.p_lose, 0)
 })
 
 // ─── 5d: the weekly review and closing ───

@@ -560,6 +560,121 @@ questions).
 Already settled: company scores graded against the company's own industry, their own series; company questions reach
 the layers above only by links and the joined reading (§8.3).
 
+**The RELATIVE mapping (Roy, 2026-11-28; BUILT, replaces decision 4's "company questions only").** The reason for
+"company questions only" was that a main branch moving a whole industry cancels out of a grade against that industry.
+It holds only for the AVERAGE company: on "the Fed hikes" BXMT (floating-rate loans) does better than Mortgage REITs
+while AGNC does worse, and on a quantum milestone a pure-play does better than its GICS industry, which hardly moves.
+So (companyParts.mapPart):
+- every company effect is RELATIVE TO THE COMPANY'S OWN INDUSTRY — up = better than its industry, down = worse — the
+  way its calls are graded (prompts/situation_company_map.md);
+- the main branches behind a part (partBranches' questions, every option) are mapped onto its companies in the same
+  call, marked `[network]`; a company that moves WITH its industry gets nothing (the usual answer). A branch a company
+  question of the part hangs under is not mapped (that question carries it: nothing counted twice);
+- kept on the part as `network` [{ node_id, option, effects }]; scoreParts adds them (a company in two parts takes a
+  branch's effect once).
+Dev (the 16 saved parts mapped again, $0.58): 6 of 16 parts had network branches that set a company apart (35
+effects; e.g. a 50bp hike: ARR, ORC, AGNC down, BXMT up; US rigs: HAL with them, SLB against; tariffs: SHOE, GAP, URBN
+down against off-price). Calls 15 → 11: gone CVCO, POWL, CIEN, ZS, SHOE, new HCI — the relative wording and the
+mapping run again (two runs must agree), not separable without a repeat. The theme parts had no network branches: dev's
+network was built before the themes were live (no theme rows). No minimum of questions for a company call (Roy:
+not yet; follow-ups come after everything works).
+
+### 8.7 Beyond industries: the market, scenarios, a theme heating up (Roy's three questions, 2026-11-28; PLAN, not built — ▶ Roy's)
+
+**1. The market (SPY, QQQ, IWM).** Today no score stands for the market: the macro branches push industries one by
+one, and the industry test (long − short) cancels the market's own move by design.
+- Three targets beside industries and themes (`M_SPY`, `M_QQQ`, `M_IWM`), described (what each holds, its tilt: QQQ
+  the large growth and tech names, IWM small caps, rate- and credit-sensitive), mapped by the same call and scored
+  over every path; a call by the same rule.
+- Graded as their OWN series: ▶ against cash (each call's return, a lose call's minus it) at 63 and 126 trading days,
+  beside the verdict, never in it (the test's targets are declared before its start).
+- Lines: the engine's daily bars for the three ETFs (to check: they are in daily_prices_recent; else FMP), graded and
+  stored as the company calls are.
+- About a day. It feeds the scenario read (3).
+
+**2. The scenario read: "what if China blockades Taiwan?"** The pieces exist (a story's tree, its follow-ups and links,
+dormant options with signposts, early warnings when they fire); the plain chain is never written.
+- Pick any branch (a question's option): code fixes it as HAPPENED and re-scores over every path — industries,
+  themes, the market (1), the companies in the open parts — beside today's numbers: what moves, how much, through
+  which follow-ups and links (the paths that carry it).
+- One short model call (Sonnet) writes the chain in plain words: "if this, then these follow and these industries are
+  hit, because …", from the paths only (no new facts).
+- A weekly WATCH LIST on the board: the dormant branches whose fixing moves the most, and any whose signpost moved
+  this week, each with its chain in a sentence.
+- ▶ On the board only, or also for Axl ("what happens if …?" answered from the read).
+- Code over what exists, plus one cheap call a read; about two days.
+
+**3. A theme heating up ("something is going on in quantum").** Today a theme is proposed by the web search at a
+rebuild; nothing says WHY NOW or HOW HOT, and heat spread across industries is not seen.
+- Weekly, code: per live theme, how many members this week's company flags marked (big events, surprises, signals),
+  against the theme's own history (the from-below rule on a theme: its top 5% + 1 member); above it, a HEATING UP line
+  on the theme (who, which filings, which moves).
+- The company scan feeds the theme finder: clusters of flagged companies across industries with a common topic (from
+  their 8-K text and profiles) are proposals, beside the web search; Roy confirms as now.
+- ▶ Does a theme heating up open its company part ahead of others under the caps?
+- Needs a few weeks of company flags for the theme's own history; about two days.
+
+**Order (recommended):** the market (1) → the scenario read (2) → theme heat (3), after the relative mapping and before
+the company follow-ups.
+
+**Roy, 2026-11-28 — DECIDED:**
+- **The market** against CASH (each call's own return; a lose call's minus it), its own series beside the verdict.
+- **A CASH grade beside every grade** — industries, themes, companies: the call's own return next to its relative one
+  ("+3% against its peers, +7% in absolute terms"). The relative grade stays the test (a cash grade mixes the market's
+  direction into every call); the cash one answers "did following the calls make money?".
+- **Who sees what:** the network runs on the admin side only; today's board stays Roy's and Marce's (the allow-list).
+  Plain users get their own screen, to be designed (the UI talk), and talk to Axl about it. So the scenario read is
+  built now as an engine and on the board; users reach it through Axl with their screen, not before.
+- **The network FLAGS things itself, weekly, stored** (how they are shown — to Roy now, to users later — is the UI
+  talk). Five kinds, each with what moved it and its chain in plain words:
+  1. **a big move without a call** (Roy: "20% buy → 40% buy in a week is a big jump though it is no call"): an
+     industry, theme, market target or company whose chance to win or lose moved ≥ 15 points since last week, called or
+     not — "moving toward a win / a loss" — with the questions and branches whose odds moved it;
+  2. a macro branch whose odds jumped (≥ 10 points in a week) and whose fixing moves many targets;
+  3. a dormant branch whose signpost fired (the early warning, as a flag);
+  4. a theme heating up (3);
+  5. an industry flagged from below (the company flags).
+- **A theme heating up opens its company part first** among the themes under the caps (the caps unchanged).
+- **The order:** market targets → the cash grades → the scenario read and the flags → theme heat.
+
+**1 BUILT 2026-11-28 (the market)** — `services/situation/market.js`: `M_SPY`, `M_QQQ`, `M_IWM` (level `market`) join the
+targets beside the industries and themes on a tree network (treeBuild, the weekly's targetsOf), described for the
+mapping (exposure.exposureLine); the mapping prompt (situation_industries.md, THE MARKET) maps them only on branches
+that move the whole index, by the index's OWN move, and they do not take the industries' 8 places a branch
+(industries.shapeEffects). Out of the industry test (scorecard.callsOf) and of the company parts (companyParts.openers);
+their own series `market` against cash (marketCallsOf, cashSides) over lines from the router's daily bars
+(marketIndex: the engine keeps none for ETFs; checked on dev: 376 days each to 2026-11-27). The board: "The market"
+above the industries, and its line on the scorecard. KNOWN: a question is mapped onto a target only when it is new or
+changed, so the current network maps NOTHING onto the market (nor onto the themes made live after its build) until a
+fresh build — open, Roy.
+**2 BUILT 2026-11-28 (the cash grades)** — scorecard `cash`: industries and themes (cashSides over their own lines:
+win calls' mean return, lose calls' minus theirs) and companies (companySeries `cash`: the company's own return on the
+call's side), beside the relative grades, which stay the test; on the scorecard tab in one line.
+**3 BUILT 2026-11-28 (the scenario read and the flags).**
+- `scenario.js`: any branch FIXED as happened (propagate.resolve + dropOrphans), every target and the open parts'
+  companies scored again beside today's (movedTargets: ≥ 5 points), the chain it sets going (chainOf: its own effects,
+  the follow-ups now standing, the links out of it), ONE Sonnet call (prompts/situation_scenario.md) writes it in 3–6
+  sentences and up to 3 things to watch, from those numbers only. Kept per head run and branch
+  (`situation_scenarios`). POST /api/situation/scenario; the board: "What if it happens?" under each open question.
+  Dev: ~6 s of scoring; "the US-China truce lapses and tariffs rise" (30%): Semiconductors lose 31% → 99%, Apparel,
+  Chemicals, Tech Hardware; Metals & Mining and Insurance gain; GAP, URBN, SHOE among the companies; $0.009. It also
+  SHOWS the mapping's faults: "the Fed hikes 50bp" makes mortgage finance look better than 25bp (most of its loss sat
+  on the 25bp branch, the 50bp one carries fewer effects) — a scenario read is a way to check the mapping.
+- `flags.js`: weekly after each scheduled run (watch.js), stored (`situation_network_flags`), its cost on the builds'
+  side; the five kinds — move (≥ 15 points since the run ≥ 6 days before, called or not, with the branches whose odds
+  moved it; the companies from the parts' `scores_prev`), jump (≥ 10 points, ≥ 4 targets or the market), woken, heat,
+  below (names from the engine's GICS rows: companyLook.readBasketNames) — ONE Sonnet call writes a line each
+  (prompts/situation_flags.md). GET /api/situation/flags; the board: "The network's flags" on the Updates tab. Dev:
+  7 from below, $0.006; no move or jump yet (no run 6+ days older on dev).
+- Users and Axl: not yet (the UI talk).
+**4 BUILT 2026-11-28 (theme heat).** `companyFlags.themeHeat`: the from-below rule with a theme's members as the
+basket — each member's own five years of filings and reports, so a theme has its history from the first week, across
+the industries its members sit in; stored on the week's company flags (`heat`). A heating theme opens its part FIRST
+among the themes (companyParts.openers, source `heat`, said in its opening); a `heat` flag; and the theme finder gets
+the company scan's LEADS (themes.themeLeads: big events, the triage's passes, the heating themes) beside its web
+search, as leads, never as evidence. Dev: no theme hot this week; run back to 2026-08-15 it finds Quantum computing
+(earnings misses at 6 of 9 members against a usual top of 50%).
+
 ## 9. Training
 
 The LLM's weights stay fixed. The layer around it trains, in the order the data arrives:

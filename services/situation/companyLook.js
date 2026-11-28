@@ -224,6 +224,29 @@ export function weekStart(asOf) {
     return iso(d.getTime() - ((d.getUTCDay() + 6) % 7) * DAY)
 }
 
+/** Every GICS basket's name from the companies' rows (`level:code` → name, the four levels). Pure. */
+export function basketNamesOf(companies) {
+    const out = new Map()
+    const put = (level, code, name) => { if (code && name && !out.has(`${level}:${code}`)) out.set(`${level}:${code}`, name) }
+    for (const c of companies) {
+        put('sub_industry', c.sub_code, c.sub_industry); put('industry', c.industry_code, c.industry)
+        put('industry_group', c.group_code, c.industry_group); put('sector', c.sector_code, c.sector)
+    }
+    return out
+}
+
+let _names = null   // { at, map }
+/** The basket names, read once from the engine's companies (kept 6 hours). Never throws: an empty map on a failure. */
+export async function readBasketNames() {
+    if (_names && Date.now() - _names.at < 6 * 36e5) return _names.map
+    try {
+        const edb = await _deps.engineDb()
+        const rows = await edb.collection('gics_companies').find({ stale: { $ne: true } }, { projection: { _id: 0, sub_code: 1, sub_industry: 1, industry_code: 1, industry: 1, group_code: 1, industry_group: 1, sector_code: 1, sector: 1 } }).toArray()
+        _names = { at: Date.now(), map: basketNamesOf(rows) }
+        return _names.map
+    } catch { return new Map() }
+}
+
 /** The universe, read from the engine: the latest complete metrics run's answering nodes, the companies. */
 export async function readUniverse(edb) {
     const run = await edb.collection('industry_metrics_runs').findOne({ complete: true }, { sort: { asof: -1 } })

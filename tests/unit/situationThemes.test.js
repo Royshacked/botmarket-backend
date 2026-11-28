@@ -191,3 +191,17 @@ test('the theme finder: blocks read apart; one on file, one without evidence ski
     assert.deepEqual(finderRecord([{ named_by: 'finder', status: 'live', confirmed_on: '2026-11-28' }, { named_by: 'finder', status: 'proposed' }, { named_by: 'finder', status: 'dropped', confirmed_on: null }, { named_by: 'roy', status: 'live' }]),
         { proposed: 3, confirmed: 1, dropped: 1, waiting: 1 })
 })
+
+test('themeLeads: the week\'s big events, the triage\'s passes and the themes heating up, a line each; the finder is shown them as leads, never as evidence', async () => {
+    const { themeLeads, findThemes } = await import('../../services/situation/themes.js')
+    const flags = { big: [{ symbol: 'CRWD', name: 'CrowdStrike', why: 'agreed to be bought' }],
+        surprising: [{ symbol: 'IONQ', name: 'IonQ', kind: 'insider_first', day: 'd', why: 'first insider buy in years' }, { symbol: 'X', name: 'X', kind: 'move', day: 'd', why: 'a move' }],
+        triage: { verdicts: [{ symbol: 'IONQ', kind: 'insider_first', day: 'd', pass: true }, { symbol: 'X', kind: 'move', day: 'd', pass: false }] },
+        heat: [{ name: 'Quantum computing', signals: [{ signal: '1.01', showing: ['IONQ', 'RGTI', 'QBTS'] }] }] }
+    assert.deepEqual(themeLeads(flags), ['CRWD CrowdStrike: agreed to be bought', 'IONQ IonQ: first insider buy in years', 'the theme Quantum computing is heating up: 1.01 at IONQ, RGTI, QBTS'])
+    assert.deepEqual(themeLeads(null), [])
+    let user = null
+    _setDeps({ listThemes: undefined, call: async (a) => { user = a.user; return { text: '', results: [] } } })
+    await findThemes({ asOf: '2026-11-27', leads: themeLeads(flags) })
+    assert.match(user, /LEADS FROM THE HOUSE'S COMPANY SCAN \(3[\s\S]*A lead alone is never evidence[\s\S]*- CRWD CrowdStrike: agreed to be bought/)
+})

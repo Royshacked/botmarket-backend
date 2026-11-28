@@ -31,6 +31,7 @@ import { rewriteState } from './state.js'
 import { reviewOutcomes, applyOutcomes, effectLine, checkResolutions, REVIEW_QUIET_DAYS } from './outcomes.js'
 import { growNetwork } from './grow.js'
 import { listThemes, withThemes } from './themes.js'
+import { withMarket } from './market.js'
 import { giveOdds, toNodes, mapTrees } from './odds.js'
 import { LIMITS, applyLimits } from './treeBuild.js'
 import { joinText } from './join.js'
@@ -427,7 +428,8 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         const trees = isTreeRun(prev)
         // The live THEMES (layers §8.4), mapped and scored beside the industries; one confirmed or dropped counts from this run.
         const liveThemes = trees ? await _io.themes().catch(() => []) : []
-        const targetsOf = (list) => (trees ? withThemes((list ?? []).filter(i => i.level !== 'theme'), liveThemes) : list)
+        // ...and the MARKET (layers §8.7 1), on a tree network as the themes.
+        const targetsOf = (list) => (trees ? withMarket(withThemes((list ?? []).filter(i => i.level !== 'theme' && i.level !== 'market'), liveThemes)) : list)
         const days = Math.min(14, Math.max(1, Math.round((Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${head.as_of}T00:00:00Z`)) / 864e5)))
         let payer = null
         try { payer = await _io.payer() } catch { /* unbooked */ }
