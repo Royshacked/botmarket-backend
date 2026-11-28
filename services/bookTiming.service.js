@@ -29,7 +29,7 @@
 import { getDb } from '../providers/mongodb.provider.js'
 import { COLLECTION as COVERAGE } from '../api/analyst/coverage.service.js'
 import { COLLECTION as STATS } from './dailyScreener.service.js'
-import { techLine } from './hotlist.argus.js'
+import { techLine } from './screenerStats.format.js'
 import { getHouseModels } from './houseModels.service.js'
 import { oneShotText } from './oneShot.service.js'
 import { DEFAULT_MODEL } from './llmModels.js'
@@ -122,32 +122,38 @@ export function dueRows(rows, stored, week) {
 // ─── 1. the network's gate (code) ───
 
 /**
- * The network on the company and its industry for a book → `{ state: 'win' | 'lose' | 'none', on, name, p_win }`. The
- * company's own call first; else the nearest scored basket with a call; with no call anywhere, the odds of the company
- * (when it is in a part) or of its nearest basket — what `wait_odds` waits on. No view → `{ state: 'none' }`. Pure.
+ * The network on the company and its industry for a book → `{ state: 'win' | 'lose' | 'none', on, name, p_win, p_lose }`.
+ * The company's own call first; then — for a name the network SENT on a theme's call (`origin` `{ source: 'network',
+ * kind: 'theme', code }`; Roy, 2026-11-28) — that theme; then the nearest scored basket with a call. Other themes are not
+ * read. With no call anywhere, the odds of the first of those — what `wait_odds` waits on. No view → `{ state: 'none' }`.
+ * Pure.
  */
-export function networkGate(view, book) {
+export function networkGate(view, book, origin = null) {
     const w = BOOK_WINDOW[book] ?? 'near'
-    if (!view) return { state: 'none', on: null, name: null, p_win: null }
+    if (!view) return { state: 'none', on: null, name: null, p_win: null, p_lose: null }
+    const sentBy = origin?.source === 'network' && origin.kind === 'theme' && origin.code
+        ? view.themes.find(t => String(t.code) === String(origin.code)) : null
     const rows = [
         ...(view.company ? [{ on: 'company', name: view.symbol, x: view.company[w] }] : []),
+        ...(sentBy ? [{ on: 'theme', name: String(sentBy.name).replace(/ \(theme\)$/, ''), x: sentBy[w] }] : []),
         ...view.industries.map(r => ({ on: 'industry', name: r.name, x: r[w] })),
     ].filter(r => r.x)
+    const pick = (r) => ({ on: r?.on ?? null, name: r?.name ?? null, p_win: r?.x.p_win ?? null, p_lose: r?.x.p_lose ?? null })
     const called = rows.find(r => r.x.call)
-    if (called) return { state: called.x.call, on: called.on, name: called.name, p_win: called.x.p_win }
-    const first = rows[0]
-    return { state: 'none', on: first?.on ?? null, name: first?.name ?? null, p_win: first?.x.p_win ?? null }
+    if (called) return { state: called.x.call, ...pick(called) }
+    return { state: 'none', ...pick(rows[0]) }
 }
 
 /** A code verdict's read (no model): `against` or `wait_odds`. Pure. */
 export function gateRead(gate, book) {
     const window = book === 'long_term' ? 'far, 6–24 months' : 'near, 0–6 months'
-    const what = gate.on === 'company' ? gate.name : gate.name ? `its industry ${gate.name}` : 'it'
+    const what = gate.on === 'company' ? gate.name : gate.on === 'theme' ? `the theme ${gate.name}` : gate.name ? `its industry ${gate.name}` : 'it'
     if (gate.state === 'lose') {
         return { verdict: 'against', wait_for: null, wait_price: null, wrong_if: null,
             why: `The situation network calls ${what} to lose (${window}) — not a buy while it does.` }
     }
-    const odds = Number.isFinite(gate.p_win) ? `${_pct(gate.p_win)} to win now, a call at ${_pct(CALL_AT)}` : 'no score on it yet'
+    const odds = Number.isFinite(gate.p_win)
+        ? `${_pct(gate.p_win)} to win${Number.isFinite(gate.p_lose) ? `, ${_pct(gate.p_lose)} to lose` : ''} now; a call at ${_pct(CALL_AT)}` : 'no score on it yet'
     return { verdict: 'wait_odds', wait_for: `the situation network to call ${what} to win (${window}; ${odds})`, wait_price: null, wrong_if: null,
         why: 'The analyst\'s Buy stands; the network does not call it to win yet.' }
 }
@@ -271,7 +277,7 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
     // 1. The network's gate, by code.
     const reads = new Map(), toMentor = []
     for (const r of rows) {
-        const gate = networkGate(views?.[r.symbol], r.book)
+        const gate = networkGate(views?.[r.symbol], r.book, r.origin)
         if (gate.state === 'win') toMentor.push({ r, gate })
         else reads.set(r.symbol, { ...gateRead(gate, r.book), by: 'code', odds: gate })
     }

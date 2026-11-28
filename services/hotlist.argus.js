@@ -64,24 +64,9 @@ const _hm = (at) => (String(at ?? '').match(/(\d{2}:\d{2})/)?.[1] ?? '—')
 /** The session columns — day trades: Argus's confirmation is the list (Roy, 2026-10-24). No column shows a grade. */
 export const DAY_COLUMNS = Object.freeze(['open', 'mid', 'eod', 'tomorrow'])
 
-/**
- * A row's TECHNICALS in one line, from its overnight stats (dailyScreener.stats screenerStats) — `sma200` beside them
- * when the caller has it (the stats stop at the 50-day). Null without stats. Pure. (2026-10-25: Argus read the story and
- * the room but not the chart — the replay found he could not tell a week's winners from its losers on that.)
- */
-export function techLine(stats, { sma200 = null } = {}) {
-    if (!stats?.close) return null
-    const c = stats.close, sg = (v, d = 1) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(d)}` : '—')
-    const vs = (ma) => (Number.isFinite(ma) && ma > 0 ? (c > ma ? 'over' : 'under') : '?')
-    const pct = (lvl) => (Number.isFinite(lvl) && lvl > 0 ? Math.abs((c / lvl - 1) * 100).toFixed(0) : '—')
-    return [
-        `trend ${vs(stats.sma20)} 20d · ${vs(stats.sma50)} 50d${sma200 != null ? ` · ${vs(sma200)} 200d` : ''}`,
-        `5d ${sg(stats.ret5)}% (RS ${sg(stats.rs5)}) · 20d ${sg(stats.ret20)}% (RS ${sg(stats.rs20)})`,
-        `vol ${Number.isFinite(stats.vol5_vs_50) ? `${stats.vol5_vs_50.toFixed(1)}×` : '—'} its 50d`,
-        `${pct(stats.high52w)}% under 52w high · ${pct(stats.low52w)}% over 52w low`,
-        ...(stats.nr7 ? ['NR7'] : []), ...(stats.inside_day ? ['inside day'] : []),
-    ].join(' · ')
-}
+// A row's TECHNICALS in one line — moved to screenerStats.format.js (2026-11-28: the trader's timing read uses it, and
+// this file goes with Argus, forecast-view.md step 5). Re-exported for the replay.
+export { techLine } from './screenerStats.format.js'
 
 /** The board as the user turn — one compact line per row. Pure. */
 export function boardText(board) {

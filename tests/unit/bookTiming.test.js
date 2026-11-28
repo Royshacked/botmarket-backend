@@ -42,23 +42,37 @@ test('due: no read, last week\'s, or a target re-set since — not this week\'s 
     assert.deepEqual(dueRows(['A', 'B', 'C', 'D'].map(s => row(s)), stored, '2026-11-02').map(r => r.symbol), ['A', 'B', 'C'])
 })
 
-test('the network\'s gate: the company\'s own call first, else the nearest industry with a call, on the book\'s window; themes are not read', () => {
-    assert.deepEqual(networkGate(WIN('A'), 'swing'), { state: 'win', on: 'industry', name: 'Semis', p_win: 0.65 })
-    assert.deepEqual(networkGate(WIN('A'), 'long_term'), { state: 'none', on: 'industry', name: 'Semis', p_win: 0.5 })
+test('the network\'s gate: the company\'s own call first, else the nearest industry with a call, on the book\'s window; other themes are not read', () => {
+    assert.deepEqual(networkGate(WIN('A'), 'swing'), { state: 'win', on: 'industry', name: 'Semis', p_win: 0.65, p_lose: 0.1 })
+    assert.deepEqual(networkGate(WIN('A'), 'long_term'), { state: 'none', on: 'industry', name: 'Semis', p_win: 0.5, p_lose: 0.1 })
     const own = view('A', { company: { near: w('lose', 0.2), far: null }, industries: [{ name: 'Semis', near: w('win'), far: null }] })
     assert.equal(networkGate(own, 'swing').state, 'lose', 'the company\'s own call before its industry\'s')
     const deeper = view('A', { industries: [{ name: 'Sub', near: w(null, 0.55), far: null }, { name: 'Group', near: w('win', 0.7), far: null }] })
-    assert.deepEqual(networkGate(deeper, 'swing'), { state: 'win', on: 'industry', name: 'Group', p_win: 0.7 })
-    const themeOnly = { ...view('A'), themes: [{ name: 'Quantum (theme)', near: w('win'), far: null }] }
-    assert.deepEqual(networkGate(themeOnly, 'swing'), { state: 'none', on: null, name: null, p_win: null })
-    assert.deepEqual(networkGate(null, 'swing'), { state: 'none', on: null, name: null, p_win: null })
+    assert.deepEqual(networkGate(deeper, 'swing'), { state: 'win', on: 'industry', name: 'Group', p_win: 0.7, p_lose: 0.1 })
+    const themeOnly = { ...view('A'), themes: [{ code: 'T_q', name: 'Quantum (theme)', near: w('win'), far: null }] }
+    const none = { state: 'none', on: null, name: null, p_win: null, p_lose: null }
+    assert.deepEqual(networkGate(themeOnly, 'swing'), none, 'a theme that did not send the name')
+    assert.deepEqual(networkGate(null, 'swing'), none)
 })
 
-test('gateRead: against, or wait for the odds with the odds now and the mark — no model', () => {
+test('the network\'s gate: a name the network sent on a THEME\'s call reads that theme, after its own call and before its industry (Roy, 2026-11-28)', () => {
+    const sent = { source: 'network', kind: 'theme', code: 'T_q', subject: 'Quantum' }
+    const v = { ...view('QBTS', { industries: [{ name: 'Hardware', near: w('lose', 0.1), far: null }] }), themes: [{ code: 'T_q', name: 'Quantum (theme)', near: w('win', 0.7), far: null }] }
+    assert.deepEqual(networkGate(v, 'swing', sent), { state: 'win', on: 'theme', name: 'Quantum', p_win: 0.7, p_lose: 0.1 })
+    assert.equal(networkGate(v, 'swing').state, 'lose', 'without the origin: the industry decides')
+    assert.equal(networkGate(v, 'swing', { ...sent, code: 'T_other' }).state, 'lose', 'another theme sent it')
+    assert.equal(networkGate(v, 'swing', { source: 'pythia', kind: 'theme', code: 'T_q' }).state, 'lose', 'only the network\'s own sends')
+    const cool = { ...v, themes: [{ code: 'T_q', name: 'Quantum (theme)', near: w(null, 0.45), far: null }], industries: [] }
+    assert.match(gateRead(networkGate(cool, 'swing', sent), 'swing').wait_for, /^the situation network to call the theme Quantum to win \(near, 0–6 months; 45% to win, 10% to lose now; a call at 60%\)$/)
+})
+
+test('gateRead: against, or wait for the odds with both odds now and the mark — no model', () => {
     assert.match(gateRead({ state: 'lose', on: 'industry', name: 'Banks' }, 'swing').why, /calls its industry Banks to lose \(near, 0–6 months\)/)
     assert.equal(gateRead({ state: 'lose', on: 'company', name: 'X' }, 'swing').verdict, 'against')
-    const wo = gateRead({ state: 'none', on: 'industry', name: 'Semis', p_win: 0.52 }, 'long_term')
-    assert.deepEqual([wo.verdict, wo.wait_for], ['wait_odds', 'the situation network to call its industry Semis to win (far, 6–24 months; 52% to win now, a call at 60%)'])
+    const wo = gateRead({ state: 'none', on: 'industry', name: 'Semis', p_win: 0.52, p_lose: 0.2 }, 'long_term')
+    assert.deepEqual([wo.verdict, wo.wait_for], ['wait_odds', 'the situation network to call its industry Semis to win (far, 6–24 months; 52% to win, 20% to lose now; a call at 60%)'])
+    // Nothing moves it: both near zero, said as such rather than "0% to win" alone.
+    assert.match(gateRead({ state: 'none', on: 'industry', name: 'Power', p_win: 0, p_lose: 0 }, 'swing').wait_for, /0% to win, 0% to lose now/)
     assert.match(gateRead({ state: 'none' }, 'swing').wait_for, /no score on it yet/)
 })
 
