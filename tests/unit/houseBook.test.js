@@ -166,16 +166,20 @@ test("still called: the industry strategist's verdict now on what sent the name 
     assert.deepEqual(stillCalled({ assessment_id: 'ia_pc' }, 'swing', null), { verdict_now: null, still: null }, 'the read failed')
 })
 
-test('the book marks each chain name and pick with her verdict now; the name stays in the book', async () => {
+// Option A (Roy, 2026-11-28; forecast-view.md step 5): Pythia sleeps, so her chain's names stay on a list only while THE
+// NETWORK calls them too — her verdicts are no longer read (KEEP's still says "swing" and DROP's "watch"; neither counts).
+test('the book marks each chain name and pick with the NETWORK\'s call now (Pythia asleep); the name stays in the book', async () => {
     const { db, rows } = memDb()
     rows('coverage').push(cov('KEEP', '6m'), cov('DROP', '6m'))
     rows('research_queue').push(
         { symbol: 'KEEP', source: 'pythia', status: 'done', created_at: `${TODAY}T10:00:00.000Z`, updated_at: '2026-10-20', context: { subject: 'Rails', verdict: 'swing', assessment_id: 'ia_rails' } },
         { symbol: 'DROP', source: 'pythia', status: 'done', created_at: `${TODAY}T10:00:00.000Z`, updated_at: '2026-10-20', context: { subject: 'P&C', verdict: 'swing', assessment_id: 'ia_pc' } })
-    rows('industry_assessment').push({ id: 'ia_rails', verdict: 'swing' }, { id: 'ia_pc', verdict: 'watch' })
-    const book = await houseBook({ deps: { db: async () => db, now: () => Date.parse(`${TODAY}T15:00:00Z`), price: async () => null, bars: async () => null } })
+    rows('industry_assessment').push({ id: 'ia_rails', verdict: 'watch' }, { id: 'ia_pc', verdict: 'swing' })
+    const view = (s, call) => ({ symbol: s, company: null, industries: [{ name: 'Its industry', near: call ? { call } : null, far: null }], themes: [] })
+    const views = async () => ({ KEEP: view('KEEP', 'win'), DROP: view('DROP', null) })
+    const book = await houseBook({ deps: { db: async () => db, now: () => Date.parse(`${TODAY}T15:00:00Z`), price: async () => null, bars: async () => null, views } })
     const by = Object.fromEntries(book.swing.map(r => [r.symbol, r.origin]))
-    assert.deepEqual([by.KEEP.still, by.DROP.still, by.DROP.verdict_now], [true, false, 'watch'])
+    assert.deepEqual([by.KEEP.still, by.DROP.still, by.DROP.verdict_now], [true, false, 'no_call'])
     assert.deepEqual(book.picks.swing.map(p => [p.symbol, p.still]).sort(), [['DROP', false], ['KEEP', true]])
     assert.equal(book.picks.swing[0].assessment_id, undefined, 'the id is not sent')
     assert.deepEqual(book.swing.map(r => [r.symbol, r.list]).sort(), [['DROP', 'left'], ['KEEP', 'on']])

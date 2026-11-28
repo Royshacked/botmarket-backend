@@ -21,7 +21,7 @@ import { addMonths } from './forecastClock.js'
 import { ratingBand } from './ratingBands.js'
 import { closeOn } from './houseBook.service.js'
 import { sectorEtf } from './echoReturns.service.js'
-import { pythiaOnCall, agreement } from './pythiaStance.js'
+import { agreement, bookOf } from './pythiaStance.js'
 import { COLLECTION as READS } from './catalystRead.service.js'
 import { logger } from './logger.service.js'
 
@@ -50,18 +50,36 @@ const _deps = {
     bars: (s, from, to) => getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from, to }).catch(() => null),
     now:  () => Date.now(),
     sleep: (ms) => new Promise(r => setTimeout(r, ms)),
-    // Pythia's stance on the call's book the moment it is made (pythiaStance) — the name's GICS row and her assessment of
-    // its sub-industry. Imported lazily: the strategy services sit above this ledger.
-    pythia: async (symbol, horizon, at) => {
-        const { readCompaniesBySymbol } = await import('../api/strategy/industryData.service.js')
-        const { industryAssessmentService } = await import('../api/strategy/industryAssessment.service.js')
-        const company = (await readCompaniesBySymbol([symbol]))[String(symbol).toUpperCase()] ?? null
-        const doc = company?.sub_code ? await industryAssessmentService.getAssessment(company.sub_code) : null
-        return pythiaOnCall({ company, doc, horizon, at })
+    // THE FORECAST's stance on the call's book the moment it is made (forecast-view.md §5; Roy, 2026-11-28 — in place of
+    // Pythia's, who sleeps): the situation network's view of the name. Imported lazily: the network sits above this ledger.
+    forecast: async (symbol, horizon) => {
+        const { networkView } = await import('./situation/networkView.js')
+        return forecastOnCall(await networkView(symbol), horizon)
     },
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
+
+/**
+ * The forecast's stance on a call's book (swing for a 3m / 6m target, else long term — pythiaStance.bookOf) from the
+ * network's view of the name → `{ book, stance: 'for' | 'against' | 'neutral', on, name, p, as_of }`, or null without a
+ * view. `for`: it calls the name (its own call, else its industry's, else a theme's — networkView.leadCall) to win on the
+ * book's window; `against`: to lose; `neutral`: no call. Pure.
+ */
+export function forecastOnCall(view, horizon) {
+    if (!view) return null
+    const book = bookOf(horizon)
+    const c = leadCallOf(view, book === 'swing' ? 'near' : 'far')
+    return { book, stance: !c ? 'neutral' : c.call === 'win' ? 'for' : 'against', on: c?.on ?? null, name: c?.name ?? null, p: c?.p ?? null, as_of: view.as_of ?? null }
+}
+// networkView.leadCall, inlined so this ledger loads without the network (it is imported lazily above).
+function leadCallOf(view, w) {
+    const pick = (on, name, x) => (x?.call ? { on, name, call: x.call, p: x.call === 'win' ? x.p_win : x.p_lose } : null)
+    if (view.company) { const c = pick('company', view.symbol, view.company[w]); if (c) return c }
+    for (const r of view.industries ?? []) { const c = pick('industry', r.name, r[w]); if (c) return c }
+    for (const r of view.themes ?? []) { const c = pick('theme', r.name, r[w]); if (c) return c }
+    return null
+}
 
 /** The marks for a horizon, e.g. '6m' → ['1m', '3m', '6m']. Pure. */
 export const marksFor = (horizon) => MARKS.filter(m => m <= (HORIZON_MONTHS[horizon] ?? 12)).map(m => `${m}m`)
@@ -76,7 +94,7 @@ export function isNewCall(prev, next) {
 }
 
 /** A coverage document → the frozen call row. Pure. `madeAt` — when the call was made (a backfill: its target's set_at). */
-export function callFromCoverage(cov, { madeAt, source = 'forward', pythia = null } = {}) {
+export function callFromCoverage(cov, { madeAt, source = 'forward', pythia = null, forecast = null } = {}) {
     const horizon = cov?.price_target?.horizon ?? '12m'
     return {
         id: `pc_${cov.symbol}_${randomUUID().slice(0, 8)}`,
@@ -93,9 +111,12 @@ export function callFromCoverage(cov, { madeAt, source = 'forward', pythia = nul
         // conviction that may cap it. Absent on calls before it — those are read on the flat margin.
         sigma_pct: _num(cov.price_target?.sigma_pct),
         conviction: cov.conviction?.level ?? null,
-        // Pythia's stance on the call's book that day (pythiaStance.pythiaOnCall, 2026-11-22) — null when it could not be
-        // read; the scorecard splits the calls with her from the calls against her.
+        // Pythia's stance on the call's book that day (pythiaStance.pythiaOnCall, 2026-11-22) — the calls before she slept
+        // (2026-11-28); null since.
         pythia,
+        // The forecast's stance on the call's book that day (forecastOnCall, 2026-11-28) — null when it could not be read;
+        // the scorecard splits the calls with it from the calls against it.
+        forecast,
         entry: null,
         marks: {},
         target_reached: null,
@@ -311,10 +332,10 @@ export function spreadOf(rows, dirOf, bench = BENCHES.spy) {
  * (`call.pythia`, pythiaStance) — `with` (a buy where she was for, a sell where she was against), `against`, `neutral`
  * (she had a view, neither way), `unread` (no stance: not classified, not assessed then, or not read). Signed. Pure.
  */
-export function byPythia(rows, bench = BENCHES.spy) {
+export function byPythia(rows, bench = BENCHES.spy, field = 'pythia') {
     const dirRows = rows.filter(c => c.direction)
     const groups = { with: [], against: [], neutral: [], unread: [] }
-    for (const c of dirRows) groups[agreement(c.direction, c.pythia?.stance ?? null) ?? 'unread'].push(c)
+    for (const c of dirRows) groups[agreement(c.direction, c[field]?.stance ?? null) ?? 'unread'].push(c)
     return Object.fromEntries(Object.entries(groups).filter(([, rs]) => rs.length)
         .map(([k, rs]) => [k, { calls: rs.length, marks: _byMark(rs, (c, m) => c.marks?.[m]?.[bench.signed]) }]))
 }
@@ -340,6 +361,8 @@ export function coverageRecord(calls) {
             by_band: byBand(rows, bench),
             spread: { by_rating: spreadOf(rows, c => c.direction ?? 0, bench), by_band: spreadOf(rows, c => DIRECTION[callBand(c)] ?? 0, bench) },
             by_pythia: byPythia(rows, bench),
+            // With or against THE FORECAST (2026-11-28) — the same split on `call.forecast`.
+            by_forecast: byPythia(rows, bench, 'forecast'),
         }
     }
     const group = (rows) => {
@@ -405,12 +428,12 @@ async function recordCoverageCall(cov, { prev = null, source = 'forward', at = n
         await _ensureIndexes(coll)
         const madeAt = at ?? new Date(deps.now()).toISOString()
         const horizon = cov?.price_target?.horizon ?? '12m'
-        // A failed read logs the call without it — the record must never wait on the industry desk.
-        const pythia = deps.pythia ? await deps.pythia(cov.symbol, horizon, madeAt).catch(err => {
-            logger.warn(LOG, 'Pythia not read for the call', { symbol: cov?.symbol, error: err.message })
+        // A failed read logs the call without it — the record must never wait on the forecast.
+        const forecast = deps.forecast ? await deps.forecast(cov.symbol, horizon, madeAt).catch(err => {
+            logger.warn(LOG, 'the forecast not read for the call', { symbol: cov?.symbol, error: err.message })
             return null
         }) : null
-        const row = callFromCoverage(cov, { madeAt, source, pythia })
+        const row = callFromCoverage(cov, { madeAt, source, forecast })
         await coll.insertOne({ ...row, done: false })
         // Only an OLDER open call is superseded — a re-run backfill (the insert above throws on a logged call) never
         // reaches here, and a call logged out of order never closes a newer one.
@@ -469,7 +492,7 @@ async function scorecard(deps = _deps) {
         // sigma_pct + conviction: the band at the call reads them (callBand) — left out of this projection until 2026-11-22,
         // the band column read every call on the flat margin.
         db.collection(COLLECTION).find({}, { projection: { _id: 0, symbol: 1, source: 1, rating: 1, direction: 1, marks: 1, done: 1, target_reached: 1, pt: 1, entry: 1, horizon: 1,
-            sigma_pct: 1, conviction: 1, 'pythia.stance': 1 } }).toArray(),
+            sigma_pct: 1, conviction: 1, 'pythia.stance': 1, 'forecast.stance': 1 } }).toArray(),
         db.collection(READS).find({}, { projection: { _id: 0, status: 1, pass_reason: 1, window_mark: 1, 'through_report.call': 1 } }).toArray(),
     ])
     return { coverage: coverageRecord(calls), catalyst: catalystRecord(reads), as_of: new Date(deps.now()).toISOString(), min_judge: MIN_JUDGE }

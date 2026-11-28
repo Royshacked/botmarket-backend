@@ -7,7 +7,7 @@ import { buildFingerprint, benchmarkTicker, computeReviewDelta, computeReviewTri
 import { getMacroRaw } from '../../providers/fmp.provider.js'
 import { getFmpQuote } from '../../providers/fmp.price.provider.js'
 import { coverageService } from '../analyst/coverage.service.js'
-import { industryViewService } from '../strategy/industryView.service.js'
+import { industryClassification } from '../../services/industryLimits.service.js'
 // Mode/account helpers live in a shared util (portfolioState needs them too, and importing
 // them from here would be circular).
 import { _firstAccountId, _deriveMode, _accountLabel, _virtualAccountNames } from '../../services/portfolioMode.util.js'
@@ -149,10 +149,10 @@ async function computeReviewSignals(portfolioId, userId) {
                     }
                 })
         }
-        // The house's industry answers for what the book holds. A READ, not a hop — Pythia reviews
-        // on a cadence and Atlas reads what stands. Best-effort: an unreachable read means one fewer
-        // trigger, never a failed review.
-        const industries = holdings.size ? await industryViewService.viewsForSymbols([...holdings.keys()]).catch(() => null) : null
+        // The book's industries — CLASSIFICATION ONLY since 2026-11-28 (Pythia sleeps; Atlas's reads of her are off): her
+        // grades and verdicts no longer travel, so the industry_view / industry_verdict triggers stay quiet. Best-effort:
+        // an unreachable read means one fewer trigger, never a failed review.
+        const industries = holdings.size ? await industryClassification([...holdings.keys()]).catch(() => null) : null
         return { triggers: computeReviewTriggers({ state, fingerprint, delta, coverage, industries }) }
     } catch (err) {
         logger.warn(LOG, 'computeReviewSignals failed', err.message)
@@ -486,7 +486,7 @@ async function captureFingerprint(portfolioId, userId, reason) {
         let industries = null
         if (held.length) {
             try {
-                industries = await industryViewService.viewsForSymbols(held)
+                industries = await industryClassification(held)
             } catch (err) {
                 // An unreachable read must not store "no industries" as the baseline — the next review
                 // would then diff against nothing and miss a change made in between. Keep the previous one.

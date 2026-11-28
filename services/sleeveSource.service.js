@@ -151,7 +151,8 @@ async function _industrySleeve(code, school, deps) {
     if (!sub?.code) return { reason: 'industry_unknown' }
     let rows = [], named = new Set()
     try { rows = await deps.industryCompanies(sub.code, INDUSTRY_POOL) ?? [] } catch (err) { logger.warn(LOG, 'industry companies unreadable', err.message) }
-    try { named = await deps.industryNamed(sub.code) ?? new Set() } catch (err) { logger.warn(LOG, 'industry assessment unreadable — no house names first', err.message) }
+    // The names Pythia's assessment named came first — off since 2026-11-28 (she sleeps): no `industryNamed`, none first.
+    try { named = (await deps.industryNamed?.(sub.code)) ?? new Set() } catch (err) { logger.warn(LOG, 'industry assessment unreadable — no house names first', err.message) }
     // The whole ordered pool, then only what trades — so a junk line does not cost the sleeve a slot.
     let { symbols, house } = industryPick(rows, named, school, { hits: INDUSTRY_POOL })
     symbols = await _tradable(symbols, deps)
@@ -475,12 +476,9 @@ const _io = {
             return []
         }
     },
-    // Pythia's long-term industries in the sector (listForBook entries), and each screened symbol's GICS sub-industry
-    // (argus-on-pythia.md §3.5).
-    async houseIndustries(sector) {
-        const { industryAssessmentService } = await import('../api/strategy/industryAssessment.service.js')
-        return industryAssessmentService.listForBook('long_term', { sector })
-    },
+    // Pythia's long-term industries in the sector (`houseIndustries`) and the names her assessment named (`industryNamed`)
+    // went on 2026-11-28 (forecast-view.md §5; Roy: Atlas's Pythia reads off — she sleeps): a sleeve screens without them
+    // (_house answers none). Each screened symbol's GICS sub-industry stays (classification).
     async industryOf(symbols) {
         const { readCompaniesBySymbol } = await import('../api/strategy/industryData.service.js')
         return Object.fromEntries(Object.entries(await readCompaniesBySymbol(symbols)).map(([s, r]) => [s, r.sub_code]))
@@ -499,16 +497,6 @@ const _io = {
     async industryCompanies(code, limit) {
         const { readCompanies } = await import('../api/strategy/industryData.service.js')
         return readCompanies('sub_industry', code, { limit })
-    },
-    // First-order names of a STANDING assessment only — a second-order name sits in another industry, and an expired
-    // assessment is due for reassessment. A sleeve is the long-term book: a standing long-term yes keeps its names after
-    // the near term expires (pythia-two-verdicts.md; code review 2026-10-31).
-    async industryNamed(code) {
-        const { industryAssessmentService, longTermYes } = await import('../api/strategy/industryAssessment.service.js')
-        const a = await industryAssessmentService.getAssessment(code)
-        const now = new Date().toISOString()
-        if (!a || (a.expires_at && a.expires_at <= now && !longTermYes(a, now))) return new Set()
-        return new Set((a.names ?? []).filter(n => n?.order !== 'second').map(n => _sym(n.symbol)).filter(Boolean))
     },
     async coveredSymbols() {
         const { coverageService } = await import('../api/analyst/coverage.service.js')

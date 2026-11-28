@@ -417,15 +417,12 @@ export async function houseBook({ deps = _deps } = {}) {
     if (deps.awaitFill) { await filled; lasts = await _lasts(db, noClose) }
     // Pythia's verdict now on what sent each chain name (stillCalled): a name she no longer calls for its book leaves
     // that book's list — it stays in the book itself, Covered companies (Roy, 2026-10-28).
-    const ids = [...new Set([...origins.values(), ...Object.values(picks ?? {}).flat()].map(x => x?.assessment_id).filter(Boolean))]
-    const verdicts = await _verdictsNow(db, ids)
-    // The network's calls now on what it sent (networkStill).
-    const sent = [...origins.entries()].filter(([, c]) => c?.network).map(([s, c]) => ({ symbol: s, c }))
-        .concat(Object.values(picks ?? {}).flat().filter(p => p.network).map(p => ({ symbol: p.symbol, c: p.network })))
-    const net = sent.length ? await _networkNow(sent.map(x => x.symbol), deps) : null
-    const nowIso = new Date(deps.now()).toISOString()
+    // STILL CALLED — by the NETWORK, whoever sent the name (Roy, 2026-11-28, option A: Pythia sleeps, so her chain's names
+    // stay on a list only while the network calls them too; forecast-view.md step 5). Her verdicts are no longer read.
+    const sent = [...origins.keys()].concat(Object.values(picks ?? {}).flat().map(p => p.symbol))
+    const net = sent.length ? await _networkNow(sent, deps) : null
     for (const [b, list] of Object.entries(picks ?? {})) {
-        for (const p of list) { Object.assign(p, stillCalled(p.network ?? p, b, verdicts, nowIso, net, p.symbol)); delete p.assessment_id; delete p.network }
+        for (const p of list) { Object.assign(p, networkStill(p.network ?? {}, b, net, p.symbol)); delete p.assessment_id; delete p.network }
     }
     // Argus's timing reads (bookTiming) — the rows go out without them when the read fails.
     const timing = await Promise.resolve(deps.timing?.(symbols)).catch(err => { logger.warn(LOG, 'timing reads not read', { error: err.message }); return null }) ?? new Map()
@@ -437,7 +434,7 @@ export async function houseBook({ deps = _deps } = {}) {
         const b = bookOf(c), origin = origins.get(c.symbol) ?? null
         const row = bookRow(c, { close: s?.close ?? l?.close ?? null, name: s?.name ?? null, closeDay: s?.close ? closes.day : l?.day ?? null,
             mark: marks.get(`${c.symbol}|${c.price_target?.set_at ?? ''}`) ?? null, spyNow, origin, today })
-        if (origin) Object.assign(row.origin, stillCalled(origin, b, verdicts, nowIso, net, c.symbol))
+        if (origin) Object.assign(row.origin, networkStill(origin, b, net, c.symbol))
         row.timing = timingOf(row, timing.get(c.symbol))
         out[b].push(row)
     }

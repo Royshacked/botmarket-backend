@@ -13,7 +13,7 @@
 // classified has no industry: it is neither braked nor capped. The join is industryView.viewsForSymbols — the one
 // "what does the house think of this name's industry" read.
 
-import { industryViewService } from '../api/strategy/industryView.service.js'
+import { readCompaniesBySymbol } from '../api/strategy/industryData.service.js'
 import { logger } from './logger.service.js'
 
 const LOG = '[industryLimits]'
@@ -133,7 +133,18 @@ export function applyIndustryLimits(items, bySymbol = {}, { cap = INDUSTRY_CAP }
     return { weights: w, cash, notes, avoid, braked, capped: [...capped] }
 }
 
-const _deps = { views: (symbols) => industryViewService.viewsForSymbols(symbols) }
+/**
+ * The industry of each symbol, CLASSIFICATION ONLY → `{ SYM: { code, name, sector, assessment: null } }` (Roy, 2026-11-28:
+ * Atlas's Pythia reads switched off — she sleeps, forecast-view.md §5). No verdict travels, so the hype brake and the
+ * AVOID flag never fire; the industry CAP needs only the code and stands. The review's triggers read it too (a row with
+ * no grades and no verdict changes nothing there).
+ */
+export async function industryClassification(symbols) {
+    const cos = await readCompaniesBySymbol(symbols)
+    return Object.fromEntries(Object.entries(cos).map(([s, c]) => [s, { code: c.sub_code ?? null, name: c.sub_industry ?? null, sector: c.sector ?? null, assessment: null }]))
+}
+
+const _deps = { views: (symbols) => industryClassification(symbols) }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
