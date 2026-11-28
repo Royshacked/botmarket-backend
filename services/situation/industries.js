@@ -180,6 +180,31 @@ export function fillDegrees(nodes) {
     return { nodes: out, filled }
 }
 
+/** A market effect (M_) is kept only on an answer that also moves this many industries or themes (layers §8.7). */
+export const MARKET_MIN_REACH = 4
+
+/**
+ * MARKET-WIDE ONLY (Roy, 2026-11-28): the mapping put the market on dozens of branches, many moving no or few
+ * industries ("the VIX stays below 35 → SPY up"). An answer that moves the whole market moves much of the economy, so
+ * an M_ effect stays only where the same answer moves ≥ MARKET_MIN_REACH industries or themes. → `{ nodes, dropped }`.
+ * Pure.
+ */
+export function marketOnlyWide(nodes, min = MARKET_MIN_REACH) {
+    let dropped = 0
+    const out = nodes.map(n => {
+        let changed = false
+        const options = n.options.map(o => {
+            const fx = o.effects ?? []
+            const market = fx.filter(e => /^M_[A-Z]+$/.test(String(e.code)))
+            if (!market.length || fx.length - market.length >= min) return o
+            changed = true; dropped += market.length
+            return { ...o, effects: fx.filter(e => !/^M_[A-Z]+$/.test(String(e.code))) }
+        })
+        return changed ? { ...n, options } : n
+    })
+    return { nodes: out, dropped }
+}
+
 /** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)

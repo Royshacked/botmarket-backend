@@ -90,3 +90,21 @@ test('fillDegrees: a larger degree moves at least what the smaller does — copi
     const opposite = { node_id: 'o', options: [{ key: 'a', label: 'A 10% tariff', effects: [e('X', 'down', 'large')] }, { key: 'b', label: 'A 25% tariff', effects: [e('X', 'up', 'small')] }] }
     assert.deepEqual(fillDegrees([opposite]).nodes[0].options[1].effects.map(x => `${x.direction} ${x.bucket}`), ['up small'], 'an effect the other way is the model\'s call, left alone')
 })
+
+test('marketOnlyWide: a market effect stays only on an answer that moves 4+ industries or themes; Axl reads the market as pushes, not prices', async () => {
+    const { marketOnlyWide, MARKET_MIN_REACH } = await import('../../services/situation/industries.js')
+    const e = (code) => ({ code, direction: 'down', bucket: 'medium' })
+    const nodes = [{ node_id: 'n', options: [
+        { key: 'wide', effects: [e('A'), e('B'), e('C'), e('T_q'), e('M_SPY'), e('M_IWM')] },
+        { key: 'narrow', effects: [e('A'), e('M_SPY')] },
+        { key: 'calm', effects: [e('M_SPY')] }] }]
+    assert.equal(MARKET_MIN_REACH, 4)
+    const r = marketOnlyWide(nodes)
+    assert.deepEqual(r.nodes[0].options.map(o => o.effects.map(x => x.code).join(',')), ['A,B,C,T_q,M_SPY,M_IWM', 'A', ''])
+    assert.equal(r.dropped, 2)
+    const { formatSummary } = await import('../../services/tools/situation.tools.js')
+    const s = formatSummary({ run: { kind: 'weekly', as_of: '2026-11-30', stats: {} }, nodes: [], industries: [{ code: 'M_SPY', name: 'S&P 500 (SPY)', level: 'market', p_win: 0.15, p_lose: 0.61 }, { code: 'X', name: 'Banks', level: 'sub_industry', p_win: 0.7, p_lose: 0 }] })
+    assert.match(s, /INDUSTRY CALLS, NEAR[^\n]*Banks wins 70%/)
+    assert.doesNotMatch(s.split('\n').find(l => l.startsWith('INDUSTRY CALLS, NEAR')), /S&P/)
+    assert.match(s, /THE MARKET — the chance the network's events push each index[^\n]*NOT the chance its price rises or falls[^\n]*S&P 500 \(SPY\) up 15% \/ down 61%/)
+})

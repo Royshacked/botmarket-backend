@@ -690,6 +690,13 @@ search, as leads, never as evidence. Dev: no theme hot this week; run back to 20
   shock's branch moves the market down and its "nothing happens" branch moves nothing, and the market's usual drift up
   is in no question — so an absolute target leans to "falls" by construction. The industries are spared by being
   graded against their average; the market is not.
+- **Roy, 2026-11-28 — DECIDED: leave the calls as they are, graded against cash; label them; tighten the mapping;
+  look at the cash grades after 3–6 months.** BUILT: the prompt maps the market ONLY on market-wide answers, the good
+  side too; a code guard (industries.marketOnlyWide, MARKET_MIN_REACH = 4) keeps a market effect only on an answer that
+  also moves 4+ industries or themes, at the build and every update. Dev, in memory: market branches ~50 → ~30, a
+  third of them now pushing up; the lean stays (SPY down 61%, QQQ 83%, IWM 83%) — partly the network's own view (it
+  gives a 25bp December hike 94%). The board and Axl say "pushed up / pushed down by the network's events", never the
+  chance the price rises or falls.
 
 ## 9. Training
 

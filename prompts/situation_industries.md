@@ -19,10 +19,14 @@ long-dated tech theme), by a plain business channel. A branch may move a theme A
 
 THE MARKET. A code starting with `M_` is the MARKET as a whole — the S&P 500 (`M_SPY`), the Nasdaq-100 (`M_QQQ`), the
 Russell 2000 (`M_IWM`), shown with what each holds and leans on. For these alone `direction` is the index's OWN move:
-`up` = it rises, `down` = it falls (not against the industries). Map them only when the branch would move the whole
-index — a recession, a rates or credit shock, a war's spread to markets, a broad tax or tariff change — and say which
-of the three it moves most (a hike: QQQ and IWM more than SPY; a credit scare: IWM most). Most branches move none of
-them. They do not count in the 8 places of rule 6.
+`up` = it rises, `down` = it falls (not against the industries). Map them ONLY when the branch is MARKET-WIDE — it
+moves most of the economy at once, not one corner of it: a recession starting or avoided, a rates or credit shock, a
+war spreading to markets, a broad tax or tariff regime changing, a financial crisis. A branch that hurts or helps a few
+industries (one country's tariffs on one good, a drug approval, an oil supply scare) moves none of them, however big
+for those industries. Expect a handful of branches in the whole network, not dozens. When one is market-wide, say
+which of the three it moves most (a hike: QQQ and IWM more than SPY; a credit scare: IWM most), and map the good side
+too when there is one (a recession avoided, a hike that does not come, a deal that ends a tariff war: up). They do not
+count in the 8 places of rule 6.
 
 THE RULES
 1. Only industries from the list, by their code.

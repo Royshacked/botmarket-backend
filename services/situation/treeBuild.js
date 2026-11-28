@@ -7,7 +7,7 @@
 import { buildState } from './state.js'
 import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores } from './layers.js'
 import { buildExposures } from './exposure.js'
-import { scoreIndustries, wouldBeEntries, fillDegrees } from './industries.js'
+import { scoreIndustries, wouldBeEntries, fillDegrees, marketOnlyWide } from './industries.js'
 import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
 import { joinText } from './join.js'
 import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
@@ -153,7 +153,8 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         const mapped = await stage('mapping', () => _io.map(made.nodes, inds, answered))
         if (!mapped.ok) return fail('mapping', mapped.reason)
         // A larger degree moves at least what the smaller one does (industries.fillDegrees).
-        const full = { nodes: fillDegrees(withEffects(made.nodes, mapped.effects)).nodes, links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
+        // …and the market only on answers that move much of the economy (industries.marketOnlyWide).
+        const full = { nodes: marketOnlyWide(fillDegrees(withEffects(made.nodes, mapped.effects)).nodes).nodes, links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
         const cut = applyLimits(full, limits, { asOf, industries: inds })
         const nodes = anchorLinks(anchored([...cut.nodes, ...answered], cut.links), cut.links)
         const industries = scoreTrees(nodes, cut.links, inds, asOf)

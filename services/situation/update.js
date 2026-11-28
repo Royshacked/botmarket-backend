@@ -21,7 +21,7 @@ import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, with
 import { propagate, resolve, anchorFor, dropOrphans } from './propagate.js'
 import { fetchNews, fetchSectorNews, articleLines } from './news.js'
 import { buildExposures } from './exposure.js'
-import { mapBranches, scoreIndustries, wouldBeEntries, fillDegrees } from './industries.js'
+import { mapBranches, scoreIndustries, wouldBeEntries, fillDegrees, marketOnlyWide } from './industries.js'
 import { effectsFromNodes } from './build.js'
 import { NO_SIGNPOST, linksFor } from './network.js'
 import { capOut, capDrop, promote, anchorLinks, withMacroScores } from './layers.js'
@@ -577,7 +577,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         // the rebuild) such a target gets the existing questions mapped onto it ALONE, once; the run records the targets
         // it is mapped onto (`mapped_targets`). A failed mapping is a gap, and it is tried again the next week.
         const targetGaps = []
-        let mappedTargets = prev.run?.stats?.mapped_targets ?? null, newMapped = null, filledDegrees = 0
+        let mappedTargets = prev.run?.stats?.mapped_targets ?? null, newMapped = null, filledDegrees = 0, marketDropped = 0
         if (trees && (kind === 'weekly' || kind === 'rebuild')) {
             exp = exp ?? await _io.exposures(basketNames)
             const all = targetsOf(exp.industries ?? [])
@@ -598,8 +598,11 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         // DEGREES (industries.fillDegrees): a larger degree moves at least what the smaller does — on every node at every
         // update, so a network mapped before the rule is repaired at its next one.
         const fd = fillDegrees(nodes)
-        nodes = fd.nodes
+        // …and the market only on answers that move much of the economy (industries.marketOnlyWide).
+        const mw = marketOnlyWide(fd.nodes)
+        nodes = mw.nodes
         filledDegrees = fd.filled.length
+        marketDropped = mw.dropped
         // Promotion (a sector question reaching many sectors moves up), then the caps per layer — every node hanging under a
         // dropped one goes with it.
         // Under trees: no promotion (trees §4), and the TREE limits at every update (§6.1): the question worth least goes,
@@ -729,7 +732,7 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             changes: spread.changes, rounds: spread.rounds, settled: spread.settled, review, entries,
             gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...dataGaps, ...targetGaps],
             // The targets the network's questions are mapped onto (NEW TARGETS above); carried run to run.
-            ...(mappedTargets ? { mapped_targets: mappedTargets } : {}), ...(newMapped ? { newly_mapped: newMapped } : {}), ...(filledDegrees ? { degrees_filled: filledDegrees } : {}),
+            ...(mappedTargets ? { mapped_targets: mappedTargets } : {}), ...(newMapped ? { newly_mapped: newMapped } : {}), ...(filledDegrees ? { degrees_filled: filledDegrees } : {}), ...(marketDropped ? { market_narrow_dropped: marketDropped } : {}),
             // A tree network stays one: the marker carried, with this update's growing and the checks.
             ...(trees ? { trees: { built_as: 'trees', weekly: growth ? { ...(growth.stats ?? {}), added: growth.grown.length, ran: growth.ok } : null, checks: treeChecks(keep, inds, { asOf, maxDepth: LIMITS.depth }) } } : {}),
             long: longStatus(keep, links, asOf), links_added: linksAdded, promoted: pr.promoted, outcomes,
