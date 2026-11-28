@@ -266,13 +266,15 @@ test("a build that stopped on a statement with a draft that could be generated i
     assert.equal(turns.length, 0, 'not carried on')
 })
 
-test('"Find one for me" (M18): the stock picker\'s candidates on a card; the pick runs the held answers with that name', async () => {
+test('"Find one for me" (M18): the trader\'s candidates on a card; the pick runs the held answers with that name', async () => {
     const { makeAsking } = await import('../../services/desks/asking.js')
-    const { candidatesNote, pickQuestion } = await import('../../services/desks/candidates.js')
-    const { _normalizeCandidates } = await import('../../services/agents/scanner.agent.service.js')
-    assert.deepEqual(_normalizeCandidates([{ ticker: 'nvda', thesis: 'x' }, { ticker: 'NVDA' }, { ticker: 'amd' }, { ticker: 'bad ticker' }, { ticker: 'TSM' }, { ticker: 'MU' }]).map(c => c.ticker), ['NVDA', 'AMD', 'TSM'])
-    assert.match(candidatesNote('swing'), /CANDIDATES[\s\S]*Horizon: swing[\s\S]*<argus_candidates>/)
-    assert.match(pickQuestion([], 'the list is empty — SPY is under its 200-day').question, /found no name: the list is empty/)
+    const { makeCandidates, pickQuestion } = await import('../../services/desks/candidates.js')
+    assert.match(pickQuestion([], 'the list is empty — SPY is under its 200-day').question, /The trader found no name on the house's list: the list is empty/)
+    // The factory hands the user and the horizon to Mentor's picks (mentorPicks.service); a failure is no names.
+    let asked = null
+    assert.deepEqual(await makeCandidates({ pick: async (x) => { asked = x; return { candidates: [{ ticker: 'NVDA', thesis: 't' }], reply: '' } } }).find({ userId: 'u1' }), { candidates: [{ ticker: 'NVDA', thesis: 't' }], reply: '' })
+    assert.deepEqual(asked, { userId: 'u1', horizon: 'swing' })
+    assert.deepEqual(await makeCandidates({ pick: async () => { throw new Error('x') } }).find({ userId: 'u1' }), { candidates: [], reply: 'the trader could not pick just now' })
 
     const { sessions, builds, turns } = rig()
     const finds = []

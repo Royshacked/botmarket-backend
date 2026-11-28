@@ -218,10 +218,11 @@ test('a lens still arriving on a hand-off from an old client is ignored — the 
     assert.doesNotMatch(text, /recommends the|the institutional lens/i)
 })
 
-test("the house's label on a handed-over name is said as a view of the industry (argus-on-pythia.md §3.4)", async () => {
-    const text = await seedOf({ ticker: 'LITE', house: "on the house's swing list — Communications Equipment" })
-    assert.match(text, /The house: on the house's swing list — Communications Equipment/)
-    assert.match(text, /view of the INDUSTRY, not of this stock/)
+test("the house's label on a handed-over name is the network's line, said as its forecast (forecast-view.md §5)", async () => {
+    const line = 'The situation network (2026-11-27) — near, 0–6 months: the network calls its industry Communications Equipment to win (68%). A forward test, untested.'
+    const text = await seedOf({ ticker: 'LITE', house: line })
+    assert.match(text, /The house: The situation network \(2026-11-27\) — near, 0–6 months: the network calls its industry Communications Equipment to win \(68%\)\. A forward test, untested\. Say it in one line/)
+    assert.match(text, /on the stock itself only when the line says so, else on its industry or theme; it settles nothing/)
     assert.doesNotMatch(await seedOf({ ticker: 'LITE' }), /The house:/, 'no label, no line')
 })
 
@@ -369,7 +370,8 @@ test('The trader’s own additions are declared after the kit, with the sidecar 
     // `size_position` joins it there for the same reason (the sizing answer as a call, 2026-10-01).
     // The thesis lens's two (2026-10-30) join after the sizing call, before the sidecar.
     // Closing the setup being edited (2026-11-05) goes there too, and ABOUT THE USER's write (2026-11-13) just before the sidecar.
-    assert.deepEqual(names.slice(kitEnd + 1), ['get_news', 'get_analyst_actions', 'flip_test', 'size_position', 'get_price_structure', 'get_entry_level', 'get_levels_for', 'close_setup', 'remember_about_user', 'consult'])
+    // The house's list (2026-11-28, Argus dropped) goes after the levels tool, before closing the setup.
+    assert.deepEqual(names.slice(kitEnd + 1), ['get_news', 'get_analyst_actions', 'flip_test', 'size_position', 'get_price_structure', 'get_entry_level', 'get_levels_for', 'get_horizon_list', 'close_setup', 'remember_about_user', 'consult'])
 })
 
 test('the two tools are WIRED — a declared tool with no handler is a call that silently fails', async () => {
@@ -505,15 +507,17 @@ test('the document has one H1, and the beats are subsections of the opening turn
 // ─── The deeper read (2026-09-29): contradictions between old and new sections ──
 // Eight edits in one day left sections that each read correctly and disagreed with each other.
 
-test('a user with no name is asked first, then sent to ARGUS, which hands the name back (2026-10-19)', () => {
+test('a user with no name is asked first, then the trader offers names from the house\'s list (forecast-view.md §6)', () => {
     // Roy corrected this in the first minute of the design conversation; the prompt still said Axl.
     assert.match(PROMPT, /your first question is whether they have a name in mind \(no direction or horizon asked: the experts decide those/)
-    // Argus is the picker since 2026-11-11 (argus-rework.md): he picks from the house's list for the HORIZON, so the
-    // hand-over must name it.
-    assert.match(PROMPT, /offer \*\*the stock picker\*\* to find one/)
-    assert.match(PROMPT, /`<route>scan<\/route>`/)
-    assert.match(PROMPT, /`<open>` carrying whatever they said \(a horizon only if they gave/)
+    // Argus is dropped (Roy, 2026-11-28): the trader reads the house's list himself and offers names FROM IT.
+    assert.match(PROMPT, /offer to find one: read the house's list \(`get_horizon_list`/)
+    assert.match(PROMPT, /three names FROM IT, one line each on why, and let them pick\. Only names on that list/)
+    assert.doesNotMatch(PROMPT, /`<route>scan<\/route>`/)
+    assert.doesNotMatch(PROMPT, /send them\s+to the stock picker/)
     assert.doesNotMatch(PROMPT, /point them back to Axl/)
+    const tools = MENTOR_TOOLS.map(t => t.name)
+    assert.ok(tools.includes('get_horizon_list'), 'the list is his tool')
 })
 
 test('"levels, not bands" no longer contradicts the trigger entry', () => {

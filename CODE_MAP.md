@@ -908,6 +908,10 @@ services/
   exitOrders.util.js        buildExitOrder (applies +basisOffset → broker price space) / exitOrderRecord /
                             closeSide / orderSymbol — the closing-order shape three api services and two
                             monitors share. Was monitoring/, importing api/broker to serve api/
+  mentorPicks.service.js    MENTOR PICKS THE NAME (forecast-view.md §6 1, 2026-11-28 — Argus dropped): the build card's
+                            "Find one for me" (desks/candidates.js) → the horizon's house list read in code
+                            (horizonList), the network's line under each name, one call on the house chat model, only
+                            listed names kept (gatePicks), ≤ 3. In chat Mentor reads get_horizon_list himself.
   mentorReads.service.js    MENTOR'S READS (argus-rework.md step 3, 2026-11-11) — before Mentor builds, Prometheus's read
                             for the name and the CONFIRMED horizon (readTarget: the ledger's settled horizon): coverage
                             for swing / long term, a catalyst read for short term swing, none intraday. readFor →

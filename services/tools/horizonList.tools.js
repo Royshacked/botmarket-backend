@@ -122,6 +122,15 @@ async function _list(horizon, deps) {
 }
 
 /**
+ * One horizon's list read directly, without a tool call → `{ horizon, text, names }`, or null for an unknown horizon.
+ * Mentor's picks (mentorPicks.service) read it in code; throws when a read fails (the caller decides).
+ */
+export async function horizonList(horizon, deps = {}) {
+    const h = normalizeHorizon(horizon)
+    return h ? { horizon: h, ...(await _list(h, _withDeps(deps))) } : null
+}
+
+/**
  * The handler. `onNames(names)` gets every name a call listed (the agent's pick gate). `deps` — test seams.
  */
 export function makeHorizonListHandlers({ onNames = () => {}, deps = {} } = {}) {

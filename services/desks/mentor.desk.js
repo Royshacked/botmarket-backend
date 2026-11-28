@@ -11,7 +11,7 @@ import { sanitizeScanSeed } from '../scanSeed.util.js'
 import { hotlistSeed } from '../hotlist.service.js'
 import { bookSeed } from '../houseBook.service.js'
 import { echoSeed } from '../echoLevels.service.js'
-import { houseLabels, formatHouseLabel } from '../houseLabel.service.js'
+import { networkView, viewLine } from '../situation/networkView.js'
 import { mentorActions, mentorApplyEdit } from './actions/mentor.actions.js'
 import { setupReason } from '../../api/setups/setupReasons.js'
 import { normalizeBuild, activeName, putName, reopenForRedraw, stageOf } from '../mentorBuild.util.js'
@@ -120,11 +120,12 @@ async function _proteusRead(state, emit = null) {
 }
 
 /**
- * The house's label on a handed-over name, worked out from the ticker — never read off a request
- * (argus-on-pythia.md §3.4). No label, or a failed read, leaves it null.
+ * The house's label on a handed-over name, worked out from the ticker — never read off a request: since 2026-11-28 the
+ * situation network's view of the name (networkView; forecast-view.md §5 — Pythia, who gave the label, is asleep). No
+ * view, or a failed read, leaves it null.
  */
 async function _labelSeed(seed, userId = null) {
-    if (seed) seed.house = formatHouseLabel((await houseLabels([seed.ticker], { books: ['swing', 'long_term'] })).get(seed.ticker)) || null
+    if (seed) seed.house = viewLine(await networkView(seed.ticker)) || null
     // A HOTLIST hand-off (daily-names.md §8) names a board and a column; what it says about the name —
     // the horizon, the grade, the free range, the catalyst, Argus's pick note — is read back from the
     // stored board, never taken off the request. A board that is gone leaves an ordinary seed.

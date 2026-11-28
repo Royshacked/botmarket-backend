@@ -3,6 +3,7 @@ import { parseEmitBlock, mergeDraft, runAgentStream } from '../agentIO.js'
 import { dirname, join } from 'path'
 import { makePromptLoader, cleanReply, buildAccountLines, buildTimeSection, buildAudienceSection, attachTurnContext, LANGUAGE_RULE, VOICE_RULE, BREVITY_RULE, VENUE_RULE, cachedBlock, normalizeMessages, makeToolHandler } from '../agentUtils.js'
 import { makeNewsHandlers } from '../tools/news.tools.js'
+import { makeHorizonListHandlers } from '../tools/horizonList.tools.js'
 import { getAnalystActions } from '../../providers/fmp.provider.js'
 import { buildTagCaptures, endsAsking } from '../llmStream.util.js'
 import { DESKS } from '../desks/registry.js'
@@ -113,6 +114,11 @@ export const MENTOR_TOOLS = [
         // PROTEUS v2 (docs/design/proteus-v2.md §3, P3): a ratio the user asks for, measured on the stock.
         get_levels_for: LEVELS_FOR_DESCRIPTION,
     }),
+    // THE HOUSE'S LIST (forecast-view.md §6 1; Roy, 2026-11-28 — Argus is dropped, the trader finds the name): read when the
+    // user has no name. Same slot rules as the sizing call: past the breakpoint, before consult.
+    ...toolsFor({
+        get_horizon_list: `The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. \`horizon\`: "intraday" or "day" (today's latest day board), "short term swing" (This week), "swing" or "long term" (the house's Swing / Long term Buys with the analyst's target and the timing read). Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.`,
+    }),
     ...toolsFor({
         [CLOSE_TOOL]: `Close the saved setup being edited here: its status turns to closed and the trade monitor stops watching it. It cannot be reopened. Call it only when the USER has said to close it or let it go, never on your own read that the trade is gone: say that, and ask. Saying a setup is closed without this call leaves it open.`,
     }),
@@ -183,6 +189,7 @@ async function chatStream({
             onVerdict: (v) => { flipVerdict = v },
         }),
         ..._newsHandlers(),
+        ...makeHorizonListHandlers(),
         ...THESIS_STRUCTURE_HANDLERS,
         ...STOCK_PROFILE_HANDLERS,
         get_analyst_actions: makeToolHandler('get_analyst_actions',
@@ -894,10 +901,10 @@ ${seed.echo_facts ? 'FROM ECHO, THE EVENT ANALYST' : seed.book_facts ? "FROM THE
         + (seed.echo_facts ? `
   From Echo: ${seed.echo_facts}.${seed.horizon ? ` The horizon is ${seed.horizon} — the user's to confirm.` : ''}
   The simulator's levels are a CONSIDERATION, not the trade: weigh them — say in a line where your read agrees or differs — and build your regular setup with the user, your entry, stop and exit. Echo is unproven until its validation has the events; the flag is a lead, never a reason the trade will work.` : '')
-        // Worked out by code from the ticker (houseLabel.service), not by Argus: the house's industry desk holds this
-        // name's industry on its list. Context the user hears once — never a reason the trade will work.
+        // Worked out by code from the ticker (networkView.viewLine; forecast-view.md §5): the situation network's call on
+        // the name, its industry or a theme of it. Context the user hears once — never a reason the trade will work.
         + (seed.house ? `
-  The house: ${seed.house}. Say it in one line as the house's view of the INDUSTRY, not of this stock; it settles nothing about the trade.` : '')
+  The house: ${seed.house} Say it in one line as the house's forecast — on the stock itself only when the line says so, else on its industry or theme; it settles nothing about the trade.` : '')
         + `
 
 Open on it: start with the rules (§ How you build every trade, the opening); then say the name and relay the read in a sentence rather than restating it wholesale — a hand-off is built the one way, like every trade (§ How a trade goes): never name a lens or a mode.`

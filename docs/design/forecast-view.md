@@ -112,6 +112,10 @@ industry's and themes' calls, near and far, with the odds and the main reason. O
    company that left its part stays while its industry is called; the feed runs with the company layer
    (SITUATION_COMPANY). The dev dry run (2026-11-27 run): 10 companies + 3 each from 5 baskets, the 25 cap reached.
 3. Mentor: picking (C, D), the label (E), the background read (B) with its grades.
+   **3a BUILT 2026-11-28** (C, D, E): services/mentorPicks.service.js behind the "Find one for me" card; Mentor's chat
+   reads `get_horizon_list` himself instead of routing to the stock picker; the handed-over name's label is
+   networkView.viewLine. The pick call runs on the house chat model (on dev an OpenRouter model whose key was out of
+   credits on 2026-11-28; the live check ran on Sonnet 5.5). 3b (B, the background read) next.
 4. The Forecast view (§2): backend route, then the page; drive it.
 5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs).
 

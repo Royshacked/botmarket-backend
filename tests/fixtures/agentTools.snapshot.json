@@ -2194,7 +2194,7 @@
                             "swing",
                             "long term"
                         ],
-                        "description": "The trade's horizon — it picks the scale the levels are read on (a day trade the session's 15-minute bars, a swing the daily, long term the weekly)."
+                        "description": "The trade's horizon — it picks the scale the levels are read on (a day trade the session's 15-minute bars; a short term swing, a swing and long term the daily bars, with the stop and the target in σ over a week / a month / a quarter)."
                     },
                     "side": {
                         "type": "string",
@@ -2208,6 +2208,29 @@
                 "required": [
                     "ticker",
                     "ratio",
+                    "horizon"
+                ]
+            }
+        },
+        {
+            "name": "get_horizon_list",
+            "description": "The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. `horizon`: \"intraday\" or \"day\" (today's latest day board), \"short term swing\" (This week), \"swing\" or \"long term\" (the house's Swing / Long term Buys with the analyst's target and the timing read). Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "horizon": {
+                        "type": "string",
+                        "enum": [
+                            "intraday",
+                            "day",
+                            "short term swing",
+                            "swing",
+                            "long term"
+                        ],
+                        "description": "The trade's horizon — which list to read."
+                    }
+                },
+                "required": [
                     "horizon"
                 ]
             }
