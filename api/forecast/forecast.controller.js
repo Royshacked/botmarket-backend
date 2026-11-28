@@ -1,4 +1,4 @@
-import { forecastView, industryStory, companyStory, writeNote } from '../../services/situation/forecast.js'
+import { forecastView, forecastLists, industryStory, companyStory, writeNote } from '../../services/situation/forecast.js'
 import { latestRun } from '../../services/situation/store.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
@@ -17,6 +17,13 @@ const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/
 /** GET /api/forecast — the whole view (`{ run: null }` before the first run). */
 export const getForecast = handle('getForecast', async (req, res) => {
     res.json(await forecastView())
+})
+
+/** GET /api/forecast/lists — the house's Swing / Long term lists with the timing read (its own read: the slow one). */
+export const getLists = handle('getLists', async (req, res) => {
+    const out = await forecastLists()
+    if (!out) throw httpError(503, 'the lists could not be read just now')
+    res.json(out)
 })
 
 /** GET /api/forecast/industries/:code — one industry or theme: its calls, the branches behind them, its companies. */

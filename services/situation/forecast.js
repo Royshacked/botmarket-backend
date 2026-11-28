@@ -4,12 +4,14 @@
 //   forecastView()       what's on the table — the week's write-up (one model note per run, writeNote), the network's
 //                        flags, the market (SPY / QQQ / IWM: pushed up / down by its events, never a price forecast),
 //                        every industry it scores (the heat map: win − lose, near and far, by sector), the themes, the
-//                        main questions open, and the house's Swing / Long term lists with the timing read
+//                        no questions (users do not see how it works)
+//   forecastLists()      the house's Swing / Long term lists with the timing read — its own read (the lists take ~10 s
+//                        from the laptop, the drive of 2026-11-28), kept LISTS_KEEP_MS so the view never waits on them
 //   industryStory(code)  one industry or theme: its calls, the branches behind them with why, its flags, its companies
 //                        (those with a company call first, then the basket by size)
 //   companyStory(symbol) one company: the network's view (its own call, its industry's, its themes) with the branches
-//                        behind it, Proteus's measured read, its place on the lists and the timing read (the analyst's
-//                        thesis is the client's coverage, already loaded)
+//                        behind it and Proteus's measured read (its place on the lists is the client's, from
+//                        forecastLists; the analyst's thesis is the client's coverage, already loaded)
 //
 // Read only, no model on any read. Never throws: a missing run is `{ run: null }`, a failed piece is left out.
 import { fileURLToPath } from 'url'
@@ -21,12 +23,11 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
-import { latestRun, readRun } from './store.js'
+import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
 import { MARKET_LEVEL, MARKET } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
-import { readBasketNames } from './companyLook.js'
 import { readHead, networkView, viewLine, leadCall, BOOK_WINDOW } from './networkView.js'
 import { formatSummary } from '../tools/situation.tools.js'
 
@@ -42,22 +43,37 @@ export const QUESTIONS_SHOWN = 8
 export const PATHS_SHOWN = 6
 /** An industry's companies shown. */
 export const COMPANIES_SHOWN = 40
+/** The lists' read is kept this long (they change with the week's research, not by the minute). */
+export const LISTS_KEEP_MS = 5 * 60 * 1000
 const FIELD = Object.freeze({ sub_industry: 'sub_code', industry: 'industry_code', industry_group: 'group_code', sector: 'sector_code' })
 
 const _deps = {
     db: () => getDb(), engineDb: () => getEngineDb(),
-    latest: () => latestRun(), read: (id) => readRun(id), flags: (id) => readNetworkFlags(id),
-    names: () => readBasketNames(), themes: () => listThemes({ status: 'live' }), head: () => readHead(),
+    latest: () => latestRun(), read: (id) => readRunKept(id), flags: (id) => readNetworkFlags(id),
+    names: async () => SECTOR_NAMES, themes: () => listThemes({ status: 'live' }), head: () => readHead(),
     view: (s) => networkView(s),
     book: async () => (await import('../houseBook.service.js')).houseBook(),
     profile: async (s) => (await import('../stockProfile.service.js')).storedProfile(s),
     rowLines: async () => (await import('../stockProfile.format.js')).rowLines,
     covered: async () => (await import('../../api/strategy/industryData.service.js')).coveredSymbols(),
+    coverage: async (s) => (await import('../../api/analyst/coverage.service.js')).coverageService.getCoverageBySymbol(s),
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
+
+let _lists = null   // { at, promise }
+export function _resetKept() { _lists = null }
+
+/**
+ * The eleven GICS sectors by code — fixed by GICS. The map only needs their names; reading them from the engine's
+ * companies (readBasketNames) scanned every company, ~9 s from the laptop (the drive of 2026-11-28).
+ */
+export const SECTOR_NAMES = new Map(Object.entries({
+    10: 'Energy', 15: 'Materials', 20: 'Industrials', 25: 'Consumer Discretionary', 30: 'Consumer Staples', 35: 'Health Care',
+    40: 'Financials', 45: 'Information Technology', 50: 'Communication Services', 55: 'Utilities', 60: 'Real Estate',
+}).map(([k, v]) => [`sector:${k}`, v]))
 
 const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
@@ -72,8 +88,12 @@ const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
 export function windowView(x) {
     if (!x || typeof x.p_win !== 'number') return null
     const all = x.p_win - x.p_lose
-    const heat = x.held && typeof x.held.p_win === 'number' ? x.held.p_win - x.held.p_lose : all
-    return { p_win: r3(x.p_win), p_lose: r3(x.p_lose), call: callSide(x), heat: r3(heat), settled: r3(all - heat) }
+    const held = x.held && typeof x.held.p_win === 'number' ? x.held : null
+    const heat = held ? held.p_win - held.p_lose : all
+    // `lean`: the numbers the colour is made of — what a tile shows, so its numbers and its colour never disagree (the
+    // drive of 2026-11-28: Fertilizers read "38% / 0%" on a red tile).
+    return { p_win: r3(x.p_win), p_lose: r3(x.p_lose), call: callSide(x), heat: r3(heat), settled: r3(all - heat),
+        lean: { p_win: r3(held ? held.p_win : x.p_win), p_lose: r3(held ? held.p_lose : x.p_lose) } }
 }
 
 /** The sector a GICS basket sits in — its code's first two digits. Pure. */
@@ -108,17 +128,19 @@ const listRow = (r) => ({ symbol: r.symbol, name: r.name ?? null, industry: r.in
     upside_pct: r.upside_pct ?? null, target_date: r.target_date ?? null, timing: r.timing ?? null, origin: r.origin ? { source: r.origin.source, subject: r.origin.subject ?? null, kind: r.origin.kind ?? null } : null })
 
 /**
- * The whole view → `{ run: { run_id, as_of }, note, flags, market, industries, themes, questions, lists, timing_record,
- * sectors }`, or `{ run: null }` before the first run. Never throws (a failed piece is null / empty).
+ * The whole view → `{ run: { run_id, as_of }, note, flags, market, industries, sectors, themes }`, or
+ * `{ run: null }` before the first run. Never throws (a failed piece is null / empty).
  */
 export async function forecastView(deps = _deps) {
     try {
         const latest = await deps.latest()
         if (!latest) return { run: null }
-        const [run, names, note, flags, book] = await Promise.all([
+        const [run, names, note, flags] = await Promise.all([
             deps.read(latest.run_id), Promise.resolve(deps.names()).catch(() => new Map()),
-            readNote(latest.run_id, deps).catch(() => null), Promise.resolve(deps.flags(latest.run_id)).catch(() => null),
-            Promise.resolve(deps.book()).catch(err => { logger.warn(LOG, 'the lists were not read', err.message); return null }),
+            // The run's own note and flags; a run without them (a "Run now": they are written after scheduled runs) shows the
+            // latest ones, each carrying its own date.
+            readNote(latest.run_id, deps).then(n => n ?? readNote(null, deps)).catch(() => null),
+            Promise.resolve(deps.flags(latest.run_id)).then(f => f ?? deps.flags(null)).catch(() => null),
         ])
         if (!run) return { run: null }
         const rows = run.industries ?? []
@@ -129,14 +151,35 @@ export async function forecastView(deps = _deps) {
         }))
         const sectors = Object.fromEntries([...new Set(industries.map(i => i.sector).filter(Boolean))].map(s => [s, names.get(`sector:${s}`) ?? s]))
         const themes = rows.filter(r => r.level === THEME_LEVEL).map(r => ({ code: String(r.code), name: String(r.name).replace(/ \(theme\)$/, ''), near: windowView(r), far: windowView(r.far) }))
-        const lists = book ? Object.fromEntries(['swing', 'long_term'].map(b => [b, (book[b] ?? []).filter(r => r.list === 'on' && r.state === 'live').map(listRow)])) : null
         return {
+            // No questions (Roy, 2026-11-28: users do not see how the network works) — tableQuestions stays for the note's writer.
             run: { run_id: latest.run_id, as_of: run.run.as_of }, note, flags: flagLines(flags), market, industries, sectors, themes,
-            questions: tableQuestions(run.nodes), lists, timing_record: book?.record?.timing ?? null,
         }
     } catch (err) {
         logger.warn(LOG, 'the view was not read', err.message)
         return { run: null, error: 'not read' }
+    }
+}
+
+/**
+ * The house's Swing / Long term lists → `{ swing: [rows], long_term: [rows], timing_record }` — the names ON a list, live,
+ * with the timing read; or null when they could not be read. Kept LISTS_KEEP_MS, one read in flight. Never throws.
+ */
+export async function forecastLists(deps = _deps) {
+    const now = Date.now()
+    if (!_lists || now - _lists.at > LISTS_KEEP_MS) {
+        const promise = Promise.resolve(deps.book()).then(book => ({
+            ...Object.fromEntries(['swing', 'long_term'].map(b => [b, (book?.[b] ?? []).filter(r => r.list === 'on' && r.state === 'live').map(listRow)])),
+            timing_record: book?.record?.timing ?? null,
+        }))
+        _lists = { at: now, promise }
+        promise.catch(() => { if (_lists?.promise === promise) _lists = null })
+    }
+    try {
+        return await _lists.promise
+    } catch (err) {
+        logger.warn(LOG, 'the lists were not read', err.message)
+        return null
     }
 }
 
@@ -185,10 +228,9 @@ export async function industryStory(code, deps = _deps) {
 }
 
 /**
- * One company → `{ symbol, run, view, line, lead: { near, far }, paths, measured, list }`. `paths`: the branches behind
- * its own call (a company part's), else behind its industry's. `measured`: Proteus's bottom lines on the swing and long
- * term scales (stored only — no fetch on a read). `list`: the Swing / Long term row it is on, with the timing read.
- * Never throws (null without a run).
+ * One company → `{ symbol, run, view, line, lead: { near, far }, paths, measured, coverage }`. `paths`: the branches behind its own
+ * call (a company part's), else behind its industry's. `measured`: Proteus's bottom lines on the swing and long term
+ * scales (stored only — no fetch on a read). Never throws (null without a run).
  */
 export async function companyStory(symbol, deps = _deps) {
     const sym = String(symbol ?? '').toUpperCase().trim()
@@ -201,14 +243,15 @@ export async function companyStory(symbol, deps = _deps) {
         const behind = own
             ? { on: 'company', name: sym, near: pathsOf(own.paths, [...(run?.nodes ?? [])], `C_${sym}`), far: pathsOf(own.far?.paths, run?.nodes, `C_${sym}`) }
             : ind ? { on: 'industry', name: ind.name, near: pathsOf(ind.paths, run?.nodes, ind.code), far: pathsOf(ind.far?.paths, run?.nodes, ind.code) } : null
-        const [entry, rowLines, book] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
-            Promise.resolve(deps.book()).catch(() => null)])
+        const [entry, rowLines, cov] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
+            Promise.resolve(deps.coverage?.(sym)).catch(() => null)])
         const measured = entry && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(entry, s)?.bottom?.text ?? null])) : null
-        const on = book ? ['swing', 'long_term'].map(b => ({ b, r: (book[b] ?? []).find(x => x.symbol === sym && x.list === 'on') })).find(x => x.r) : null
         return {
             symbol: sym, run: { run_id: latest.run_id, as_of: view.as_of }, view, line: viewLine(view),
             lead: { near: leadCall(view, BOOK_WINDOW.swing), far: leadCall(view, BOOK_WINDOW.long_term) },
-            paths: behind, measured, list: on ? { book: on.b, ...listRow(on.r) } : null,
+            paths: behind, measured,
+            // The analyst's live thesis — the client's own coverage list may not have loaded yet (the drive of 2026-11-28).
+            coverage: cov && cov.status !== 'retired' ? cov : null,
         }
     } catch (err) {
         logger.warn(LOG, 'the company was not read', { symbol: sym, error: err.message })
@@ -235,10 +278,13 @@ export function notePrompt(run, flags) {
     ].join('\n\n')
 }
 
-/** The stored note for a run → `{ market, industries, themes, can_happen, as_of, at }` or null. */
+/** The stored note for a run (or, with no run_id, the latest) → `{ market, industries, themes, can_happen, as_of, at }` or null. */
 export async function readNote(run_id, deps = _deps) {
     const db = await deps.db()
-    return db.collection(NOTES).findOne({ _id: run_id }, { projection: { _id: 0, market: 1, industries: 1, themes: 1, can_happen: 1, as_of: 1, at: 1 } })
+    const projection = { _id: 0, market: 1, industries: 1, themes: 1, can_happen: 1, as_of: 1, at: 1 }
+    // No run_id: the latest note written.
+    return run_id ? db.collection(NOTES).findOne({ _id: run_id }, { projection })
+        : db.collection(NOTES).find({}, { projection }).sort({ as_of: -1, at: -1 }).limit(1).next()
 }
 
 /**

@@ -144,6 +144,25 @@ export async function latestRun(deps = _deps) {
         .sort({ as_of: -1, finished_at: -1 }).limit(1).next()
 }
 
+/** How long a kept run is trusted (readRunKept). */
+export const RUN_KEEP_MS = 10 * 60 * 1000
+const _kept = new Map()   // run_id → { at, promise } — the last two
+/**
+ * readRun, KEPT: a complete run is read once and shared by the readers that only show it (the Forecast view, the
+ * network's view of a name) — a whole run is ~5 s from the laptop (the drive of 2026-11-28). Kept RUN_KEEP_MS at most,
+ * the last two runs; a failed read is not kept.
+ */
+export function readRunKept(run_id, deps = _deps) {
+    const now = Date.now(), hit = _kept.get(run_id)
+    if (hit && now - hit.at < RUN_KEEP_MS) return hit.promise
+    const promise = readRun(run_id, deps)
+    _kept.set(run_id, { at: now, promise })
+    promise.then(r => { if (!r) _kept.delete(run_id) }, () => _kept.delete(run_id))
+    while (_kept.size > 2) _kept.delete(_kept.keys().next().value)
+    return promise
+}
+export function _resetKeptRuns() { _kept.clear() }
+
 /** Everything one run wrote, read back whole. Null when the run is unknown or incomplete. */
 export async function readRun(run_id, deps = _deps) {
     if (!run_id) return null

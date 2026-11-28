@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, industryStory, companyStory, notePrompt, writeNote, noteSchema, NOTES, QUESTIONS_SHOWN } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -24,9 +24,9 @@ const RUN = {
 }
 
 test('windowView: the colour is win − lose over the open questions alone (as a call is made); the answered part said apart', () => {
-    assert.deepEqual(windowView(RUN.industries[2]), { p_win: 1, p_lose: 0, call: null, heat: 0, settled: 1 }, 'moved only by an answered event: no lean')
-    assert.deepEqual(windowView(RUN.industries[0]), { p_win: 0.7, p_lose: 0.1, call: 'win', heat: 0.55, settled: 0.05 })
-    assert.deepEqual(windowView(s(0.2, 0.5)), { p_win: 0.2, p_lose: 0.5, call: null, heat: -0.3, settled: 0 }, 'a score from before `held`: its own')
+    assert.deepEqual(windowView(RUN.industries[2]), { p_win: 1, p_lose: 0, call: null, heat: 0, settled: 1, lean: { p_win: 0, p_lose: 0 } }, 'moved only by an answered event: no lean')
+    assert.deepEqual(windowView(RUN.industries[0]), { p_win: 0.7, p_lose: 0.1, call: 'win', heat: 0.55, settled: 0.05, lean: { p_win: 0.65, p_lose: 0.1 } }, 'the tile shows the numbers its colour is made of')
+    assert.deepEqual(windowView(s(0.2, 0.5)), { p_win: 0.2, p_lose: 0.5, call: null, heat: -0.3, settled: 0, lean: { p_win: 0.2, p_lose: 0.5 } }, 'a score from before `held`: its own')
     assert.equal(windowView(null), null)
     assert.deepEqual([sectorOf('40101010'), sectorOf('201010'), sectorOf('T_q'), sectorOf('M_SPY')], ['40', '20', null, null])
 })
@@ -49,7 +49,11 @@ function deps(over = {}) {
             latest: async () => ({ run_id: 'r1' }), read: async () => RUN,
             names: async () => new Map([['sector:40', 'Financials'], ['sector:60', 'Real Estate']]),
             flags: async () => ({ flags: [{ kind: 'move', code: '40101010', name: 'Banks', line: 'Banks: win 40% → 70%.' }] }),
-            db: async () => ({ collection: (n) => ({ findOne: async (q) => store.get(`${n}|${q._id}`) ?? null, replaceOne: async (q, doc) => { store.set(`${n}|${q._id}`, doc) } }) }),
+            db: async () => ({ collection: (n) => ({
+                findOne: async (q) => store.get(`${n}|${q._id}`) ?? null, replaceOne: async (q, doc) => { store.set(`${n}|${q._id}`, doc) },
+                // The latest of a collection (readNote with no run): the last one stored.
+                find: () => ({ sort: () => ({ limit: () => ({ next: async () => [...store.entries()].filter(([k]) => k.startsWith(`${n}|`)).at(-1)?.[1] ?? null }) }) }),
+            }) }),
             book: async () => ({ swing: [{ symbol: 'JPM', name: 'JPMorgan', list: 'on', state: 'live', rating: 'buy', price: 200, target: 240, timing: { verdict: 'now' }, origin: { source: 'network', subject: 'Banks', kind: 'industry' } },
                 { symbol: 'OFF', list: 'left', state: 'live' }], long_term: [], record: { timing: { counted: 3 } } }),
             themes: async () => [{ code: 'T_q', members: [{ symbol: 'QBTS' }, { symbol: 'IONQ' }] }],
@@ -65,7 +69,7 @@ function deps(over = {}) {
     }
 }
 
-test('forecastView: the run, the note, the flags, the market apart, industries by sector, themes, the table, the lists on, the timing record', async () => {
+test('forecastView: the run, the note, the flags, the market apart, industries by sector, themes, the table', async () => {
     const { d, store } = deps()
     store.set(`${NOTES}|r1`, { market: 'm' })
     const v = await forecastView(d)
@@ -75,18 +79,39 @@ test('forecastView: the run, the note, the flags, the market apart, industries b
     assert.deepEqual(v.industries.map(i => [i.code, i.sector]), [['40101010', '40'], ['60101010', '60'], ['201010', '20']])
     assert.deepEqual(v.sectors, { 40: 'Financials', 60: 'Real Estate', 20: '20' })
     assert.deepEqual(v.themes.map(t => [t.code, t.name, t.far.call]), [['T_q', 'Quantum', 'win']])
-    assert.equal(v.questions[0].node_id, 'n1')
-    assert.deepEqual(v.lists.swing.map(r => [r.symbol, r.timing.verdict, r.origin.source]), [['JPM', 'now', 'network']], 'only the names on the list')
-    assert.deepEqual(v.timing_record, { counted: 3 })
+    assert.equal('questions' in v, false, 'users do not see the questions')
     assert.equal(v.flags[0].line, 'Banks: win 40% → 70%.')
+    assert.equal('lists' in v, false, 'the lists are their own read')
+    assert.equal(SECTOR_NAMES.get('sector:45'), 'Information Technology')
 })
 
-test('forecastView: no run yet; the lists failing leaves them null, not the view; a failing read is `{ run: null }`', async () => {
+test('forecastView: a run with no note or flags yet (a "Run now") shows the latest ones, with their own date', async () => {
+    const { d, store } = deps({ flags: async (id) => (id ? null : { flags: [{ kind: 'move', name: 'Old', line: 'Last week.' }] }) })
+    store.set(`${NOTES}|r0`, { market: 'last week', as_of: '2026-11-20' })
+    const v = await forecastView(d)
+    assert.deepEqual([v.note.as_of, v.flags[0].line], ['2026-11-20', 'Last week.'])
+})
+
+test('forecastView: no run yet; a failing read is `{ run: null }`', async () => {
     assert.deepEqual(await forecastView(deps({ latest: async () => null }).d), { run: null })
-    const v = await forecastView(deps({ book: async () => { throw new Error('db') } }).d)
-    assert.equal(v.lists, null)
-    assert.equal(v.industries.length, 3)
     assert.equal((await forecastView(deps({ read: async () => { throw new Error('x') } }).d)).run, null)
+})
+
+test('forecastLists: the names ON a list, live, with the timing read and the record; kept; a failed read is null and not kept', async () => {
+    _resetKept()
+    let reads = 0
+    const { d } = deps()
+    const book = d.book
+    d.book = async () => { reads++; return book() }
+    const l = await forecastLists(d)
+    assert.deepEqual(l.swing.map(r => [r.symbol, r.timing.verdict, r.origin.source]), [['JPM', 'now', 'network']], 'only the names on the list')
+    assert.deepEqual([l.long_term, l.timing_record], [[], { counted: 3 }])
+    await forecastLists(d)
+    assert.equal(reads, 1, 'kept')
+    _resetKept()
+    assert.equal(await forecastLists(deps({ book: async () => { throw new Error('db') } }).d), null)
+    assert.equal((await forecastLists(d)).swing.length, 1, 'the failure was not kept')
+    _resetKept()
 })
 
 test('industryStory: its calls, the branches with why, its flags, the companies (called first), a theme\'s members; unknown → null', async () => {
@@ -103,7 +128,7 @@ test('industryStory: its calls, the branches with why, its flags, the companies 
     assert.equal(await industryStory('40101010', deps({ read: async () => { throw new Error('x') } }).d), null)
 })
 
-test('companyStory: the network\'s line and leads, the branches behind its own call (else its industry\'s), the measured read, the list row', async () => {
+test('companyStory: the network\'s line and leads, the branches behind its own call (else its industry\'s), the measured read', async () => {
     const { d } = deps()
     const co = await companyStory('jpm', d)
     assert.equal(co.symbol, 'JPM')
@@ -111,9 +136,12 @@ test('companyStory: the network\'s line and leads, the branches behind its own c
     assert.deepEqual(co.lead.near, { on: 'industry', name: 'Banks', call: 'win', p: 0.7 })
     assert.deepEqual([co.paths.on, co.paths.near[0].question], ['company', 'Fed hikes?'])
     assert.deepEqual(co.measured, { swing: 'swing bottom', long: 'long bottom' })
-    assert.deepEqual([co.list.book, co.list.symbol], ['swing', 'JPM'])
+    assert.equal(co.coverage, null, 'no coverage read in this harness')
+    const withCov = await companyStory('JPM', deps({ coverage: async () => ({ symbol: 'JPM', status: 'active', thesis: 't' }) }).d)
+    assert.equal(withCov.coverage.thesis, 't')
+    assert.equal((await companyStory('JPM', deps({ coverage: async () => ({ symbol: 'JPM', status: 'retired' }) }).d)).coverage, null, 'a retired thesis is not shown')
     const bac = await companyStory('BAC', d)
-    assert.deepEqual([bac.paths.on, bac.paths.name, bac.list], ['industry', 'Banks', null])
+    assert.deepEqual([bac.paths.on, bac.paths.name], ['industry', 'Banks'])
     assert.equal(await companyStory('X', deps({ view: async () => null }).d), null)
 })
 

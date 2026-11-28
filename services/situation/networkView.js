@@ -13,7 +13,7 @@
 // throws: a failed read is no view (`null`), and every reader treats that as "the network says nothing".
 import { getDb } from '../../providers/mongodb.provider.js'
 import { getEngineDb } from '../engineDb.js'
-import { latestRun, readRun } from './store.js'
+import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
 import { MARKET_LEVEL } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
@@ -33,7 +33,7 @@ export const KEEP_MS = 10 * 60 * 1000
 
 const _deps = {
     db: () => getDb(), engineDb: () => getEngineDb(), now: () => Date.now(),
-    latest: () => latestRun(), read: (id) => readRun(id), themes: () => listThemes({ status: 'live' }),
+    latest: () => latestRun(), read: (id) => readRunKept(id), themes: () => listThemes({ status: 'live' }),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 let _kept = null   // { at, run_id, head }
