@@ -419,11 +419,17 @@ export const BOOK_PT_HORIZONS = Object.freeze({ swing: ['3m', '6m'], long_term: 
  * what is judged is what would be graded (code review 2026-10-23). Pure.
  */
 export function offBookHorizon(item, coverage) {
-    const allowed = item?.context?.pythia ? BOOK_PT_HORIZONS[item.context.verdict] : null
+    const allowed = bookOfItem(item) ? BOOK_PT_HORIZONS[bookOfItem(item)] : null
     if (!allowed) return null
     const pt = coverage?.price_target
     const h = normalizeHorizon(pt && typeof pt === 'object' ? pt.horizon : undefined)
-    return allowed.includes(h) ? null : `price target horizon ${h} — ${item.context.verdict} takes ${allowed.join('/')}`
+    return allowed.includes(h) ? null : `price target horizon ${h} — ${bookOfItem(item)} takes ${allowed.join('/')}`
+}
+
+/** The book a house-chain row is for — Pythia's (`verdict`) or the situation network's (`book`) — or null. Pure. */
+export function bookOfItem(item) {
+    const c = item?.context
+    return c?.network ? c.book ?? null : c?.pythia ? c.verdict ?? null : null
 }
 
 /**
@@ -469,6 +475,9 @@ export function researchOpening(item) {
         }
         return `Research ${symbol} for coverage — the industry strategist rates ${where} ${book}${c.horizon ? ` (${c.horizon})` : ''}${thesis}${risks} Judge whether ${symbol} is already priced for it.${tail}`
     }
+    // From the SITUATION NETWORK (forecast-view.md §4; Roy, 2026-11-28): its call on the name, its industry or a theme of
+    // it sent the name — the call, its odds and the branches behind it travel. The value is Prometheus's question.
+    if (c?.network) return networkOpening(symbol, c)
     // From ECHO (echo-desk.md §6): an event's linked name — the event, the link and the rule's direction travel; the
     // forward test's lagging names say the test is unproven. Swing coverage either way (Roy, 2026-11-19).
     if (c?.echo) return echoOpening(symbol, c)
@@ -581,6 +590,22 @@ const RELATIONS = new Set(['supplier', 'customer', 'peer', 'substitute', 'infras
 const FLAG_OPENING = {
     underreacted_winner: (s) => ` Echo scored the link high${s != null ? ` (${s}/12)` : ''} and the market had NOT caught up by the 5th session — the method is unproven, so this is not a pick: judge the business and the price on their own.`,
     overreacted_loser: () => " It fell hard by the 5th session on damage Echo judges slow or indirect — a rebound candidate by the simulator's rule, unproven, not a pick: judge the business and the price on their own.",
+}
+
+/**
+ * The opening for a name the SITUATION NETWORK sent (forecast-view.md §4). Pure. The call is on the company itself (a
+ * company part) or on its industry or a theme of it; the branches behind it are the network's own questions (model-written
+ * by the house, not a user), told as the network's reasoning to judge, not as facts.
+ */
+export function networkOpening(symbol, c) {
+    const book = c.book === 'long_term' ? 'long_term' : 'swing'
+    const pts = BOOK_PT_HORIZONS[book]
+    const label = book === 'long_term' ? 'LONG TERM (6–24 months)' : 'SWING (0–6 months)'
+    const p = typeof c.p === 'number' ? ` (${Math.round(c.p * 100)}%)` : ''
+    const on = c.kind === 'company' ? `${symbol} itself` : c.kind === 'theme' ? `the theme ${c.subject}` : `its industry, ${c.subject}`
+    const behind = (c.behind ?? []).slice(0, 3).map(b => `"${b.question}" → ${b.label} (${b.helps ? 'helps' : 'hurts'})`)
+    const why = behind.length ? ` What drives the call (the network's questions, odds over every path): ${behind.join('; ')}.` : ''
+    return `Research ${symbol} for coverage — the situation network (a forward test, untested) calls ${on} to win on the ${label} window${p}, as of ${c.as_of ?? 'its last run'}.${why} Judge what the call means for ${symbol}'s numbers and what it is worth. Set the price target on a ${pts.join(' or ')} horizon — ${label} is graded there.`
 }
 
 /**

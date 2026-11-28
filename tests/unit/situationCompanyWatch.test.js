@@ -7,7 +7,7 @@ import { companyDue, companyTick, _setIO, COMPANY_STATE_ID } from '../../service
 const at = (iso) => new Date(iso)
 const W = '2026-11-30' // a Monday
 
-test('companyDue: waits until Monday 06:00 UTC, then look → flag → triage → a daily retry', () => {
+test('companyDue: waits until Monday 06:00 UTC, then look → flag → triage → parts → feed → a daily retry', () => {
     assert.equal(companyDue(at(`${W}T05:00:00Z`), null, null), 'wait')
     assert.equal(companyDue(at(`${W}T06:00:00Z`), null, null), 'look')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W }, null), 'look', 'Tuesday: no hour to wait for')
@@ -15,8 +15,9 @@ test('companyDue: waits until Monday 06:00 UTC, then look → flag → triage �
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true }, null), 'flag')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true }, { _id: W }), 'triage')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'parts')
-    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
-    assert.equal(companyDue(at('2026-12-02T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'retry')
+    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'feed')
+    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
+    assert.equal(companyDue(at('2026-12-02T01:00:00Z'), { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'retry')
 })
 
 function harness({ state = null, flags = null, spent = 0, cap = Infinity, look = { looked: 200, left: 0 } } = {}) {
@@ -54,6 +55,21 @@ test('companyTick: the parts after the triage, given what is left of the builds\
     _setIO({ parts: async () => ({ ok: false, reason: 'no network to hang the parts on' }) })
     const r2 = await companyTick()
     assert.deepEqual([r2.ok, h2.saved.length], [false, 0], 'not done: the next tick tries again')
+})
+
+test('companyTick: the feed after the parts, done for the week when it ran; the daily retry picks up waiting names', async () => {
+    let h = harness({ state: { week: W, look_done: true, parts_done: true }, flags: { _id: W, triage: {} } })
+    _setIO({ feed: async () => ({ ok: true, queued: [{ symbol: 'A' }, { symbol: 'B' }], skipped_full: 0, research: { outcome: 'started' } }) })
+    let r = await companyTick()
+    assert.deepEqual([r.did, r.queued, r.research, h.saved[0].feed_done, h.saved[0].feed_queued], ['feed', 2, 'started', true, 2])
+    h = harness({ state: { week: W, look_done: true, parts_done: true }, flags: { _id: W, triage: {} } })
+    _setIO({ feed: async () => ({ ok: false, reason: 'no run', queued: [] }) })
+    r = await companyTick()
+    assert.deepEqual([r.ok, h.saved.length], [false, 0], 'not done: the next tick tries again')
+    h = harness({ state: { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-11-30' }, flags: { _id: W, triage: {} }, look: { looked: 3, left: 0 } })
+    _setIO({ resumeFeed: async () => ({ outcome: 'busy' }) })
+    r = await companyTick()
+    assert.deepEqual([r.did, r.looked, r.feed_pickup, h.saved[0].retry_day], ['retry', 3, 'busy', '2026-12-01'])
 })
 
 test("spentThisWeek counts the company triage on the builds' side only", async () => {

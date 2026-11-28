@@ -1388,6 +1388,11 @@ services/
                             reader: networkViews(symbols) → the company's own call (open part), its GICS baskets nearest
                             first, its live themes, near + far; leadCall / stanceOf (swing = near, long term = far) /
                             viewLine; basketView(code). Latest run kept per run_id; never throws ({} / null).
+  situation/feed.js         THE NETWORK'S NAMES TO PROMETHEUS (forecast-view.md §4), companyWatch's weekly 'feed' step
+                            after the parts: companies called to win, then PER_BASKET names (houseScan.candidates, any
+                            GICS level; a theme's members) of each called basket with no open part; MAX_NAMES a week;
+                            research_queue source `network` → houseResearch.researchQueued; resumeFeed = the daily
+                            pick-up. houseBook keeps a network name on its list while networkStill (leadCall now).
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
                             summary / industry / question / scorecard, read-only from the latest run; "untested" said.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list

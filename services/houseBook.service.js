@@ -25,6 +25,7 @@ import { addMonths } from './forecastClock.js'
 import { getTickerAggregates } from '../providers/candles.provider.js'
 import { fetchLastPrice } from './lastPrice.service.js'
 import { readsFor as timingReads } from './bookTiming.service.js'
+import { networkViews, leadCall, BOOK_WINDOW } from './situation/networkView.js'
 import { logger } from './logger.service.js'
 
 const LOG = '[houseBook]'
@@ -49,6 +50,8 @@ const _deps = {
     now:   () => Date.now(),
     // Argus's timing reads (bookTiming); a failed read leaves the rows without one.
     timing: (symbols) => timingReads(symbols),
+    // The situation network's calls now, for the names it sent (forecast-view.md §3).
+    views: (symbols) => networkViews(symbols),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
@@ -100,9 +103,40 @@ export function bookRow(cov, { close = null, name = null, closeDay = null, mark 
         since_set_pct: _r2(since), spy_since_pct: _r2(spySince),
         vs_spy: since != null && spySince != null ? _r2(since - spySince) : null,
         progress: _r2(progress), state,
-        origin: origin ? { source: 'pythia', subject: origin.subject ?? null, kind: origin.kind ?? null, verdict: origin.verdict ?? null,
-            why: origin.argus?.why ?? null, caution: origin.argus?.caution ?? null } : { source: 'desk' },
+        origin: originOf(origin),
     }
+}
+
+/** The SOURCES of the house's weekly chain: Pythia's (asleep since 2026-11-28) and the situation network's. */
+export const CHAIN_SOURCES = Object.freeze(['pythia', 'network'])
+/** Is this row's origin the chain (not the desk)? Pure. */
+export const isChain = (origin) => CHAIN_SOURCES.includes(origin?.source)
+/** The book a chain context sends to: the network's `book`, Pythia's `verdict`. Pure. */
+export const bookOfContext = (c) => (c?.network ? c.book ?? null : c?.verdict ?? null)
+
+/** A chain context as the row's origin; `{ source: 'desk' }` without one. Pure. */
+export function originOf(c) {
+    if (!c) return { source: 'desk' }
+    if (c.network) {
+        return { source: 'network', subject: c.subject ?? null, kind: c.kind ?? null, verdict: c.book ?? null, code: c.code ?? null,
+            p: c.p ?? null, as_of: c.as_of ?? null, why: c.reason ?? null, caution: null }
+    }
+    return { source: 'pythia', subject: c.subject ?? null, kind: c.kind ?? null, verdict: c.verdict ?? null,
+        why: c.argus?.why ?? null, caution: c.argus?.caution ?? null }
+}
+
+/**
+ * STILL CALLED BY THE NETWORK? (forecast-view.md §3): a name it sent stays on its book's list while the network still
+ * calls it TO WIN on that book's window (swing near, long term far) — its own call, else its industry's, else a theme's
+ * (networkView.leadCall: whatever sent it, what the network says of the name NOW). `views`: `{ SYMBOL: view }`, or null
+ * when the read failed. A failed read, or a name the read has no view of, is unknown (`still: null`, never dropped).
+ * Pure.
+ */
+export function networkStill(context, book, views, symbol = null) {
+    const view = views?.[String(symbol ?? context?.subject ?? '').toUpperCase()]
+    if (!view) return { verdict_now: null, still: null }
+    const call = leadCall(view, BOOK_WINDOW[book] ?? 'near')?.call ?? null
+    return { verdict_now: call ?? 'no_call', still: call === 'win' }
 }
 
 /**
@@ -114,7 +148,8 @@ export function bookRow(cov, { close = null, name = null, closeDay = null, mark 
  * Unknown — no assessment id on the row, the assessment not found, or the read failed (`verdicts` null) — is
  * `still: null`, and a name is never dropped on a missing read. `verdicts` maps id → the assessment document.
  */
-export function stillCalled(context, book, verdicts, nowIso = new Date().toISOString()) {
+export function stillCalled(context, book, verdicts, nowIso = new Date().toISOString(), net = null, symbol = null) {
+    if (context?.network) return networkStill(context, book, net, symbol)
     const id = context?.assessment_id
     if (!id || !verdicts?.has(id)) return { verdict_now: null, still: null }
     const doc = verdicts.get(id) ?? null
@@ -125,6 +160,20 @@ export function stillCalled(context, book, verdicts, nowIso = new Date().toISOSt
     // The near term: a legacy long-term verdict is not a near-term call.
     const now = doc?.verdict === 'long_term' || doc?.verdict === 'interesting_invest' ? 'no_case' : doc?.verdict ?? null
     return { verdict_now: now, still: now === book }
+}
+
+/**
+ * The network's view now of the names it sent → `{ SYMBOL: view }` (networkStill's `views`), or null when nothing could be
+ * read (no run, a failed read: every name it sent stays on its list).
+ */
+async function _networkNow(symbols, deps) {
+    try {
+        const views = await deps.views([...new Set(symbols)])
+        return views && Object.keys(views).length ? views : null
+    } catch (err) {
+        logger.warn(LOG, "the network's calls not read — every name it sent stays on its list", { error: err.message })
+        return null
+    }
 }
 
 /** Pythia's assessments now, per assessment id → Map of documents (verdict + long-term call), or null when the read failed. */
@@ -205,7 +254,7 @@ async function _calls(db, symbols, horizons) {
 
 /** The chain's context per symbol: its latest done `pythia` research_queue row's. */
 async function _origins(db, symbols) {
-    const rows = await db.collection(QUEUE).find({ source: 'pythia', status: 'done', symbol: { $in: symbols } },
+    const rows = await db.collection(QUEUE).find({ source: { $in: CHAIN_SOURCES }, status: 'done', symbol: { $in: symbols } },
         { projection: { _id: 0, symbol: 1, context: 1, updated_at: 1 } }).sort({ updated_at: -1 }).toArray()
     const by = new Map()
     for (const r of rows) if (!by.has(r.symbol)) by.set(r.symbol, r.context ?? {})
@@ -234,20 +283,21 @@ export function pickState(row) {
  */
 async function _picks(db, nowMs) {
     const since = new Date(nowMs - PICK_DAYS * DAY_MS).toISOString()
-    const rows = await db.collection(QUEUE).find({ source: 'pythia', created_at: { $gt: since } },
+    const rows = await db.collection(QUEUE).find({ source: { $in: CHAIN_SOURCES }, created_at: { $gt: since } },
         { projection: { _id: 0, symbol: 1, status: 1, reason: 1, context: 1, created_at: 1, updated_at: 1 } }).sort({ created_at: -1 }).toArray()
     const out = { swing: [], long_term: [] }
     const seen = new Set()
     for (const r of rows) {
-        const book = r.context?.verdict
+        const book = bookOfContext(r.context)
         if (!out[book] || seen.has(`${book}|${r.symbol}`)) continue
         seen.add(`${book}|${r.symbol}`)
         out[book].push({
             symbol: r.symbol, state: pickState(r), reason: r.status === 'rejected' ? r.reason ?? null : null,
             subject: r.context?.subject ?? null, kind: r.context?.kind ?? null,
-            why: r.context?.argus?.why ?? null, caution: r.context?.argus?.caution ?? null,
+            why: r.context?.network ? r.context.reason ?? null : r.context?.argus?.why ?? null, caution: r.context?.argus?.caution ?? null,
             at: r.created_at ?? null,
             assessment_id: r.context?.assessment_id ?? null,
+            ...(r.context?.network ? { network: r.context } : {}),
         })
     }
     return out
@@ -367,9 +417,13 @@ export async function houseBook({ deps = _deps } = {}) {
     // that book's list — it stays in the book itself, Covered companies (Roy, 2026-10-28).
     const ids = [...new Set([...origins.values(), ...Object.values(picks ?? {}).flat()].map(x => x?.assessment_id).filter(Boolean))]
     const verdicts = await _verdictsNow(db, ids)
+    // The network's calls now on what it sent (networkStill).
+    const sent = [...origins.entries()].filter(([, c]) => c?.network).map(([s, c]) => ({ symbol: s, c }))
+        .concat(Object.values(picks ?? {}).flat().filter(p => p.network).map(p => ({ symbol: p.symbol, c: p.network })))
+    const net = sent.length ? await _networkNow(sent.map(x => x.symbol), deps) : null
     const nowIso = new Date(deps.now()).toISOString()
     for (const [b, list] of Object.entries(picks ?? {})) {
-        for (const p of list) { Object.assign(p, stillCalled(p, b, verdicts, nowIso)); delete p.assessment_id }
+        for (const p of list) { Object.assign(p, stillCalled(p.network ?? p, b, verdicts, nowIso, net, p.symbol)); delete p.assessment_id; delete p.network }
     }
     // Argus's timing reads (bookTiming) — the rows go out without them when the read fails.
     const timing = await Promise.resolve(deps.timing?.(symbols)).catch(err => { logger.warn(LOG, 'timing reads not read', { error: err.message }); return null }) ?? new Map()
@@ -381,11 +435,11 @@ export async function houseBook({ deps = _deps } = {}) {
         const b = bookOf(c), origin = origins.get(c.symbol) ?? null
         const row = bookRow(c, { close: s?.close ?? l?.close ?? null, name: s?.name ?? null, closeDay: s?.close ? closes.day : l?.day ?? null,
             mark: marks.get(`${c.symbol}|${c.price_target?.set_at ?? ''}`) ?? null, spyNow, origin, today })
-        if (origin) Object.assign(row.origin, stillCalled(origin, b, verdicts, nowIso))
+        if (origin) Object.assign(row.origin, stillCalled(origin, b, verdicts, nowIso, net, c.symbol))
         row.timing = timingOf(row, timing.get(c.symbol))
         out[b].push(row)
     }
-    const order = (a, b) => (a.origin.source === 'pythia' ? 0 : 1) - (b.origin.source === 'pythia' ? 0 : 1)
+    const order = (a, b) => (isChain(a.origin) ? 0 : 1) - (isChain(b.origin) ? 0 : 1)
         || (b.upside_pct ?? -1e9) - (a.upside_pct ?? -1e9) || a.symbol.localeCompare(b.symbol)
     for (const b of Object.keys(BOOKS)) {
         out[b].sort(order)
@@ -416,8 +470,8 @@ export function timingOf(row, read) {
  */
 export function listOf(row, picks = []) {
     const pick = picks.find(p => p.symbol === row.symbol && ['covered', 'already_covered'].includes(p.state))
-    if (row.origin?.source !== 'pythia' && !pick) return null
-    const still = row.origin?.source === 'pythia' ? row.origin.still : pick.still
+    if (!isChain(row.origin) && !pick) return null
+    const still = isChain(row.origin) ? row.origin.still : pick.still
     return still === false ? 'left' : 'on'
 }
 

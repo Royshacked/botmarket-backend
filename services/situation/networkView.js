@@ -114,8 +114,12 @@ export function viewLine(view) {
     return `The situation network (${view.as_of}) — ${parts.join('; ')}. A forward test, untested.`
 }
 
-/** The run's read, kept per run_id for KEEP_MS → the `head` viewOf takes, or null. */
-export async function readHead(deps = _deps) {
+/**
+ * The run's read, kept per run_id for KEEP_MS → the `head` viewOf takes, or null. `fresh`: read again whatever is kept
+ * (the feed, right after the parts were scored).
+ */
+export async function readHead(deps = _deps, { fresh = false } = {}) {
+    if (fresh) _kept = null
     if (_kept && deps.now() - _kept.at < KEEP_MS) return _kept.head
     const latest = await deps.latest()
     if (!latest) return null

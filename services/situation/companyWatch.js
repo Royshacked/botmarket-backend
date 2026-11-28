@@ -6,7 +6,9 @@
 //   3. the TRIAGE once the flags are in (companyTriage.triageWeek), inside the builds' weekly ceiling (its cost counts there);
 //   4. the COMPANY PARTS once the triage is in (companyParts.runParts: the weekly of the open parts, closing, the new
 //      parts, the scores), inside what is left of the builds' weekly ceiling;
-//   5. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day).
+//   5. the FEED once the parts are scored (feed.runFeed: the network's names to Prometheus; forecast-view.md §4);
+//   6. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day),
+//      and the feed's pick-up (feed.resumeFeed: names a busy or dead research run left waiting).
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
 import { getDb } from '../../providers/mongodb.provider.js'
@@ -16,6 +18,7 @@ import { lookPiece, weekStart } from './companyLook.js'
 import { flagWeek, readFlags } from './companyFlags.js'
 import { triageWeek } from './companyTriage.js'
 import { runParts } from './companyParts.js'
+import { runFeed, resumeFeed } from './feed.js'
 import { WATCH, spentThisWeek } from './watch.js'
 
 const LOG = '[situation.companyWatch]'
@@ -30,6 +33,7 @@ const _io = {
     db: () => getDb(),
     look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
     parts: (o) => runParts(o),
+    feed: () => runFeed(), resumeFeed: () => resumeFeed(),
     spent: (db, now) => spentThisWeek(db, now, 'builds'),
     buildBudget: () => { const v = Number(process.env.SITUATION_BUILD_WEEKLY_USD); return v > 0 ? v : Infinity },
 }
@@ -38,8 +42,9 @@ export function _setIO(io) { Object.assign(_io, io) }
 const day = (d) => d.toISOString().slice(0, 10)
 
 /**
- * What the company layer does this tick → 'wait' | 'look' | 'flag' | 'triage' | 'parts' | 'retry' | 'nothing'. `state`
- * the watch record's company slot (`{ week, look_done, parts_done, retry_day }`), `flags` this week's flags. Pure.
+ * What the company layer does this tick → 'wait' | 'look' | 'flag' | 'triage' | 'parts' | 'feed' | 'retry' | 'nothing'.
+ * `state` the watch record's company slot (`{ week, look_done, parts_done, feed_done, retry_day }`), `flags` this week's
+ * flags. Pure.
  */
 export function companyDue(now, state, flags) {
     const today = day(now), week = weekStart(today)
@@ -49,6 +54,7 @@ export function companyDue(now, state, flags) {
     if (!flags) return 'flag'
     if (!flags.triage) return 'triage'
     if (!mine.parts_done) return 'parts'
+    if (!mine.feed_done) return 'feed'
     if (mine.retry_day !== today) return 'retry'
     return 'nothing'
 }
@@ -90,10 +96,17 @@ export async function companyTick() {
             if (r.ok) await save({ parts_done: true, parts_at: now.toISOString(), parts_cost_usd: r.cost_usd ?? 0 })
             return { did: 'parts', ok: r.ok, ...(r.ok ? { reviewed: r.reviewed.length, closed: r.closed.length, gone: r.gone.length, opened: r.opened.length, failed: r.failed.length, cost_usd: r.cost_usd } : { reason: r.reason }) }
         }
-        // 'retry': the companies whose look had a gap, once a day.
+        if (due === 'feed') {
+            const r = await _io.feed()
+            // Done for the week when it ran; no run to read: the next tick.
+            if (r.ok) await save({ feed_done: true, feed_at: now.toISOString(), feed_queued: r.queued.length })
+            return { did: 'feed', ok: r.ok, ...(r.ok ? { queued: r.queued.length, skipped_full: r.skipped_full, research: r.research?.outcome ?? null } : { reason: r.reason }) }
+        }
+        // 'retry': the companies whose look had a gap, and the feed's pick-up, once a day.
         const r = await _io.look({ asOf: today })
+        const picked = await _io.resumeFeed()
         await save({ retry_day: today })
-        return { did: 'retry', looked: r.looked }
+        return { did: 'retry', looked: r.looked, feed_pickup: picked?.outcome ?? null }
     } catch (err) {
         logger.warn(LOG, 'company tick failed', { error: err.message })
         return { did: 'error', reason: err.message }

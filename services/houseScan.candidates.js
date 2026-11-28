@@ -21,7 +21,7 @@
 // numbers n/a; it never drops the industry.
 
 import { getEngineDb } from './engineDb.js'
-import { largestCompanies } from '../api/strategy/industryData.service.js'
+import { largestCompanies, readCompanies } from '../api/strategy/industryData.service.js'
 import { config } from './config.js'
 import { logger } from './logger.service.js'
 
@@ -38,6 +38,8 @@ const DAYS = { m1: 21, m3: 63, m6: 126, m12: 252 }
 const _io = {
     db: () => getEngineDb(),
     companies: (sub) => largestCompanies(sub, { limit: ALL }),
+    // A basket at another GICS level (the situation network calls industries, groups and sectors too; forecast-view.md §4).
+    companiesAt: (level, code) => readCompanies(level, code, { limit: ALL }),
     // A company the assessment named from ANOTHER industry (second order, pythia-names.md) — on the list too.
     bySymbol: async (symbols) => {
         const db = await getEngineDb()
@@ -237,7 +239,8 @@ const _today = () => new Date().toISOString().slice(0, 10)
  * One sub-industry's candidate list for a book. `sub` is the metrics node (readSubIndustry().sub); `named` the
  * companies the assessment named (kept even below the floor — Pythia's reason outranks a volume number, and
  * Argus sees why). → `{ rows, total, below_floor }`, rows ordered and cut to POOL_MAX; `{ rows: [] }` on a
- * failed company read.
+ * failed company read. `opts.level` (default sub_industry): a basket at another GICS level, `sub` then `{ code }` —
+ * the situation network's feed (forecast-view.md §4).
  */
 export async function industryCandidates(sub, book, opts = {}) {
     // The promise the module makes — a failed read leaves numbers n/a, it never drops the WEEK: anything this throws
@@ -249,9 +252,9 @@ export async function industryCandidates(sub, book, opts = {}) {
 /** Quarters read for the long-term book: the eight it uses, with room for a late filer. */
 const STATEMENT_DAYS = 900
 
-async function _industryCandidates(sub, book, { named = [], covered = new Set(), today = _today(), deps = _io } = {}) {
+async function _industryCandidates(sub, book, { named = [], covered = new Set(), today = _today(), deps = _io, level = 'sub_industry' } = {}) {
     let companies
-    try { companies = (await deps.companies(sub)) ?? [] }
+    try { companies = (await (level === 'sub_industry' ? deps.companies(sub) : deps.companiesAt(level, sub.code))) ?? [] }
     catch (err) { logger.warn(LOG, 'company read failed', { code: sub?.code, error: err.message }); return { rows: [], total: 0, below_floor: 0 } }
     if (!companies.length) return { rows: [], total: 0, below_floor: 0 }
     const total = companies.length
@@ -277,7 +280,7 @@ async function _industryCandidates(sub, book, { named = [], covered = new Set(),
             : [],
         read('estimates', () => db.collection('signal_estimate_snapshots').find({ symbol: { $in: symbols } }, { projection: { _id: 0, symbol: 1, asof: 1, years: 1 } }).sort({ asof: -1 }).toArray()),
         read('earnings', () => db.collection('daily_screener_stats').find({ symbol: { $in: symbols } }, { projection: { _id: 0, symbol: 1, next_earnings: 1 } }).toArray()),
-        read('insiders', () => db.collection('industry_insiders').find({ level: 'sub_industry', code: sub.code }, { projection: { _id: 0, asof: 1, 'insiders.top': 1 } }).sort({ asof: -1 }).limit(1).toArray()),
+        read('insiders', () => db.collection('industry_insiders').find({ level, code: sub.code }, { projection: { _id: 0, asof: 1, 'insiders.top': 1 } }).sort({ asof: -1 }).limit(1).toArray()),
         read('sectors', () => db.collection('gics_companies').find({ symbol: { $in: symbols } }, { projection: { _id: 0, symbol: 1, sector_code: 1 } }).toArray()),
     ])
 
