@@ -60,3 +60,33 @@ test('companySeries: a cash grade beside the relative one — the company\'s own
     near(s.m3.mean, (-0.03 - 0.02) / 2)   // relative: the win trailed its basket, the lose fell less than its basket
     near(s.m3.cash.mean, (0.05 + 0.10) / 2)   // cash: both made money
 })
+
+test('newTargets: the market and themes the network was never mapped onto — from the run\'s list, else from no effect naming them; addEffects adds, one per code', async () => {
+    const { newTargets, addEffects } = await import('../../services/situation/update.js')
+    const targets = [{ code: 'A', level: 'sub_industry' }, { code: 'T_q', level: 'theme' }, ...marketTargets()]
+    assert.deepEqual(newTargets(targets, ['A', 'T_q'], []).map(t => t.code), ['M_SPY', 'M_QQQ', 'M_IWM'])
+    assert.deepEqual(newTargets(targets, [...targets.map(t => t.code)], []), [])
+    const nodes = [{ node_id: 'n1', options: [{ key: 'y', effects: [{ code: 'T_q' }, { code: 'M_SPY' }] }] }]
+    assert.deepEqual(newTargets(targets, null, nodes).map(t => t.code), ['M_QQQ', 'M_IWM'], 'an older run: those no effect names (industries never)')
+    const added = addEffects(nodes, new Map([['n1|y', [{ code: 'M_SPY', direction: 'down' }, { code: 'M_IWM', direction: 'down' }]]]))
+    assert.deepEqual(added[0].options[0].effects.map(e => e.code), ['T_q', 'M_SPY', 'M_IWM'])
+    assert.equal(addEffects(nodes, new Map())[0], nodes[0], 'untouched when nothing is added')
+})
+
+test('fillDegrees: a larger degree moves at least what the smaller does — copied when missing, raised when smaller; never dates, never other answers', async () => {
+    const { fillDegrees } = await import('../../services/situation/industries.js')
+    const e = (code, direction, bucket) => ({ code, direction, bucket, starts: 'now' })
+    const fed = { node_id: 'fed', options: [
+        { key: 'hike_25', label: 'Hikes 25bp', effects: [e('MORT', 'down', 'medium'), e('HOME', 'down', 'medium'), e('OIL', 'up', 'small')] },
+        { key: 'hike_50', label: 'Hikes 50bp', effects: [e('HOME', 'down', 'small'), e('MREIT', 'down', 'large')] },
+        { key: 'hold', label: 'Holds at 4.00%', effects: [e('HOME', 'up', 'medium')] }] }
+    const r = fillDegrees([fed])
+    const big = r.nodes[0].options.find(o => o.key === 'hike_50').effects
+    assert.deepEqual(big.map(x => `${x.code} ${x.direction} ${x.bucket}`).sort(), ['HOME down medium', 'MORT down medium', 'MREIT down large', 'OIL up small'])
+    assert.equal(r.nodes[0].options.find(o => o.key === 'hold').effects.length, 1, '"holds" is no degree of a hike')
+    assert.equal(r.filled.length, 3)
+    const dates = { node_id: 'd', options: [{ key: 'a', label: 'Cut by Q2 2027', effects: [e('X', 'up', 'large')] }, { key: 'b', label: 'Cut by Q4 2027', effects: [] }] }
+    assert.equal(fillDegrees([dates]).filled.length, 0, 'dates are not degrees')
+    const opposite = { node_id: 'o', options: [{ key: 'a', label: 'A 10% tariff', effects: [e('X', 'down', 'large')] }, { key: 'b', label: 'A 25% tariff', effects: [e('X', 'up', 'small')] }] }
+    assert.deepEqual(fillDegrees([opposite]).nodes[0].options[1].effects.map(x => `${x.direction} ${x.bucket}`), ['up small'], 'an effect the other way is the model\'s call, left alone')
+})

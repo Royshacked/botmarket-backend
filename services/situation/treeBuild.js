@@ -7,7 +7,7 @@
 import { buildState } from './state.js'
 import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores } from './layers.js'
 import { buildExposures } from './exposure.js'
-import { scoreIndustries, wouldBeEntries } from './industries.js'
+import { scoreIndustries, wouldBeEntries, fillDegrees } from './industries.js'
 import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
 import { joinText } from './join.js'
 import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
@@ -152,7 +152,8 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         if (ln.companions?.unlinked) gaps.push(`${ln.companions.unlinked} causes or rivals are not linked to their trend`)
         const mapped = await stage('mapping', () => _io.map(made.nodes, inds, answered))
         if (!mapped.ok) return fail('mapping', mapped.reason)
-        const full = { nodes: withEffects(made.nodes, mapped.effects), links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
+        // A larger degree moves at least what the smaller one does (industries.fillDegrees).
+        const full = { nodes: fillDegrees(withEffects(made.nodes, mapped.effects)).nodes, links: ln.links ?? [], forecasts: made.forecasts, dropped: made.dropped }
         const cut = applyLimits(full, limits, { asOf, industries: inds })
         const nodes = anchorLinks(anchored([...cut.nodes, ...answered], cut.links), cut.links)
         const industries = scoreTrees(nodes, cut.links, inds, asOf)
@@ -160,6 +161,8 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         const counts = { open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length, resolved: nodes.filter(n => n.status === 'resolved').length }
         const stats = {
             cost_usd: total(), cost_by_stage: cost, gaps: [...(st.gaps ?? []), ...(sec.gaps ?? []), ...(exp.gaps ?? []), ...(tr.gaps ?? []), ...(od.gaps ?? []), ...gaps],
+            // A build maps every question onto every target (the weekly maps a target added later: update.newTargets).
+            mapped_targets: inds.map(i => i.code),
             nodes: nodes.length, links: cut.links.length, links_inside: ln.inside ?? 0, links_companions: ln.companions ?? null, dropped: cut.dropped.length, carried: answered.length, effects_dropped: mapped.dropped, effects_disagreed: mapped.disagreed,
             entries: wouldBeEntries(prev?.industries ?? [], industries, asOf), long: longStatus(nodes, cut.links, asOf),
             trees: { ...tr.stats, checks: treeChecks(nodes, inds, { asOf, maxDepth: limits?.depth ?? MAX_DEPTH }) },

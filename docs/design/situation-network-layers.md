@@ -675,6 +675,22 @@ the company scan's LEADS (themes.themeLeads: big events, the triage's passes, th
 search, as leads, never as evidence. Dev: no theme hot this week; run back to 2026-08-15 it finds Quantum computing
 (earnings misses at 6 of 9 members against a usual top of 50%).
 
+**Roy, 2026-11-28 — two fixes, BUILT.**
+- **New targets mapped once** (update.newTargets / addEffects): a question is mapped when it is new or changed, so a
+  target added later (the market; a theme made live after the build) had no effect anywhere. The weekly (and the
+  rebuild) now maps the existing questions onto such a target ALONE, once; runs carry `mapped_targets` (a build: every
+  target). Dev, in memory: 8 new targets (5 themes, the 3 indices), $0.40, ~2 minutes.
+- **Degrees** (industries.fillDegrees; prompt rule 9): two answers of one question that are the same words with
+  different MAGNITUDES (25bp / 50bp, a 10% / a 25% tariff — never dates) are degrees: every target the smaller moves,
+  the larger moves too, the same way and at least as much (copied when missing, raised when smaller). Applied at the
+  build, at every update (so an old network is repaired), and in the company mapping. Dev: 6 effects on 3 questions
+  (the 50bp hike now has mortgage finance down, as the 25bp has).
+- **Found by the remap — OPEN (Roy):** the market is mapped on far more branches than "most branches move none" (dev:
+  SPY 46, QQQ 47, IWM 61) and all three come out CALLED TO FALL (72–80%). The questions are mostly about shocks, a
+  shock's branch moves the market down and its "nothing happens" branch moves nothing, and the market's usual drift up
+  is in no question — so an absolute target leans to "falls" by construction. The industries are spared by being
+  graded against their average; the market is not.
+
 ## 9. Training
 
 The LLM's weights stay fixed. The layer around it trains, in the order the data arrives:

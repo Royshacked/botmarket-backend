@@ -137,6 +137,49 @@ export function agreeEffects(a, b) {
     return { effects: out, disagreed }
 }
 
+const BUCKET_RANK = { small: 0, medium: 1, large: 2 }
+/** An option's label with its numbers masked ("Hikes 50bp" → "hikes #bp") and its first number, or null without one. Pure. */
+const degreeOf = (label) => {
+    const s = String(label ?? '').toLowerCase().trim(), m = s.match(/-?\d+(?:\.\d+)?/)
+    // A MAGNITUDE only (basis points, a percent, dollars, points, millions…), never a date: "by Q2" / "by Q4" are not degrees.
+    if (!m || /\b(19|20)\d\d\b|\bq[1-4]\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(day|week|month|year|quarter)s?\b/.test(s)) return null
+    if (!/bp|basis|%|\$|percent|point|pts?\b|million|billion|trillion|\bx\b/.test(s)) return null
+    return { shape: s.replace(/-?\d+(?:\.\d+)?/g, '#'), n: Math.abs(Number(m[0])) }
+}
+
+/**
+ * DEGREES (Roy, 2026-11-28: a 50bp hike mapped as better for mortgage lenders than 25bp, because one mapping run left an
+ * effect off the larger answer and the two-run agreement dropped it). Two options of one question that are the same
+ * words with different numbers ("Hikes 25bp" / "Hikes 50bp", "a 10% tariff" / "a 25% tariff") are DEGREES of one thing:
+ * every target the smaller degree moves, the larger moves too — the same way and at least as much (its effect copied
+ * when missing, raised to the smaller's size when below it, the same way only). → `{ nodes, filled: [{ node_id, option,
+ * code }] }`. Pure.
+ */
+export function fillDegrees(nodes) {
+    const filled = []
+    const out = nodes.map(n => {
+        const deg = n.options.map(o => ({ o, d: degreeOf(o.label) })).filter(x => x.d)
+        if (deg.length < 2) return n
+        let options = n.options
+        for (const small of deg) for (const big of deg) {
+            if (small.d.shape !== big.d.shape || !(big.d.n > small.d.n)) continue
+            const fromEff = (options.find(o => o.key === small.o.key).effects ?? [])
+            options = options.map(o => {
+                if (o.key !== big.o.key) return o
+                let effects = o.effects ?? []
+                for (const e of fromEff) {
+                    const had = effects.find(x => x.code === e.code)
+                    if (!had) { effects = [...effects, { ...e, why: `as "${small.o.label}", at least (a larger degree)` }]; filled.push({ node_id: n.node_id, option: o.key, code: e.code }) }
+                    else if (had.direction === e.direction && BUCKET_RANK[had.bucket] < BUCKET_RANK[e.bucket]) { effects = effects.map(x => (x.code === e.code ? { ...x, bucket: e.bucket } : x)); filled.push({ node_id: n.node_id, option: o.key, code: e.code }) }
+                }
+                return { ...o, effects }
+            })
+        }
+        return options === n.options ? n : { ...n, options }
+    })
+    return { nodes: out, filled }
+}
+
 /** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)

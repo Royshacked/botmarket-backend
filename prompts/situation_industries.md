@@ -44,5 +44,9 @@ THE RULES
    further move the same way when it goes further, the opposite when it undoes it.
 8. Do not repeat a channel across branches of the same question in the same direction: "the Fed hikes 25" and "the
    Fed hikes 50+" can both hurt homebuilders, the larger more.
+9. DEGREES: when a question's answers are degrees of one thing (a 25bp / a 50bp hike, a 10% / a 25% tariff, a mild / a
+   deep recession), every industry the smaller degree moves, the larger moves too — the same way and at least as much.
+   Never leave an industry off the larger degree that the smaller one has. (Code enforces it for degrees written with
+   numbers.)
 
 Answer in the JSON schema given.

@@ -21,7 +21,7 @@ import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, with
 import { propagate, resolve, anchorFor, dropOrphans } from './propagate.js'
 import { fetchNews, fetchSectorNews, articleLines } from './news.js'
 import { buildExposures } from './exposure.js'
-import { mapBranches, scoreIndustries, wouldBeEntries } from './industries.js'
+import { mapBranches, scoreIndustries, wouldBeEntries, fillDegrees } from './industries.js'
 import { effectsFromNodes } from './build.js'
 import { NO_SIGNPOST, linksFor } from './network.js'
 import { capOut, capDrop, promote, anchorLinks, withMacroScores } from './layers.js'
@@ -84,6 +84,25 @@ const lag = { type: 'object', additionalProperties: false, required: ['min', 'ma
 const nul = (s) => ({ anyOf: [s, { type: 'null' }] })
 /** The sector codes a model named ("45" or "45 Information Technology") → the valid codes. Pure. */
 export const sectorCodes = (xs) => [...new Set((Array.isArray(xs) ? xs : []).map(x => String(x).trim().slice(0, 2)).filter(c => SECTOR_CODES.includes(c)))]
+
+/**
+ * The targets the network was never mapped onto (Roy, 2026-11-28): the market and the themes, not the industries (a
+ * build maps every industry). `mapped` the run's `mapped_targets`; a run from before it (null): those no question's
+ * effect names. Pure.
+ */
+export function newTargets(targets, mapped, nodes) {
+    const extra = targets.filter(t => t.level === 'market' || t.level === 'theme')
+    if (Array.isArray(mapped)) return extra.filter(t => !mapped.includes(t.code))
+    const named = new Set(nodes.flatMap(n => n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code)))))
+    return extra.filter(t => !named.has(t.code))
+}
+
+/** New effects (`node|option` → [effect]) added to the nodes' own, one per code. Pure. */
+export function addEffects(nodes, effects) {
+    return nodes.map(n => (n.options.some(o => effects.get(`${n.node_id}|${o.key}`)?.length)
+        ? { ...n, options: n.options.map(o => { const add = effects.get(`${n.node_id}|${o.key}`) ?? [], had = o.effects ?? []; return { ...o, effects: [...had, ...add.filter(e => !had.some(x => x.code === e.code))] } }) }
+        : n))
+}
 
 /** The update's schema. Pure. */
 export function updateSchema() {
@@ -553,6 +572,34 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             if (m.ok) nodes = nodes.map(n => (applied.needMap.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: m.effects.get(`${n.node_id}|${o.key}`) ?? o.effects ?? [] })) } : n))
             else for (const n of nodes) if (applied.needMap.has(n.node_id) && !n.options.some(o => o.effects?.length)) unmapped.add(n.node_id)
         }
+        // NEW TARGETS (Roy, 2026-11-28): a question is mapped when it is new or changed, so a target the network was never
+        // mapped onto — the market, a theme made live since the build — would have no effect anywhere. On the weekly (and
+        // the rebuild) such a target gets the existing questions mapped onto it ALONE, once; the run records the targets
+        // it is mapped onto (`mapped_targets`). A failed mapping is a gap, and it is tried again the next week.
+        const targetGaps = []
+        let mappedTargets = prev.run?.stats?.mapped_targets ?? null, newMapped = null, filledDegrees = 0
+        if (trees && (kind === 'weekly' || kind === 'rebuild')) {
+            exp = exp ?? await _io.exposures(basketNames)
+            const all = targetsOf(exp.industries ?? [])
+            const newOnes = newTargets(all, mappedTargets, nodes)
+            if (newOnes.length) {
+                const stop = over('the mapping onto new targets')
+                if (stop) return stop
+                const m = await _io.mapTrees(nodes.filter(n => n.status === 'live' || n.status === 'resolved'), newOnes, [])
+                cost += m.cost_usd ?? 0
+                if (m.ok) {
+                    nodes = addEffects(nodes, m.effects)
+                    newMapped = newOnes.map(t => t.code)
+                } else targetGaps.push(`the existing questions were not mapped onto ${newOnes.map(t => t.name).join(', ')} (${m.reason}); tried again next week`)
+            }
+            // Every target is mapped now unless the new ones failed (then they stay out of the list, for next week).
+            mappedTargets = !newOnes.length || newMapped ? all.map(t => t.code) : all.map(t => t.code).filter(c => !newOnes.some(t => t.code === c))
+        }
+        // DEGREES (industries.fillDegrees): a larger degree moves at least what the smaller does — on every node at every
+        // update, so a network mapped before the rule is repaired at its next one.
+        const fd = fillDegrees(nodes)
+        nodes = fd.nodes
+        filledDegrees = fd.filled.length
         // Promotion (a sector question reaching many sectors moves up), then the caps per layer — every node hanging under a
         // dropped one goes with it.
         // Under trees: no promotion (trees §4), and the TREE limits at every update (§6.1): the question worth least goes,
@@ -680,7 +727,9 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
         const stats = {
             cost_usd: cost, decisions: applied.decisions, woken: early, resolved: applied.resolved, created: applied.created,
             changes: spread.changes, rounds: spread.rounds, settled: spread.settled, review, entries,
-            gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...dataGaps],
+            gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...dataGaps, ...targetGaps],
+            // The targets the network's questions are mapped onto (NEW TARGETS above); carried run to run.
+            ...(mappedTargets ? { mapped_targets: mappedTargets } : {}), ...(newMapped ? { newly_mapped: newMapped } : {}), ...(filledDegrees ? { degrees_filled: filledDegrees } : {}),
             // A tree network stays one: the marker carried, with this update's growing and the checks.
             ...(trees ? { trees: { built_as: 'trees', weekly: growth ? { ...(growth.stats ?? {}), added: growth.grown.length, ran: growth.ok } : null, checks: treeChecks(keep, inds, { asOf, maxDepth: LIMITS.depth }) } } : {}),
             long: longStatus(keep, links, asOf), links_added: linksAdded, promoted: pr.promoted, outcomes,

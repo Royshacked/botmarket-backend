@@ -25,7 +25,7 @@ import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor } from './testModel.js'
 import { latestRun, readRun } from './store.js'
-import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, scoreIndustries, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
@@ -344,7 +344,7 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
     const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
     return {
         ok: true,
-        nodes: nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) })),
+        nodes: fillDegrees(nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) }))).nodes,
         network: net.map(b => ({ node_id: b.node_id, option: b.option, effects: effects.get(`${b.node_id}|${b.option}`) ?? [] })).filter(b => b.effects.length),
     }
 }
