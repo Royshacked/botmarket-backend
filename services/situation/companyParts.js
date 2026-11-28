@@ -1,0 +1,358 @@
+// THE COMPANY PARTS (situation-network-layers.md §8.3, §8.6; step 5, Roy 2026-11-27): a part per opening — an industry
+// CALLED from above or FLAGGED from below, a live THEME, a single company with a BIG event or a surprise the triage
+// passed — under caps, against the network's CURRENT head. Its own records: no network run, its 130 limit or the
+// industry test is touched.
+//   5a  which parts open (openers + chooseParts) and each one's shortlist of ~15 (code);
+//   5b  ONE reading call a part (prompts/situation_company_reading.md): the ≤8 most exposed companies, each with its
+//       exposure line, and the part's questions — under a main branch (`given`) or standing alone; then the network's own
+//       odds call (odds.giveOdds, the parent chains shown), the mapping onto the picked companies as `C_<symbol>` targets
+//       (prompts/situation_company_map.md, the mapping's schema, shaping and two-run agreement reused), and the links
+//       (odds.storyLinks against the main questions it touches);
+//   5c  the scores: ONE sampling of the head's nodes and links plus the parts' questions and links, company effects ONLY
+//       (main branches are never mapped to companies: the questions under them carry them) → a row per company, a CALL
+//       under the network's rule (industries.callSide).
+// Company questions move company scores only; they reach the layers above by their links and the joined reading — the
+// up-links are KEPT, not yet applied to the main network (an open item).
+
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { getListingProfile } from '../../providers/fmp.provider.js'
+import { getDb } from '../../providers/mongodb.provider.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { makePromptLoader } from '../agentUtils.js'
+import { logger } from '../logger.service.js'
+import { modelFor, runsFor } from './testModel.js'
+import { latestRun, readRun } from './store.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, scoreIndustries, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { giveOdds, toNodes, storyLinks } from './odds.js'
+import { nodesAsQuestions } from './grow.js'
+import { listThemes } from './themes.js'
+import { LOOK, ITEMS } from './companyLook.js'
+import { readFlags, signalName } from './companyFlags.js'
+import { MACRO, SECTORS } from './sectors.js'
+import { LEVELS } from './state.js'
+
+const LOG = '[situation.companyParts]'
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const _readingPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_company_reading.md'), LOG)
+const _mapPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_company_map.md'), LOG)
+
+export const PARTS = 'situation_company_parts', CNODES = 'situation_company_nodes'
+/** Parts open at once, by kind (layers §8.5 6). */
+export const CAPS = Object.freeze({ ind: 6, theme: 5, co: 5 })
+export const SHORTLIST = 15, PICK = 8, PEERS = 6
+/** A part's question limit (its own, outside the network's 130). */
+export const MAX_QUESTIONS = Object.freeze({ ind: 15, theme: 15, co: 4 })
+export const PART_MODEL = 'claude-sonnet-5-5', PART_EFFORT = 'medium'
+/** The main branches a reading is shown to hang its questions under. */
+export const BRANCHES_SHOWN = 16
+export const COMPANY_LEVEL = 'company'
+export const companyCode = (symbol) => `C_${String(symbol).toUpperCase()}`
+export const isCompanyCode = (code) => /^C_[A-Z0-9.-]+$/.test(String(code ?? ''))
+
+const _deps = {
+    db: () => getDb(), now: () => new Date(),
+    head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
+    flags: (week) => readFlags(week), themes: () => listThemes({ status: 'live' }),
+    profile: async (symbol) => { await new Promise(r => setTimeout(r, _deps.fmpGap)); return getListingProfile(symbol) },
+    fmpGap: 450,
+    call: (args) => callAnthropicStructured(args), readingSystem: () => _readingPrompt(), mapSystem: () => _mapPrompt(),
+    odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra),
+    record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+}
+export function _setDeps(d) { Object.assign(_deps, d) }
+
+const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+const pct = (x) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`)
+const slug = (key) => clean(key, 40).replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase().slice(0, 40)
+
+// ─── 5a: which parts, and their shortlists ───
+/**
+ * Every opening this week, in cap order within its kind → `[{ key, kind, ... }]`:
+ * `ind` — the head's industry CALLS (strongest first), then the flags' from-below baskets not already called;
+ * `theme` — the live themes; `co` — the flags' big events (their order), then the triage's passes (`beyond` first). Pure.
+ */
+export function openers({ industries = [], flags = null, themes = [] }) {
+    const out = []
+    const calls = industries.filter(r => !String(r.code).startsWith('T_') && isCall(r))
+        .map(r => ({ key: `ind:${r.level}:${r.code}`, kind: 'ind', basket: `${r.level}:${r.code}`, name: r.name, source: 'call', side: callSide(r), strength: Math.max(r.p_win, r.p_lose), paths: r.paths ?? [] }))
+        .sort((a, b) => b.strength - a.strength)
+    out.push(...calls)
+    const called = new Set(calls.map(c => c.basket))
+    for (const f of flags?.from_below ?? []) if (!called.has(f.basket)) out.push({ key: `ind:${f.basket}`, kind: 'ind', basket: f.basket, name: null, source: 'below', signals: f.signals })
+    const rows = new Map(industries.map(r => [r.code, r]))
+    // A theme's and a single company's branches: its own row's paths (the theme's; the company's basket's), so its
+    // questions can hang under the main network and link up to it (dev's dry run: none had any).
+    const basketPaths = new Map(industries.map(r => [`${r.level}:${r.code}`, r.paths ?? []]))
+    for (const t of themes) out.push({ key: `theme:${t.code}`, kind: 'theme', code: t.code, name: t.name, source: 'theme', members: (t.members ?? []).map(m => m.symbol), description: t.description ?? null, paths: rows.get(t.code)?.paths ?? [] })
+    const seen = new Set()
+    const single = (o) => { if (seen.has(o.symbol)) return; seen.add(o.symbol); out.push({ ...o, paths: basketPaths.get(o.basket) ?? [] }) }
+    for (const e of flags?.big ?? []) single({ key: `co:${e.symbol}`, kind: 'co', symbol: e.symbol, basket: e.basket, name: e.name, source: 'big', event: e })
+    const passed = (flags?.triage?.verdicts ?? []).filter(v => v.pass).sort((a, b) => Number(b.beyond) - Number(a.beyond))
+    const surprise = new Map((flags?.surprising ?? []).map(s => [`${s.symbol}|${s.kind}|${s.day}`, s]))
+    for (const v of passed) single({ key: `co:${v.symbol}`, kind: 'co', symbol: v.symbol, basket: v.basket, name: surprise.get(`${v.symbol}|${v.kind}|${v.day}`)?.name ?? v.symbol, source: 'surprise', event: { ...surprise.get(`${v.symbol}|${v.kind}|${v.day}`), triage: v.why, beyond: v.beyond, web: v.web ?? [] } })
+    return out
+}
+
+/**
+ * The parts for this week → `{ keep, open }`: every part already open KEEPS its place under its kind's cap (Roy: a part
+ * stays until what opened it ends); new openings take the free places, in order. `openParts` the open part records. Pure.
+ */
+export function chooseParts(candidates, openParts = []) {
+    const openKeys = new Set(openParts.map(p => p.key))
+    const keep = openParts.slice(), fresh = []
+    for (const kind of Object.keys(CAPS)) {
+        let free = CAPS[kind] - openParts.filter(p => p.kind === kind).length
+        for (const c of candidates.filter(x => x.kind === kind && !openKeys.has(x.key))) { if (free <= 0) break; fresh.push(c); free-- }
+    }
+    return { keep, open: fresh }
+}
+
+/** A company marked by this week's flags (a big event, a surprise, or showing a flagged signal). Pure. */
+function markedSet(flags) {
+    return new Set([...(flags?.big ?? []).map(e => e.symbol), ...(flags?.surprising ?? []).map(s => s.symbol), ...(flags?.from_below ?? []).flatMap(f => f.signals.flatMap(s => s.showing))])
+}
+
+/**
+ * A part's shortlist from the look's documents (`looks`: every company's, illiquid ones out) → up to SHORTLIST docs. An
+ * industry: its basket's companies the flags marked first, then the largest. A theme: its members. A single company: it
+ * and up to PEERS of the largest in its basket. Pure.
+ */
+export function shortlist(part, looks, flags) {
+    const bySize = (a, b) => (b.cap ?? 0) - (a.cap ?? 0)
+    if (part.kind === 'theme') {
+        const at = new Map(looks.map(d => [d.symbol, d]))
+        return part.members.map(s => at.get(s)).filter(Boolean).slice(0, SHORTLIST)
+    }
+    const basket = looks.filter(d => d.basket === part.basket && !d.illiquid)
+    if (part.kind === 'co') {
+        const me = looks.find(d => d.symbol === part.symbol)
+        return [...(me ? [me] : []), ...basket.filter(d => d.symbol !== part.symbol).sort(bySize).slice(0, PEERS)]
+    }
+    const marked = markedSet(flags)
+    return [...basket.filter(d => marked.has(d.symbol)).sort(bySize), ...basket.filter(d => !marked.has(d.symbol)).sort(bySize)].slice(0, SHORTLIST)
+}
+
+/** A company's facts from its look, in one line. Pure. */
+export function factLine(doc, asOf) {
+    const p = doc.price, e = doc.eps, ins = doc.insider
+    const year = String(Number(asOf.slice(0, 4)) - 1) + asOf.slice(4)
+    const items = {}
+    for (const f of (doc.k8 ?? []).filter(f => f.day > year)) for (const c of f.items) if (c !== '2.02') items[c] = (items[c] ?? 0) + 1
+    return [
+        `${doc.symbol} ${clean(doc.name, 60)} (cap $${((doc.cap ?? 0) / 1e9).toFixed(1)}B)`,
+        p ? `5 days vs its industry ${pct(p.rel5)}${p.z != null ? ` (${p.z.toFixed(1)}σ of its own weeks)` : ''}` : 'no price reading',
+        e?.last ? `last EPS ${e.last.date}: ${e.last.surprise >= 0 ? 'beat' : 'missed'} by ${Math.abs(e.last.surprise) > 1 ? 'over 100%' : `${Math.abs(e.last.surprise * 100).toFixed(0)}%`}${e.next ? `, next ${e.next}` : ''}` : 'no EPS reading',
+        doc.guidance ? `guidance in its ${doc.guidance.release} release: ${doc.guidance.direction}` : null,
+        ins ? `insider buys in 90 days: ${ins.buys_90d}${ins.last_buy ? ` (last ${ins.last_buy})` : ''}` : null,
+        Object.keys(items).length ? `8-Ks in the last year: ${Object.entries(items).map(([c, n]) => `${c} ${ITEMS[c]}${n > 1 ? ` ×${n}` : ''}`).join(', ')}` : null,
+    ].filter(Boolean).join('; ')
+}
+
+// ─── 5b: the reading, the questions, the odds, the mapping, the links ───
+/** The main branches a part may hang its questions under: its paths' branches first, then their siblings, live only. Pure. */
+export function partBranches(part, head) {
+    const live = new Map((head?.nodes ?? []).filter(n => n.status === 'live').map(n => [n.node_id, n]))
+    const out = [], seen = new Set()
+    const add = (node_id, option) => {
+        const n = live.get(node_id), o = n?.options.find(x => x.key === option)
+        if (!o || seen.has(`${node_id}|${option}`) || out.length >= BRANCHES_SHOWN) return
+        seen.add(`${node_id}|${option}`)
+        out.push({ node_id, option, question: n.question, label: o.label, p: o.p, resolve_by: n.resolve_by ?? null })
+    }
+    for (const p of part.paths ?? []) add(p.node_id, p.option)
+    for (const p of part.paths ?? []) for (const o of live.get(p.node_id)?.options ?? []) add(p.node_id, o.key)
+    return out
+}
+
+/** What opened the part, in words for the reading. Pure. */
+export function openerText(part, names = new Map()) {
+    const where = names.get(part.basket) ?? part.basket
+    if (part.kind === 'ind' && part.source === 'call') return `THE OPENING: the network CALLS ${part.name ?? where} to ${part.side === 'win' ? 'WIN' : 'LOSE'} (${Math.round(part.strength * 100)}% of its paths). The branches behind the call are listed below.`
+    if (part.kind === 'ind') return `THE OPENING: ${where} is FLAGGED FROM BELOW this week: ${part.signals.map(s => `${signalName(s.signal)} at ${s.showing.length} of ${s.on_file} companies (${Math.round(s.share * 100)}%, against a usual top of ${Math.round(s.p95 * 100)}%): ${s.showing.join(', ')}`).join('; ')}.`
+    if (part.kind === 'theme') return `THE OPENING: the THEME ${part.name}: ${part.description ?? ''} Members: ${part.members.join(', ')}.`
+    const e = part.event ?? {}
+    return `THE OPENING: a SINGLE COMPANY, ${part.symbol} ${clean(part.name, 60)} (${where}): ${e.why ?? e.kind ?? 'an event'}${e.triage ? `. The triage: ${e.triage}` : ''}${e.also?.length ? `. Also: ${e.also.map(a => a.why).join('; ')}` : ''}${e.web?.length ? `. Found on the web: ${e.web.join(' | ')}` : ''}.`
+}
+
+export function readingSchema() {
+    const opt = { type: 'object', additionalProperties: false, required: ['key', 'label'], properties: { key: { type: 'string' }, label: { type: 'string' } } }
+    return { type: 'object', additionalProperties: false, required: ['picked', 'questions'], properties: {
+        picked: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['symbol', 'exposure'], properties: { symbol: { type: 'string' }, exposure: { type: 'string' } } } },
+        questions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['question', 'options', 'under', 'about', 'impact', 'months', 'why'], properties: {
+            question: { type: 'string' }, options: { type: 'array', items: opt }, under: { type: ['integer', 'null'] }, about: { type: 'array', items: { type: 'string' } },
+            impact: { type: 'string', enum: [...LEVELS] }, months: { type: 'integer' }, why: { type: 'string' } } } } } }
+}
+
+/** The reading's user turn. Pure. */
+export function readingPrompt(part, { asOf, names = new Map(), branches = [], companies = [] }) {
+    return [`AS-OF DATE: ${asOf}. THE PART: ${part.key}.`, openerText(part, names), '',
+        `THE BRANCHES YOU MAY HANG A QUESTION UNDER (${branches.length}; \`under\` = the number):`,
+        ...(branches.length ? branches.map((b, i) => `${i + 1}. "${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.resolve_by ? `, decided by ${b.resolve_by}` : ''})`) : ['(none: every question stands alone)']), '',
+        `THE SHORTLIST (${companies.length}):`, ...companies.map(c => `- ${c.fact}${c.profile ? `\n  profile: ${c.profile}` : ''}`), '',
+        `Pick at most ${part.kind === 'co' ? PEERS + 1 : PICK}. Write ${part.kind === 'co' ? `2 to ${MAX_QUESTIONS.co}` : `at most ${MAX_QUESTIONS[part.kind]}`} questions.`].join('\n')
+}
+
+/** A part's layer: its sector's code (from its basket or first company), or the macro layer for a cross-sector theme. Pure. */
+export function partLayer(part, picked = []) {
+    const code = String(part.basket ?? '').split(':')[1] ?? ''
+    const sector = code ? code.slice(0, 2) : String(picked[0]?.basket ?? '').split(':')[1]?.slice(0, 2)
+    return SECTORS.some(s => s.code === sector) && part.kind !== 'theme' ? sector : MACRO
+}
+
+/**
+ * The reading's answer → `{ picked: [{ symbol, exposure }], questions }` in the writer's shape (odds.giveOdds / toNodes):
+ * picked only from the shortlist (at most PICK, or the company + PEERS); questions only about picked companies, under a
+ * listed branch or alone, within the part's limit; option keys lower_snake. Pure.
+ */
+export function readAnswer(data, part, { branches = [], shortlisted = [] }) {
+    const allowed = new Set(shortlisted.map(d => d.symbol))
+    const max = part.kind === 'co' ? PEERS + 1 : PICK
+    const picked = []
+    for (const p of data?.picked ?? []) {
+        const s = clean(p.symbol, 12).toUpperCase()
+        if (allowed.has(s) && !picked.some(x => x.symbol === s) && picked.length < max) picked.push({ symbol: s, exposure: clean(p.exposure, 300) })
+    }
+    if (part.kind === 'co' && !picked.some(p => p.symbol === part.symbol) && allowed.has(part.symbol)) picked.unshift({ symbol: part.symbol, exposure: 'the company the part opened for' })
+    const pickedSet = new Set(picked.map(p => p.symbol))
+    const layer = partLayer(part, shortlisted)
+    const questions = []
+    for (const [i, q] of (data?.questions ?? []).entries()) {
+        if (questions.length >= MAX_QUESTIONS[part.kind]) break
+        const about = [...new Set((q.about ?? []).map(s => clean(s, 12).toUpperCase()).filter(s => pickedSet.has(s)))]
+        if (!about.length || !clean(q.question, 300)) continue
+        const options = (q.options ?? []).map(o => ({ key: clean(o.key, 40).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''), label: clean(o.label, 160) })).filter(o => o.key && o.label)
+        if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.key)).size !== options.length) continue
+        const b = Number.isInteger(q.under) ? branches[q.under - 1] : null
+        questions.push({ id: `${part.key}#${i + 1}`, question: clean(q.question, 300), tree: slug(part.key), layer, impact: LEVELS.includes(q.impact) ? q.impact : 'medium', uncertainty: 'medium',
+            why: clean(q.why, 300), months: Number.isInteger(q.months) ? q.months : null, about, industries: about.map(companyCode),
+            options: options.map(o => ({ ...o, rough: Math.round(100 / options.length), ends: null })), given: b ? { q: b.node_id, option: b.option } : null, role: null, role_of: null, answered: null })
+    }
+    return { picked, questions }
+}
+
+/** The mapping's user turn: the picked companies as `C_` codes with their exposure, the part's branches. Pure. */
+export function mapPromptFor(companies, branches) {
+    return [`THE COMPANIES (${companies.length}; code, name, exposure, facts):`, ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)}: exposure — ${c.exposure}; ${c.fact}`), '',
+        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', 'Map every branch.'].join('\n')
+}
+
+/** The live main nodes a part's questions hang under, with every question above them. Pure. */
+export function ancestors(questions, head) {
+    const map = new Map((head?.nodes ?? []).map(n => [n.node_id, n])), out = new Map()
+    for (const q of questions) for (let id = q.given?.q; id && map.has(id) && !out.has(id); id = map.get(id).given?.node_id) out.set(id, map.get(id))
+    return [...out.values()]
+}
+
+/**
+ * Build ONE part → `{ ok, part, nodes, links, cost_usd, gaps }` (nothing saved). The reading, the network's odds (the
+ * chain above each question shown), the mapping onto the picked companies (MAP_RUNS runs agreed), the links against the
+ * main questions it touches. A step that fails fails the part (tried again next week), its cost counted.
+ */
+export async function buildPart(part, { asOf, head, looks, flags, names = new Map() }) {
+    let cost = 0, payer = null
+    const gaps = []
+    try { payer = await _deps.payer() } catch { /* unbooked */ }
+    const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
+    const list = shortlist(part, looks, flags)
+    if (!list.length) return { ok: false, reason: `${part.key}: no company on the look to shortlist`, cost_usd: 0 }
+    const companies = []
+    for (const d of list) {
+        let profile = null
+        try { profile = clean((await _deps.profile(d.symbol))?.description, 400) || null } catch (err) { gaps.push(`${d.symbol} profile: ${err.message}`) }
+        companies.push({ symbol: d.symbol, name: d.name, basket: d.basket, fact: factLine(d, asOf), profile })
+    }
+    const branches = partBranches(part, head)
+    let res
+    try { res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.readingSystem(), user: readingPrompt(part, { asOf, names, branches, companies }), schema: readingSchema(), onUsage }) } catch (err) { return { ok: false, reason: `${part.key}: the reading failed: ${err.message}`, cost_usd: cost } }
+    const { picked, questions } = readAnswer(res?.data, part, { branches, shortlisted: list })
+    if (!picked.length || !questions.length) return { ok: false, reason: `${part.key}: the reading gave ${picked.length} companies and ${questions.length} usable questions`, cost_usd: cost }
+    // The odds: the chain above each question is shown (its main ancestors as questions); only the part's are answered.
+    const above = ancestors(questions, head)
+    const text = [openerText(part, names), '', 'THE COMPANIES:', ...picked.map(p => `- ${companies.find(c => c.symbol === p.symbol)?.fact}; exposure — ${p.exposure}`)].join('\n')
+    const o = await _deps.odds({ text, questions: [...nodesAsQuestions(above, asOf), ...questions], asOf, only: new Set(questions.map(q => q.id)) })
+    cost += o.cost_usd ?? 0
+    if (!o.ok) return { ok: false, reason: `${part.key}: no odds (${o.reason})`, cost_usd: cost }
+    gaps.push(...(o.gaps ?? []))
+    const built = toNodes(questions, o.odds, asOf, { known: new Map(above.map(n => [n.node_id, n])) })
+    const nodes = built.nodes.map(n => ({ ...n, part: part.key, about: questions.find(q => q.question === n.question)?.about ?? [] }))
+    if (!nodes.length) return { ok: false, reason: `${part.key}: every question was dropped (${built.dropped.map(d => d.note).join('; ')})`, cost_usd: cost }
+    // The mapping onto the picked companies (`C_` codes), two runs agreed.
+    const targets = picked.map(p => ({ ...p, ...companies.find(c => c.symbol === p.symbol) }))
+    const codes = new Set(targets.map(t => companyCode(t.symbol)))
+    const bl = branchList(nodes, [...above, ...nodes])
+    const one = () => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, bl), schema: mapSchema(), onUsage })
+        .then(r => (r?.data ? shapeEffects(r.data, bl, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
+    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
+    if (!runs.length) return { ok: false, reason: `${part.key}: no mapping run answered`, cost_usd: cost }
+    const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
+    const mapped = nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) }))
+    // The links: the part's questions against the main questions it touches (its branches' and their ancestors').
+    const touched = new Map([...above, ...branches.map(b => head.nodes.find(n => n.node_id === b.node_id)).filter(Boolean)].map(n => [n.node_id, n]))
+    const l = await _deps.links(mapped, [...touched.values()])
+    cost += l.cost_usd ?? 0
+    if (!l.ok) gaps.push(`${part.key}: the links call failed; the part has none`)
+    const record = { key: part.key, kind: part.kind, source: part.source, opened_on: asOf, status: 'open', name: part.name ?? null, basket: part.basket ?? null, symbol: part.symbol ?? null, code: part.code ?? null,
+        why: openerText(part, names), shortlist: list.map(d => d.symbol), picked, cost_usd: cost, dropped: built.dropped.length }
+    return { ok: true, part: record, nodes: mapped, links: l.links ?? [], cost_usd: cost, gaps }
+}
+
+// ─── 5c: the scores ───
+/**
+ * The company scores → `Map(part key → [rows])`: ONE sampling of the head's nodes and links plus every part's live
+ * questions and links, the company effects only. A row: industries.scoreIndustries' (p_win, p_lose, paths, open, held)
+ * for a `C_` code, and `call` (win | lose | null) by the network's rule. Pure.
+ */
+export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
+    const nodes = [...(head?.nodes ?? []), ...cnodes]
+    const effects = new Map(cnodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects ?? []])))
+    const targets = parts.flatMap(p => p.picked.map(c => ({ code: companyCode(c.symbol), name: names.get(c.symbol) ?? c.symbol, level: COMPANY_LEVEL })))
+    const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null })
+    const byCode = new Map(rows.map(r => [r.code, r]))
+    return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: r.code.slice(2), call: callSide(r) }))]))
+}
+
+// ─── the week ───
+/**
+ * The company parts for a week: the openings against the head, the parts to keep and the new ones (under CAPS), each new
+ * one built (inside `budget` dollars: a part is not started once the spend reaches it), then every part scored.
+ * `save: false` (the DRY RUN) writes nothing and returns everything. → `{ ok, opened, kept, failed, scores, cost_usd }`.
+ */
+export async function runParts({ asOf = null, save = true, budget = Infinity, only = null } = {}) {
+    const today = asOf ?? _deps.now().toISOString().slice(0, 10)
+    const head = await _deps.head()
+    if (!head) return { ok: false, reason: 'no network to hang the parts on' }
+    const flags = await _deps.flags(null)
+    if (!flags) return { ok: false, reason: 'no week flagged yet' }
+    const db = await _deps.db()
+    const openParts = save ? await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0 } }).toArray() : []
+    const candidates = openers({ industries: head.industries ?? [], flags, themes: await _deps.themes().catch(() => []) })
+    const { keep, open } = chooseParts(only ? candidates.filter(c => only.includes(c.key)) : candidates, openParts)
+    const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
+    const names = new Map((head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
+    let cost = 0
+    const built = [], failed = []
+    for (const p of open) {
+        if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
+        const r = await buildPart(p, { asOf: today, head, looks, flags, names })
+        cost += r.cost_usd ?? 0
+        if (r.ok) built.push(r); else failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd })
+        logger.info(LOG, `${p.key}: ${r.ok ? `built — ${r.part.picked.length} companies, ${r.nodes.length} questions, ${r.links.length} links` : `failed — ${r.reason}`}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
+    }
+    const keptNodes = save && keep.length ? await db.collection(CNODES).find({ part: { $in: keep.map(p => p.key) }, status: 'live' }, { projection: { _id: 0 } }).toArray() : []
+    const keptLinks = keep.flatMap(p => p.links ?? [])
+    const parts = [...keep, ...built.map(b => ({ ...b.part, links: b.links }))]
+    const cnodes = [...keptNodes, ...built.flatMap(b => b.nodes)]
+    const coNames = new Map(looks.map(d => [d.symbol, d.name]))
+    const scores = scoreParts(head, parts, cnodes, [...keptLinks, ...built.flatMap(b => b.links)], coNames)
+    if (save) {
+        for (const b of built) {
+            await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, links: b.links } }, { upsert: true })
+            if (b.nodes.length) await db.collection(CNODES).insertMany(b.nodes.map(n => ({ ...n })))
+        }
+        for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] } } })
+    }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, kept: keep.map(p => p.key), opened: built, failed, scores, cost_usd: cost }
+}

@@ -44,6 +44,17 @@ test('combineRuns: the median per option, renormalised; spread marks confidence;
     near(c.links[0].shift, (STRENGTH_SHIFT.large + STRENGTH_SHIFT.small) / 2)
 })
 
+test('combineRuns: an answer with keys matching none of the question is no answer, never equal odds', () => {
+    const qs = [Q('Tariffs in Q1?', ['yes', 'no']), Q('How broad?', ['threats', 'all'])]
+    const runs = [
+        { nodes: [ans(1, { yes: 0.8, no: 0.2 }), ans(2, { wrong: 0.7, keys: 0.3 })], links: [] },
+        { nodes: [ans(1, { y: 0.5, n: 0.5 }), ans(2, { wrong: 0.6, keys: 0.4 })], links: [] },
+    ]
+    const c = combineRuns(runs, qs, '2025-01-07')
+    near(c.nodes.get(1).p[0], 0.8) // the mismatched run is left out, not averaged in as 50/50
+    assert.equal(c.nodes.has(2), false, 'no run used its keys: the question is absent')
+})
+
 test('assemble: duplicates and low impact dropped; the open cap holds; settled nodes are outside it; children follow parents', () => {
     const qs = [Q('Tariffs in Q1?', ['yes', 'no']), Q('How broad?', ['threats', 'all'])]
     for (let i = 0; i < OPEN_CAP + 3; i++) qs.push(Q(`Open question ${i}`, ['a', 'b'], { impact: i < 2 ? 'high' : 'medium' }))

@@ -504,6 +504,20 @@ company scores on the part.
 Sonnet), so the first week with ~16 parts ≈ $10–16; later weeks only new parts plus the review and odds ≈ $3–6; inside
 the builds' weekly ceiling (the company tick checks it before each part, as the triage does).
 
+**Roy, 2026-11-27: the four ▶ decisions as recommended.** 5a–5c BUILT (`services/situation/companyParts.js`, prompts
+situation_company_reading.md and situation_company_map.md; not wired, nothing saved). The DRY RUN on dev (head
+run_f5a52c02, the week of 2026-11-23; Sonnet, one run per call as the test model does): 54 openings, 16 parts under the
+caps (6 industry calls — Mortgage REITs, Homefurnishing Retail, Home Furnishings, Homebuilding, P&C Insurance, Heavy
+Electrical; the 5 themes; 5 big events — CrowdStrike, EagleRock, Insmed, Zscaler, Shoe Station; no triage pass found a
+place), 105 companies, 119 questions, 18 company calls, **$1.85** (the estimate was $10–16; prod's Opus and full runs
+would cost more). Found and fixed in it: the company mapping lacked the industry mapping's rules (from the answer date;
+as worded; only what a branch ADDS) and mapped "nothing happens" answers — 26 such effects, the off-price retailers
+"called" on "none of them cuts guidance"; now 12; questions restating their branch ("the Fed hikes AND Lennar's orders
+fall") 8 → 1; single-company parts had no branches (now their basket's paths). Seen once: a whole part's odds uniform —
+the shared odds combiner (network.combineRuns) gave equal odds to a run whose keys match none; fixed (Roy, 2026-11-28):
+such a run counts as no answer, and a question no run answers is dropped. Up-links are kept but NOT yet applied to the
+main network's odds (§8.3 says they should; left for later, Roy).
+
 **10. The order of the work.** 5a parts and shortlists (code) → 5b the reading, questions, odds, mapping and links →
 5c scoring and the records → a DRY RUN on dev (measured, shown to Roy before anything else) → 5d the weekly review and
 closing → 5e the grading series → 5f the board (a Companies section: the open parts, their companies and calls, their

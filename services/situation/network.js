@@ -107,17 +107,21 @@ export function uncertainty(ps) {
 
 /**
  * The runs combined, per question (1-based) → `{ nodes: Map(q → combined), links: [...] }`. Options the model left
- * out count as 0; a question no run answered is absent. Pure.
+ * out count as 0; an answer whose keys match none of the question's counts as no answer; a question no run answered
+ * is absent. Pure.
  */
 export function combineRuns(runs, questions, asOf) {
     const nodes = new Map()
     questions.forEach((q, i) => {
         const n = i + 1
-        const answers = runs.map(r => (r?.nodes ?? []).find(x => x.question === n)).filter(Boolean)
+        // An answer giving no weight to any of the question's own keys (wrong keys, all zero) is missing, not uniform.
+        const weightOf = (a, key) => Math.max(0, Number(a.probabilities?.find(p => p.option === key)?.value) || 0)
+        const answers = runs.map(r => (r?.nodes ?? []).find(x => x.question === n))
+            .filter(a => a && q.options.some(o => weightOf(a, o.key) > 0))
         if (!answers.length) return
-        const per = q.options.map(o => answers.map(a => Math.max(0, Number(a.probabilities?.find(p => p.option === o.key)?.value) || 0)))
+        const per = q.options.map(o => answers.map(a => weightOf(a, o.key)))
         const runSums = answers.map((_, j) => per.reduce((s, xs) => s + xs[j], 0))
-        const norm = per.map(xs => xs.map((v, j) => (runSums[j] > 0 ? v / runSums[j] : 1 / q.options.length)))
+        const norm = per.map(xs => xs.map((v, j) => v / runSums[j]))
         const med = norm.map(median)
         const tot = med.reduce((s, x) => s + x, 0) || 1
         const p = med.map(x => x / tot)
