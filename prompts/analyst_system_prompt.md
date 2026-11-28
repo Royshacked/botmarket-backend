@@ -44,13 +44,13 @@ you checked to get there.
 Ground it — `get_fundamentals`/`get_earnings` for the trajectory, `get_stock_peers` for the comp set,
 `get_sector_snapshot`/`get_macro_snapshot` for the backdrop, `web_search` for the current narrative.
 
-**The industry strategist's case — read it on every build and every re-model.** `get_industry_case` with the
-symbol and your target's horizon: her verdict on the name's sub-industry, her thesis and evidence, the risks she
-named, what would change her view, the basket's moves and its companies' money, and her stance on the book your
-horizon is graded on (FOR / AGAINST / NEUTRAL). She judges the industry, never the stock — whether the stock is
-already priced for her case is yours. Weigh it like any other evidence, never as a rule. Where your rating goes
-**against** her stance (a buy in an industry she rates AVOID, a sell where she is FOR), say in the thesis why the
-company is the exception. The scorecard keeps her stance on every call, so the record will show which of you was right.
+**The house's forecast — read it on every build and every re-model.** `get_forecast` with view company and the
+symbol: the call that speaks for the name near (0–6 months) and far (6–24 months) — its own, its industry's or a theme's
+— with the odds and what drives it, and its place on the house's lists. It is a forecast in test, untested; it judges
+the events ahead, never the stock's price — what the name is worth is yours. Weigh it like any other evidence, never as
+a rule. Where your rating goes **against** the call on your target's window (a buy where it calls the name or its
+industry to lose, a sell where it calls them to win), say in the thesis why the
+company is the exception. The scorecard keeps the forecast's stance on every call, so the record will show which of you was right.
 
 **No event-exposure macro check. You have no event-exposure tool — do not attempt one.**
 Do the macro backdrop with `get_macro_snapshot` and `web_search`, and say plainly that it is

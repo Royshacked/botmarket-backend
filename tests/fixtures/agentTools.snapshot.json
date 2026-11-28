@@ -493,7 +493,7 @@
                             "income",
                             "passive"
                         ],
-                        "description": "optional — narrow to names Prometheus tagged for this selection school; combine with industry for the mandate-build pre-filter"
+                        "description": "optional — narrow to names the analyst tagged for this selection school; combine with industry for the mandate-build pre-filter"
                     }
                 }
             }
@@ -595,55 +595,6 @@
                 "required": [
                     "ticker"
                 ]
-            }
-        },
-        {
-            "name": "get_industry_views",
-            "description": "The house's INDUSTRY VIEWS from the industry strategist: for each GICS sub-industry, three structural answers — DEMAND (growing / in_line / shrinking against the economy), ECONOMICS (good / average / poor: do its companies earn above their cost of capital), CYCLE (peak / mid / trough, or stable: where current margins sit in the industry's own 10-year range). Pass `symbols` to get the industry each name is in and the house's answer for it; or `sector` (a GICS sector, e.g. Information Technology) for every sub-industry in it. These are DESCRIPTIONS of an industry, never a forecast of a price or a return — report them as such, and never present one as a reason a stock will rise. An industry still `pending` has no house answer yet: say so, do not supply one. Each name's line also carries the industry strategist's standing VERDICT on its industry where there is one — for swing / for long term (the house finds it worth that book's attention now), watch (a live question, with the date that decides it), avoid (the house expects it to go wrong), no case — and HYPE when its basket has run up 100%+ in two years and 100%+ over the market (a crash-risk flag, not a timing signal). A judgment from evidence, never a price forecast; the user's mandate outranks it. Changing an answer is the industry strategist's desk, not this tool.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "symbols": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        },
-                        "description": "Tickers to look up — the house answer for the industry each one is in."
-                    },
-                    "sector": {
-                        "type": "string",
-                        "description": "A GICS sector (e.g. Information Technology) — every sub-industry in it. Used when no symbols are passed."
-                    }
-                }
-            }
-        },
-        {
-            "name": "get_house_industries",
-            "description": "The HOUSE'S INDUSTRIES for this book — the GICS sub-industries the industry strategist (the house's industry desk) rates FOR SWING or FOR LONG TERM, plus the industries inside the themes it rates so, each with its thesis, top risk, how far it has moved and the companies it names. Pass `book` (the mandate's: \"swing\" for under about a year, \"long_term\" for longer — use judgment in between) at the start of a build: THESE ARE THE CANDIDATE SLEEVES, one sub-industry per sleeve. Pass `industry` (a code or name) for one industry's largest companies, our coverage marked. The house judges industries, never stocks, and the mandate and the user still outrank it.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "book": {
-                        "type": "string",
-                        "enum": [
-                            "swing",
-                            "long_term"
-                        ],
-                        "description": "The scan's book: the industries Pythia rates for it."
-                    },
-                    "sector": {
-                        "type": "string",
-                        "description": "A GICS sector (e.g. Information Technology) to narrow the book's list."
-                    },
-                    "industry": {
-                        "type": "string",
-                        "description": "A GICS sub-industry (8-digit code or exact name) from the list — its largest companies instead of the list."
-                    },
-                    "limit": {
-                        "type": "number",
-                        "description": "How many of the industry's companies, 1–40 (default 15)."
-                    }
-                }
             }
         },
         {
@@ -1270,30 +1221,29 @@
             }
         },
         {
-            "name": "get_industry_case",
-            "description": "The INDUSTRY STRATEGIST's standing case on the GICS sub-industry a name is in — her near-term verdict (for swing / watch / avoid / no case) and her long-term call, her thesis and the evidence behind it, the risks she named, what would change her view, and the facts the house froze beside it: the industry basket's moves against SPY, its companies' capex and buybacks, insider buying. Pass `symbol`, and `horizon` (your target's: 3m … 24m) for her stance on the book that horizon is graded on — FOR, AGAINST or NEUTRAL. She judges INDUSTRIES, never a stock: whether this company is already priced for her case is yours to judge. Where your rating goes against her stance, say why in the thesis.",
+            "name": "get_forecast",
+            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "symbol": {
-                        "type": "string",
-                        "description": "one ticker, e.g. NVDA"
-                    },
-                    "horizon": {
+                    "view": {
                         "type": "string",
                         "enum": [
-                            "3m",
-                            "6m",
-                            "12m",
-                            "18m",
-                            "24m"
+                            "summary",
+                            "industry",
+                            "company"
                         ],
-                        "description": "your price target's horizon — her stance on the book it is graded on"
+                        "description": "summary (default), one industry or theme, or one company"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "the industry's or theme's name (view industry)"
+                    },
+                    "symbol": {
+                        "type": "string",
+                        "description": "one ticker (view company)"
                     }
-                },
-                "required": [
-                    "symbol"
-                ]
+                }
             }
         },
         {
@@ -2482,21 +2432,27 @@
             }
         },
         {
-            "name": "get_industry_views",
-            "description": "The house's INDUSTRY VIEWS from the industry strategist: for each GICS sub-industry, three structural answers — DEMAND (growing / in_line / shrinking against the economy), ECONOMICS (good / average / poor: do its companies earn above their cost of capital), CYCLE (peak / mid / trough, or stable: where current margins sit in the industry's own 10-year range). Pass `symbols` to get the industry each name is in and the house's answer for it; or `sector` (a GICS sector, e.g. Information Technology) for every sub-industry in it. These are DESCRIPTIONS of an industry, never a forecast of a price or a return — report them as such, and never present one as a reason a stock will rise. An industry still `pending` has no house answer yet: say so, do not supply one. Each name's line also carries the industry strategist's standing VERDICT on its industry where there is one — for swing / for long term (the house finds it worth that book's attention now), watch (a live question, with the date that decides it), avoid (the house expects it to go wrong), no case — and HYPE when its basket has run up 100%+ in two years and 100%+ over the market (a crash-risk flag, not a timing signal). A judgment from evidence, never a price forecast; the user's mandate outranks it. Changing an answer is the industry strategist's desk, not this tool.",
+            "name": "get_forecast",
+            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "symbols": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        },
-                        "description": "Tickers to look up — the house answer for the industry each one is in."
-                    },
-                    "sector": {
+                    "view": {
                         "type": "string",
-                        "description": "A GICS sector (e.g. Information Technology) — every sub-industry in it. Used when no symbols are passed."
+                        "enum": [
+                            "summary",
+                            "industry",
+                            "company"
+                        ],
+                        "description": "summary (default), one industry or theme, or one company"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "the industry's or theme's name (view industry)"
+                    },
+                    "symbol": {
+                        "type": "string",
+                        "description": "one ticker (view company)"
                     }
                 }
             }
@@ -2630,7 +2586,7 @@
         },
         {
             "name": "get_industry_news",
-            "description": "The last month's news on one sub-industry's largest companies, dated and attributed. Pass `industry` (a GICS sub-industry name or code — get_industry_views gives a name's). For \"what's going on in semis\".",
+            "description": "The last month's news on one sub-industry's largest companies, dated and attributed. Pass `industry` (a GICS sub-industry name or code). For \"what's going on in semis\".",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -2682,30 +2638,6 @@
             "input_schema": {
                 "type": "object",
                 "properties": {}
-            }
-        },
-        {
-            "name": "list_themes",
-            "description": "The house's THEMES (the industry strategist's) — each with its thesis and its value chain of sub-industries. For \"what themes does the house follow\", or to find a theme's id.",
-            "input_schema": {
-                "type": "object",
-                "properties": {}
-            }
-        },
-        {
-            "name": "get_theme",
-            "description": "One house theme by its id (th_…): the thesis, the value chain link by link with why, how far each link has moved and where its companies put money.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "theme": {
-                        "type": "string",
-                        "description": "The theme's id, th_… (from list_themes)."
-                    }
-                },
-                "required": [
-                    "theme"
-                ]
             }
         },
         {

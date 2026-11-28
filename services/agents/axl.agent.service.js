@@ -14,7 +14,7 @@ import { makeUserDataHandlers, USER_DATA_TOOL_SPEC } from '../tools/userData.too
 import { makeConceptHandlers, CONCEPT_TOOL_SPEC } from '../tools/concepts.tools.js'
 import { makeExperienceHandlers, EXPERIENCE_TOOL_SPEC } from '../tools/experience.tools.js'
 import { makeMarketBriefHandlers, MARKET_BRIEF_TOOL_SPEC } from '../tools/marketBrief.tools.js'
-import { makeIndustryViewsHandlers, INDUSTRY_VIEWS_TOOL_SPEC } from '../tools/industryViews.tools.js'
+import { makeForecastHandlers, FORECAST_TOOL_SPEC } from '../tools/forecast.tools.js'
 import { makeNewsHandlers, NEWS_TOOL_SPEC } from '../tools/news.tools.js'
 import { makeHotlistHandlers, HOTLIST_TOOL_SPEC } from '../tools/hotlist.tools.js'
 import { makeCompanyViewHandlers, COMPANY_VIEW_TOOL_SPEC } from '../tools/companyView.tools.js'
@@ -68,9 +68,9 @@ export const TOOLS = toolsFor({
     // Appended last, per the rule above. Axl fields "is the market open?" more than any desk —
     // it is an app question, not a trade question, which is exactly Axl's half of the line.
     get_market_hours: MARKET_HOURS_TOOL_SPEC.get_market_hours,
-    // Appended last, per the rule above. The SHOW half of the strategy desk: Axl reports the
-    // published view, Pythia is the one who writes or changes it.
-    get_industry_views: INDUSTRY_VIEWS_TOOL_SPEC.get_industry_views,
+    // THE HOUSE'S FORECAST (forecast-view.md §5; Roy, 2026-11-28 — the situation network replaces Pythia, and every user's
+    // Axl reads it). In the slot Pythia's industry views held, so the cached prefix ahead of it is untouched.
+    get_forecast: FORECAST_TOOL_SPEC.get_forecast,
     // Appended last, per the rule above. The brief's sibling, not its overlap: the brief is what the
     // tape DID today, written once for everyone; this is what was WRITTEN about a subject the user
     // named. "How are markets" is the first, "any news on Nvidia" is the second, and a reception desk
@@ -94,12 +94,10 @@ export const TOOLS = toolsFor({
     // (docs/design/axl-one-voice.md, Roy 2026-11-21). Appended last, per the rule above.
     get_company_view: COMPANY_VIEW_TOOL_SPEC.get_company_view,
     // THE INDUSTRY STRATEGIST'S READS (axl-one-voice.md §7, Roy 2026-11-21) — her handlers, his own descriptions. Appended last.
-    get_industry_news: `The last month's news on one sub-industry's largest companies, dated and attributed. Pass \`industry\` (a GICS sub-industry name or code — get_industry_views gives a name's). For "what's going on in semis".`,
+    get_industry_news: `The last month's news on one sub-industry's largest companies, dated and attributed. Pass \`industry\` (a GICS sub-industry name or code). For "what's going on in semis".`,
     get_industry_moves: `How far one sub-industry has MOVED: its basket against SPY over 12 and 24 months and the last 1 and 3, how stretched it is, the HYPE flag, the market regime. Measured facts, not a forecast.`,
     get_industry_money: `Where the money goes in one sub-industry: its companies' capex, buybacks, dividends and acquisitions (this year against last), insiders buying, funds' crowding, government contracts. Facts to state; capex is the suppliers' revenue.`,
     get_capex_leaders: `Where corporate capex is rising and falling most across the whole market, by industry — follow the money to the industries it lands in. No arguments.`,
-    list_themes: `The house's THEMES (the industry strategist's) — each with its thesis and its value chain of sub-industries. For "what themes does the house follow", or to find a theme's id.`,
-    get_theme: `One house theme by its id (th_…): the thesis, the value chain link by link with why, how far each link has moved and where its companies put money.`,
     get_geopolitics: `Geopolitical risk, MEASURED: the index of newspaper attention to geopolitical tension against its ten years, and the house's mapped risks (Taiwan Strait, US–China, the Gulf, the Red Sea, Russia–Ukraine…), elevated ones flagged; pass \`industry\` for the risks that touch it. Attention, not impact.`,
     // THE MONITORS' VIEW of one of the user's items (axl-one-voice.md §6, Roy 2026-11-21). Appended last.
     get_item_status: ITEM_STATUS_TOOL_SPEC.get_item_status,
@@ -141,9 +139,8 @@ export const axlAgentService = { chatStream }
 // ─── Who the user is ───────────────────────────────────────────────────────────
 // One desk is admin-only — Pythia (strategy; Aether was the other until 2026-11-18) — and Axl is the way in to every desk, so
 // it has to know which user it is talking to or it offers a trader a door that answers 403. The
-// house INDUSTRY VIEWS are NOT one of the closed things: they are a broadcast every user may READ
-// (get_industry_views), only their AUTHORING is Pythia's. So a trader's Axl still shows them; it
-// just never sends them to change one.
+// house FORECAST is NOT one of the closed things: it is a broadcast every user may READ (get_forecast,
+// since 2026-11-28 in place of Pythia's industry views); only its making is the house's.
 //
 // Rides the volatile tail of the system prompt, next to the audience block, for the same reason
 // that block does: the cached base is shared by every user, and a per-role base would split the
@@ -161,7 +158,7 @@ export function buildRoleSection(isAdmin) {
     return [
         'USER ROLE: TRADER. One desk DOES NOT EXIST for this user — the industry strategist (the strategy desk).',
         "Never route to `strategy`, never offer it, never name the industry strategist as somewhere they can go, and leave it out of any list of the app's desks.",
-        "The HOUSE INDUSTRY VIEWS are still theirs to read: on \"what does the house think of semis / my names' industries\", call `get_industry_views` and report it as \"the house view\" — the report is the whole answer.",
+        "The HOUSE'S FORECAST is theirs to read: on \"what does the house think of semis / my names' industries\", call `get_forecast` and report it as \"the house's forecast\" — the report is the whole answer.",
         'If they ask to SET or CHANGE a view, say the industry views are set centrally by the strategy desk and are not something they author here, offer to show the current one, and end the turn with NO route.',
     ].join(' ')
 }
@@ -195,7 +192,7 @@ async function chatStream({ messages = [], audience = null, isAdmin = false, sur
     _experienceHandlers = makeExperienceHandlers,
     _marketBriefHandlers = makeMarketBriefHandlers,
     _marketHoursHandlers = makeMarketHoursHandlers,
-    _industryViewsHandlers = makeIndustryViewsHandlers,
+    _forecastHandlers = makeForecastHandlers,
     _newsHandlers = makeNewsHandlers,
     _hotlistHandlers = makeHotlistHandlers,
     _companyViewHandlers = makeCompanyViewHandlers,
@@ -259,9 +256,9 @@ ${audienceBlock}` : ''}` },
         ..._marketBriefHandlers(),
         // Unbound too — market hours belong to the instrument, not the user.
         ..._marketHoursHandlers(),
-        // Unbound for the brief's reason exactly: the house sector view is a BROADCAST, so a handler
+        // Unbound for the brief's reason exactly: the house's forecast is a BROADCAST, so a handler
         // that cannot see a user cannot leak one into it.
-        ..._industryViewsHandlers(),
+        ..._forecastHandlers(),
         // Unbound as well, and here it is the load-bearing kind: the tool that fetches headlines about
         // a name the user very likely holds is the one that must not be able to see that they hold it.
         ..._newsHandlers(),
@@ -270,8 +267,9 @@ ${audienceBlock}` : ''}` },
         ..._experienceHandlers(userId),
         // Bound to the user (their own events) and the session (the "ready" line).
         ..._companyViewHandlers({ userId, sessionId }),
-        // Unbound: the industry strategist's work is the house's, the same for every reader.
-        ..._industryReadHandlers(),
+        // Unbound: the industry strategist's MEASURED reads (news, moves, money, capex, geopolitics) — the same for every
+        // reader. Her themes (list_themes / get_theme) are not offered since she sleeps (2026-11-28).
+        ...Object.fromEntries(Object.entries(_industryReadHandlers()).filter(([n]) => n !== 'list_themes' && n !== 'get_theme')),
         // Bound: the user's own items, owner-checked.
         ..._itemStatusHandlers(userId),
         // Bound: the allow-list is checked again inside (the tool is not offered off it, either).

@@ -123,7 +123,9 @@ test('no tool is declared in BOTH the registry and a shared module', () => {
 // it — toolsFor throws on an unknown name. Kept for the archive, listed here so it is a decision, not a hole.
 // TURNED OFF 2026-11-21 (Roy: "turn off the tools not in use"): declared by no agent, their schemas and handlers kept so
 // one can be turned back on by declaring it again.
-const ARCHIVE_ONLY = new Set(['screen_candidates', 'get_market_movers', 'get_cycle_analysis', 'get_false_breaks', 'get_indicators', 'get_orderblocks', 'get_peers'])
+// Pythia ASLEEP (forecast-view.md, 2026-11-28): her read tools are kept with her code, offered to no desk.
+const ARCHIVE_ONLY = new Set(['screen_candidates', 'get_market_movers', 'get_cycle_analysis', 'get_false_breaks', 'get_indicators', 'get_orderblocks', 'get_peers',
+    'get_industry_views', 'get_industry_case', 'get_house_industries'])
 
 test('the registry has no orphans — every schema is used by some agent', () => {
     // An unused schema is dead weight that will drift out of sync with reality unnoticed.

@@ -540,12 +540,12 @@ test('role: the admin desk is the industry strategist', () => {
     for (const d of ADMIN_DESKS) assert.ok(VALID_PIPELINES.has(d), `${d} is a real desk`)
 })
 
-test('role block: a trader is told the admin desk does not exist, and that the view is still theirs to read', () => {
+test('role block: a trader is told the admin desk does not exist, and that the house forecast is still theirs to read', () => {
     const t = buildRoleSection(false)
     assert.match(t, /USER ROLE: TRADER/)
     assert.match(t, /Never route to `strategy`/)
     assert.doesNotMatch(t, /aether|event analyst/)
-    assert.match(t, /get_industry_views/)
+    assert.match(t, /get_forecast/)
     assert.match(t, /end the turn with NO route/)
     // undefined / anything not exactly true reads as a trader — the safe default
     assert.equal(buildRoleSection(undefined), t)

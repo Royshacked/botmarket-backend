@@ -13,8 +13,6 @@ import { logger }         from '../logger.service.js'
 import { COMMON_TOOL_HANDLERS, normalizeMessages, makePromptLoader, buildAccountLines, cleanReply, makeToolHandler, buildAudienceSection, attachTurnContext, LANGUAGE_RULE, VOICE_RULE, BREVITY_RULE, VENUE_RULE, buildStandingProposalRule, cachedBlock } from '../agentUtils.js'
 import { makeTradingContextHandlers, buildVenueSection } from '../tools/tradingContext.tools.js'
 import { makeMarketHoursHandlers, MARKET_HOURS_TOOL_SPEC } from '../tools/marketHours.tools.js'
-import { makeIndustryViewsHandlers, INDUSTRY_VIEWS_TOOL_SPEC } from '../tools/industryViews.tools.js'
-import { makeHouseIndustriesHandlers, ATLAS_HOUSE_INDUSTRIES_TOOL_SPEC, ATLAS_WORDS } from '../tools/houseIndustries.tools.js'
 import { makeChartHandler } from '../tools/marketData.tools.js'
 import { coverageService } from '../../api/analyst/coverage.service.js'
 import { readCompaniesBySymbol, readSubIndustry } from '../../api/strategy/industryData.service.js'
@@ -55,22 +53,14 @@ export const TOOLS = toolsFor({
     // APPENDED, never inserted — the snapshot compares by index and prompt caching keys off the
     // array prefix.
     get_market_hours: MARKET_HOURS_TOOL_SPEC.get_market_hours,
-    // Appended too. The house sector view — the SAME unbound read Axl reports from, because a
-    // broadcast has one text and two readers, not two texts. Advisory: it informs which sectors
-    // Atlas sources, and the mandate still wins (see the prompt).
-    get_industry_views: INDUSTRY_VIEWS_TOOL_SPEC.get_industry_views,
-    // The house's industries for the book — the candidate sleeves (atlas-industry-sleeves.md). Argus's tool, Atlas's words.
-    get_house_industries: ATLAS_HOUSE_INDUSTRIES_TOOL_SPEC.get_house_industries,
+    // Pythia's industry views and the house's industries for a book left on 2026-11-28 (forecast-view.md §5, Roy:
+    // Atlas's Pythia reads switched off — Atlas is rebuilt separately).
     // ABOUT THE USER (one-axl.md step 3): a lasting fact the user states — the handler is runAgentStream's.
     remember_about_user: REMEMBER_DESCRIPTION,
     consult: consultDescription(`Reach for it in exactly three situations: **the final weights on a real-money book** (live or manual — the capital is at risk, and a weight is the one number here that cannot be walked back cheaply); **two names you cannot tell apart as ONE bet or two** — the correlation number is high but not decisive and the concentration call rests on your read of it; and **a rebalance where cutting the winner and adding to the laggard are both defensible** against the mandate, and you have to pick one.`),
 })
 
 const TOOL_HANDLERS = {
-    // Unbound — a house view is a broadcast, so the handler takes no userId to leak.
-    ...makeIndustryViewsHandlers(),
-    // Unbound for the same reason; Atlas's words around the shared list.
-    ...makeHouseIndustriesHandlers({ words: ATLAS_WORDS }),
     get_quote: makeToolHandler('get_quote',
         ({ ticker }) => getQuote(ticker),
         (err, { ticker }) => `Could not fetch quote for ${ticker}: ${err.message}`, LOG),
@@ -177,7 +167,7 @@ export function makeCoverageHandler(deps = {}) {
         async ({ sector, school, industry } = {}) => {
             const want = typeof industry === 'string' && industry.trim() ? industry.trim() : null
             const sub  = want ? (await readSub(want))?.sub ?? null : null
-            if (want && !sub) return `No GICS sub-industry "${want}" — pass an 8-digit code or the exact name from get_house_industries.`
+            if (want && !sub) return `No GICS sub-industry "${want}" — pass an 8-digit GICS sub-industry code or its exact name.`
             // An industry read is not narrowed by sector too: the two vocabularies differ, and the industry is finer.
             const rows = await coverage({ status: 'active', sector: sub ? null : (sector ?? null), school: school ?? null })
             const subs = await subsOf((rows ?? []).map(r => r?.symbol).filter(Boolean)).catch(() => ({}))

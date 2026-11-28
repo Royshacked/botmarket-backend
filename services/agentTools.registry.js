@@ -772,6 +772,16 @@ export const TOOL_SCHEMAS = {
             "name": { "type": "string", "description": "the industry's name, or words from the question (for view industry / question)" }
         }
     },
+    // THE HOUSE'S FORECAST (services/tools/forecast.tools.js; forecast-view.md §5 — Roy, 2026-11-28): Axl for every user, and
+    // Prometheus, in place of Pythia's industry views and case.
+    get_forecast: {
+        "type": "object",
+        "properties": {
+            "view":   { "type": "string", "enum": ["summary", "industry", "company"], "description": "summary (default), one industry or theme, or one company" },
+            "name":   { "type": "string", "description": "the industry's or theme's name (view industry)" },
+            "symbol": { "type": "string", "description": "one ticker (view company)" }
+        }
+    },
     // Axl's read of the house's work on ONE company (services/tools/companyView.tools.js — Roy, 2026-11-21).
     get_company_view: {
         "type": "object",
