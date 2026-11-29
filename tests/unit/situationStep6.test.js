@@ -123,10 +123,12 @@ test('odds for the new questions only, the whole tree shown; a new follow-up han
     const qs = [{ id: 'm', question: 'm?', tree: 'm', layer: 'macro', impact: 'high', options: [{ key: 'yes', label: 'Y', rough: 0.5 }, { key: 'no', label: 'N', rough: 0.5 }], given: null },
         { id: 'g1', question: 'g?', tree: 'm', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'a', label: 'A', rough: 0.5, ends: null }, { key: 'b', label: 'B', rough: 0.5, ends: null }], given: { q: 'm', option: 'yes' } }]
     const users = []
-    setOddsIO({ payer: async () => null, system: () => 'S', call: async (a) => { users.push(a.user); return { data: { nodes: [{ question: 1, reasoning: 'r', probabilities: [{ option: 'a', value: 0.6 }, { option: 'b', value: 0.4 }], base_rate: null, confidence: 'high', lag_days: { min: 1, max: 2 }, resolve_by: '2025-03-01', signposts: [] }] } } } })
+    // g1 is number 2 IN THE TREE — the one numbering (2026-11-29): the answer names it by that number.
+    setOddsIO({ payer: async () => null, system: () => 'S', call: async (a) => { users.push(a.user); return { data: { nodes: [{ question: 2, reasoning: 'r', probabilities: [{ option: 'a', value: 0.6 }, { option: 'b', value: 0.4 }], base_rate: null, confidence: 'high', lag_days: { min: 1, max: 2 }, resolve_by: '2025-03-01', signposts: [] }] } } } })
     const r = await giveOdds({ text: 'T', questions: qs, asOf, only: new Set(['g1']) })
     assert.deepEqual([...r.odds.keys()], ['g1'])
-    assert.match(users[0], /THE QUESTIONS TO ANSWER \(1\)/)
+    assert.match(users[0], /THE QUESTIONS TO ANSWER \(1\) — each by ITS NUMBER IN THE TREE:\n2\. \[macro\]/)
+    assert.match(users[0], /giving each its number as above \(2\)/)
     assert.match(users[0], /THE WHOLE TREE:\n1\. \(macro\) m\?/)
     const known = new Map([['m', { ...node('m'), resolve_by: '2025-04-30' }]])
     const made = toNodes([qs[1]], r.odds, asOf, { known })
@@ -362,4 +364,23 @@ test('the weekly grows a lone answered question: the follow-up hangs under the a
     const f = saved.nodes.find(n => n.question === 'Then what?')
     assert.deepEqual([f.given, f.resolve_by], [{ node_id: 'deere', option: 'yes' }, '2025-02-28'])
     assert.ok(saved.forecasts.filter(x => x.node_id === f.node_id).every(x => x.follow_up === false), 'its branch happened: plain odds')
+})
+
+// ONE NUMBERING (2026-11-29): the batch was numbered 1…k under a tree numbered 1…N, so an answer by the tree's number landed on
+// another question of the batch — silently when their keys matched. Now the tree's number is the only one.
+test('the odds answers by the TREE\'s numbers: mapped back to their own question; a number outside the batch is dropped, never moved', async () => {
+    const { fromTreeNumbers } = await import('../../services/situation/odds.js')
+    const yn = (id, given = null) => ({ id, question: `${id}?`, tree: 't', layer: 'macro', impact: 'high', options: [{ key: 'yes', label: 'Y', rough: 0.5 }, { key: 'no', label: 'N', rough: 0.5 }], given })
+    const qs = [yn('a1'), yn('a2'), yn('p1'), yn('p2')]   // two shown above, the part's two asked
+    const batch = [qs[2], qs[3]]
+    const ans = (n, y) => ({ question: n, probabilities: [{ option: 'yes', value: y }, { option: 'no', value: 1 - y }] })
+    const r = fromTreeNumbers({ nodes: [ans(3, 0.7), ans(4, 0.2), ans(1, 0.9)] }, qs, batch)
+    assert.deepEqual(r.nodes.map(x => [x.question, x.probabilities[0].value]), [[1, 0.7], [2, 0.2]], 'p1 is 3 in the tree, 1 in the batch; a1 (1) is not asked')
+    // Through giveOdds: the old bug — answering 1 and 2 put a1's and a2's odds on p1 and p2. Now they are not asked: no odds.
+    setOddsIO({ payer: async () => null, system: () => 'S', call: async () => ({ data: { nodes: [ans(1, 0.9), ans(2, 0.9)] } }) })
+    const wrong = await giveOdds({ text: 'T', questions: qs, asOf, only: new Set(['p1', 'p2']) })
+    assert.equal(wrong.ok, false, 'an answer to questions not asked gives no odds — never the wrong ones')
+    setOddsIO({ call: async () => ({ data: { nodes: [ans(3, 0.7), ans(4, 0.2)] } }) })
+    const right = await giveOdds({ text: 'T', questions: qs, asOf, only: new Set(['p1', 'p2']) })
+    assert.deepEqual([right.odds.get('p1').p[0], right.odds.get('p2').p[0]].map(x => Math.round(x * 100)), [70, 20])
 })

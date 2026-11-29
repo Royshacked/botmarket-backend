@@ -72,15 +72,35 @@ export function oddsSchema() {
     return { type: 'object', additionalProperties: false, required: ['nodes'], properties: { nodes: { type: 'array', items: { ...node, required: node.required.filter(k => k !== 'given' && k !== 'duplicate_of'), properties } } } }
 }
 
+/**
+ * ONE NUMBERING (2026-11-29): a question's number is its number in THE WHOLE TREE (treeText's — its place in `questions`),
+ * in the list to answer too. The list used to number its batch 1…k under a tree numbered 1…N, so an answer by the tree's
+ * number landed on ANOTHER question of the batch — silently when their answer keys matched (yes / no), dropped when not
+ * (the company build's "no odds", 2 of 4 dev runs). Pure.
+ */
+export const treeNumbers = (questions) => new Map(questions.map((q, i) => [q.id, i + 1]))
+
 /** The odds call's user message. `answeredText(q)` says the answered event a story starts from. Pure. */
 export function oddsPrompt(text, questions, batch, answeredText = () => null) {
     const byId = new Map(questions.map(q => [q.id, q]))
+    const num = treeNumbers(questions)
     const rootOf = (q) => { let r = q; while (r.given && byId.has(r.given.q)) r = byId.get(r.given.q); return r }
-    const lines = batch.map((q, i) => {
+    const lines = batch.map((q) => {
         const from = answeredText(rootOf(q)), chain = [from, q.given ? chainText(byId.get(q.given.q), q.given.option, byId) : null].filter(Boolean).join('  ⇒  ')
-        return `${i + 1}. [${q.layer}] ${chain ? `CHAIN: ${chain}\n   ` : ''}${q.question}\n   answers: ${q.options.map(o => `${o.key} = ${o.label}`).join('; ')}`
+        return `${num.get(q.id)}. [${q.layer}] ${chain ? `CHAIN: ${chain}\n   ` : ''}${q.question}\n   answers: ${q.options.map(o => `${o.key} = ${o.label}`).join('; ')}`
     })
-    return [text, '', 'THE WHOLE TREE:', treeText(questions), '', `THE QUESTIONS TO ANSWER (${batch.length}):`, ...lines, '', 'Answer every one.'].join('\n')
+    return [text, '', 'THE WHOLE TREE:', treeText(questions), '', `THE QUESTIONS TO ANSWER (${batch.length}) — each by ITS NUMBER IN THE TREE:`, ...lines, '',
+        `Answer every one, giving each its number as above (${batch.map(q => num.get(q.id)).join(', ')}).`].join('\n')
+}
+
+/**
+ * A run's answer by the TREE's numbers → by the batch's (1…k, what combineRuns reads). An answer to a number not in the
+ * batch is dropped — never moved onto another question. Pure.
+ */
+export function fromTreeNumbers(run, questions, batch) {
+    const num = treeNumbers(questions)
+    const at = new Map(batch.map((q, i) => [num.get(q.id), i + 1]))
+    return { ...run, nodes: (run?.nodes ?? []).filter(x => at.has(x?.question)).map(x => ({ ...x, question: at.get(x.question) })) }
 }
 
 /**
@@ -99,7 +119,7 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
         const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
             .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
-        const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean)
+        const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))
         if (runs.length < neededOf(asked)) { gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${asked} runs answered`); return }
         for (const [n, c] of combineRuns(runs, batch, asOf).nodes) odds.set(batch[n - 1].id, c)
     }
