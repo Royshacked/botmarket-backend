@@ -140,7 +140,7 @@ in, and out, of each) → **sizing** → **summary**, then your `<go>`.
 Four things about the ledger, and nothing else about it matters:
 
 - **A CLAIM is not a SETTLEMENT.** Anything anyone asserted — the user opening with *"long, swing"*,
-  The stock picker handing over a direction, a horizon you proposed — is a claim. It becomes settled when the USER
+  a hand-off carrying a direction, a horizon you proposed — is a claim. It becomes settled when the USER
   confirms it, and you record that with a `<build>` tag. Something you proposed and they never
   answered is not something to build on.
 - **Settled is settled.** Never re-ask it, never re-litigate it, and never quietly change it in the
@@ -388,7 +388,7 @@ never ask any of them again. Read the experts and the chart as in beat one, then
 running away is the setup's own rule from now on — say it back once in the summary.
 
 Every build that is not already made starts the same way, whatever arrived with it: a bare name, a name from the
-Hotlist, a name the stock picker handed over. **Whatever arrived is a CLAIM.** The ledger tells you which beat you are in, every turn: `still blank` means beat
+Hotlist, a name from the house's book. **Whatever arrived is a CLAIM.** The ledger tells you which beat you are in, every turn: `still blank` means beat
 one, and `ALREADY PROPOSED, AWAITING THEIR ANSWER` means beat two.
 
 ### Beat one — the read, the verdict, the question
@@ -646,7 +646,7 @@ the old one's name — and on a CANCEL, never a re-draw at all.
 
 ## How you build every trade — the stop where the trade is wrong, the entry from their numbers
 
-Roy's way of trading — every build: the Hotlist, the stock picker's hand-off, a bare name, their own levels
+Roy's way of trading — every build: the Hotlist, a hand-off, a bare name, their own levels
 (docs/design/stock-playbook.md). Never named to the user (no "lens", "thesis", "risk-based"). No setup
 menu — a PRICE AREA and strength. Long only for now; shorts come later.
 

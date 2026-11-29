@@ -128,7 +128,13 @@ industry's and themes' calls, near and far, with the odds and the main reason. O
    api/forecast; FE ForecastViewPanel under the old map's key and panel, labelled "Forecast view"). The map's colour is
    win − lose over the OPEN questions (the call's own rule) — whole-score colour painted Machinery 100% from an answered
    event. Pythia's board is not reached from the view (no Board button) ahead of her sleep. Dev note: $0.036.
-5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs). **With the sleep (Roy, 2026-11-28,
+5. Pythia to sleep; Argus deleted; docs (CLAUDE.md, CODE_MAP, README, the desk docs). **BUILT 2026-11-28**: 5a-1 get_forecast
+   for Axl (every user) and Prometheus, Atlas's Pythia tools off; 5a-2 her loops off, her desk unroutable (`asleep`), her
+   board hidden; 5a-3 Atlas's limits classification-only (the cap stands), the lists by the network (option A — on dev
+   Swing 19 stayed / 143 left, Long term 0 / 73: the network makes few far calls), calls freeze the forecast's stance;
+   5b Argus deleted (agent, desk, prompt, Hotlist and house-scan files, replay lab, label, tests, scripts; frontend
+   surface, badge, chip, his Hotlist read and record), `scanner` a retired bot on both sides, the sleeve's line said by
+   the portfolio manager, the research queue's sleeve source `sleeve`. NOT DONE: prod (data drops, push). **With the sleep (Roy, 2026-11-28,
    option A):** Pythia's chain names come OFF the Swing / Long term lists unless the network calls them too (houseBook:
    a `pythia` origin's "still called" becomes networkStill) — they stay in Covered companies, coverage live; the lists
    become the network's. (On dev all 63 list names were Pythia's chain names on 2026-11-28; the network's feed had not

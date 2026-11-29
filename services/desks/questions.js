@@ -63,7 +63,7 @@ export function traderQuestions({ symbol = null, size = null } = {}) {
             ...(sym ? { default: sym } : {}),
             options: [
                 ...(sym ? [{ label: sym, description: 'The name you came with' }] : []),
-                { label: 'Find one for me', description: 'The stock picker finds two or three names; you pick one' },
+                { label: 'Find one for me', description: 'The trader finds two or three names on the house\'s lists; you pick one' },
             ],
         },
         ACCOUNT(false),

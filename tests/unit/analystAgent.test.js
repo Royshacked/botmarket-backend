@@ -98,7 +98,7 @@ test('chatStream: the turn flows through — messages, system prompt, phase + co
     assert.equal(got.messages[0].content, 'what do you make of nvda')
     assert.equal(got.systemPrompt.length, 2, 'cached base prompt + the dynamic block')
     assert.match(got.systemPrompt[1].text, /Active name: NVDA/)
-    assert.match(got.systemPrompt[1].text, /ARGUS SEED .*ticker=NVDA/)
+    assert.match(got.systemPrompt[1].text, /HAND-OFF SEED .*ticker=NVDA/)
     assert.deepEqual(phases, [6])
     assert.equal(result.phase, 6)
     assert.equal(result.reply, 'Pitch.')

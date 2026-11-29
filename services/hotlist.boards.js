@@ -42,16 +42,4 @@ export function etNow(ms) {
 /** The ET calendar date of `nowMs` (YYYY-MM-DD) — the session day the boards are keyed by. Pure. */
 export const etDate = (nowMs) => etNow(nowMs).date
 
-/** The headlines Argus reads per name — the latest few, with their times (2026-10-24: "Argus needs news"). */
-export const NEWS_FOR_ARGUS = 3
 
-/**
- * Rows as Argus reads them: each with its latest headlines (`news`, newest first, at most NEWS_FOR_ARGUS). For his
- * read only; not stored on a board. Pure.
- */
-export function withNews(rows, headlines) {
-    return (rows ?? []).map(r => {
-        const list = [...(headlines?.get(r.symbol) ?? [])].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, NEWS_FOR_ARGUS)
-        return list.length ? { ...r, news: list } : r
-    })
-}

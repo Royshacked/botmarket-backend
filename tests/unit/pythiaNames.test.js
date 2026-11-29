@@ -95,7 +95,7 @@ test('a failed universe read publishes the assessment without names, saying why'
 // ── the readers (pythia-names.md §4) ──────────────────────────────────────────
 
 import { runHouseScan } from '../../services/houseScan.service.js'
-import { codePicks } from '../../services/houseScan.argus.js'
+import { codePicks } from '../../services/houseScan.service.js'
 // The pre-Argus seams through the new ones (house-research-chain.md): the list is the named, then the largest, and the
 // pick answers in the code order — what these tests check is the queue's rules, not Argus's choice.
 const viaCode = (largest) => ({
@@ -166,7 +166,6 @@ test("a theme's names lead its supplier link's list", async () => {
 })
 
 import { houseFirst, sourceSleeve, _resetSleeves } from '../../services/sleeveSource.service.js'
-import { labelsFrom, formatHouseLabel, wireLabel } from '../../services/houseLabel.service.js'
 
 test('the sleeve: a named company inside the screen joins the house-first slots wherever it is classified', async () => {
     const r = houseFirst(['A', 'B', 'VRT', 'C', 'CIEN'], { A: 'x', B: 'x', VRT: '20104010', C: 'x', CIEN: CODE }, new Set(), { hits: 3, max: 2, named: new Set(['VRT', 'CIEN']) })
@@ -185,15 +184,4 @@ test('the sleeve: a named company inside the screen joins the house-first slots 
     assert.deepEqual(enq.slice(0, 1), ['VRT'])
 })
 
-test('the label: a named company outside the listed industries carries "named by the house"', () => {
-    const lists = { swing: [{ code: CODE, name: 'Communications Equipment', names: NAMED, themes: [] }] }
-    const m = labelsFrom(['VRT', 'CIEN', 'ZZZ'], { VRT: '20104010', CIEN: CODE, ZZZ: '1' }, lists, ['swing'])
-    assert.equal(m.get('CIEN').named, undefined, 'in the listed industry: the ordinary label')
-    const v = m.get('VRT')
-    assert.equal(v.named, true)
-    assert.equal(formatHouseLabel(v), 'named by the house in its swing assessment of Communications Equipment — power and cooling next')
-    assert.deepEqual(wireLabel(v), { book: 'swing', industry: 'Communications Equipment', hype: false, avoid: false, themes: [], named: true, why: 'power and cooling next' })
-    assert.equal(m.has('ZZZ'), false)
-    const avoided = labelsFrom(['VRT'], { VRT: '20104010' }, { swing: [{ code: CODE, name: 'C', avoid: true, names: NAMED, themes: [] }] }, ['swing'])
-    assert.equal(avoided.has('VRT'), false, 'an Avoid industry lends no label')
-})
+// The house label (houseLabel.service) went with Argus on 2026-11-28 (forecast-view.md §7): Mentor reads the network's line.

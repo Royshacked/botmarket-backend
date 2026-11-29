@@ -22,7 +22,8 @@ export const COLLECTION = 'research_queue'
 // `mentor`: a read a user's Mentor build needs (services/mentorReads.service.js, argus-rework.md step 3).
 // `echo`: an event's linked name (services/echoReads.service.js, echo-desk.md §6) — swing coverage.
 // 'axl': a company a user asked Axl about, with no coverage (docs/design/axl-one-voice.md §4).
-export const SOURCES    = ['argus', 'manual', 'pythia', 'hotlist', 'mentor', 'echo', 'axl', 'network']
+// `argus` kept for the rows he queued before his deletion (2026-11-28); a sleeve's names are `sleeve` since.
+export const SOURCES    = ['argus', 'manual', 'pythia', 'hotlist', 'mentor', 'echo', 'axl', 'network', 'sleeve']
 export const STATUSES   = ['queued', 'in_research', 'done', 'rejected']
 
 async function _ensureIndexes(db) {

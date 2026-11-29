@@ -359,12 +359,12 @@ export function _buildSystemPrompt(chatState, seed = null, audience = null, mode
         : chatState?.coverage_symbols?.length && !chatState?.existing_coverage
         ? `\nCOVERAGE BOOK — names already in coverage: ${chatState.coverage_symbols.join(', ')}.\nIf the user asks to research or cover one of these names and you are NOT in update mode, do NOT start the research. Instead, tell them the name is already in the book and ask whether they want to update the existing thesis or work on a different name.`
         : ''
-    // P4b: an Argus INVESTING-profile candidate handed over for research. Start Phase 1 with this name +
-    // Argus's screen read as a provisional input — VERIFY it, don't take it on faith, and form your OWN view.
+    // A candidate HANDED OVER for research (a hand-off seed). Start Phase 1 with this name + the read that came with it as
+    // a provisional input — VERIFY it, don't take it on faith, and form your OWN view.
     const seedBlock = seed?.ticker
-        ? `\nARGUS SEED (research this candidate): ticker=${seed.ticker}${seed.sector ? `, sector=${seed.sector}` : ''}`
-            + `${seed.thesis ? `\n  the stock picker's screen rationale: ${seed.thesis}` : ''}${seed.analysis ? `\n  the stock picker's fundamental read: ${seed.analysis}` : ''}`
-            + `\n  → Start here, verify the stock picker's read against the tools, then form your own variant view.`
+        ? `\nHAND-OFF SEED (research this candidate): ticker=${seed.ticker}${seed.sector ? `, sector=${seed.sector}` : ''}`
+            + `${seed.thesis ? `\n  the rationale it came with: ${seed.thesis}` : ''}${seed.analysis ? `\n  the read it came with: ${seed.analysis}` : ''}`
+            + `\n  → Start here, verify that read against the tools, then form your own variant view.`
         : ''
     const audienceBlock = buildAudienceSection(audience)
     const dynamic = `---

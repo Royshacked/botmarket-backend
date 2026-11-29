@@ -3,8 +3,7 @@ import assert   from 'node:assert/strict'
 
 import { unpackFloats, unpackDates, dailyRows, priceStats, beta, businessStats, estimateStats, orderCandidates, industryCandidates, candidateLine, POOL_MAX }
     from '../../services/houseScan.candidates.js'
-import { normalizePicks, codePicks, argusPicks, pickText } from '../../services/houseScan.argus.js'
-import { runHouseScan } from '../../services/houseScan.service.js'
+import { runHouseScan, codePicks } from '../../services/houseScan.service.js'
 import { researchWeek, resumeWeeks, weekSymbols, STALE_CLAIM_MS, BUDGET_WINDOW_MS } from '../../services/houseResearch.service.js'
 import { startRun, getRun, researchOpening, offBookHorizon } from '../../services/researchRun.service.js'
 import { gradePicks } from '../../api/strategy/pythiaCalls.service.js'
@@ -12,7 +11,8 @@ import { weekForTraders } from '../../api/strategy/strategy.controller.js'
 import { _tick } from '../../monitoring/pythiaWeekly.monitor.service.js'
 
 // The house research chain (docs/design/house-research-chain.md): Pythia's industries → the candidate list (code) →
-// Argus's best 5 → Prometheus's coverage, by itself.
+// the best 5 → Prometheus's coverage, by itself. (Argus chose the 5 until he was deleted on 2026-11-28 — forecast-view.md
+// §7; the code's order chooses them now.)
 
 const packed = (xs) => { const b = Buffer.alloc(xs.length * 4); xs.forEach((v, i) => b.writeFloatLE(v ?? NaN, i * 4)); return { _bsontype: 'Binary', buffer: new Uint8Array([...b, 0, 0, 0, 0]), position: b.length } }
 const series = (n, f) => Array.from({ length: n }, (_, i) => f(i))
@@ -118,34 +118,19 @@ test('an industry whose company read fails is an empty list, never a throw', asy
     assert.deepEqual(r.rows, [])
 })
 
-// ─── Argus's pick ─────────────────────────────────────────────────────────────
+// ─── the pick: the code's order ──────────────────────────────────────────────
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 const ROWS = [{ symbol: 'AAA' }, { symbol: 'BBB' }, { symbol: 'CCC', covered: true }, { symbol: 'DDD', named: true }]
-const CASE = { assessment: { verdict: 'swing', horizon: 'months', thesis: 'steel prices', names: [{ symbol: 'DDD', why: 'mini-mill' }] }, subject: 'Steel', rows: ROWS, max: 2 }
 
-test('his answer is held to the list: off-list, covered and repeated picks are dropped, at most max', () => {
-    const r = normalizePicks({ picks: [{ symbol: 'zzz' }, { symbol: 'ccc' }, { symbol: 'bbb', why: 'w' }, { symbol: 'BBB' }, { symbol: 'AAA' }, { symbol: 'DDD' }] }, ROWS, 2)
-    assert.deepEqual(r.picks.map(p => p.symbol), ['BBB', 'AAA'])
+test('the code picks the first uncovered names in its order, at most max; a name she named says so', () => {
     assert.deepEqual(codePicks(ROWS, 3).map(p => p.symbol), ['AAA', 'BBB', 'DDD'])
-    assert.match(pickText(CASE), /SHE NAMED: DDD — mini-mill/)
-    assert.match(pickText(CASE), /CHOOSE UP TO 2/)
+    assert.deepEqual(codePicks(ROWS, 3)[2], { symbol: 'DDD', why: 'named by the industry strategist', caution: null })
+    assert.deepEqual(codePicks(ROWS, 1).map(p => p.symbol), ['AAA'])
+    assert.deepEqual(codePicks([], 5), [])
 })
 
-test('a failed, unreadable or all-invalid answer falls back to the code order; an empty list he gave is a "none"', async () => {
-    const model = async () => 'm'
-    assert.equal((await argusPicks(CASE, { model, send: async () => { throw new Error('429') } })).source, 'code')
-    assert.equal((await argusPicks(CASE, { model, send: async () => 'no json here' })).source, 'code')
-    const bad = await argusPicks(CASE, { model, send: async () => '{"picks":[{"symbol":"ZZZ"}]}' })
-    assert.equal(bad.source, 'code'); assert.deepEqual(bad.picks.map(p => p.symbol), ['AAA', 'BBB'])
-    const none = await argusPicks(CASE, { model, send: async () => '{"picks":[],"note":"nothing carries it"}' })
-    assert.equal(none.source, 'argus'); assert.deepEqual(none.picks, [])
-    let booked = null
-    const ok = await argusPicks(CASE, { model, onUsage: (u, m) => { booked = [u, m] }, send: async ({ onUsage }) => { onUsage({ t: 1 }); return '{"picks":[{"symbol":"DDD","why":"pure play","caution":"imports"}]}' } })
-    assert.deepEqual(ok.picks, [{ symbol: 'DDD', why: 'pure play', caution: 'imports' }])
-    assert.deepEqual(booked, [{ t: 1 }, 'm'])
-})
-
-// ─── the house scan with Argus ───────────────────────────────────────────────
+// ─── the house scan ──────────────────────────────────────────────────────────
 
 function scanDeps(over = {}) {
     const queued = [], attached = [], booked = []
@@ -166,7 +151,7 @@ function scanDeps(over = {}) {
     } }
 }
 
-test('The stock picker\'s picks are queued with his reason, frozen on the call, and his spend booked to the week\'s ledger', async () => {
+test('The picks are queued with their reason, frozen on the call, and any spend booked to the week\'s ledger', async () => {
     const { queued, attached, booked, deps } = scanDeps()
     const r = await runHouseScan([{ kind: 'industry', code: 'A', name: 'Steel', outcome: 'published', verdict: 'swing' }], deps, { bookTo: 'admin1' })
     assert.deepEqual(queued.map(q => q.symbol), ['A1', 'A2'])
@@ -188,9 +173,9 @@ test('a theme: supplier links first, then direct, order 3 never; one attach for 
 
 // ─── Prometheus, on her book's horizon ───────────────────────────────────────
 
-test('the opening carries the stock picker\'s reason and the horizon the book is graded on', () => {
+test('the opening carries the pick\'s reason and the horizon the book is graded on', () => {
     const o = researchOpening({ symbol: 'nue', context: { pythia: true, verdict: 'swing', kind: 'industry', subject: 'Steel', thesis: 't', argus: { why: 'mini-mill leader', caution: 'imports' } } })
-    assert.match(o, /the stock picker chose it from the industry: mini-mill leader What would make it wrong: imports/)
+    assert.match(o, /it was chosen from the industry: mini-mill leader What would make it wrong: imports/)
     assert.match(o, /3m or 6m horizon/)
     assert.doesNotMatch(researchOpening({ symbol: 'X', context: { sector: 'Tech' } }), /horizon/)
 })
@@ -311,7 +296,7 @@ test('a trader sees the queued names, not the stock picker\'s lists or their spe
     assert.deepEqual(t.house_scan, { queued: [{ symbol: 'NUE' }] })
 })
 
-test('a name already in line is off the list before the stock picker picks, so it never costs a slot', async () => {
+test('a name already in line is off the list before the pick, so it never costs a slot', async () => {
     let seen = null
     const { queued, deps } = scanDeps({
         inLine: async () => [{ symbol: 'A1' }],

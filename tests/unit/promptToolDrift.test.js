@@ -18,7 +18,6 @@ import { dirname, join } from 'path'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
 import { TOOLS as ANALYST_TOOLS }   from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS }       from '../../services/agents/axl.agent.service.js'
-import { TOOLS as SCANNER_TOOLS } from '../../services/agents/scanner.agent.service.js'
 import { MENTOR_TOOLS }             from '../../services/agents/mentor.agent.service.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../prompts/')
@@ -30,7 +29,6 @@ const DESKS = [
     { prompt: 'portfolio_system_prompt.md',       tools: PORTFOLIO_TOOLS },
     { prompt: 'analyst_system_prompt.md',         tools: ANALYST_TOOLS },
     { prompt: 'axl_system_prompt.md',             tools: AXL_TOOLS },
-    { prompt: 'scanner_system_prompt.md',         tools: SCANNER_TOOLS },
     // Mentor's guided build names a tool at nearly every rung, so it is the prompt most likely to
     // outrun its kit — it was missing from this list until the ladder was written.
     { prompt: 'mentor_system_prompt.md',          tools: MENTOR_TOOLS },
@@ -54,11 +52,4 @@ for (const { prompt, tools } of DESKS) {
 // read each — and were introduced one line earlier as "reach for these when the angle is structure",
 // with no cost warning at all. So a structure-angle scan was invited to spend the two most expensive
 // tools in the kit across a whole pool.
-// Argus's one prompt since 2026-11-11 (argus-rework.md) still carries the three vision tools until Proteus takes the
-// chart: so it still has to say which of them bill per use, and point at the cheap numbers instead.
-test('the scanner prompt names none of the chart tools turned off on 2026-11-21 (Roy: "turn off the tools not in use")', () => {
-    const spine = readFileSync(join(ROOT, 'scanner_system_prompt.md'), 'utf8')
-    for (const t of ['get_chart', 'get_orderblocks', 'get_false_breaks', 'get_candles', 'get_indicators', 'get_cycle_analysis']) {
-        assert.doesNotMatch(spine, new RegExp(`\`${t}\``), `${t} is off Argus's kit — the prompt must not offer it`)
-    }
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.

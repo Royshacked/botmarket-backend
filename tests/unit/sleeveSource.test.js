@@ -63,7 +63,7 @@ test('an empty screen sources nothing and starts nothing', async () => {
     assert.equal(pendingSleeves().length, 0)
 })
 
-test('the fresh hits are queued as argus rows carrying the sleeve, and the run is started AS THE HOUSE', async () => {
+test('the fresh hits are queued as sleeve rows (Argus’s until his deletion, 2026-11-28) carrying the sleeve, and the run is started AS THE HOUSE', async () => {
     const h = harness({ screened: ['AAA', 'BBB', 'CCC'], covered: ['BBB'] })
     const r = await sourceSleeve(req({ note: '3-year hold' }), h.deps)
     assert.equal(r.ok, true)
@@ -72,7 +72,7 @@ test('the fresh hits are queued as argus rows carrying the sleeve, and the run i
 
     assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA', 'CCC'])
     const row = h.enqueued[0]
-    assert.equal(row.source, 'argus')
+    assert.equal(row.source, 'sleeve')
     assert.equal(row.requestedBy, 'u1')
     assert.equal(row.context.sector, 'Technology')
     assert.equal(row.context.school, 'quality-value')

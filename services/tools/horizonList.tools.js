@@ -1,17 +1,16 @@
 /**
- * ARGUS'S LIST — the Hotlist's names for one horizon, the only place he picks from (docs/design/argus-rework.md §3.1;
- * Roy, 2026-11-11: "Argus is the picker for different horizons"). He no longer screens the market:
+ * THE HOUSE'S LIST for one horizon — the only place a name is picked from when the user has none. MENTOR's since
+ * 2026-11-28 (his get_horizon_list and mentorPicks.service; forecast-view.md §6) — Argus's until he was deleted:
  *
  *   intraday / day     → today's latest day board (§3.3, hotlist.day — 09:20 / 10:30 / 14:30 ET): the names in play,
  *                        no grade, no direction; before the first board, says when the next is and lists nothing
  *   short term swing   → This week (the run-up rule, hotlist.week; read through todayHotlist + formatHotlist, Axl's
  *                        hotlist text — one formatter)
  *   swing / long term  → the house's Swing / Long term lists (houseBook: on the list, live, rated buy or strong buy),
- *                        with Prometheus's target and Argus's timing read (bookTiming, through houseBook's own deps)
+ *                        with Prometheus's target and the trader's timing read (bookTiming, through houseBook's own deps)
  *
- * The handler hands every name it listed to `onNames`, so the agent can refuse a pick that was not on a list it was
- * shown (scanner.agent.service — code holds him to the list, the prompt only asks). A pick on a later turn is checked
- * against `houseListNames` instead (the history keeps no tool results).
+ * The handler hands every name it listed to `onNames` (a caller's pick gate). mentorPicks reads a list directly
+ * (horizonList) and keeps only listed names.
  *
  * UNBOUND — no userId: the lists are the house's, the same for everyone. READ-ONLY.
  */
@@ -21,19 +20,15 @@ import { todayHotlist } from '../hotlist.service.js'
 import { houseBook } from '../houseBook.service.js'
 import { formatHotlist } from './hotlist.tools.js'
 import { todayBoards, nextCheckpoint, dayLine, headlineWhen, CHECKPOINT_WORDS } from '../hotlist.day.js'
-// The day-board line is hotlist.day's (one formatter: Argus's list here, Mentor's hand-off in hotlist.service).
+// The day-board line is hotlist.day's (one formatter: the list here, Mentor's hand-off in hotlist.service).
 export { dayLine, headlineWhen }
 import { TRADE_HORIZONS } from '../entity/vocabulary.js'
 
 const LOG = '[horizonList.tools]'
-/** The most names one list hands Argus — the whole This week board and the long end of a book fit. */
+/** The most names one list carries — the whole This week board and the long end of a book fit. */
 export const MAX_NAMES = 30
 const BUY = new Set(['buy', 'strong_buy'])
 const BOOK_OF = Object.freeze({ swing: 'swing', 'long term': 'long_term' })
-
-export const HORIZON_LIST_TOOL_SPEC = {
-    get_horizon_list: `The house's list for a HORIZON — the ONLY names you may pick from. \`horizon\`: "intraday" or "day" (today's latest day board — the names in play at 09:20, 10:30 or 14:30 ET, with why and their freshest headline; in play means moving up so far, not a prediction of where it goes next),"short term swing" (This week: the run-up rule's names, each read by the analyst), "swing" or "long term" (the house's Swing / Long term lists: the analyst's Buys with his target, and the timing read — now, or wait for what). A name that is not in the answer is not a pick. An empty list says why; say that to the user and give no pick.`,
-}
 
 const _f = (n, d = 2) => (Number.isFinite(n) ? n.toFixed(d) : null)
 const _words = (s) => String(s ?? '').replace(/_/g, ' ')
@@ -146,25 +141,6 @@ export function makeHorizonListHandlers({ onNames = () => {}, deps = {} } = {}) 
             return text
         }, (err, args) => `Could not read the ${normalizeHorizon(args?.horizon) ?? ''} list: ${err.message} — say so; no pick.`, LOG),
     }
-}
-
-/**
- * Every name on the house's lists today, all horizons, upper-cased — the pick gate's second look. A chat's history
- * keeps text only, so a pick made on a later turn ("another one") from a list read on an earlier turn was never
- * "shown this turn"; the agent checks it here before dropping it. The same reads and the same caps as the tool, so a
- * name passes only if the tool would list it. The day boards list nothing yet. Throws when a read fails (the caller
- * decides).
- */
-export async function houseListNames(deps = {}) {
-    const d = _withDeps(deps)
-    const [week, book, days] = await Promise.all([d.week(), d.book(), d.dayBoards()])
-    return new Set([
-        // Every board of today, not just the latest: "another one" may come from the 09:20 list after 10:30 is out.
-        ...(days ?? []).flatMap(b => (b.rows ?? []).slice(0, MAX_NAMES).map(r => r.symbol)),
-        ...formatWeekList(week).names,
-        ...formatBookList('swing', book?.swing).names,
-        ...formatBookList('long term', book?.long_term).names,
-    ].map(n => String(n).toUpperCase()))
 }
 
 /** The list reads, with test seams. */

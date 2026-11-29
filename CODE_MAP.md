@@ -355,8 +355,8 @@ services/
                               copy) through the shared commit service, and its hand edits (Mentor's draft, Atlas's adopt mode — staged under the lock); the contract (verbs generate / update /
                               later + the desk's own, results { <kind>: doc }) is in mentor.actions.js. Mentor's
                               `generateArmed` (2026-11-12): generate, then arm — an arm refused leaves it saved
-      markers.js · scannerMode.js   keepMarkers (editing / chainId survive a fold, an edit, Atlas's onRouted) ·
-                              Argus's mode — fixed since 2026-11-09: the single pick for Mentor, whatever is passed
+      markers.js              keepMarkers (editing / chainId survive a fold, an edit, Atlas's onRouted). (scannerMode.js,
+                              Argus's mode, was deleted with him on 2026-11-28.)
       context.js              buildConversation — what ONE agent reads: sealed context when editing, its
                               summary, its own segment (a hand-off to it reads as the user; a subagent's answer in its
                               turn — session.util isAnswerFor — labelled as the role's). The turn after a reply
@@ -424,7 +424,7 @@ services/
                           Deliberately NOT in candles.provider: that router also feeds the monitors,
                           and a `structured` leaf resolves on a CLOSED candle — a forming bar there
                           would fire close-confirmed breaks the close never confirms
-  portfolio.agent.service.js  scanner.agent.service.js
+  portfolio.agent.service.js  (scanner.agent.service.js — Argus — deleted 2026-11-28)
                           Atlas tools: screen_candidates + get_macro_snapshot + enriched get_fundamentals
                           (FMP Starter); review-state block renders benchmark-relative perf + regime delta
                           (_formatReviewDelta) from the fingerprint. _buildPortfolioStateSection is the
@@ -961,17 +961,13 @@ services/
   houseScan.candidates.js   The candidate list (code): an industry's companies above a liquidity floor with returns vs
                             the industry, beta to its basket, $ volume, ROIC/growth (long term), Street EPS growth,
                             insiders, next report; named first, then the book's order, cut to 40.
-  houseScan.argus.js        Filter 1: Argus picks the best N from the list for her thesis (one-shot, house model);
-                            held to the list; the code order when his call fails.
+  houseScan.argus.js        (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   houseResearch.service.js  Filter 2, by itself: a house research run over the week's names inside
                             HOUSE_RESEARCH_MAX_USD (read back from the queue rows' cost_usd); resumeWeek puts a dead
                             run's claims back in line (the weekly monitor's tick).
                             Queue source 'pythia'; a name rejected in the last 8 weeks is not queued again;
                             a rerun stays inside the week's ceiling (alreadyQueued)
-  houseLabel.service.js     the HOUSE LABEL on a name ("on the house's swing / long-term list") worked out by CODE from its
-                            GICS sub-industry + listForBook — never the model, never a request body. Argus's scan
-                            candidates and pick, Mentor's seed (argus-on-pythia.md §3.4). Never throws. A company an
-                            assessment on the list NAMES carries it too (`named`, `why`; pythia-names.md)
+  houseLabel.service.js     (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   industryLimits.service.js The house's industry LIMITS on a book (step 7), one mechanism for construction (_sizePlan)
                             and every add: hype ×½, no sub-industry above a third (water-filled, the rest
                             cash), AVOID flagged → saved only with the user's OK, which NAMES the symbols
@@ -1031,17 +1027,7 @@ services/
                             collection (hotlist.boards re-exports it: no import cycle). Since 2026-10-25 the
                             overnight board enters at the board day's OPEN, and the week's summary carries
                             `rule` — the run-up rule's own record (grade 'R')
-  hotlist.argus.js          (since 2026-10-25 read by nothing on a live board — the checkpoints are archived; the
-                            lab's Argus replay, argusReplay.service, calls argusRead, and techLine is its own.)
-                            ARGUS'S READ of each checkpoint board (phase 5, Roy 2026-10-21): once, for
-                            everyone, on the HOUSE chat model — a summary, ≤10 picks PER COLUMN (MAX_PICKS;
-                            docs/design/horizon-chains.md §2; symbol, column, why, caution) and ≤10 avoids
-                            (MAX_AVOID). Each row reaches him with its newest 3 headlines (hotlist.boards withNews,
-                            NEWS_FOR_ARGUS) and its free range — no grade in his board text (2026-10-24).
-                            normalizeRead holds every pick to a board row on a column the board GRADED. Stored
-                            on the board; picks marked on their rows (`picks.<column>`). On the day columns
-                            (DAY_COLUMNS: open / mid / eod / tomorrow) his picks ARE the list; his week picks go
-                            on to Prometheus (hotlistResearch). Fails soft (no read)
+  hotlist.argus.js          (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   hotlistResearch.service.js the SHORT-SWING CHAIN (horizon-chains.md §4): after the OVERNIGHT week board (hotlist.week,
                             2026-10-25) EVERY name — `context.rule`, no Argus (on an older 09:20 board, Argus's
                             picks) → research queue (source `hotlist`) → Prometheus's catalyst reads, inside a
@@ -1123,8 +1109,7 @@ services/
                             touched, wait_odds at the call or leaving) → timingRecord (houseBook record.timing). Rides
                             the daily-screener monitor (2×15 names a run); BOOK_TIMING=false stops it. houseBook
                             attaches `timing` (timingOf) to the rows
-  hotlist.argus.js (pool)   Argus also reads the board's POOL — quoted names graded on no column (40, poolForArgus) —
-                            and SPOTS up to 10 the rules missed (daily-names.md §7.4); scored and in his record
+  hotlist.argus.js          (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   hotlistBacktest.service.js THE WEEK REPLAY (daily-names.md §7.5): the live This week rules over past sessions —
                             stats before D, D's open, the live cell and window — per grade, path and the pool, one
                             summary doc in `hotlist_backtest`; run by scripts/replay-hotlist-week.mjs. A run-up
@@ -1181,11 +1166,7 @@ services/
                             (gitignored) — daily bars, sectors, SPY, the calendar; extras on request (the earnings
                             history, insider purchases, month-end closes); resumable, waits out the per-minute 429.
                             scripts/lab.mjs
-  argusReplay.service.js    ARGUS'S JUDGMENT ON PAST WEEKS (screener-lab.md §9): each week's likely movers, a third
-                            up hard, a third down, the outcome hidden, as a live week-column board (screenerStats,
-                            freeRange, withNews) through argusRead itself; picks / avoids scored on the week.
-                            scripts/replay-argus-weeks.mjs (resumable, data/lab/argus-replay.json; --tech adds
-                            each row's techLine)
+  argusReplay.service.js    (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   moverDiff.service.js      UP MOVERS AGAINST DOWN MOVERS (screener-lab.md §10): every name-week 5%+ either way vs
                             SPY on 27 facts at Monday's open (featuresAt); per-fact quintiles cut before the held-out
                             year (binByFeature) and a logistic regression fitted before, scored after (fitAndScore).

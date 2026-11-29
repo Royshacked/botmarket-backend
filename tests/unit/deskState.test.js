@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mentorNextState } from '../../services/desks/mentor.desk.js'
 import { analystNextState } from '../../services/desks/analyst.desk.js'
-import { scannerNextState, scannerDesk } from '../../services/desks/scanner.desk.js'
 import { portfolioNextState } from '../../services/desks/portfolio.desk.js'
 import { strategyDesk } from '../../services/desks/strategy.desk.js'
 import { buildConversation } from '../../services/desks/context.js'
@@ -36,24 +35,7 @@ test('Prometheus: the newest coverage draft and its symbol; the seed names it be
     assert.deepEqual(analystNextState(null, {}, { seed: { ticker: 'CVX' } }), { active_symbol: 'CVX', draft: null, standing: false })
 })
 
-test('Argus: single pick for Mentor, always — an old list, lens or radar board in the state is not carried (2026-11-09)', () => {
-    const prev = { profile: 'investing', handoff: false, editingScanId: 'sc1', pendingScan: { candidates: [1] }, radar: true, radarBoard: { candidates: [{}] } }
-    assert.deepEqual(scannerNextState(prev, { scan: { candidates: [1, 2] } }), { handoff: true })
-    assert.deepEqual(scannerNextState(null, {}), { handoff: true })
-})
-
-test('Argus’s desk: lands in the single pick, hands back only the pick, and owns no list (2026-11-09)', () => {
-    const MODE = { handoff: true }
-    assert.deepEqual(scannerDesk.onRouted({ profile: 'investing', pendingScan: { candidates: [1] } }, { handoff: false }), MODE)
-    assert.deepEqual(scannerDesk.onRouted(null, null), MODE)
-    const pick = { ticker: 'NVDA', direction: 'long', thesis: 't', analysis: 'a' }
-    assert.deepEqual(scannerDesk.done({ reply: 'NVDA', phase: 4, pick, scan: { candidates: [] } }), { reply: 'NVDA', phase: 4, argus_pick: pick })
-    assert.deepEqual(scannerDesk.done({ reply: 'thinking' }), { reply: 'thinking', phase: null })
-    // No commits, no edits, nothing to reopen, nothing to prepare: the list machinery is archived.
-    for (const k of ['actions', 'applyEdit', 'reasons', 'stateFromEntity', 'prepareInput', 'hasWork', 'cleanTable', 'stateFields']) {
-        assert.equal(scannerDesk[k], undefined, k)
-    }
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('Atlas: the book and mode carry over; the stated mandate, thesis and plan are the latest', () => {
     const prev = { portfolioId: 'p1', reviewMode: true, mandate: { a: 1 }, thesis: null, adoptDraftId: 'd1' }
@@ -77,11 +59,11 @@ test('an agent reads only its own turns and the hand-offs addressed to it — a 
         row(1, 'axl', 'user', 'I want to invest'),
         row(2, 'portfolio', 'user', 'growth, mid-cap'),
         row(3, 'portfolio', 'assistant', 'mandate drafted'),
-        { seq: 4, agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'Scan semis', to: 'scanner' },
-        row(5, 'scanner', 'assistant', 'eight names'),
+        { seq: 4, agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'Research semis', to: 'analyst' },
+        row(5, 'analyst', 'assistant', 'eight names'),
     ]
-    assert.deepEqual(buildConversation({ messages, agent: 'scanner' }), [
-        { role: 'user', content: 'Scan semis' },
+    assert.deepEqual(buildConversation({ messages, agent: 'analyst' }), [
+        { role: 'user', content: 'Research semis' },
         { role: 'assistant', content: 'eight names' },
     ])
     assert.deepEqual(buildConversation({ messages, agent: 'portfolio' }).map(m => m.role), ['user', 'assistant', 'assistant'])

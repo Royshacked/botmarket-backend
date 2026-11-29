@@ -8,8 +8,8 @@
 // the user's own chat is never archived by a drive. The desks run IN THIS PROCESS (startTurn), including the chain and —
 // for `view` — the research run the chain starts: nothing goes through the HTTP server.
 //
-//   pick      Mentor, no name, a SWING trade → routes to Argus → Argus reads get_horizon_list and picks ONE → the pick is
-//             on the house's lists (houseListNames) → the chain hands it back to Mentor.
+//   pick      (OBSOLETE since 2026-11-28 — Argus deleted; Mentor picks the name himself) Mentor, no name, a SWING trade →
+//             routed to Argus → his pick → handed back to Mentor.
 //   view      Mentor, a LONG-TERM trade on a name whose coverage target is a SWING one (3m/6m) → once the horizon is
 //             confirmed, the read is asked for (a long-term VIEW), Generate is held while it runs, Prometheus writes
 //             coverage.horizon_views.long_term, and the chain hands the read to Mentor, whose turn runs by itself.
@@ -34,7 +34,6 @@ const { roleOf } = await import('../api/user/user.model.js')
 const { _register, _unregister } = await import('../api/chat/chatWs.js')
 const { sessionService } = await import('../services/session.service.js')
 const { startTurn } = await import('../services/desks/turns.js')
-const { houseListNames } = await import('../services/tools/horizonList.tools.js')
 const { readTarget, readFor, readPending } = await import('../services/mentorReads.service.js')
 const { normalizeBuild, activeName } = await import('../services/mentorBuild.util.js')
 const { todayBoards } = await import('../services/hotlist.day.js')
@@ -107,8 +106,8 @@ async function partPick(user) {
     step('PICK — a swing trade, no name: Argus picks from the house\'s list')
     const { sid, pick } = await pickFlow(user, 'swing', 'Swing')
     if (!expect(!!pick?.ticker, `argus_pick: ${pick ? `${pick.ticker} — ${short(pick.thesis, 120)}` : 'none'}`)) return
-    const names = await houseListNames()
-    expect(names.has(pick.ticker), `${pick.ticker} is on the house's lists today (${names.size} names) — the pick gate held`)
+    // The pick gate's second look (houseListNames) went with Argus on 2026-11-28 — and this part with him: Mentor picks
+    // the name himself now (mentorPicks.service), so `pick` and `intraday` describe a flow that no longer exists.
     const tools = frames.filter(f => f.event === 'tool_start' || f.event === 'status').map(f => f.data?.tool ?? f.data?.name).filter(Boolean)
     note(`  tools seen: ${[...new Set(tools)].join(', ') || '(none captured)'}`)
     const back = await doneFor('mentor', 'chain')

@@ -27,22 +27,32 @@ function rig({ maxSteps, covered = ['NVDA'] } = {}) {
 const user = { _id: 'u1', role: 'user' }
 const rows = (sessions, s) => sessions.messagesSince({ sessionId: s.sessionId, userId: 'u1' })
 const header = (sessions, s) => sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-const pick = { ticker: 'NVDA', direction: 'long', thesis: 'Reclaiming the 50-day.', recommended_mode: 'swing' }
 
-async function argusPicked({ sessions, runner }, s) {
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'scanner', state: { handoff: true } })
-    await runner.afterTurn({ user, sessionId: s.sessionId, agent: 'scanner', origin: 'user', out: { payload: { reply: 'NVDA it is', argus_pick: pick } } })
+// A hand-off to Mentor through the runner's hop — the Prometheus read on the name he is building. These tests drove the
+// chain's mechanics (decision card, busy, step cap) through Argus's single pick until he was deleted on 2026-11-28
+// (forecast-view.md §7); the read is the hand-off to Mentor that is left. `chain` defaults to the session's, else a
+// fresh one started by the analyst (not Mentor: a chain Mentor started ends on his decision instead of carding it).
+async function readHanded({ sessions, runner }, s, chain = null) {
+    const session = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
+    const art = makeArtifact({
+        kind: KIND.PROMETHEUS_READ, from: { agent: 'analyst', label: 'Analyst' },
+        items: [{ ticker: 'NVDA', horizon: 'swing', kind: 'coverage', state: 'ready', facts: 'Reclaiming the 50-day.', against: false }],
+    })
+    const live = session.chain && session.chain.status !== 'done' ? session.chain : null
+    await runner._hop({ user, session, chain: chain ?? live ?? { id: 'c0', status: 'running', origin: 'analyst', steps: 0 }, art, from: 'analyst' })
 }
 
-test('Argus’s single pick is handed to Mentor: a hand-off message, the floor, the chain step, Mentor’s turn queued with the seed', async () => {
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
+
+test('a read handed to Mentor: a hand-off message, the floor, the chain step, Mentor\'s turn queued with the brief', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
-    await argusPicked(r, s)
+    await readHanded(r, s)
     const [hand] = await rows(r.sessions, s)
     assert.equal(hand.kind, 'handoff')
-    assert.equal(hand.agent, 'scanner')
+    assert.equal(hand.agent, 'analyst')
     assert.equal(hand.to, 'mentor')
-    assert.equal(hand.content, 'I want to work on a NVDA trade — the read on it is: Reclaiming the 50-day. Let\'s build the setup together.')
+    assert.equal(hand.content, 'The analyst\'s read on NVDA for the swing trade is in: Reclaiming the 50-day. Check the trade against it and carry on building.')
     const h = await header(r.sessions, s)
     assert.equal(h.floor, 'mentor')
     assert.equal(h.chain.status, 'running')
@@ -51,13 +61,12 @@ test('Argus’s single pick is handed to Mentor: a hand-off message, the floor, 
     assert.equal(r.queued[0].agent, 'mentor')
     assert.equal(r.queued[0].origin, 'chain')
     assert.equal(r.queued[0].text, null)
-    assert.equal(r.queued[0].input.seed.ticker, 'NVDA')
 })
 
 test('inside a chain, the receiver needing the user stops it with a decision card', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
-    await argusPicked(r, s)
+    await readHanded(r, s)
     await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { payload: { reply: 'Long or short?', gate: { stage: 'opening' } } } })
     const last = (await rows(r.sessions, s)).at(-1)
     assert.equal(last.kind, 'decision')
@@ -90,7 +99,7 @@ test('BUSY: the chain asks before taking over an agent’s own unsealed work; "s
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { draft: { asset: 'AMD' } } })
-    await argusPicked(r, s)
+    await readHanded(r, s)
     const ask = (await rows(r.sessions, s)).at(-1)
     assert.equal(ask.agent, 'axl')
     assert.match(ask.content, /^There is other unsaved work with the trader/)
@@ -104,26 +113,26 @@ test('BUSY: the chain asks before taking over an agent’s own unsealed work; "s
 test('the step cap asks "keep going?" instead of running forever', async () => {
     const r = rig({ maxSteps: 1 })
     const s = await r.sessions.getActive({ userId: 'u1' })
-    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'running', origin: 'scanner', steps: 1 } })
-    await argusPicked(r, s)
+    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'running', origin: 'analyst', steps: 1 } })
+    await readHanded(r, s)
     const ask = (await rows(r.sessions, s)).at(-1)
     assert.deepEqual(ask.ref.choices.map(c => c.id), ['more'])
     await r.runner.resume({ user, sessionId: s.sessionId, choice: 'more' })
     assert.equal(r.queued.at(-1).agent, 'mentor')
 })
 
-test('a user interjection pauses the chain after the turn in flight; Continue picks it up', async () => {
+// (Continue picking the chain up again needed a reply that emits — Argus's pick was the one; since 2026-11-28 none does.)
+test('a user interjection pauses the chain after the turn in flight', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'running', origin: 'axl', steps: 1 } })
-    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'scanner', state: { handoff: true, chainId: 'c1' } })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { chainId: 'c1' } })
     await r.runner.requestPause({ user, sessionId: s.sessionId })
-    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'scanner', origin: 'chain', out: { payload: { reply: 'NVDA', argus_pick: pick } } })
+    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'analyst', origin: 'chain', out: { payload: { reply: 'NVDA reads well' } } })
     const ask = (await rows(r.sessions, s)).at(-1)
     assert.match(ask.content, /^Paused while you spoke/)
     assert.equal(r.queued.length, 0)
-    await r.runner.resume({ user, sessionId: s.sessionId, choice: 'continue' })
-    assert.equal(r.queued.at(-1).agent, 'mentor')
+    assert.equal((await header(r.sessions, s)).chain.status, 'waiting', 'nothing to continue: no artifact was emitted')
 })
 
 test('a stopped chain turn pauses the chain; a route ends it', async () => {
@@ -133,7 +142,7 @@ test('a stopped chain turn pauses the chain; a route ends it', async () => {
     await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { stopped: true } })
     assert.equal((await header(r.sessions, s)).chain.status, 'paused')
     await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c2', status: 'running', origin: 'axl', steps: 1 } })
-    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { payload: { reply: 'to Argus', route: 'scan' } } })
+    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { payload: { reply: 'to the analyst', route: 'research' } } })
     assert.equal((await header(r.sessions, s)).chain.status, 'done')
 })
 
@@ -141,7 +150,7 @@ test('after a restart the sweep pauses a running chain and asks; Continue re-run
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: {
-        id: 'c1', status: 'running', origin: 'scanner', steps: 1, current: { to: 'mentor', input: { seed: { ticker: 'NVDA' } }, step: 1 },
+        id: 'c1', status: 'running', origin: 'analyst', steps: 1, current: { to: 'mentor', input: { seed: { ticker: 'NVDA' } }, step: 1 },
     } })
     assert.equal(await r.runner.sweep(), 1)
     const ask = (await rows(r.sessions, s)).at(-1)
@@ -161,8 +170,9 @@ test('a tap that is not on offer is refused', async () => {
 
 // ── the tables and the briefs ───────────────────────────────────────────────
 
-test('receivers: a pick → Mentor, a queue → Prometheus, a coverage set → Atlas', () => {
-    assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }] })), 'mentor')
+test('receivers: a read → Mentor, a queue → Prometheus, a coverage set → Atlas; an unqueued list → nobody (Argus deleted 2026-11-28)', () => {
+    assert.equal(receiverOf(makeArtifact({ kind: KIND.PROMETHEUS_READ, items: [{ ticker: 'X' }] })), 'mentor')
+    assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }] })), null)
     assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }], context: { queued: true } })), 'analyst')
     assert.equal(receiverOf(makeArtifact({ kind: KIND.COVERAGE_SET })), 'portfolio')
     assert.throws(() => makeArtifact({ kind: 'mandate' }), /unknown artifact kind/)
@@ -173,28 +183,24 @@ test('Atlas’s brief says what did NOT come back, not just what did', () => {
     assert.match(b.text, /^No coverage was initiated on this run\. These sleeves came back with NOTHING screened: Utilities\. Screened but NOT researched/)
 })
 
-test('only Argus in single-pick mode emits a pick; a decision table row per desk', () => {
-    assert.equal(emitted('scanner', { argus_pick: pick }, { handoff: false }), null)
-    assert.equal(emitted('scanner', { argus_pick: pick }, { handoff: true }).items[0].ticker, 'NVDA')
+test('no reply emits since Argus went (2026-11-28); a decision table row per desk', () => {
+    assert.equal(emitted('scanner', { argus_pick: { ticker: 'NVDA' } }, { handoff: true }), null)
     assert.ok(decisionFor('portfolio', { plan: {} }, null))
     assert.ok(decisionFor('mentor', { setup: {}, readiness: { ready: true } }, null))
     assert.equal(decisionFor('mentor', { setup: {}, readiness: { ready: false } }, null), null)
     assert.equal(decisionFor('axl', { reply: 'hi' }, null), null)
-    // Argus's list no longer asks the user anything — there is no list (2026-11-09).
-    assert.equal(decisionFor('scanner', { scan: { profile: 'investing', candidates: [{ ticker: 'NVDA' }] } }, {}), null)
-    assert.equal(decisionFor('scanner', { scan: { candidates: [{ ticker: 'NVDA' }] } }, { handoff: false }), null)
 })
 
 // ── a sleeve settling into the chain (plan phase 5d) ────────────────────────
 
-test('a settled sleeve becomes Argus’s line, then the coverage is handed to Atlas — saying what did not come back', async () => {
+test('a settled sleeve becomes the portfolio manager’s line, then the coverage is handed to Atlas — saying what did not come back', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     const sleeve = { userId: 'u1', sessionId: s.sessionId, sector: 'Utilities', school: 'income' }
     const taken = await r.runner.sleeveSettled(sleeve, { covered: ['SO'], passed: ['DUK'], failed: [], unresolved: [], screened: 12 })
     assert.equal(taken, true)
     const [line, hand] = await rows(r.sessions, s)
-    assert.equal(line.agent, 'scanner')
+    assert.equal(line.agent, 'portfolio')   // Argus's until he was deleted, 2026-11-28
     assert.equal(line.content, 'Screened 12 for the Utilities sleeve (income) → 1 now in coverage: SO; 1 passed on (no edge).')
     assert.equal(hand.to, 'portfolio')
     assert.match(hand.content, /^Coverage is in for SO \(Utilities\)\. Build from it\. Screened but NOT researched/)
@@ -240,10 +246,10 @@ test('a finished run reports only names actually in coverage as covered — the 
 test('a stale tap on a finished chain does nothing; ending a chain clears what it was waiting on', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
-    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'done', origin: 'scanner', steps: 1, awaiting: { agent: 'axl', choices: ['aside'] } } })
+    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'done', origin: 'analyst', steps: 1, awaiting: { agent: 'axl', choices: ['aside'] } } })
     assert.deepEqual(await r.runner.resume({ user, sessionId: s.sessionId, choice: 'aside' }), { reason: 'no_such_choice' })
     await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c2', status: 'running', origin: 'axl', steps: 1, awaiting: { agent: 'x', choices: ['finish'] } } })
-    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { payload: { reply: 'to Argus', route: 'scan' } } })
+    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { payload: { reply: 'to the analyst', route: 'research' } } })
     const c = (await header(r.sessions, s)).chain
     assert.equal(c.status, 'done')
     assert.equal(c.awaiting, null)
@@ -252,7 +258,7 @@ test('a stale tap on a finished chain does nothing; ending a chain clears what i
 test('a chain step that is refused or fails pauses the chain and offers to try again — never left running', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
-    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'running', origin: 'scanner', steps: 1, current: { to: 'mentor', input: {}, step: 1 } } })
+    await r.sessions.setChain({ sessionId: s.sessionId, userId: 'u1', chain: { id: 'c1', status: 'running', origin: 'analyst', steps: 1, current: { to: 'mentor', input: {}, step: 1 } } })
     await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'mentor', origin: 'chain', out: { reason: 'error' } })
     const ask = (await rows(r.sessions, s)).at(-1)
     assert.equal(ask.content, 'That step did not go through — try it again?')
@@ -271,7 +277,7 @@ test('BUSY is about real work: Atlas’s own sleeve never asks, and a state that
     assert.deepEqual((await header(r.sessions, s)).agentState.portfolio.mandate, { a: 1 }, 'the mandate is kept, not wiped')
     // Mentor with only markers (no draft) is not busy.
     await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { view: { gate: null } } })
-    await argusPicked(r, s)
+    await readHanded(r, s, { id: 'c9', status: 'running', origin: 'analyst', steps: 0 })
     assert.equal(r.queued.at(-1).agent, 'mentor')
 })
 

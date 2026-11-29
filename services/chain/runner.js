@@ -515,7 +515,7 @@ export function makeChainRunner({
         if (choice === 'next') {
             const q = chain.queue
             if (q && q.index + 1 < q.artifact.items.length) {
-                await hop({ user, session, chain, art: q.artifact, from: 'scanner', index: q.index + 1 })
+                await hop({ user, session, chain, art: q.artifact, from: 'portfolio', index: q.index + 1 })
                 return { ok: true }
             }
             // The run is over. What came back is what is IN coverage now — a name Prometheus passed on, or whose
@@ -559,7 +559,8 @@ export function makeChainRunner({
             ? `Screened ${outcome.screened} for the ${label} sleeve${school} → ${outcome.covered.length} now in coverage: ${outcome.covered.join(', ')}${tail ? `; ${tail}` : ''}.`
             : `Screened ${outcome.screened} for the ${label} sleeve${school} → none came into coverage${tail ? ` (${tail})` : ''}.`
         // A book built in the background takes its sleeve's line into its pane (step 9).
-        await sessions.append({ sessionId: sleeve.sessionId, userId: user._id, message: { agent: 'scanner', role: 'assistant', content: line, ref: buildRef(session.agentState?.portfolio) } })
+        // Said by the portfolio manager (the stock picker, who said it until 2026-11-28, is deleted — forecast-view.md §7).
+        await sessions.append({ sessionId: sleeve.sessionId, userId: user._id, message: { agent: 'portfolio', role: 'assistant', content: line, ref: buildRef(session.agentState?.portfolio) } })
 
         // `sector` on an item is the sleeve's label (the brief groups by it) — the industry for an industry sleeve.
         const declined = [...outcome.passed, ...outcome.failed].map(ticker => ({ ticker, sector: label }))

@@ -5,7 +5,6 @@ import { analystAgentService }   from '../../services/agents/analyst.agent.servi
 import { axlAgentService }       from '../../services/agents/axl.agent.service.js'
 import { mentorAgentService }    from '../../services/agents/mentor.agent.service.js'
 import { portfolioAgentService } from '../../services/agents/portfolio.agent.service.js'
-import { scannerAgentService }   from '../../services/agents/scanner.agent.service.js'
 import { echoAgentService }      from '../../services/agents/echo.agent.service.js'
 import { CONSULT_TOOL }         from '../../services/deepThink.service.js'
 import { REMEMBER_TOOL }        from '../../services/tools/userProfile.tools.js'
@@ -27,7 +26,7 @@ const AGENTS = [
     { name: 'axl',                   chatStream: axlAgentService.chatStream,       args: { messages: [{ role: 'user', content: 'what can you do' }] } },
     { name: 'mentor',                chatStream: mentorAgentService.chatStream,    args: { messages: [{ role: 'user', content: 'walk me through AAPL' }] } },
     { name: 'portfolio (Atlas)',     chatStream: portfolioAgentService.chatStream, args: { messages: [{ role: 'user', content: 'build me a portfolio' }] } },
-    { name: 'scanner   (Argus)',     chatStream: scannerAgentService.chatStream,   args: { messages: [{ role: 'user', content: 'find me momentum names' }] } },
+    // (Argus, the scanner, was deleted on 2026-11-28 — forecast-view.md §7.)
     { name: 'echo',                  chatStream: echoAgentService.chatStream,      args: { messages: [{ role: 'user', content: 'GTA 6 is out — who benefits?' }] } },
 ]
 

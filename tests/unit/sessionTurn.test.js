@@ -29,8 +29,8 @@ function rig({ run, nextState = (prev, r) => ({ ...(prev ?? {}), last: r.reply }
         done: (r) => ({ reply: r.reply }),
         nextState,
     })
-    // Argus keeps its real onRouted: the route-lands-and-resets rule is what some tests below pin.
-    const desks = { axl: stub('axl'), mentor: stub('mentor'), scanner: { ...stub('scanner'), onRouted: DESK_DEFS.scanner.onRouted }, strategy: stub('strategy') }
+    // (Argus's desk, with his real onRouted, stood here until he was deleted on 2026-11-28 — forecast-view.md §7.)
+    const desks = { axl: stub('axl'), mentor: stub('mentor'), analyst: stub('analyst'), strategy: stub('strategy') }
     const turn = makeSessionTurn({ sessions, contexts, desks, experience: async () => 'novice', profiles: NO_PROFILE, summarize, asks: NO_CARDS })
     return { turn, sessions, contexts, rows, seen }
 }
@@ -69,13 +69,13 @@ test('a reply that routes moves the floor to that desk’s agent; otherwise the 
     assert.equal((await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).floor, 'mentor')
 })
 
-test('a trade starts at Mentor — a `trade` route hands the floor to Mentor, never to Argus (Roy, 2026-10-19)', async () => {
+test('a trade starts at Mentor — a `trade` route hands the floor to Mentor (Roy, 2026-10-19)', async () => {
     const { turn, sessions } = rig({ run: () => ({ reply: 'Mentor will take it from here', route: 'trade' }) })
     const s = await sessions.getActive({ userId: 'u1' })
     await turn({ user, sessionId: s.sessionId, agent: 'axl', text: 'i want to talk to the trader' })
     const h = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
     assert.equal(h.floor, 'mentor')
-    assert.equal(h.agentState?.scanner, undefined)
+    assert.equal(h.agentState?.analyst, undefined)
 })
 
 test('a route from Axl with no opening carries the user’s own words, so the desk speaks first (Roy, 2026-10-19)', async () => {
@@ -94,37 +94,7 @@ test('ownWords: Axl only, never over an opening the model wrote, never without a
     assert.equal(ownWords(r, 'axl', '   '), r)
 })
 
-test('ownWords: a hand-back route (Mentor → the stock picker) carries the user\'s words when Mentor wrote no opening (the drive, 2026-11-17)', () => {
-    assert.equal(ownWords({ route: 'scan', opening: null }, 'mentor', 'Find me a swing trade.').opening, 'Find me a swing trade.')
-    assert.equal(ownWords({ route: 'scan', opening: 'a swing' }, 'mentor', 'x').opening, 'a swing')
-    const r = { route: 'scan', opening: null }
-    assert.equal(ownWords(r, 'portfolio', 'yes'), r, 'not a hand-back pair → unchanged')
-})
-
-test('Mentor sending the user to Argus presets Argus to find ONE name and hand it back to Mentor', async () => {
-    const { turn, sessions } = rig({ run: (ctx) => (ctx.common.messages.at(-1).content === 'yes, find me one'
-        ? { reply: 'Argus will find you a name', route: 'scan', opening: 'A swing long in semis' }
-        : { reply: 'ok' }) })
-    const s = await sessions.getActive({ userId: 'u1' })
-    // An old session's list state (before 2026-11-09) does not survive the landing.
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'scanner', state: { profile: 'investing', pendingScan: { candidates: [1] } } })
-    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'yes, find me one' })
-    const h = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-    assert.equal(h.floor, 'scanner')
-    assert.deepEqual(h.agentState.scanner, { handoff: true })
-})
-
-// Since 2026-11-09 there is no list mode for a later route to find: whatever lands on Argus lands in the single pick
-// for Mentor. (A real Axl route to `scan` is dropped in the capture — routing.test.js; this rig hands the route in
-// directly, past the capture, so it shows the landing is safe even if one got through.)
-test('every landing on Argus is the single pick for Mentor — there is no list mode to fall back to', async () => {
-    const { turn, sessions } = rig({ run: () => ({ reply: 'routing', route: 'scan' }) })
-    const s = await sessions.getActive({ userId: 'u1' })
-    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'find me a name' })
-    await turn({ user, sessionId: s.sessionId, agent: 'axl', text: 'now a watchlist' })
-    const st = (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.scanner
-    assert.deepEqual(st, { handoff: true })
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('a route to an admin desk from the main chat moves no floor — that desk keeps its own panel', async () => {
     const { turn, sessions } = rig({ run: () => ({ reply: 'to Pythia', route: 'strategy' }) })
@@ -156,13 +126,13 @@ test('messagesForAgent reads only the agent’s rows and the hand-offs addressed
     const s = await sessions.getActive({ userId: 'u1' })
     for (const m of [
         { agent: 'axl', role: 'user', content: 'a' },
-        { agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'scan this', to: 'scanner' },
-        { agent: 'scanner', role: 'assistant', content: 'b' },
+        { agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'cover this', to: 'analyst' },
+        { agent: 'analyst', role: 'assistant', content: 'b' },
         { agent: 'mentor', role: 'assistant', content: 'filled' },
     ]) await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: m })
-    const rows = await sessions.messagesForAgent({ sessionId: s.sessionId, userId: 'u1', agent: 'scanner' })
-    assert.deepEqual(rows.map(r => r.content), ['scan this', 'b'])
-    assert.equal(await sessions.messagesForAgent({ sessionId: s.sessionId, userId: 'u2', agent: 'scanner' }), null)
+    const rows = await sessions.messagesForAgent({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
+    assert.deepEqual(rows.map(r => r.content), ['cover this', 'b'])
+    assert.equal(await sessions.messagesForAgent({ sessionId: s.sessionId, userId: 'u2', agent: 'analyst' }), null)
 })
 
 test('a stopped turn keeps the user’s message and stores nothing it produced', async () => {

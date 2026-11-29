@@ -73,13 +73,12 @@ test('who answers: the tapped agent, else an @mention (stripped), else the floor
     const s = await sessions.getActive({ userId: 'u1' })
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor' })
     await startTurn({ user, sessionId: s.sessionId, text: 'next', turnId: 'a' })
-    await startTurn({ user, sessionId: s.sessionId, text: '@Argus find semis', turnId: 'b' })
+    await startTurn({ user, sessionId: s.sessionId, text: '@analyst is NVDA cheap?', turnId: 'b' })
     await startTurn({ user, sessionId: s.sessionId, text: 'hi', agent: 'axl', turnId: 'c' })
     await tick()
-    // "@Argus" while the trader has the user is NOT the stock picker's (Roy, 2026-11-20: the user never chats with him
-    // directly) — it is Axl's, marked with who was asked.
-    assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`), ['mentor:next', 'axl:find semis', 'axl:hi'])
-    assert.equal(ran[1].input.via, 'scanner')
+    // (This used "@Argus" until the stock picker was deleted on 2026-11-28 — forecast-view.md §7.) Each agent runs on
+    // its own lane, so the order across agents is not fixed.
+    assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`).sort(), ['analyst:is NVDA cheap?', 'axl:hi', 'mentor:next'])
 })
 
 test('a subagent is never answered directly — its tab, an @mention, a floor left on it: Axl answers, marked `via` (M2)', async () => {
@@ -92,11 +91,11 @@ test('a subagent is never answered directly — its tab, an @mention, a floor le
     await tick()
     assert.deepEqual(ran.map(r => `${r.agent}:${r.input?.via ?? '-'}:${r.text}`),
         ['axl:echo:walk me through the NVDA event', 'axl:echo:who does the recall reach?', 'axl:echo:show me the hotlist'])
-    // The stock picker still answers while the trader has the user with it (its floor).
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'scanner' })
+    // A builder still answers on its own floor. (This was the stock picker's until Argus was deleted, 2026-11-28.)
+    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio' })
     await startTurn({ user, sessionId: s.sessionId, text: 'the second one', turnId: 'd' })
     await tick()
-    assert.equal(ran.at(-1).agent, 'scanner')
+    assert.equal(ran.at(-1).agent, 'portfolio')
 })
 
 test('refused before anything runs: empty text, another user’s session, an admin desk for a trader', async () => {

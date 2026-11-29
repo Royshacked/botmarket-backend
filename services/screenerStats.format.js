@@ -1,6 +1,5 @@
-// A NAME'S CHART IN ONE LINE, from the daily screener's overnight stats (daily_screener_stats). Shared by the trader's
-// timing read (bookTiming) and the Hotlist's old stock-picker reads (hotlist.argus re-exports it until that file goes —
-// forecast-view.md step 5). Pure.
+// A NAME'S CHART IN ONE LINE, from the daily screener's overnight stats (daily_screener_stats) — the trader's timing read
+// (bookTiming). It was the stock picker's (hotlist.argus.js) until he was deleted, 2026-11-28. Pure.
 
 /**
  * The trend against the 20- / 50-day (and a 200-day when given), the 5- and 20-session return with relative strength

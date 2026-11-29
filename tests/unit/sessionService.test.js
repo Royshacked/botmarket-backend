@@ -103,7 +103,7 @@ test('setAgentState is per agent and owner-scoped; addLink records many entities
     const s = await svc.getActive({ userId: 'u1' })
     assert.equal((await svc.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'nope', state: {} })).reason, 'invalid_agent')
     assert.equal((await svc.setAgentState({ sessionId: s.sessionId, userId: 'u2', agent: 'mentor', state: {} })).reason, 'not_found')
-    await svc.addLink({ sessionId: s.sessionId, userId: 'u1', link: { kind: 'scan', id: 'sc1', agent: 'scanner' } })
+    await svc.addLink({ sessionId: s.sessionId, userId: 'u1', link: { kind: 'coverage', id: 'sc1', agent: 'analyst' } })
     await svc.addLink({ sessionId: s.sessionId, userId: 'u1', link: { kind: 'setup', id: 'st1', agent: 'mentor' } })
     assert.equal((await svc.addLink({ sessionId: s.sessionId, userId: 'u1', link: { kind: 'setup' } })).reason, 'invalid_link')
     const got = await svc.get({ sessionId: s.sessionId, userId: 'u1' })

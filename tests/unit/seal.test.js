@@ -28,7 +28,7 @@ test('a seal moves the agent’s turns onto the entity, keeps hand-offs, leaves 
     const s = await sessions.getActive({ userId: 'u1' })
     await chat(sessions, s.sessionId, [
         say('axl', 'user', 'I want to trade'),
-        say('scanner', 'assistant', 'NVDA is the pick', { kind: 'handoff', to: 'mentor' }),
+        say('analyst', 'assistant', 'NVDA is the pick', { kind: 'handoff', to: 'mentor' }),
         say('mentor', 'user', 'long it'),
         say('mentor', 'assistant', 'two legs, stop 142'),
     ])
@@ -42,9 +42,9 @@ test('a seal moves the agent’s turns onto the entity, keeps hand-offs, leaves 
     const ctx = await contexts.load({ userId: 'u1', kind: 'setup', entityId: 'st1', agent: 'mentor' })
     assert.deepEqual(ctx.messages.map(m => `${m.role}:${m.content}`), ['user:NVDA is the pick', 'user:long it', 'assistant:two legs, stop 142'])
 
-    // The session: Mentor's rows are gone; Axl's turn and Argus's hand-off stay; one sealed line.
+    // The session: Mentor's rows are gone; Axl's turn and the analyst's hand-off stay; one sealed line.
     const left = await sessions.messagesSince({ sessionId: s.sessionId, userId: 'u1' })
-    assert.deepEqual(left.map(m => `${m.agent}:${m.kind}`), ['axl:msg', 'scanner:handoff', 'mentor:sealed'])
+    assert.deepEqual(left.map(m => `${m.agent}:${m.kind}`), ['axl:msg', 'analyst:handoff', 'mentor:sealed'])
     assert.equal(left.at(-1).content, 'Built NVDA setup')
     const header = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
     assert.deepEqual(header.links.map(l => `${l.kind}:${l.id}`), ['setup:st1'])
@@ -116,10 +116,10 @@ test('openForEdit puts the desk’s state back from the entity, marks it editing
 test('an UPDATE seals only when the agent is editing that entity — never its unrelated work in progress', async () => {
     const { sessions, contexts, seal } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await chat(sessions, s.sessionId, [say('scanner', 'user', 'find me semis'), say('scanner', 'assistant', 'here are 8')])
-    const skipped = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'scanner', kind: 'scan', entityIds: ['old'], onlyIfEditing: true })
+    await chat(sessions, s.sessionId, [say('portfolio', 'user', 'build me a growth book'), say('portfolio', 'assistant', 'here is a mandate')])
+    const skipped = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'portfolio', kind: 'portfolio', entityIds: ['old'], onlyIfEditing: true })
     assert.equal(skipped.reason, 'not_editing')
-    assert.equal(await contexts.load({ userId: 'u1', kind: 'scan', entityId: 'old', agent: 'scanner' }), null)
+    assert.equal(await contexts.load({ userId: 'u1', kind: 'portfolio', entityId: 'old', agent: 'portfolio' }), null)
     assert.equal((await sessions.messagesSince({ sessionId: s.sessionId, userId: 'u1' })).length, 2, 'the in-progress turns stay')
 })
 
@@ -163,9 +163,9 @@ test('reopening is REFUSED while the agent holds other unsealed work, unless the
 test('a long name is cut for the line', async () => {
     const { sessions, seal } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await chat(sessions, s.sessionId, [say('scanner', 'user', 'go')])
-    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'scanner', kind: 'scan', entityIds: ['sc'], name: 'x'.repeat(200) })
-    assert.ok(out.line.content.length <= 'Argus saved '.length + 60)
+    await chat(sessions, s.sessionId, [say('analyst', 'user', 'go')])
+    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'analyst', kind: 'coverage', entityIds: ['cv'], name: 'x'.repeat(200) })
+    assert.ok(out.line.content.length <= 'Wrote coverage on '.length + 60)
     assert.match(out.line.content, /…$/)
 })
 
@@ -185,9 +185,9 @@ test('Mentor rebuilds its draft from a setup with no stored draft — the fallba
     assert.equal(st.active_asset, 'TSLA')
 })
 
-test('Prometheus reopens a thesis as its draft; Atlas needs only the book id; Argus reopens nothing (2026-11-09)', () => {
-    // Argus's saved lists are archived — his desk has no entity, so nothing reopens into it.
-    assert.equal(DESK_DEFS.scanner.stateFromEntity, undefined)
+test('Prometheus reopens a thesis as its draft; Atlas needs only the book id', () => {
+    // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his desk went with him.
+    assert.equal(DESK_DEFS.scanner, undefined)
     assert.deepEqual(DESK_DEFS.analyst.stateFromEntity({ id: 'c', symbol: 'CVX' }), { active_symbol: 'CVX', draft: { id: 'c', symbol: 'CVX' }, standing: false, editingSymbol: 'CVX' })
     assert.equal(DESK_DEFS.portfolio.stateFromEntity({ portfolioId: 'p1' }).portfolioId, 'p1')
 })

@@ -63,9 +63,12 @@ test('every kind routes to a REGISTERED bot', () => {
 test('a RETIRED bot is not a bot — and its kind falls back to Axl', () => {
     // Removing 'idea' from BOT_IDS is what empties the sidebar feed; the fallback is what stops
     // that from also swallowing the cards a legacy idea still produces.
-    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos'])
+    // Argus (`scanner`) retired with his deletion, 2026-11-28 (forecast-view.md §7).
+    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos', 'scanner'])
     assert.equal(isRetiredBot('idea'), true)
     assert.equal(isRetiredBot('kairos'), true)
+    assert.equal(isRetiredBot('scanner'), true)
+    assert.equal(isBot('scanner'), false, 'the stock picker was deleted 2026-11-28 — its id stays retired')
     assert.equal(isBot('kairos'), false, 'the call desk was deleted 2026-11-10 — its id stays retired')
     assert.equal(isBot('idea'), false, 'a retired desk must not be re-registered — its feed is gone')
     assert.equal(botForKind('idea'), 'axl')

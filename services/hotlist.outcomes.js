@@ -383,10 +383,7 @@ export async function outcomeSummary(deps = _deps) {
     return summarize(rows)
 }
 
-// ─── Argus's record (Roy, 2026-10-24: "Argus — why did Argus say avoid?") ─────────────────────
-
-/** Was the name Argus's pick for THIS column on its board — per column since 2026-10-23, the single `pick` before. Pure. */
-const _pickedFor = (row, column) => Boolean(row?.picks ? row.picks[column] : row?.pick?.column === column)
+// Argus's record on the boards he read (argusRecord / argusSummary) went with him on 2026-11-28 (forecast-view.md §7).
 
 /** One group's numbers: how often it ended up, its mean and median return, and how often it reached its level. Pure. */
 function _group(xs) {
@@ -398,48 +395,6 @@ function _group(xs) {
         ret_median: _r(_median(xs.map(o => o.outcome.ret_pct))),
         hit_rate:   judged.length ? _r((judged.filter(o => o.outcome.reached).length / judged.length) * 100, 1) : null,
     }
-}
-
-/**
- * ARGUS'S RECORD on the boards he read — his picks, his avoids and the names he left unmarked, side by side, each by how
- * often it ENDED UP and its mean return (the plain "did it work": an avoid is mostly a name with little room, so its
- * level is close and "reached" says little). Overall and per column. Pure. `boards` — the scored boards' `{ id, argus,
- * rows: [{ symbol, picks, pick, avoid }] }`; a board without his read is left out, so "unmarked" means seen and left.
- * An avoid is the name's on that board, whichever column the outcome is for.
- *
- * THE POOL HE READ (2026-10-24): a pool name he was shown beside the board (`seen`) is his SPOT on a column where he
- * spotted it, else one he PASSED on — spots against passes is whether his eye beats the screener's rules. A pool name
- * he never saw, and a graded name past the board's cut, stay out: never in front of him.
- */
-export function argusRecord(outcomes, boards) {
-    const byBoard = new Map((boards ?? []).filter(b => b.argus).map(b => [b.id, new Map((b.rows ?? []).map(r => [r.symbol, r]))]))
-    const fresh = () => ({ pick: [], avoid: [], unmarked: [], spot: [], passed: [] })
-    const out = { all: fresh() }
-    for (const o of outcomes ?? []) {
-        if (!o.outcome || !byBoard.has(o.board)) continue
-        let kind
-        if (o.shown === false) {
-            if (o.grade !== POOL_GRADE || !o.seen) continue
-            kind = o.spot ? 'spot' : 'passed'
-        } else {
-            const row = byBoard.get(o.board).get(o.symbol)
-            if (!row) continue
-            kind = _pickedFor(row, o.column) ? 'pick' : row.avoid ? 'avoid' : 'unmarked'
-        }
-        out.all[kind].push(o)
-        ;(out[o.column] ??= fresh())[kind].push(o)
-    }
-    return Object.fromEntries(Object.entries(out).map(([k, g]) => [k, Object.fromEntries(Object.entries(g).map(([kind, xs]) => [kind, _group(xs)]))]))
-}
-
-/** Argus's record from the log and the boards it scored. */
-export async function argusSummary(deps = _deps) {
-    const db = await deps.db()
-    const outcomes = await db.collection(OUTCOMES).find({}, { projection: { _id: 0, board: 1, symbol: 1, column: 1, grade: 1, outcome: 1, shown: 1, seen: 1, spot: 1 } }).toArray()
-    const ids = [...new Set(outcomes.map(o => o.board))]
-    const boards = await db.collection(BOARDS).find({ id: { $in: ids } },
-        { projection: { _id: 0, id: 1, argus: 1, 'rows.symbol': 1, 'rows.picks': 1, 'rows.pick': 1, 'rows.avoid': 1 } }).toArray()
-    return argusRecord(outcomes, boards)
 }
 
 /** Every board of a day, oldest checkpoint first — the Floor's Hotlist history (phase 6). */

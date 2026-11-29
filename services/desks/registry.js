@@ -57,14 +57,9 @@ export const DESKS = Object.freeze({
         does: 'builds and reviews a portfolio book against a mandate',
         scope: 'main', admin: false, maxMessages: 10,
     }),
-    // Since 2026-11-09 Argus only finds ONE name for Mentor (his list-building chat and the scan list are archived —
-    // archive/README.md). So only Mentor sends anyone here, and his work produces no entity: the pick rides the chain
-    // back to Mentor. Old `scan` documents stay in Mongo, unreachable (KINDS.SCAN still describes the data).
-    scanner: Object.freeze({
-        agent: 'scanner', desk: 'scan', brand: 'Argus', role: 'stock picker', entityKind: null, editable: false, routable: true, routedFrom: Object.freeze(['mentor']),
-        does: 'finds ONE tradeable name when the user has none, and hands it back here to build',
-        scope: 'main', admin: false, maxMessages: 10,
-    }),
+    // Argus (`scanner`, the stock picker) was DELETED on 2026-11-28 (docs/design/forecast-view.md §7; Roy: "we don't need
+    // argus anymore") — Mentor picks the name himself (mentorPicks.service). Old `scan` documents and his old messages stay
+    // in Mongo, unreachable; the frontend still draws his old rows.
     // Proteus is no desk since 2026-11-21 (docs/design/proteus-v2.md P1): no chat, no subagent — his measured profile is
     // the house's technical read, read by Axl (get_company_view) and Mentor (his context, get_levels_for). Old chat rows
     // by `proteus` still render (the frontend's plain fallback).
@@ -90,10 +85,8 @@ export const DESKS = Object.freeze({
     }),
 })
 
-// `trade` is Axl's older word for one new trade. A desk never sends anyone there; Axl may. It entered at
-// Argus until 2026-10-19 — "I want to talk to the trader" landed on the scanner. Every trade now STARTS at
-// Mentor (Roy): Mentor asks whether the user has a name or a setup, and sends them to Argus only when they
-// have none (HAND_BACK below brings the name back). Kept as a key so a reply that still says it lands right.
+// `trade` is Axl's older word for one new trade. A desk never sends anyone there; Axl may. Every trade STARTS at Mentor
+// (Roy), who finds a name himself when the user has none. Kept as a key so a reply that still says it lands right.
 const COMPOSITES = Object.freeze({
     trade: Object.freeze({ agent: 'mentor', state: null }),
     // BACK TO RECEPTION (Roy, 2026-11-13): a question asked at a desk that is not that desk's goes back to Axl, who sends
@@ -104,12 +97,10 @@ const COMPOSITES = Object.freeze({
 /** The route key that hands a question back to Axl. */
 export const RECEPTION = 'reception'
 
-// The mode a desk's route PRESETS on its landing when the sender wants the result back: Mentor sending the
-// user to Argus is "find me ONE name to build on", so Argus starts in single-pick mode and the chain carries
-// the pick back to Mentor (unified-chat plan phase 5). sender → landing agent → preset.
-const HAND_BACK = Object.freeze({
-    mentor: Object.freeze({ scanner: Object.freeze({ handoff: true }) }),
-})
+// The mode a desk's route PRESETS on its landing when the sender wants the result back (unified-chat plan phase 5):
+// sender → landing agent → preset. EMPTY since Argus was deleted (2026-11-28) — Mentor → Argus was the one hand-back;
+// the mechanism stays for the next.
+const HAND_BACK = Object.freeze({})
 const COMPOSITE_PIPELINES = Object.freeze(Object.keys(COMPOSITES))
 
 const entries = Object.values(DESKS)

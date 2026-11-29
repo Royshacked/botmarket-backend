@@ -6,8 +6,7 @@
 // and the facts Mentor is told come from the stored board — never from the request.
 
 import { getDb } from '../providers/mongodb.provider.js'
-import { BOARDS, OUTCOMES, outcomeSummary, argusSummary, windowEnd, lastClosedSession } from './hotlist.outcomes.js'
-import { COLUMN_WORDS } from './hotlist.argus.js'
+import { BOARDS, OUTCOMES, outcomeSummary, windowEnd, lastClosedSession } from './hotlist.outcomes.js'
 import { RUNS, latestRun, runIsLive } from './dailyScreener.service.js'
 import { backtestSummary } from './hotlistBacktest.service.js'
 import { BOARD_STALE_MS } from './hotlist.boards.js'
@@ -15,12 +14,17 @@ import { rowStatus, STATUSES } from './hotlist.columns.js'
 import { catalystReadService, readFacts } from './catalystRead.service.js'
 import { DAY_BOARDS, dayFacts } from './hotlist.day.js'
 
+/** The board's column ids in the words a trader uses (moved here from hotlist.argus.js when Argus was deleted, 2026-11-28). */
+export const COLUMN_WORDS = Object.freeze({
+    open: 'the session open', mid: 'mid-session', eod: 'into the close', tomorrow: 'tomorrow (overnight)', week: 'this week (2–10 days)',
+})
+
 /** The trade horizon each column hands Mentor (entity/vocabulary TRADE_HORIZONS). */
 export const COLUMN_HORIZON = Object.freeze({
     open: 'intraday', mid: 'intraday', eod: 'intraday', tomorrow: 'day', week: 'short term swing',
 })
 
-const _deps = { db: () => getDb(), summary: () => outcomeSummary(), argus: () => argusSummary(), backtest: () => backtestSummary(), liveRead: (s) => catalystReadService.liveRead(s), now: () => Date.now(), latestRun: () => latestRun() }
+const _deps = { db: () => getDb(), summary: () => outcomeSummary(), backtest: () => backtestSummary(), liveRead: (s) => catalystReadService.liveRead(s), now: () => Date.now(), latestRun: () => latestRun() }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -258,14 +262,13 @@ export async function boardWithResults(id, deps = _deps) {
 }
 
 /**
- * The outcome log summarised — per column and grade, and which columns are verified — and, under `argus`, Argus's
- * record: his picks, avoids and unmarked names by how often they ended up (hotlist.outcomes argusRecord).
+ * The outcome log summarised — per column and grade, and which columns are verified. (Argus's record on the old boards,
+ * `argus`, went with him on 2026-11-28 — forecast-view.md §7.)
  */
 export async function hotlistOutcomes(deps = _deps) {
-    const [summary, argus, backtest] = await Promise.all([deps.summary(), Promise.resolve(deps.argus?.()).catch(() => null),
-        Promise.resolve(deps.backtest?.()).catch(() => null)])
+    const [summary, backtest] = await Promise.all([deps.summary(), Promise.resolve(deps.backtest?.()).catch(() => null)])
     // `backtest` — the week replay over past sessions (hotlistBacktest.service), kept apart from the live record.
-    return { ...summary, ...(argus ? { argus } : {}), ...(backtest ? { backtest } : {}) }
+    return { ...summary, ...(backtest ? { backtest } : {}) }
 }
 
 /** What a client sees of a board: no Mongo id, no claim bookkeeping. Pure. */

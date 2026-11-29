@@ -7,14 +7,11 @@ import { INTERNAL_NAMES, VOICE_RULE } from '../../services/agentUtils.js'
 import { buildRouteRule, RECEPTION_RULE } from '../../services/routing.util.js'
 import { DESKS } from '../../services/desks/registry.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
-import { TOOLS as SCANNER_TOOLS } from '../../services/agents/scanner.agent.service.js'
 import { TOOLS as ANALYST_TOOLS } from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS } from '../../services/agents/axl.agent.service.js'
 import { TOOLS as STRATEGY_TOOLS } from '../../services/agents/strategy.agent.service.js'
 import { MENTOR_TOOLS } from '../../services/agents/mentor.agent.service.js'
 import { SYSTEM as BOOK_TIMING_SYSTEM } from '../../services/bookTiming.service.js'
-import { SYSTEM as HOTLIST_ARGUS_SYSTEM } from '../../services/hotlist.argus.js'
-import { SYSTEM as HOUSE_SCAN_SYSTEM } from '../../services/houseScan.argus.js'
 
 // ONE VOICE (docs/design/one-axl.md, 2026-11-13): the user meets one assistant, Axl, and sees each desk as a role under
 // his name. An internal name in anything a model reads becomes a name in a reply — so none may be there. The names live
@@ -39,7 +36,7 @@ test('every desk\'s route rule lists roles, and the hand-back rule names no one'
 })
 
 test('no tool a chat agent is given names an internal agent', () => {
-    const LIVE = { portfolio: PORTFOLIO_TOOLS, scanner: SCANNER_TOOLS, analyst: ANALYST_TOOLS, axl: AXL_TOOLS,
+    const LIVE = { portfolio: PORTFOLIO_TOOLS, analyst: ANALYST_TOOLS, axl: AXL_TOOLS,
         strategy: STRATEGY_TOOLS, mentor: MENTOR_TOOLS }
     for (const [agent, tools] of Object.entries(LIVE)) {
         for (const t of tools) clean(JSON.stringify({ d: t.description, s: t.input_schema }), `${agent}.${t.name}`)
@@ -48,8 +45,6 @@ test('no tool a chat agent is given names an internal agent', () => {
 
 test('the house\'s background reads name no one either — their words reach the boards', () => {
     clean(BOOK_TIMING_SYSTEM, 'bookTiming.SYSTEM')
-    clean(HOTLIST_ARGUS_SYSTEM, 'hotlist.argus.SYSTEM')
-    clean(HOUSE_SCAN_SYSTEM, 'houseScan.argus.SYSTEM')
 })
 
 test('every chat agent carries the voice rule in its cached spine, right after the language rule', () => {

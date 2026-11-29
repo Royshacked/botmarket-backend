@@ -31,7 +31,7 @@ const ICON     = '/img/pwa-192.png'
 // registry's agent keys, so the role is the registry's — one source. Human senders carry their name on the message itself.
 const _cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 const BOT_BRAND = Object.freeze(Object.fromEntries(
-    ['axl', 'mentor', 'portfolio', 'scanner', 'analyst', 'strategy'].map(id => [id, DESKS[id]?.role ? `Axl · ${_cap(DESKS[id].role)}` : 'Axl']),
+    ['axl', 'mentor', 'portfolio', 'analyst', 'strategy'].map(id => [id, DESKS[id]?.role ? `Axl · ${_cap(DESKS[id].role)}` : 'Axl']),
 ))
 
 // Injectable for tests: the send itself and the db.

@@ -111,10 +111,11 @@ test("The trader's seed section says the book, the horizon (the user's to confir
     assert.match(text, /not a take-profit/)
 })
 
-test("a book name's seed section is headed as the house's book, not as the stock picker's hand-off", async () => {
+test("a book name's seed section is headed as the house's book, not as a plain hand-off", async () => {
     const { _buildSeedSection } = await import('../../services/agents/mentor.agent.service.js')
     assert.match(_buildSeedSection({ ticker: 'CHN', book_name: 'swing', book_facts: 'the analyst buy' }), /FROM THE HOUSE'S BOOK: CHN/)
-    assert.match(_buildSeedSection({ ticker: 'SPCX' }), /ARGUS HANDED YOU THIS NAME: SPCX/)
+    // The plain hand-off header named Argus until he was deleted (2026-11-28, forecast-view.md §7).
+    assert.match(_buildSeedSection({ ticker: 'SPCX' }), /A NAME HANDED OVER: SPCX/)
 })
 
 // Roy, 2026-10-24: "Pythia brings the industry → Argus brings names from it → Prometheus analyses them and brings a

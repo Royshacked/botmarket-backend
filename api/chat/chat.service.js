@@ -33,7 +33,7 @@ export const BOT_USER_ID = 'axl'   // the default + the one conversational bot
 //
 // A NEW BOT IS TWO ENTRIES, and an admin-only one is four: here, agentMeta BOT_IDS, and — when the
 // desk is admin-only — both ADMIN_BOT_IDS.
-export const BOT_IDS = ['axl', 'portfolio', 'scanner', 'mentor', 'analyst', 'strategy']
+export const BOT_IDS = ['axl', 'portfolio', 'mentor', 'analyst', 'strategy']
 export const isBot = (id) => BOT_IDS.includes(String(id))
 
 // RETIRED bots. `idea` was dropped when the Idea desk was archived (its agent is gone and its
@@ -42,8 +42,9 @@ export const isBot = (id) => BOT_IDS.includes(String(id))
 // getConversations. Keep an id here rather than dropping it silently: a reader who finds an old
 // `idea` sender in chat_messages needs to see WHY nothing renders it.
 // `kairos` joined on 2026-11-10 when the call desk was deleted; its threads were deleted with it, and this
-// keeps any stray one hidden rather than rendered as a human DM (mirrors the client's RETIRED_BOT_IDS).
-export const RETIRED_BOT_IDS = ['idea', 'kairos']
+// keeps any stray one hidden rather than rendered as a human DM (mirrors the client's RETIRED_BOT_IDS). `scanner` (Argus)
+// joined on 2026-11-28 when he was deleted (forecast-view.md §7).
+export const RETIRED_BOT_IDS = ['idea', 'kairos', 'scanner']
 export const isRetiredBot = (id) => RETIRED_BOT_IDS.includes(String(id))
 
 // ADMIN-ONLY feeds. Prometheus posts only to admins (coverageNotify narrows to `listAdminUserIds`; Pythia's

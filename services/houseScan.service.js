@@ -20,7 +20,6 @@ import { industryAssessmentService, longTermYes } from '../api/strategy/industry
 import { pythiaCallsService } from '../api/strategy/pythiaCalls.service.js'
 import { researchQueueService } from './researchQueue.service.js'
 import { industryCandidates } from './houseScan.candidates.js'
-import { argusPicks } from './houseScan.argus.js'
 import { calcCost, recordUsage } from './tokenUsage.service.js'
 import { config } from './config.js'
 import { logger } from './logger.service.js'
@@ -31,7 +30,8 @@ const _deps = {
     covered: () => coveredSymbols(),
     sub: async (code) => (await readSubIndustry(code))?.sub ?? null,
     candidates: (sub, book, opts) => industryCandidates(sub, book, opts),
-    pick: (input, opts) => argusPicks(input, opts),
+    // The code's order (Argus, who picked from it, was deleted on 2026-11-28 — forecast-view.md §7).
+    pick: async (input) => ({ picks: codePicks(input.rows ?? [], input.max), passed: [], note: null, source: 'code' }),
     theme: (id) => themeService.getTheme(id),
     assessment: (r) => (r.kind === 'theme' ? industryAssessmentService.getThemeAssessment(r.id) : industryAssessmentService.getAssessment(r.code)),
     enqueue: (row) => researchQueueService.enqueue(row),
@@ -47,6 +47,11 @@ const _deps = {
     weeklyMax: () => config.houseScanWeeklyMax,
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
+
+/** The code order's first `max` uncovered names (houseScan.candidates' order). Pure. */
+export function codePicks(rows, max) {
+    return rows.filter(r => !r.covered).slice(0, max).map(r => ({ symbol: r.symbol, why: r.named ? 'named by the industry strategist' : null, caution: null }))
+}
 
 /** How long a name Prometheus (or the admin) passed on stays out of the house scan (code review 2026-10-11). */
 export const REJECTED_DAYS = 56

@@ -218,12 +218,7 @@ test("each column's summary sets the board's names against the graded names off 
     assert.deepEqual([s.mid.n, s.mid.board.n, s.mid.board.up_rate, s.mid.off.n, s.mid.off.up_rate], [5, 2, 50, 3, 33.3], 'a row from before the wide set counts as the board\'s')
 })
 
-test("Argus's record stays the board's: a name off it was never in front of him", async () => {
-    const { argusRecord } = await import('../../services/hotlist.outcomes.js')
-    const boards = [{ id: 'b', argus: { summary: 's' }, rows: [{ symbol: 'ON' }] }]
-    const r = argusRecord([{ board: 'b', symbol: 'ON', column: 'mid', outcome: { ret_pct: 1 } }, { board: 'b', symbol: 'OFF', column: 'mid', shown: false, outcome: { ret_pct: 1 } }], boards)
-    assert.equal(r.all.unmarked.n, 1)
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('the client never gets a board’s wide set', async () => {
     const { boardById } = await import('../../services/hotlist.service.js')

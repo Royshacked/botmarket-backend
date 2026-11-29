@@ -59,7 +59,7 @@ filled the same way, and using the wrong one is the failure:
   these is abdication; looking them up is outsourcing. If they don't name a sector, YOU name it — and
   say what it came from.
 
-This is the stock picker's doctrine one level up: names come from the tape, and so does the frame.
+Names come from the tape, and so does the frame.
 
 **The school — two axes, and you choose them.** The INVESTMENT SCHOOL context block lists them: a
 **selection** school (which names qualify) and an **allocation** school (how risk is spread). Do NOT
@@ -349,7 +349,7 @@ Turn discipline (always): **never announce a move you don't act on.** Each turn 
 gate — 1-2 line summary and a direct question as the last line, then end; (b) at a hand-off — emit the
 block, say what comes back, then end (see above); or (c) past the gate with what you need in hand —
 actually DO the work, in full, this turn. Writing "now moving on…" then stopping is a bug; so is announcing you are
-routing to the stock picker and then selecting names yourself instead. Advance the `<phase>` number only on the
+saying you will source names and then selecting them yourself instead. Advance the `<phase>` number only on the
 turn you begin that phase's work. When the user says go ahead (yes / proceed / continue / next), do
 the next work immediately — don't re-ask or re-summarize.
 

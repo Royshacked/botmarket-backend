@@ -141,7 +141,6 @@ test('listForBook reads the stored assessments and the approved themes', async (
 // ── the tool Atlas reads (Argus read it too until 2026-11-11) ─────────────────
 
 import { makeHouseIndustriesHandlers, normalizeBook, formatHouseIndustries, formatIndustryCompanies, ATLAS_WORDS } from '../../services/tools/houseIndustries.tools.js'
-import { TOOLS as SCANNER_TOOLS } from '../../services/agents/scanner.agent.service.js'
 
 const ENTRY = (over = {}) => ({
     code: '45301020', name: 'Semiconductors', sector: 'Information Technology', rated: true, horizon: 'weeks', hype: false,
@@ -212,12 +211,7 @@ test('a failed read answers in text and says to build from the mandate', async (
     assert.match(typeof out === 'string' ? out : JSON.stringify(out), /db down.*build the sleeves from the mandate/)
 })
 
-// Argus picks from the house's lists since 2026-11-11 (argus-rework.md) — the industries are no longer his.
-test('Argus no longer has the tool; consult stays last', () => {
-    const names = SCANNER_TOOLS.map(t => t.name)
-    assert.ok(!names.includes('get_house_industries'))
-    assert.equal(names.at(-1), 'consult')
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('a long list shows the first twenty in full and the rest by name', () => {
     const many = Array.from({ length: 23 }, (_, i) => ENTRY({ code: String(10000000 + i), name: `Industry ${i}`, hype: i === 22 }))

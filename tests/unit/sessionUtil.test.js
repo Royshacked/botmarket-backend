@@ -25,9 +25,9 @@ test('an unknown agent, role or kind is refused', () => {
 })
 
 test('a hand-off must name who receives it; `to` is dropped on anything else', () => {
-    assert.match(toTimelineMessage({ agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'scan' }).error, /receiving agent/)
-    const ok = toTimelineMessage({ agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'scan', to: 'scanner' })
-    assert.equal(ok.message.to, 'scanner')
+    assert.match(toTimelineMessage({ agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'cover' }).error, /receiving agent/)
+    const ok = toTimelineMessage({ agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'cover', to: 'analyst' })
+    assert.equal(ok.message.to, 'analyst')
     assert.equal(toTimelineMessage(msg('axl', 'user', 'hi', { to: 'mentor' })).message.to, null)
 })
 
@@ -53,14 +53,14 @@ test('an agent’s segment is its own turns and the hand-offs addressed to it �
         msg('axl', 'assistant', 'Atlas, then'),
         msg('portfolio', 'user', 'growth, mid-cap'),
         msg('portfolio', 'assistant', 'mandate drafted'),
-        { agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'Scan semis', to: 'scanner' },
-        msg('scanner', 'assistant', '8 names'),
-        { agent: 'scanner', role: 'assistant', kind: 'handoff', content: 'Cover these', to: 'analyst' },
+        { agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'Research semis', to: 'analyst' },
+        msg('analyst', 'assistant', '8 names'),
+        { agent: 'analyst', role: 'assistant', kind: 'handoff', content: 'Trade these', to: 'echo' },
         { agent: 'mentor', role: 'assistant', kind: 'card', content: 'AMD setup filled' },
     ]
-    assert.deepEqual(segmentOf(timeline, 'scanner').map(m => m.content), ['Scan semis', '8 names', 'Cover these'])
-    assert.deepEqual(segmentOf(timeline, 'portfolio').map(m => m.content), ['growth, mid-cap', 'mandate drafted', 'Scan semis'])
-    assert.deepEqual(segmentOf(timeline, 'analyst').map(m => m.content), ['Cover these'])
+    assert.deepEqual(segmentOf(timeline, 'analyst').map(m => m.content), ['Research semis', '8 names', 'Trade these'])
+    assert.deepEqual(segmentOf(timeline, 'portfolio').map(m => m.content), ['growth, mid-cap', 'mandate drafted', 'Research semis'])
+    assert.deepEqual(segmentOf(timeline, 'echo').map(m => m.content), ['Trade these'])
     // A card row left from the reverted card mirror (2026-10-18) is part of no agent's conversation.
     assert.deepEqual(segmentOf(timeline, 'mentor'), [])
     assert.deepEqual(segmentOf(null, 'axl'), [])
@@ -114,7 +114,7 @@ test('"@role, …" reaches that role — full roles first, so "@event analyst" i
     assert.deepEqual(parseMention('@event analyst who does it reach?'), { agent: 'echo', text: 'who does it reach?' })
     assert.equal(parseMention('@technical analyst how does TSLA trade?'), null, 'no technical analyst since 2026-11-21 — and never the analyst')
     assert.deepEqual(parseMention('@analyst is it cheap?'), { agent: 'analyst', text: 'is it cheap?' })
-    assert.deepEqual(parseMention('@stock picker find me one'), { agent: 'scanner', text: 'find me one' })
+    assert.equal(parseMention('@stock picker find me one'), null, 'Argus (the stock picker) was deleted on 2026-11-28')
     assert.deepEqual(parseMention('@mentor go'), { agent: 'mentor', text: 'go' }, 'the internal key still works')
     assert.equal(parseMention('@manager hi'), null, 'a word that is not a role on its own')
     assert.equal(parseMention('hi @trader'), null, 'only at the start')

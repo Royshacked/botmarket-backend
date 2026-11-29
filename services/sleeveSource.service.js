@@ -286,7 +286,7 @@ export async function sourceSleeve(req, deps = _io) {
     let queued = 0
     for (const symbol of fresh) {
         const res = await deps.enqueue({
-            symbol, source: 'argus', requestedBy: sleeve.userId,
+            symbol, source: 'sleeve', requestedBy: sleeve.userId,
             // The mandate travels WITH the name (researchQueue.enqueue): Prometheus reads the sleeve
             // and the school off the row, and the run's opening sentence is built from them.
             context: { sector, school, industry, note, sleeve: { id: sleeve.id, userId: sleeve.userId, threadId, portfolioId } },

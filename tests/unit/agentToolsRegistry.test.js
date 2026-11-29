@@ -5,7 +5,6 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { TOOL_SCHEMAS, TOOL_NAMES, toolsFor } from '../../services/agentTools.registry.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
-import { TOOLS as SCANNER_TOOLS }   from '../../services/agents/scanner.agent.service.js'
 import { TOOLS as ANALYST_TOOLS }   from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS }       from '../../services/agents/axl.agent.service.js'
 import { TOOLS as STRATEGY_TOOLS } from '../../services/agents/strategy.agent.service.js'
@@ -49,7 +48,6 @@ const SNAPSHOT  = JSON.parse(fs.readFileSync(join(__dirname, '../fixtures/agentT
 const LIVE = {
     strategy:  STRATEGY_TOOLS,
     portfolio: PORTFOLIO_TOOLS,
-    scanner:   SCANNER_TOOLS,
     analyst:   ANALYST_TOOLS,
     trading:   TRADING_TOOLS,
     mentor:    MENTOR_TOOLS,
@@ -142,7 +140,7 @@ test('the registry has no orphans — every schema is used by some agent', () =>
 //   • axl    — reception authors nothing, and its clause would have ruled out routing/explaining,
 //     i.e. nearly everything it does. A declaration read on every turn and reached for almost never
 //     loses money. See the note at the foot of axl.agent.service.js's TOOLS.
-const CONSULTS = new Set(['strategy', 'portfolio', 'scanner', 'analyst', 'mentor', 'echo'])
+const CONSULTS = new Set(['strategy', 'portfolio', 'analyst', 'mentor', 'echo'])
 
 for (const [agent, live] of Object.entries(LIVE)) {
     test(`${agent}: ${CONSULTS.has(agent) ? 'declares' : 'does not declare'} the reasoning sidecar`, () => {

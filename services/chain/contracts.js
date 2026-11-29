@@ -10,17 +10,7 @@ import { KIND } from './artifact.js'
 
 const trimDot = (s) => (typeof s === 'string' ? s.trim().replace(/\.+$/, '') : '')
 
-/** Argus's single pick → Mentor builds the trade on it. */
-function briefMentor(artifact) {
-    const pick = artifact.items[0] ?? {}
-    const read = trimDot(pick.thesis || pick.analysis)
-    return {
-        text:  read
-            ? `I want to work on a ${pick.ticker} trade — the read on it is: ${read}. Let's build the setup together.`
-            : `I want to work on a ${pick.ticker} trade. Let's build the setup together.`,
-        input: { seed: { ticker: pick.ticker, direction: pick.direction ?? null, thesis: pick.thesis ?? null, analysis: pick.analysis ?? null } },
-    }
-}
+// Argus's single pick → Mentor (briefMentor) went with Argus on 2026-11-28 (forecast-view.md §7).
 
 /**
  * Prometheus's read on the name Mentor is building, landed (mentorReads.service; argus-rework.md step 3). Written as the
@@ -78,14 +68,15 @@ function briefPortfolio(artifact) {
 export function receiverOf(artifact) {
     if (artifact?.kind === KIND.COVERAGE_SET) return 'portfolio'
     if (artifact?.kind === KIND.PROMETHEUS_READ) return 'mentor'
-    if (artifact?.kind === KIND.CANDIDATE_LIST) return artifact.context?.queued ? 'analyst' : 'mentor'
+    // A candidate list is the research queue's (dormant); the single pick for Mentor was Argus's (deleted 2026-11-28).
+    if (artifact?.kind === KIND.CANDIDATE_LIST) return artifact.context?.queued ? 'analyst' : null
     return null
 }
 
 /** The receiver's opening for this artifact (and, for a queue, this position in it). */
 export function briefFor(artifact, { index = 0 } = {}) {
     const to = receiverOf(artifact)
-    if (to === 'mentor')    return artifact.kind === KIND.PROMETHEUS_READ ? briefMentorRead(artifact) : briefMentor(artifact)
+    if (to === 'mentor')    return artifact.kind === KIND.PROMETHEUS_READ ? briefMentorRead(artifact) : null
     if (to === 'analyst')   return briefAnalyst(artifact, index)
     if (to === 'portfolio') return briefPortfolio(artifact)
     return null

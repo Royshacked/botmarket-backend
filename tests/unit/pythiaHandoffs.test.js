@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { applyIndustryLimits, avoidNames, INDUSTRY_CAP, HYPE_FACTOR, _setDeps as setLimitsDeps } from '../../services/industryLimits.service.js'
 import { runHouseScan, pythiaContext } from '../../services/houseScan.service.js'
-import { codePicks } from '../../services/houseScan.argus.js'
+import { codePicks } from '../../services/houseScan.service.js'
 import { _industryLimitsForAdd } from '../../api/portfolio/portfolioRebalance.service.js'
 import { industryAssessmentService, _setAssessmentIO } from '../../api/strategy/industryAssessment.service.js'
 import { industryViewService, _setViewIO } from '../../api/strategy/industryView.service.js'

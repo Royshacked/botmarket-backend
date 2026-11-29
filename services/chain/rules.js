@@ -8,24 +8,11 @@
 // something. A route (the user asked for another desk) stops the chain without a decision — the floor
 // moves and the user's next message is the next turn.
 
-import { KIND, makeArtifact } from './artifact.js'
-
-/** An artifact the reply hands on, or null. */
-export function emitted(agent, payload, state) {
-    // Argus in single-pick mode names ONE ticker for the build desk.
-    if (agent === 'scanner' && state?.handoff && payload?.argus_pick?.ticker) {
-        const pick = payload.argus_pick
-        return makeArtifact({
-            kind:  KIND.CANDIDATE_LIST,
-            items: [{
-                ticker:           pick.ticker,
-                direction:        pick.direction === 'short' ? 'short' : 'long',
-                thesis:           pick.thesis ?? null,
-                analysis:         pick.analysis ?? pick.thesis ?? null,
-            }],
-            from: { agent: 'scanner', label: 'Scan' },
-        })
-    }
+/**
+ * An artifact the reply hands on, or null. None since 2026-11-28: Argus's single pick for Mentor was the one (he was
+ * deleted — forecast-view.md §7); the hook stays for the next desk that hands a result on.
+ */
+export function emitted(_agent, _payload, _state) {
     return null
 }
 

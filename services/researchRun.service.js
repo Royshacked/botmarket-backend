@@ -448,9 +448,9 @@ export function researchOpening(item) {
         const facts = c.facts ? ` The board: ${c.facts}.` : ''
         // A read a user asked for (`requested`) on a name Argus did not pick says so, rather than nothing. The overnight
         // board's names (`rule`, 2026-10-25) were listed by the run-up rule — no one picked them, and it says so.
-        const argus = c.why ? ` the stock picker picked it: ${c.why}${c.caution ? ` What would make it wrong: ${c.caution}` : ''}`
+        const argus = c.why ? ` It was picked for the board: ${c.why}${c.caution ? ` What would make it wrong: ${c.caution}` : ''}`
             : c.rule ? ` The run-up rule listed it — a report about six sessions out, the last three beat; no one picked it.${c.requested ? ' A user asked for this read now.' : ''}`
-                : c.requested ? ' the stock picker did not pick it; a user asked for this read.' : ''
+                : c.requested ? ' No one picked it for the board; a user asked for this read.' : ''
         // A rule name asks the rule's two questions (docs/design/runup-reads.md §2), and when the trade opens — the board's
         // day, often the session after the read (a Saturday read for Monday's board).
         if (c.rule) return `Catalyst read on ${symbol} — the Hotlist's run-up rule listed it THIS WEEK, bought at the ${c.day ?? 'next'} open.${facts}${argus} Two questions: (a) were its last reports good enough to go into the run-up, and (b) is the report itself worth holding through, or out before it?`
@@ -464,7 +464,7 @@ export function researchOpening(item) {
         const risks = c.risks?.length ? ` Risks it named: ${c.risks.join('; ')}.` : ''
         const thesis = c.thesis ? `: ${c.thesis}` : '.'
         // Filter 1's reason, and the horizon the book is graded on (house-research-chain.md steps 4-5).
-        const argus = c.argus?.why ? ` the stock picker chose it from the industry: ${c.argus.why}${c.argus.caution ? ` What would make it wrong: ${c.argus.caution}` : ''}` : ''
+        const argus = c.argus?.why ? ` it was chosen from the industry: ${c.argus.why}${c.argus.caution ? ` What would make it wrong: ${c.argus.caution}` : ''}` : ''
         const pt = BOOK_PT_HORIZONS[c.verdict] ? ` Set the price target on a ${BOOK_PT_HORIZONS[c.verdict].join(' or ')} horizon — ${book} is graded there.` : ''
         const tail = `${argus}${pt}`
         // NAMED by the assessment (pythia-names.md): it may sit in another industry (second order), so the opening says

@@ -33,7 +33,6 @@ const DESKS = [
     'marketBrief.service.js',
     'mentor.agent.service.js',
     'portfolio.agent.service.js',
-    'scanner.agent.service.js',
     'strategy.agent.service.js',
 ]
 

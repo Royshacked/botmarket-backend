@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { memDb } from '../helpers/memDb.js'
-import { normalizeRead, MAX_PICKS } from '../../services/hotlist.argus.js'
 import { dayList, hotlistSeed } from '../../services/hotlist.service.js'
 import { BOARDS } from '../../services/hotlist.boards.js'
 import { _parseCatalystRead, MODES, _buildSystemPrompt } from '../../services/agents/analyst.agent.service.js'
@@ -13,22 +12,7 @@ import { _tick, _resetGrade } from '../../monitoring/dailyScreener.monitor.servi
 // The horizon chains (docs/design/horizon-chains.md; Roy, 2026-10-23): every horizon automatic, the Hotlist a list per
 // horizon. §2 — Argus picks PER COLUMN.
 
-const row = (symbol, cols) => ({ symbol, cells: Object.fromEntries(cols.map(c => [c, { grade: 'B', range: { atr_mult: 1 } }])) })
-
-test('The stock picker picks per column: each column capped on its own, a name can be a pick on two columns', () => {
-    const rows = [...Array.from({ length: 12 }, (_, i) => row(`O${i}`, ['open'])), ...Array.from({ length: 12 }, (_, i) => row(`W${i}`, ['week'])), row('BOTH', ['open', 'week'])]
-    const raw = { picks: [
-        { symbol: 'BOTH', column: 'open', why: 'gap' }, { symbol: 'BOTH', column: 'week', why: 'drift' }, { symbol: 'BOTH', column: 'week', why: 'repeat' },
-        ...rows.filter(r => r.symbol !== 'BOTH').map(r => ({ symbol: r.symbol, column: Object.keys(r.cells)[0], why: 'x' })),
-    ] }
-    const r = normalizeRead(raw, { rows })
-    const by = (c) => r.picks.filter(p => p.column === c).map(p => p.symbol)
-    assert.equal(by('open').length, MAX_PICKS)
-    assert.equal(by('week').length, MAX_PICKS)
-    assert.equal(by('open')[0], 'BOTH')
-    assert.equal(by('week')[0], 'BOTH')
-    assert.equal(r.picks.filter(p => p.symbol === 'BOTH' && p.column === 'week').length, 1, 'a repeat on the same column goes')
-})
+// Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('the day\'s list: a column\'s pick comes from the latest board that graded it', () => {
     const b1 = { id: 'hb_d_preopen', checkpoint: 'preopen', rows: [{ symbol: 'X', cells: { open: { grade: 'A' }, week: { grade: 'B' } },
@@ -145,7 +129,7 @@ test('a Hotlist row is read in CATALYST mode, saved as a read, never as coverage
     })
     const run = await settled()
     assert.deepEqual(asked.map(a => [a[0], a[1]]), [['COV', 'catalyst'], ['NEW', 'catalyst']])
-    assert.match(asked[0][2], /^Catalyst read on COV — the Hotlist graded it THIS WEEK.*the stock picker picked it: drift after the beat/)
+    assert.match(asked[0][2], /^Catalyst read on COV — the Hotlist graded it THIS WEEK.*It was picked for the board: drift after the beat/)
     assert.deepEqual(saved, ['COV', 'NEW'])
     assert.deepEqual(done, ['rq_COV', 'rq_NEW'])
     assert.equal(run.read, 2)
@@ -170,7 +154,7 @@ test('a name with a LIVE read is skipped; a read with no target is a pass', asyn
     // The overnight board's names were listed by the run-up rule — the opening says so, never "Argus picked it".
     const rule = researchOpening({ symbol: 'R', context: { hotlist: true, day: '2026-10-26', rule: true, facts: 'run-up rule: reports 2026-11-02' } })
     assert.match(rule, /The run-up rule listed it/)
-    assert.doesNotMatch(rule, /the stock picker picked it/)
+    assert.doesNotMatch(rule, /picked for the board/)
     assert.match(researchOpening({ symbol: 'R', context: { hotlist: true, rule: true, requested: true } }), /A user asked for this read now/)
 })
 
