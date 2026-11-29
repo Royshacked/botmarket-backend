@@ -11,10 +11,14 @@
  */
 import { makeToolHandler } from '../agentUtils.js'
 import { forecastView, forecastLists, industryStory, companyStory } from '../situation/forecast.js'
+import { checkQuestion, matchText } from '../situation/questionCheck.js'
 
 const LOG = '[forecast.tools]'
 
 export const FORECAST_TOOL_SPEC = {
+    // A user's QUESTION to the forecast (docs/design/forecast-questions.md §2; Roy, 2026-11-29): checked against what the
+    // house already tracks — answered from it, or said plainly that the house does not track it.
+    ask_forecast: `A user's QUESTION about what could happen — "will the Fed cut in March?", "what happens to airlines if Iran closes Hormuz?", "is QUBT good for investment?" — checked against the questions the house's forecast already tracks. Pass the user's question in \`question\`, in their words, standing alone. It says whether the house tracks it (its answers with the house's odds, what each would move, when it is decided), a NEAR one (and how it differs), a company (its read), or not at all. Report it as the house's forecast, with the date; the network's questions are never listed as such — say what the house expects. A forecast in test, never advice.`,
     get_forecast: `The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. \`view\`: "summary" (default: the week's note, the calls, what is moving), "industry" with \`name\` (an industry or theme: its calls, what drives them, its companies), "company" with \`symbol\` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
 }
 
@@ -90,11 +94,35 @@ export function formatCompany(st, list = null) {
     ].filter(Boolean).join('\n')
 }
 
-const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s) }
+const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q) }
 
-/** @returns {{ get_forecast: Function }} */
+/** The check's answer as the tool's text. `company` the company's text (formatCompany) when the question was one. Pure. */
+export function askText(r, company = null) {
+    if (!r?.ok) return `Could not check the question against the house's forecast just now${r?.reason ? ` (${r.reason})` : ''}.`
+    const head = `THE HOUSE'S FORECAST (as of ${r.as_of}) — a forecast in test, untested; not advice.`
+    if (r.verdict === 'same') return [head, 'The house tracks this:', matchText(r.match)].join('\n')
+    if (r.verdict === 'close') return [head, `The house tracks a NEAR question — ${r.differs || 'not quite the same'}:`, matchText(r.match),
+        'Say how it differs from what the user asked; the house does not track their exact question.'].join('\n')
+    if (r.verdict === 'company') return company ?? `${head}\nThe house's forecast says nothing on ${r.company} yet: no call on it, its industry or a theme of it.`
+    if (r.verdict === 'not_a_question') return `Not a question the forecast answers (${r.reason}). It forecasts what could happen — events, and what they would move — never whether to buy or sell.`
+    if (r.verdict === 'refused') return `Not a question the forecast asks (${r.reason}). Whether an industry beats the market is what it forecasts — get_forecast has those calls.`
+    return `${head}\nThe house does not track this question yet (${r.reason}). Say so plainly — never guess the odds yourself.`
+}
+
+/** @returns {{ ask_forecast: Function, get_forecast: Function }} */
 export function makeForecastHandlers(deps = _deps) {
     return {
+        ask_forecast: makeToolHandler('ask_forecast', async ({ question } = {}) => {
+            if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
+            const r = await deps.check(String(question))
+            let company = null
+            if (r?.ok && r.verdict === 'company' && r.company) {
+                const [st, lists] = await Promise.all([deps.company(r.company), Promise.resolve(deps.lists()).catch(() => null)])
+                const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === r.company) })).find(x => x.r)
+                company = formatCompany(st, row ? { book: row.book, ...row.r } : null)
+            }
+            return askText(r, company)
+        }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol } = {}) => {
             if (view === 'company') {
                 const sym = String(symbol ?? name ?? '').toUpperCase().trim()

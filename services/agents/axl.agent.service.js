@@ -100,6 +100,9 @@ export const TOOLS = toolsFor({
     // THE SITUATION NETWORK (situation-network.md §11.6, Roy 2026-11-23). Appended last. ALLOW-LISTED USERS ONLY: everyone
     // else is sent the list without it (toolsForUser below) — no tool, no mention.
     get_situation: SITUATION_TOOL_SPEC.get_situation,
+    // A USER'S QUESTION TO THE FORECAST (forecast-questions.md §2, Roy 2026-11-29): checked against what the house already
+    // tracks — every user. Its handler is makeForecastHandlers'. Appended last.
+    ask_forecast: FORECAST_TOOL_SPEC.ask_forecast,
 })
 
 // Without the turn's handler (the social chat — a DM, no session to write the specialist's row into) the tool is not offered.

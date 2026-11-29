@@ -781,6 +781,14 @@ export const TOOL_SCHEMAS = {
             "symbol": { "type": "string", "description": "one ticker (view company)" }
         }
     },
+    // A user's question to the forecast, checked against what the house tracks (services/tools/forecast.tools.js; 2026-11-29).
+    ask_forecast: {
+        "type": "object",
+        "properties": {
+            "question": { "type": "string", "description": "the user's question, in their words, standing alone" }
+        },
+        "required": ["question"]
+    },
     // Axl's read of the house's work on ONE company (services/tools/companyView.tools.js — Roy, 2026-11-21).
     get_company_view: {
         "type": "object",

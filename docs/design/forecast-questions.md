@@ -1,0 +1,118 @@
+# Questions to the forecast — a builder mode (design, 2026-11-29)
+
+**Status: APPROVED 2026-11-29 (§6 answered: 1 b · 2 same · 3 yes · 4 ok) — building in §7's order.**
+
+Roy, 2026-11-29: "Situations asks questions in his run and in the different layers. What if a user has a question?" →
+"maybe it should be a mode … a builder mode like atlas and mentor and analyst". His calls:
+
+1. **Shared.** A valid question can affect the rest of the network, so it is the house's, not the user's.
+2. **Every user** has the mode.
+3. **Cap: one question a week** per user; Roy and Marce no limit.
+4. **Prod writes to dev's network** for this (prod reads dev's network today: forecast-view.md §8b).
+5. **Company questions too** — "is QUBT good for investment": the network reads the company's state, its industry's and
+   themes', and asks questions of its own where it has none.
+
+## 1. What the user does
+
+The mode picker gets a fifth entry, **Forecast** ("Ask the forecast"). One card up front, like the analyst's:
+
+- **"What do you want to know?"** — free text. Two kinds, told apart by the card's check (§2):
+  - an **event** — "Will the Fed cut in March?", "Does OPEC+ cut output in 2027?", "What happens to airlines if Iran
+    closes Hormuz?";
+  - a **company** — "Is QUBT good for investment?", "What could move NVDA this year?".
+- **"By when?"** — optional (a date or "in 6 months"); the build sets one when the user gives none.
+
+The card checks before anything is built (§2), so the answer may come at once. Otherwise the build runs on its own lane
+(desks/builds.js) and ends with a **summary to confirm** — the question, its answers with odds, who each moves, what to
+watch, when it is decided. **Confirm puts it in the house's network** (a new run, §4); Dismiss drops it and nothing is
+saved. The user is told when it is decided and how it came out (the grade).
+
+In chat, Axl answers a question the network already tracks (get_forecast, the company view) and offers the mode for one
+it does not — the way he offers the other builders.
+
+## 2. The check — does the house already track it?
+
+At the card's answer, before the build (the analyst's "already covered" check is the pattern, asking.js):
+
+1. **Code** gathers the candidates: every LIVE question in the latest run (all layers) and in the open company parts
+   (`situation_company_nodes`), ranked by word overlap with the user's question and the names in it (grow.js's
+   `sameWords` idea; companies by symbol / name).
+2. **One small model call** (Sonnet, low) reads the user's question against the top ~15 and answers:
+   - `same` — the house asks it: **the answer is given now** (odds, why, who it moves, from the run); nothing is built,
+     the week's question is not spent.
+   - `close` — the house asks a near one (another date or threshold): the near one's answer, what differs, and the
+     choice **"build mine anyway"** (that spends the week's question).
+   - `new` — on to the build.
+   - `not_a_question` — opinion or advice ("should I buy?"): said plainly; a company is handed to §3's company read.
+   - `refused` — the network's own refusals (grow.js `shapeQuestion`): "does an industry beat the market" (that is what
+     the network forecasts), no 2–4 answers, nothing it could move.
+3. A **company** question with no live question about the company goes to §3 — it is a company build, not an event one.
+
+## 3. A company question — the company layer on demand
+
+The company layer already opens ONE-COMPANY parts (`co:SYM`, companyParts.js) on a big event or a triage pass. The mode
+opens one ON DEMAND:
+
+- **Already a part** → its call (near / far), the branches behind it in plain words, its own questions' odds and dates,
+  and what would change it — at once, nothing built (the analyst's coverage is offered beside it when the name has none).
+- **No part** → the build opens one: a synthetic `co` part (`event.why` = the user's question; its basket's paths from
+  the head), `buildPart` as the weekly does it (the shortlist, the reading call, 2–4 questions, odds, mapping, links),
+  then what `runParts` does after it — the record into `situation_company_parts`, its nodes into
+  `situation_company_nodes`, the scores (`scoreParts`) — and `readHead({ fresh: true })` so every read sees it.
+  **Limits:** the company layer looks only at liquid names (market cap ≥ $300M, $1M a day traded — companyLook.js);
+  a name outside it is told so (no part), and the industry's and themes' calls are its answer. `CAPS.co` (5 open one-
+  company parts) is the weekly's rule; the user's parts sit beside it (§6 question 2).
+- **"Good for investment"** is also the analyst's question (coverage). The mode gives the NETWORK's read — event-driven,
+  what could happen and what it does to the name — and never a rating or a target; the summary offers the analyst's
+  coverage when the name has none (the split Axl's company view keeps today).
+
+## 4. An event question — into the network
+
+The build uses the network's own steps on ONE question (no new method, no new schema — the update's schema at the API's
+grammar limit is not touched):
+
+1. **Frame it** (Sonnet): the question as the network asks — 2–4 answers that cover what can happen, a decide-by date,
+   how it settles, its layer (macro or a sector), the industries / themes it may move; checked by `shapeQuestion`.
+2. **The news** on it (the network's web news, one search).
+3. **Odds** — `giveOdds({ only })` with the network shown around it (the house's method: three runs that must agree).
+4. **Into the network** — `toNodes` (it may hang under a live question), `linksFor` (its links to the rest),
+   `mapTrees` (who each answer moves), `propagate` + `scoreIndustries` (the scores move with it).
+5. **The summary** (§1). **Confirm saves a new run** from the latest one (`saveRun`, `kind: 'question'`,
+   `parent_run_id`, the asker kept on the node as `asked_by`): the network's own optimistic rule holds — if the head
+   moved while it built (a weekly ran), it is rebuilt on the new head once, else the user is told to try again.
+
+The weekly update then treats it like any question: moved by news, resolved on its date, graded.
+
+## 5. The cap, the cost, prod
+
+- **One question a week per user** (a built one — §2's `same` / `close` / refused answers are free). Roy and Marce: no
+  limit — the allow-list that already names them (`SITUATION_USERS`). Kept per user in `forecast_questions` (who, when,
+  what, the outcome, the node / part it became).
+- **Cost** (to measure on dev): the check ~$0.01; an event question ~$1–3 on the house's Opus odds (three runs over the
+  network's text), less on Sonnet; a company part ~$0.60–1.00 (the layers doc). Booked on the house ledger and counted in
+  the network's weekly ceiling; a build that would pass it waits for the next week, and says so.
+- **Prod writes to dev** for this mode only: `situationDb({ write: true })` opens the source database writable for the
+  mode's path; every other network write on prod stays refused (sourceDb.js). The build runs ON PROD (the laptop is not
+  always on). The price: prod runs the network's build code, so a code skew between the two matters more — push both
+  together. The per-user record (`forecast_questions`) is on the asker's own database.
+
+## 6. Decided (Roy, 2026-11-29: "1.b 2. Same 3.yes 4.ok")
+
+1. **The caps.** The network keeps at most 30 open macro questions (and per-sector, long-question caps). A user's
+   question: (a) counts like any — the lowest-ranked question goes to the dropped list, maybe the user's own next week;
+   (b) its own places beside the caps (say 10, oldest out first); or (c) never dropped until it is decided.
+   **DECIDED: (b)** — `USER_CAP` places beside the caps, the oldest out first.
+2. **Company parts** the same: beside `CAPS.co`, with the weekly's rule to close a part that goes quiet. **DECIDED: same.**
+3. **Review.** Every user question in the network goes on Roy's review card (`situation_review`) when it lands, so a bad
+   one can be dropped. **DECIDED: yes.**
+4. **Names.** The mode's label ("Forecast" / "Ask the forecast") and whether users see "the house now tracks your
+   question" in the Forecast view (an "Asked by users" strip on The view). **DECIDED: ok** — "Forecast", and the strip.
+
+## 7. Build order (once approved)
+
+1. The check (§2): candidates + the judge, as a service with tests; Axl answers from it in chat.
+2. The mode's shell: registry / modes / builds / questions / the card, the cap and `forecast_questions`; FE picker,
+   card, summary.
+3. The company build (§3).
+4. The event build (§4) and the save as a new run; prod's narrow write.
+5. Drive it on dev (an event question, a company question, a duplicate, the cap), measure the cost, then prod.

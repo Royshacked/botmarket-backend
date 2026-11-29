@@ -2404,6 +2404,22 @@
                     }
                 }
             }
+        },
+        {
+            "name": "ask_forecast",
+            "description": "A user's QUESTION about what could happen — \"will the Fed cut in March?\", \"what happens to airlines if Iran closes Hormuz?\", \"is QUBT good for investment?\" — checked against the questions the house's forecast already tracks. Pass the user's question in `question`, in their words, standing alone. It says whether the house tracks it (its answers with the house's odds, what each would move, when it is decided), a NEAR one (and how it differs), a company (its read), or not at all. Report it as the house's forecast, with the date; the network's questions are never listed as such — say what the house expects. A forecast in test, never advice.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "the user's question, in their words, standing alone"
+                    }
+                },
+                "required": [
+                    "question"
+                ]
+            }
         }
     ],
     "echo": [
