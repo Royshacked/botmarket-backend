@@ -10,15 +10,18 @@
 
 import { createPollLoop } from './pollLoop.js'
 import { tick } from '../services/situation/watch.js'
-import { companyTick } from '../services/situation/companyWatch.js'
+import { companyTick, readerFeedTick } from '../services/situation/companyWatch.js'
 
 const LOG = '[situationNetwork]'
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000
 
 const _loop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => tick(), eager: true, log: LOG, name: 'situation network' })
 const _companyLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => companyTick(), eager: false, log: LOG, name: 'situation company layer' })
+// A READER (SITUATION_SOURCE_DB: prod reading dev's network, 2026-11-29) runs neither loop above; this one brings the
+// network's names to its own research queue (companyWatch.readerFeedTick). Off on a process that runs the network.
+const _readerLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => readerFeedTick(), eager: false, log: LOG, name: 'situation reader feed' })
 
 export const situationNetworkMonitorService = {
-    start: () => { _loop.start(); _companyLoop.start() },
-    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop()]) },
+    start: () => { _loop.start(); _companyLoop.start(); _readerLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _readerLoop.stop()]) },
 }

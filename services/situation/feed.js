@@ -13,7 +13,7 @@
 // What travels (context): the call, its odds, the window, the branches behind it — Prometheus's opening
 // (researchRun.networkOpening). The daily pick-up (resumeFeed) restarts names a dead or busy run left waiting.
 // Never throws: the caller is the company tick.
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { readHead } from './networkView.js'
 import { callSide } from './industries.js'
 import { THEME_LEVEL } from './themes.js'
@@ -38,7 +38,7 @@ export const REJECTED_DAYS = 56
 
 const DAY = 86_400_000
 const _deps = {
-    db: () => getDb(), now: () => Date.now(),
+    db: () => situationDb(), now: () => Date.now(),
     head: () => readHead(undefined, { fresh: true }),
     covered: () => coveredSymbols(),
     candidates: (code, level, book, covered) => industryCandidates({ code }, book, { level, covered }),

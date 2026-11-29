@@ -12,7 +12,7 @@ import { dirname, join } from 'path'
 import { callAnthropicStructured, callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
 import { readItems } from './webNews.js'
 import { fetchStockNews } from '../../providers/fmp.provider.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -36,7 +36,7 @@ export const HEADLINES = 5, EXCERPT_CHARS = 1200, NEWS_DAYS = 7
 const NEWS_GAP_MS = 450
 
 const _deps = {
-    db: () => getDb(), now: () => new Date(),
+    db: () => situationDb(), now: () => new Date(),
     flags: (week) => readFlags(week),
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     search: (args) => callAnthropicWebSearch(args), moversSystem: () => _moversPrompt(),

@@ -14,7 +14,7 @@
 // every bucket with ≥ 15; (3) industry long − short positive at 6 months with t ≥ 2; (4) the same sign in both halves;
 // (5) 12 months since the start at least. The control is reported beside it.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
@@ -36,7 +36,7 @@ export const COMPANY_CALLS = 'situation_company_calls'
 /** The triage's hit (layers §8.6 7): a part it opened with a question that moved this much, or was answered. */
 export const TRIAGE_HIT_MOVE = 0.15
 
-const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex(), marketIndex: (from) => marketIndex(from) }
+const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex(), marketIndex: (from) => marketIndex(from) }
 export function _setIO(io) { Object.assign(_io, io); _index = null; _themes = null; _market = null }
 
 /** 63 trading days is about 90 calendar days: before that no call has a 3-month result. */

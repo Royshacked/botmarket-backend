@@ -11,6 +11,7 @@
 //      and the feed's pick-up (feed.resumeFeed: names a busy or dead research run left waiting).
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
+import { situationDb, readsElsewhere } from './sourceDb.js'
 import { getDb } from '../../providers/mongodb.provider.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
@@ -29,13 +30,15 @@ export const COMPANY_STATE_ID = 'company'
 export const companyOn = () => /^(1|true|yes|on)$/i.test(String(process.env.SITUATION_COMPANY ?? '').trim())
 
 const _io = {
-    now: () => new Date(), on: () => config.situationNetwork && companyOn(),
-    db: () => getDb(),
+    now: () => new Date(), on: () => config.situationNetwork && companyOn() && !readsElsewhere(),
+    db: () => situationDb(),
     look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
     parts: (o) => runParts(o),
     feed: () => runFeed(), resumeFeed: () => resumeFeed(),
     spent: (db, now) => spentThisWeek(db, now, 'builds'),
     buildBudget: () => { const v = Number(process.env.SITUATION_BUILD_WEEKLY_USD); return v > 0 ? v : Infinity },
+    // The reader's own record (readerFeedTick) — on THIS database, never the source's.
+    reader: () => readsElsewhere(), ownDb: () => getDb(),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -109,6 +112,41 @@ export async function companyTick() {
         return { did: 'retry', looked: r.looked, feed_pickup: picked?.outcome ?? null }
     } catch (err) {
         logger.warn(LOG, 'company tick failed', { error: err.message })
+        return { did: 'error', reason: err.message }
+    }
+}
+
+
+/** The reader's record of the feed, on its own database (not `situation_*`: those are the source's). */
+export const READER_FEED = 'network_feed'
+
+/**
+ * A READER's feed (SITUATION_SOURCE_DB set — prod reading dev's network; Roy, 2026-11-29): the network runs on the source,
+ * but its names must reach THIS database's research queue so Prometheus covers them here. Once the source's company slot
+ * says its week's feed ran, the reader runs the same feed on the same parts and calls (once per week); otherwise, once a
+ * day after COMPANY_START_HOUR_UTC, the pick-up. Off (does nothing) on a process that runs the network itself. Never throws.
+ */
+export async function readerFeedTick() {
+    if (!_io.reader()) return { off: true }
+    const now = _io.now(), today = day(now)
+    try {
+        const src = await (await _io.db()).collection(WATCH).findOne({ _id: COMPANY_STATE_ID })
+        const coll = (await _io.ownDb()).collection(READER_FEED)
+        const mine = await coll.findOne({ _id: 'reader' }) ?? {}
+        const save = (set) => coll.updateOne({ _id: 'reader' }, { $set: set }, { upsert: true })
+        if (src?.feed_done && src.week && src.week !== mine.week) {
+            const r = await _io.feed()
+            if (r.ok) await save({ week: src.week, fed_at: now.toISOString(), queued: r.queued.length })
+            return { did: 'feed', week: src.week, ok: r.ok, ...(r.ok ? { queued: r.queued.length } : { reason: r.reason }) }
+        }
+        if (now.getUTCHours() >= COMPANY_START_HOUR_UTC && mine.retry_day !== today) {
+            const picked = await _io.resumeFeed()
+            await save({ retry_day: today })
+            return { did: 'retry', feed_pickup: picked?.outcome ?? null }
+        }
+        return { did: 'nothing' }
+    } catch (err) {
+        logger.warn(LOG, 'reader feed tick failed', { error: err.message })
         return { did: 'error', reason: err.message }
     }
 }

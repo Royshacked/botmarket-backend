@@ -11,7 +11,7 @@
 //
 // Read only, no model. The latest complete run, read once per run_id and kept; the parts and themes read with it. Never
 // throws: a failed read is no view (`null`), and every reader treats that as "the network says nothing".
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
@@ -32,7 +32,7 @@ export const BOOK_WINDOW = Object.freeze({ swing: 'near', long_term: 'far' })
 export const KEEP_MS = 10 * 60 * 1000
 
 const _deps = {
-    db: () => getDb(), engineDb: () => getEngineDb(), now: () => Date.now(),
+    db: () => situationDb(), engineDb: () => getEngineDb(), now: () => Date.now(),
     latest: () => latestRun(), read: (id) => readRunKept(id), themes: () => listThemes({ status: 'live' }),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }

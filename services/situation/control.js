@@ -5,7 +5,7 @@
 
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { CONTROL } from './scorecard.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
@@ -15,7 +15,7 @@ export const CONTROL_MODEL = 'claude-opus-5-5'
 export const CONTROL_EFFORT = 'high'
 
 const _io = {
-    call: (args) => callAnthropicStructured(args), db: () => getDb(),
+    call: (args) => callAnthropicStructured(args), db: () => situationDb(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }

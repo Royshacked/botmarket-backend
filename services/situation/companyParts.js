@@ -19,7 +19,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { getListingProfile, fetchStockNews } from '../../providers/fmp.provider.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -58,7 +58,7 @@ export const companyCode = (symbol) => `C_${String(symbol).toUpperCase()}`
 export const isCompanyCode = (code) => /^C_[A-Z0-9.-]+$/.test(String(code ?? ''))
 
 const _deps = {
-    db: () => getDb(), now: () => new Date(),
+    db: () => situationDb(), now: () => new Date(),
     head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
     flags: (week) => readFlags(week), themes: () => listThemes({ status: 'live' }),
     profile: async (symbol) => { await new Promise(r => setTimeout(r, _deps.fmpGap)); return getListingProfile(symbol) },

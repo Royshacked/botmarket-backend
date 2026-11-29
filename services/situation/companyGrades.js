@@ -4,7 +4,7 @@
 // days. Graded on the company tick and STORED: the engine keeps only ~280 daily bars a company, so a call is graded
 // while its bars are there, never recomputed later. The scorecard reports the series BESIDE the verdict, never in it.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { logger } from '../logger.service.js'
@@ -14,7 +14,7 @@ import { weekStart } from './companyLook.js'
 const LOG = '[situation.companyGrades]'
 export { COMPANY_CALLS }
 
-const _deps = { db: () => getDb(), engineDb: () => getEngineDb() }
+const _deps = { db: () => situationDb(), engineDb: () => getEngineDb() }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)

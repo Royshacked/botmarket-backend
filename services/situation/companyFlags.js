@@ -13,7 +13,7 @@
 //     after 2+ years of none, an earnings surprise beyond 3σ of its own past ones, a move from 3σ to 4σ (ranked last).
 // One document a week in `situation_company_flags`. Signals say where to LOOK, never what will happen (§8.2).
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { get8kFilings, filingText } from '../../providers/sec.provider.js'
 import { logger } from '../logger.service.js'
@@ -50,7 +50,7 @@ const SIGNAL_NAMES = Object.freeze({ eps_miss: 'earnings misses', eps_beat: 'ear
 export const signalName = (s) => SIGNAL_NAMES[s] ?? s
 
 const _deps = {
-    db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(),
+    db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
     text: (url) => filingText(url),
     themes: async () => (await import('./themes.js')).listThemes({ status: 'live' }),

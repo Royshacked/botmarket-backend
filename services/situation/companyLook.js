@@ -13,7 +13,7 @@
 // It runs in PIECES (lookPiece, the stalest companies first): ~2,800 companies, a few calls each, at the SEC's 10 a
 // second, would block the server for many minutes in one go.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { get8kFilings, filingIndex, filingText } from '../../providers/sec.provider.js'
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
@@ -53,7 +53,7 @@ async function fmpPace() {
 
 const _deps = {
     fmpGap: FMP_GAP_MS,
-    db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(),
+    db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
     earnings: async (symbol) => { await fmpPace(); return getEarningsRowsRaw(symbol, 24) },
     // THE FEED (Roy, 2026-11-27, look bug 1): every open-market purchase FILED since `from`, newest first, by FMP's

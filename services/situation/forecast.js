@@ -16,7 +16,7 @@
 // Read only, no model on any read. Never throws: a missing run is `{ run: null }`, a failed piece is left out.
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
@@ -54,7 +54,7 @@ export const LISTS_KEEP_MS = 5 * 60 * 1000
 const FIELD = Object.freeze({ sub_industry: 'sub_code', industry: 'industry_code', industry_group: 'group_code', sector: 'sector_code' })
 
 const _deps = {
-    db: () => getDb(), engineDb: () => getEngineDb(),
+    db: () => situationDb(), engineDb: () => getEngineDb(),
     latest: () => latestRun(), read: (id) => readRunKept(id), flags: (id) => readNetworkFlags(id),
     names: async () => SECTOR_NAMES, themes: () => listThemes({ status: 'live' }), head: () => readHead(),
     view: (s) => networkView(s),
@@ -67,8 +67,8 @@ const _deps = {
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     // The company layer for the note: the open parts (their scored rows carry the paths behind each call) and their questions.
-    parts: async () => (await getDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, kind: 1, name: 1, symbol: 1, why: 1, picked: 1, 'scores.rows': 1 } }).toArray(),
-    cnodes: async (keys) => (await getDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live' }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
+    parts: async () => (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, kind: 1, name: 1, symbol: 1, why: 1, picked: 1, 'scores.rows': 1 } }).toArray(),
+    cnodes: async (keys) => (await situationDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live' }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 

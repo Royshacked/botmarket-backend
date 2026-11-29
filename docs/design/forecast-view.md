@@ -149,6 +149,17 @@ industry's and themes' calls, near and far, with the odds and the main reason. O
 
 Each step: tests, bug hunt, conflict check, Roy's OK before fixes. Nothing on prod.
 
+## 8b. Prod reads dev's network (Roy, 2026-11-29: "enough to run it in dev and prod will get the data from dev")
+
+While the network is developed it runs on dev ONLY. Prod sets `SITUATION_SOURCE_DB=axl_dev` and becomes a READER
+(services/situation/sourceDb.js): every `situation_*` collection opens on axl_dev, same cluster, READ-ONLY (a write
+throws); everything else (coverage, lists, research queue, users, gics_companies) stays on prod's own database. A reader
+never runs the network or its company layer, whatever SITUATION_NETWORK says. It runs the FEED itself
+(companyWatch.readerFeedTick): once dev's company slot says its week is fed, prod runs the same feed into its OWN research
+queue (its record: `network_feed` on prod), plus the daily pick-up, so Prometheus covers the names on prod.
+Accepted: the network moves only when the laptop runs dev's week; what is tried on dev shows on prod; a change to the
+network's stored shape needs prod redeployed with it. Live-checked 2026-11-29 as a reader on an empty own database.
+
 ## 9. Open, for Roy
 
 None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia

@@ -1382,6 +1382,9 @@ services/
                             companyStory(symbol); writeNote (Opus; STORYLINES + companies in focus, shapeNote; the
                             company layer's branches ahead) → situation_forecast_notes (after each scheduled run,
                             watch.js; admin POST). Routes api/forecast (requireAuth only); prompt situation_forecast.md.
+  situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
+                            SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
+                            here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
   situation/feed.js         THE NETWORK'S NAMES TO PROMETHEUS (forecast-view.md §4), companyWatch's weekly 'feed' step
                             after the parts: companies called to win, then PER_BASKET names (houseScan.candidates, any
                             GICS level; a theme's members) of each called basket with no open part; MAX_NAMES a week;

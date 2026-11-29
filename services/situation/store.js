@@ -7,7 +7,7 @@
 // The house's database (getDb), like Echo's: on Render that is `test`, on a laptop `axl_dev` — the forward test runs
 // on Render only.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { checkRun, checkState, checkSectorState, checkNode, checkLink, checkDropped, checkIndustry, checkForecast, checkOutside, newId } from './model.js'
 
 export const COLLECTIONS = Object.freeze({
@@ -16,7 +16,7 @@ export const COLLECTIONS = Object.freeze({
     outside: 'situation_outside', sectorStates: 'situation_sector_states',
 })
 
-const _deps = { db: () => getDb(), now: () => new Date().toISOString() }
+const _deps = { db: () => situationDb(), now: () => new Date().toISOString() }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 let _indexed = false

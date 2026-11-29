@@ -14,7 +14,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -39,11 +39,11 @@ export const FLAGS_MODEL = 'claude-sonnet-5-5', FLAGS_EFFORT = 'low'
 export const FLAG_KINDS = Object.freeze(['move', 'jump', 'woken', 'heat', 'below'])
 
 const _deps = {
-    db: () => getDb(), read: (id) => readRun(id), runs: () => listRuns({ limit: 60 }),
+    db: () => situationDb(), read: (id) => readRun(id), runs: () => listRuns({ limit: 60 }),
     companyFlags: async (asOf) => { const { readFlags } = await import('./companyFlags.js'); const { weekStart } = await import('./companyLook.js'); return readFlags(weekStart(asOf)) },
     basketNames: async () => (await import('./companyLook.js')).readBasketNames(),
     signalName: async () => (await import('./companyFlags.js')).signalName,
-    parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await getDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray() },
+    parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray() },
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },

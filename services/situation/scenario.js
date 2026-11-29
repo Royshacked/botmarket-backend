@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -30,10 +30,10 @@ export const MOVED_AT = 0.05
 export const MOVED_SHOWN = 12
 
 const _deps = {
-    db: () => getDb(), head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
+    db: () => situationDb(), head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
     parts: async () => {
         const { PARTS, CNODES } = await import('./companyParts.js')
-        const db = await getDb()
+        const db = await situationDb()
         const parts = await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0 } }).toArray()
         const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
         return { parts, cnodes }

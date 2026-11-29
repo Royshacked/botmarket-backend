@@ -17,7 +17,7 @@
 
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb, readsElsewhere } from './sourceDb.js'
 import { echoIntakeService } from '../echoIntake.service.js'
 import { toArticle, mergeArticles, articleLines, fetchSectorNews, FMP_MAX_PAGES } from './news.js'
 import { buildFull, buildSectors } from './build.js'
@@ -63,7 +63,7 @@ const _io = {
     now: () => new Date(),
     // The finder gets the company scan's leads of the latest flagged week (layers §8.7 3).
     findThemes: async (o) => findThemes({ ...o, leads: themeLeads(await readFlags().catch(() => null)) }),
-    db: () => getDb(),
+    db: () => situationDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
     // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
     build: (o) => (treesOn() ? buildTrees({ asOf: o.asOf, ceiling: o.ceiling ?? Infinity }) : buildFull(o)), state: (asOf, o = {}) => buildState(asOf, o), update: (o) => runUpdate(o),
@@ -266,7 +266,8 @@ export async function manualStatus() {
 
 /** One tick. Never throws. → what it did. */
 export async function tick() {
-    if (!config.situationNetwork) return { off: true }
+    // A READER (SITUATION_SOURCE_DB: prod reads dev's network) never runs the network, whatever SITUATION_NETWORK says.
+    if (!config.situationNetwork || readsElsewhere()) return { off: true }
     if (_running) return { did: 'busy' }
     const now = _io.now(), today = day(now)
     try {
