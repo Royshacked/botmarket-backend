@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -145,17 +145,51 @@ test('companyStory: the network\'s line and leads, the branches behind its own c
     assert.equal(await companyStory('X', deps({ view: async () => null }).d), null)
 })
 
-test('the note: the summary, themes and flags in; four parts out, trimmed and capped; stored per run; never throws', async () => {
-    const text = notePrompt(RUN, { flags: [{ kind: 'heat', name: 'Quantum', line: 'Quantum heating up.' }] })
-    assert.match(text, /SITUATION NETWORK — /)
-    assert.match(text, /THEMES \(near; far\): Quantum \(theme\) win 40% \/ lose 10%; win 62% \/ lose 10%/)
-    assert.match(text, /THIS WEEK'S FLAGS: \[heat\] Quantum heating up\./)
-    assert.deepEqual(noteSchema().required, ['market', 'industries', 'themes', 'can_happen'])
-    const { d, store } = deps()
+// THE NOTE AS STORYLINES (Roy, 2026-11-29): the world's readings, the questions, the calls, the company layer with the
+// branches AHEAD behind each called company; out: a headline, storylines, companies in focus — held to what was given.
+const STATE = { as_of: '2026-11-27', sections: { regime: [{ text: 'CPI 3.7%', tag: 'fact' }, { text: 'An economy running hot.', tag: 'reading' }] } }
+const PARTS_ = [{ key: 'ind:x', kind: 'ind', name: 'Banks', picked: [{ symbol: 'JPM', name: 'JPMorgan', exposure: 'A money-centre bank; beat by 9% last quarter' }, { symbol: 'BAC', exposure: 'Retail deposits' }],
+    scores: { rows: [{ symbol: 'JPM', ...s(0.72, 0.1), paths: [{ node_id: 'c1', option: 'up', question: 'Does JPM grow NII in Q4?', label: 'Grows', weight: 0.5 }] }, { symbol: 'BAC', ...s(0.3, 0.2) }] } }]
+const CNODES_ = [{ node_id: 'c1', part: 'ind:x', resolve_by: '2027-01-15', options: [{ key: 'up', p: 0.66 }, { key: 'down', p: 0.34 }] }]
+
+test('notePrompt: the readings (not the facts), the questions with odds and who moves, the calls, and each called company\'s branches ahead', () => {
+    const text = notePrompt({ ...RUN, state: STATE, sector_states: [] }, { flags: [{ kind: 'heat', name: 'Quantum', line: 'Quantum heating up.' }] }, { parts: PARTS_, cnodes: CNODES_ })
+    assert.match(text, /- An economy running hot\./)
+    assert.doesNotMatch(text, /CPI 3\.7%/, 'the facts stay out; the readings carry them')
+    assert.match(text, /- Fed hikes\? \(decided by 2027-01-31\)\n {4}• Hikes — 40% → Banks ↑, REITs ↓/)
+    assert.match(text, /FAVOURED, next 6 months: Banks 70%/)
+    assert.match(text, /JPM \(JPMorgan\) — CALLED TO WIN \(72%\) · the business: A money-centre bank/)
+    assert.doesNotMatch(text, /beat by 9%/, 'the business line, not the last print')
+    assert.match(text, /↳ if "Does JPM grow NII in Q4" → Grows \(66%\): helps, decided by 2027-01-15/)
+    assert.match(text, /BAC — no call \(win 30%, lose 20%\)/)
+    assert.match(text, /WHAT CHANGED THIS WEEK: Quantum heating up\./)
+    assert.match(text, /THE MARKET \(how likely/)
+    assert.deepEqual(noteSchema().required, ['headline', 'storylines', 'companies', 'market'])
+})
+
+test('shapeNote: touches linked to scored industries, names only from the company layer, empties dropped', () => {
+    const d = { headline: ' The week. ', market: '', storylines: [
+        { title: 'Rates', story: 'A story.', could_go: ['If…', ''], watch: 'Dec 9', touches: ['Banks', 'Banks', 'Nowhere', 'Quantum'], names: [{ symbol: 'jpm', line: 'its Q4 NII decides it' }, { symbol: 'ZZZ', line: 'x' }] },
+        { title: '', story: 'no title' }],
+    companies: [{ symbol: 'JPM', line: 'Called to win: Q4 NII ahead.' }, { symbol: 'JPM', line: 'dup' }] }
+    const n = shapeNote(d, RUN, new Set(['JPM', 'BAC']))
+    assert.equal(n.headline, 'The week.')
+    assert.equal(n.storylines.length, 1)
+    assert.deepEqual(n.storylines[0].touches, [{ code: '40101010', name: 'Banks' }, { code: 'T_q', name: 'Quantum' }])
+    assert.deepEqual(n.storylines[0].names, [{ symbol: 'JPM', line: 'its Q4 NII decides it' }])
+    assert.deepEqual(n.storylines[0].could_go, ['If…'])
+    assert.deepEqual(n.companies, [{ symbol: 'JPM', line: 'Called to win: Q4 NII ahead.' }])
+})
+
+test('writeNote: storylines stored per run on Opus; a reply with no storyline is no note; never throws', async () => {
+    let model = null
+    const reply = { headline: 'H.', market: '', companies: [], storylines: [{ title: 'Rates', story: 'S.', could_go: [], watch: 'w', touches: ['Banks'], names: [] }] }
+    const { d, store } = deps({ call: async (args) => { model = args.model; return { data: reply } }, parts: async () => PARTS_, cnodes: async () => CNODES_ })
     const r = await writeNote('r1', d)
     assert.equal(r.ok, true)
-    assert.deepEqual([r.note.market, r.note.can_happen], ['Down lean.', ['If the Fed hikes: banks gain.', 'x']])
-    assert.equal(store.get(`${NOTES}|r1`).run_id, 'r1')
+    assert.equal(model, 'claude-opus-5-5')
+    assert.deepEqual([store.get(`${NOTES}|r1`).headline, store.get(`${NOTES}|r1`).storylines[0].touches[0].code], ['H.', '40101010'])
+    assert.equal((await writeNote('r1', deps({ call: async () => ({ data: { ...reply, storylines: [] } }) }).d)).reason, 'the note came back without a storyline')
     assert.equal((await writeNote('r1', deps({ call: async () => { throw new Error('api') } }).d)).ok, false)
     assert.equal((await writeNote('r1', deps({ read: async () => null }).d)).reason, 'no such run')
 })

@@ -31,6 +31,17 @@ export function timingWords(t) {
     return `wait for ${t.wait_for ?? (t.verdict === 'wait_odds' ? 'the forecast to call it' : 'a lower price')}${t.why ? ` — ${t.why}` : ''}`
 }
 
+/** The week's note as text: its storylines (since 2026-11-29), or the older four parts. Pure. */
+export function noteText(n) {
+    if (n?.storylines?.length) {
+        return [`THE WEEK'S NOTE (${n.as_of}): ${n.headline ?? ''}`,
+            ...n.storylines.map(st => `- ${st.title}: ${st.story}${st.could_go?.length ? ` How it could go: ${st.could_go.join(' ')}` : ''}${st.watch ? ` Watch: ${st.watch}` : ''}${st.names?.length ? ` Names: ${st.names.map(x => `${x.symbol} (${x.line})`).join('; ')}` : ''}`),
+            n.companies?.length ? `COMPANIES IN FOCUS: ${n.companies.map(c => `${c.symbol} — ${c.line}`).join(' | ')}` : null,
+            n.market ? `THE MARKET: ${n.market}` : null].filter(Boolean).join('\n')
+    }
+    return `THE WEEK'S NOTE (${n.as_of}): MARKET — ${n.market} INDUSTRIES — ${n.industries} THEMES — ${n.themes}${n.can_happen?.length ? ` WHAT CAN HAPPEN — ${n.can_happen.join(' ')}` : ''}`
+}
+
 /** The summary view. Pure. */
 export function formatForecast(v) {
     if (!v?.run) return 'The house has no forecast yet.'
@@ -40,7 +51,7 @@ export function formatForecast(v) {
     const n = v.note
     return [
         `THE HOUSE'S FORECAST — as of ${v.run.as_of}. A forecast in test, untested; not advice.`,
-        n ? `THE WEEK'S NOTE (${n.as_of}): MARKET — ${n.market} INDUSTRIES — ${n.industries} THEMES — ${n.themes}${n.can_happen?.length ? ` WHAT CAN HAPPEN — ${n.can_happen.join(' ')}` : ''}` : null,
+        n ? noteText(n) : null,
         v.market?.length ? `THE MARKET (the chance the events ahead push each index up or down on balance — NOT a price forecast; it weighs shocks, not the usual drift, so it leans down): ${v.market.map(m => `${m.symbol ?? m.code} up ${pct(m.near?.up)} / down ${pct(m.near?.down)}`).join('; ')}` : null,
         `CALLED TO WIN, near (0–6 months): ${calls(all, 'near', 'win')}`,
         `CALLED TO LOSE, near: ${calls(all, 'near', 'lose')}`,

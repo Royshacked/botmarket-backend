@@ -22,21 +22,27 @@ import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { testModel } from './testModel.js'
 import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
 import { MARKET_LEVEL, MARKET } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, BOOK_WINDOW } from './networkView.js'
-import { formatSummary } from '../tools/situation.tools.js'
+import { PARTS, CNODES } from './companyParts.js'
 
 const LOG = '[situation.forecast]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_forecast.md'), LOG)
 
 export const NOTES = 'situation_forecast_notes'
-export const NOTE_MODEL = 'claude-sonnet-5-5', NOTE_EFFORT = 'low'
+// The week's note is written as STORYLINES on Opus (Roy, 2026-11-29, after the samples: "amazing") — once a week, ~$0.30. It
+// keeps Opus even when SITUATION_MODEL moves the network's calls to Sonnet; only the dev test model overrides it.
+export const NOTE_MODEL = 'claude-opus-5-5', NOTE_EFFORT = 'medium'
+/** The open questions the writer reads: the ones that reach furthest. */
+export const NOTE_QUESTIONS = 45
+/** The branches behind a called company that the writer reads. */
+export const NOTE_BRANCHES = 5
 /** The open questions shown "on the table": the ones that move the most targets. */
 export const QUESTIONS_SHOWN = 8
 /** The branches shown behind a row, per window. */
@@ -60,6 +66,9 @@ const _deps = {
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    // The company layer for the note: the open parts (their scored rows carry the paths behind each call) and their questions.
+    parts: async () => (await getDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, kind: 1, name: 1, symbol: 1, why: 1, picked: 1, 'scores.rows': 1 } }).toArray(),
+    cnodes: async (keys) => (await getDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live' }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -259,29 +268,104 @@ export async function companyStory(symbol, deps = _deps) {
     }
 }
 
-// ─── the week's write-up ───
+// ─── the week's write-up: STORYLINES (Roy, 2026-11-29: "more like stories") ───
 
 export function noteSchema() {
-    const s = { type: 'string' }
-    return { type: 'object', additionalProperties: false, required: ['market', 'industries', 'themes', 'can_happen'],
-        properties: { market: s, industries: s, themes: s, can_happen: { type: 'array', items: s } } }
+    const str = { type: 'string' }
+    const name = { type: 'object', additionalProperties: false, required: ['symbol', 'line'], properties: { symbol: str, line: str } }
+    return { type: 'object', additionalProperties: false, required: ['headline', 'storylines', 'companies', 'market'], properties: {
+        headline: str, market: str, companies: { type: 'array', items: name },
+        storylines: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title', 'story', 'could_go', 'watch', 'touches', 'names'], properties: {
+            title: str, story: str, could_go: { type: 'array', items: str }, watch: str, touches: { type: 'array', items: str }, names: { type: 'array', items: name } } } },
+    } }
 }
 
-/** The writer's user turn: the network's summary, the themes, the week's flags. Pure. */
-export function notePrompt(run, flags) {
-    const themeRows = (run.industries ?? []).filter(r => r.level === THEME_LEVEL)
-    const pct = (p) => `${Math.round((p ?? 0) * 100)}%`
+const _pct = (p) => `${Math.round((p ?? 0) * 100)}%`
+const _readings = (sections) => Object.values(sections ?? {}).flat().filter(x => x?.tag === 'reading').map(x => `- ${clean(x.text, 600)}`)
+
+/**
+ * The writer's user turn. Pure. `run` the network's run (state, sector states, questions, scores); `flags` the week's;
+ * `parts` the open company parts (scored rows with paths); `cnodes` their live questions. The material for STORIES: the
+ * network's own readings of the world (not the raw series), the furthest-reaching open questions with their odds, who each
+ * outcome moves and why, the calls, what changed — and for every CALLED company the branches behind ITS call, forward
+ * (Roy, 2026-11-29: explain a call by what is ahead, not by what was). The company's own line is what the business is.
+ */
+export function notePrompt(run, flags, { parts = [], cnodes = [] } = {}) {
+    const names = new Map((run.industries ?? []).map(r => [String(r.code), String(r.name).replace(/ \(theme\)$/, ' (theme)')]))
+    const world = [`MACRO (as of ${run.state?.as_of ?? run.run.as_of}):`, ..._readings(run.state?.sections),
+        ...(run.sector_states ?? []).flatMap(st => { const r = _readings(st.sections); return r.length ? [`${String(st.sector).toUpperCase()}:`, ...r] : [] })]
+    const live = (run.nodes ?? []).filter(n => n.status === 'live' && n.kind === 'open')
+    const reach = (n) => new Set(n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code)))).size
+    const qs = [...live].sort((a, b) => reach(b) - reach(a)).slice(0, NOTE_QUESTIONS).map(n => [
+        `- ${n.question} (decided by ${n.resolve_by ?? 'n/a'})`,
+        ...n.options.filter(o => !o.dormant).map(o => {
+            const eff = (o.effects ?? []).slice(0, 6).map(e => `${names.get(String(e.code)) ?? e.code} ${e.direction === 'up' ? '↑' : '↓'}`).join(', ')
+            return `    • ${o.label} — ${_pct(o.p)}${eff ? ` → ${eff}` : ''}`
+        }),
+        n.reasoning ? `    why: ${clean(n.reasoning, 400)}` : null,
+    ].filter(Boolean).join('\n'))
+    const rows = (run.industries ?? []).filter(r => r.level !== MARKET_LEVEL)
+    const calls = (w, side) => rows.map(r => ({ r, x: w === 'near' ? r : r.far })).filter(({ x }) => x && callSide(x) === side)
+        .map(({ r, x }) => `${names.get(String(r.code))} ${_pct(side === 'win' ? x.p_win : x.p_lose)}`).join('; ') || 'none'
+    const market = (run.industries ?? []).filter(r => r.level === MARKET_LEVEL)
+    // Every option's odds and date, from the main questions and the parts' own.
+    const optP = new Map([...(run.nodes ?? []), ...cnodes].flatMap(n => (n.options ?? []).map(o => [`${n.node_id}|${o.key}`, { p: o.p, by: n.resolve_by ?? null }])))
+    const companyBlock = parts.map(pt => {
+        const byRow = new Map((pt.scores?.rows ?? []).map(r => [r.symbol, r]))
+        const cos = (pt.picked ?? []).map(c => {
+            const r = byRow.get(c.symbol)
+            const call = r ? callSide(r) : null
+            const what = clean(String(c.exposure ?? '').split(/[;.]/)[0], 160)
+            const head = `    ${c.symbol}${c.name ? ` (${c.name})` : ''}${call ? ` — CALLED TO ${call.toUpperCase()} (${_pct(call === 'win' ? r.p_win : r.p_lose)})` : r ? ` — no call (win ${_pct(r.p_win)}, lose ${_pct(r.p_lose)})` : ''}${what ? ` · the business: ${what}` : ''}`
+            if (!call) return head
+            // The branches behind ITS call, strongest first: what is AHEAD and when it is decided.
+            const ahead = [...(r.paths ?? [])].sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, NOTE_BRANCHES).map(x => {
+                const o = optP.get(`${x.node_id}|${x.option}`)
+                return `        ↳ if "${String(x.question ?? '').replace(/\?$/, '')}" → ${x.label}${o?.p != null ? ` (${_pct(o.p)})` : ''}: ${x.weight >= 0 ? 'helps' : 'hurts'}${(x.resolve_by ?? o?.by) ? `, decided by ${x.resolve_by ?? o.by}` : ''}`
+            })
+            return [head, ...ahead].join('\n')
+        })
+        return [`- PART: ${pt.name ?? pt.symbol ?? pt.key} (${pt.kind === 'ind' ? 'an industry' : pt.kind === 'theme' ? 'a theme' : 'one company'})`, ...cos].join('\n')
+    })
+    const fl = flagLines(flags)
     return [
-        formatSummary(run),
-        themeRows.length ? `THEMES (near; far): ${themeRows.map(r => `${r.name} win ${pct(r.p_win)} / lose ${pct(r.p_lose)}; ${r.far ? `win ${pct(r.far.p_win)} / lose ${pct(r.far.p_lose)}` : 'n/a'}`).join(' | ')}` : 'THEMES: none live.',
-        flagLines(flags).length ? `THIS WEEK'S FLAGS: ${flagLines(flags).map(f => `[${f.kind}] ${f.line ?? f.name}`).join(' | ')}` : "THIS WEEK'S FLAGS: none.",
-    ].join('\n\n')
+        'THE WORLD AS THE HOUSE READS IT:', ...world, '',
+        `THE OPEN QUESTIONS (${qs.length} that reach furthest; options with the house's odds, and who each moves):`, ...qs, '',
+        `FAVOURED, next 6 months: ${calls('near', 'win')}`, `HURT, next 6 months: ${calls('near', 'lose')}`,
+        `FAVOURED, 6–24 months: ${calls('far', 'win')}`, `HURT, 6–24 months: ${calls('far', 'lose')}`,
+        market.length ? `THE MARKET (how likely the events push each index up / down on balance — not a price forecast): ${market.map(m => `${m.name} up ${_pct(m.p_win)} / down ${_pct(m.p_lose)}`).join('; ')}` : 'THE MARKET: not scored this week — say nothing about it.',
+        '', `THE COMPANY LAYER (${companyBlock.length} open parts; a CALL is 60%+ to win or lose over the next 6 months; under each called company, the branches ahead that drive ITS call):`, ...companyBlock,
+        fl.length ? `\nWHAT CHANGED THIS WEEK: ${fl.map(f => f.line ?? f.name).join(' | ')}` : '',
+        `\nTHE NOTE IS DATED ${run.run.as_of}.`,
+    ].join('\n')
 }
 
-/** The stored note for a run (or, with no run_id, the latest) → `{ market, industries, themes, can_happen, as_of, at }` or null. */
+/**
+ * The model's answer held to what was given → the stored note. Pure. Storylines 1–6; `touches` kept only for industries and
+ * themes the run scores, as `{ code, name }` (the page links them); `names` and `companies` only for symbols in the company
+ * layer (`symbols`); text trimmed.
+ */
+export function shapeNote(d, run, symbols = new Set()) {
+    const byName = new Map((run.industries ?? []).filter(r => r.level !== MARKET_LEVEL).map(r => [String(r.name).replace(/ \(theme\)$/, '').toLowerCase(), { code: String(r.code), name: String(r.name).replace(/ \(theme\)$/, '') }]))
+    const nameList = (xs) => (Array.isArray(xs) ? xs : []).map(n => ({ symbol: String(n?.symbol ?? '').toUpperCase().trim(), line: clean(n?.line, 400) }))
+        .filter(n => symbols.has(n.symbol) && n.line).filter((n, i, a) => a.findIndex(x => x.symbol === n.symbol) === i)
+    const storylines = (Array.isArray(d?.storylines) ? d.storylines : []).slice(0, 6).map(st => ({
+        title: clean(st?.title, 120), story: clean(st?.story, 1600),
+        could_go: (Array.isArray(st?.could_go) ? st.could_go : []).map(x => clean(x, 400)).filter(Boolean).slice(0, 4),
+        watch: clean(st?.watch, 300),
+        touches: [...new Map((Array.isArray(st?.touches) ? st.touches : []).map(t => byName.get(String(t).replace(/ \(theme\)$/, '').toLowerCase().trim())).filter(Boolean).map(t => [t.code, t])).values()].slice(0, 8),
+        names: nameList(st?.names).slice(0, 8),
+    })).filter(st => st.title && st.story)
+    return { headline: clean(d?.headline, 700), storylines, companies: nameList(d?.companies).slice(0, 20), market: clean(d?.market, 700) }
+}
+
+/**
+ * The stored note for a run (or, with no run_id, the latest) → `{ headline, storylines, companies, market, as_of, at }` (a note
+ * from before the storylines: `{ market, industries, themes, can_happen, … }`) or null.
+ */
 export async function readNote(run_id, deps = _deps) {
     const db = await deps.db()
-    const projection = { _id: 0, market: 1, industries: 1, themes: 1, can_happen: 1, as_of: 1, at: 1 }
+    const projection = { _id: 0, headline: 1, storylines: 1, companies: 1, market: 1, industries: 1, themes: 1, can_happen: 1, as_of: 1, at: 1 }
     // No run_id: the latest note written.
     return run_id ? db.collection(NOTES).findOne({ _id: run_id }, { projection })
         : db.collection(NOTES).find({}, { projection }).sort({ as_of: -1, at: -1 }).limit(1).next()
@@ -296,15 +380,17 @@ export async function writeNote(run_id, deps = _deps) {
         const run = await deps.read(run_id)
         if (!run) return { ok: false, reason: 'no such run' }
         const flags = await Promise.resolve(deps.flags(run_id)).catch(() => null)
+        const parts = await Promise.resolve(deps.parts?.()).catch(() => []) ?? []
+        const cnodes = parts.length ? await Promise.resolve(deps.cnodes?.(parts.map(pt => pt.key))).catch(() => []) ?? [] : []
         let payer = null
         try { payer = await deps.payer() } catch { /* unbooked */ }
         let cost = 0
-        const res = await deps.call({ model: modelFor(NOTE_MODEL), effort: NOTE_EFFORT, systemPrompt: deps.system(), user: notePrompt(run, flags), schema: noteSchema(),
+        const res = await deps.call({ model: testModel() ?? NOTE_MODEL, effort: NOTE_EFFORT, systemPrompt: deps.system(), user: notePrompt(run, flags, { parts, cnodes }),
+            schema: noteSchema(), maxTokens: 10000,
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) deps.record(payer, m, usage).catch(() => {}) } })
-        const d = res?.data ?? {}
-        const note = { market: clean(d.market, 900), industries: clean(d.industries, 1200), themes: clean(d.themes, 900),
-            can_happen: (Array.isArray(d.can_happen) ? d.can_happen : []).map(x => clean(x, 400)).filter(Boolean).slice(0, 5),
-            as_of: run.run.as_of, at: new Date().toISOString() }
+        const symbols = new Set(parts.flatMap(pt => (pt.picked ?? []).map(c => String(c.symbol).toUpperCase())))
+        const note = { ...shapeNote(res?.data ?? {}, run, symbols), as_of: run.run.as_of, at: new Date().toISOString() }
+        if (!note.storylines.length) return { ok: false, reason: 'the note came back without a storyline' }
         await (await deps.db()).collection(NOTES).replaceOne({ _id: run_id }, { _id: run_id, run_id, ...note, cost_usd: cost }, { upsert: true })
         logger.info(LOG, 'the week\'s note written', { run_id, cost_usd: cost.toFixed(3) })
         return { ok: true, note, cost_usd: cost }
