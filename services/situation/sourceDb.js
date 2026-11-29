@@ -38,6 +38,20 @@ export function readOnly(coll, where) {
 }
 
 /**
+ * THE FORECAST MODE's narrow write (forecast-questions.md §5; Roy, 2026-11-29: "can't prod write to dev db?"): a user's
+ * question saved from prod goes into the network it reads — the source, WRITABLE, for this path only (userQuestion's
+ * saves). Every other situation write on a reader stays refused (situationDb). A process that runs the network itself:
+ * its own database, as always.
+ */
+export async function situationWriteDb(deps = { own: () => getDb(), sibling: (n) => getSiblingDb(n), source: () => sourceDbName() }) {
+    const src = deps.source()
+    const own = await deps.own()
+    if (!src) return own
+    const source = await deps.sibling(src)
+    return { collection: (name, opts) => (String(name).startsWith(PREFIX) ? source : own).collection(name, opts), databaseName: own.databaseName }
+}
+
+/**
  * The database a situation module works on → this process's own, or (a reader) a handle whose `collection(name)` opens
  * `situation_*` on the source, read-only, and anything else here. `deps` for tests.
  */

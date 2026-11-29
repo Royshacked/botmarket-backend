@@ -90,3 +90,13 @@ test('readerFeedTick: off when not a reader; feeds once per source week into its
     _setIO({ db: async () => { throw new Error('down') } })
     assert.equal((await readerFeedTick()).did, 'error')
 })
+
+test('situationWriteDb (the Forecast mode\'s narrow write): situation_* on the source WRITABLE, the rest here; no source → its own', async () => {
+    const { situationWriteDb } = await import('../../services/situation/sourceDb.js')
+    const own = fakeDb('test'), src = fakeDb('axl_dev')
+    assert.equal(await situationWriteDb({ own: async () => own, sibling: async () => src, source: () => null }), own)
+    const db = await situationWriteDb({ own: async () => own, sibling: async () => src, source: () => 'axl_dev' })
+    assert.equal(db.collection(`${PREFIX}runs`).insertOne(), 'written', 'writable on the source')
+    assert.equal(db.collection(`${PREFIX}runs`).db, 'axl_dev')
+    assert.equal(db.collection('forecast_questions').db, 'test')
+})

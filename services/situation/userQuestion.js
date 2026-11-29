@@ -13,7 +13,15 @@
 // a new run, kind 'question', the run's date kept (the weekly's schedule reads it). A user's question keeps its own
 // places beside the caps (layers.USER_CAP, the oldest out) and goes on Roy's review card (§6 3).
 //
-// A COMPANY (§3) — step 3; until it is built, a company question with no part of its own ends NOT BUILT.
+// A COMPANY (§3) — a ONE-COMPANY PART opened on demand (the company layer's own builder, companyParts.buildPart, on a
+// synthetic `co:SYM` part whose opening is the user's question): its shortlist (the company and its largest peers), the
+// reading, 2–4 questions of its own with odds, mapped and linked; previewed — the company's call near and far. CONFIRM
+// writes the part and its questions (what the weekly runParts writes for an opening) and the read is fresh at once. The
+// company layer looks only at liquid names (companyLook MIN_CAP, $1M a day): a name outside it is said so. A user's part
+// keeps its own place beside CAPS.co (chooseParts skips it), USER_CAP of them, the oldest closed first.
+//
+// PROD WRITES TO DEV (§5): the saves go through sourceDb.situationWriteDb — on a reader the source, writable, for this
+// path only.
 //
 //   buildUserQuestion({ question, by, check, userId })  → `{ ok: true, draft, summary, cost_usd }` or `{ ok: false, reason }`
 //   saveUserQuestion(draft)                             → `{ ok: true, run_id }` or `{ ok: false, reason }`
@@ -32,6 +40,11 @@ import { growText } from './update.js'
 import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
 import { latestRun, readRun, saveRun, getBusy } from './store.js'
+import { buildPart, scoreParts, PARTS, CNODES } from './companyParts.js'
+import { LOOK } from './companyLook.js'
+import { readHead } from './networkView.js'
+import { situationWriteDb, situationDb } from './sourceDb.js'
+import { USER_CAP } from './layers.js'
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
 import { logger } from '../logger.service.js'
@@ -76,7 +89,9 @@ export function framePrompt(question, by, asOf, targets) {
 }
 
 const _deps = {
-    latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
+    // The save writes through the narrow write (on prod: dev's network).
+    latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b, { db: () => situationWriteDb(), now: () => new Date().toISOString() }), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
+    readDb: () => situationDb(), writeDb: () => situationWriteDb(), buildPart: (part, o) => buildPart(part, o), fresh: () => readHead(undefined, { fresh: true }),
     call: (args) => callAnthropicStructured(args), odds: (args) => giveOdds(args), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
     links: (nodes, ids) => linksFor(nodes, ids, []),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -163,8 +178,11 @@ async function buildEvent({ question, by, userId }, deps) {
     // 2. Odds the house way, the network's text around it.
     const themes = await Promise.resolve(deps.themes()).catch(() => [])
     const text = growText(prev, prev.nodes ?? [], [], on, names, themes)
-    const od = await deps.odds({ text, questions: [...nodesAsQuestions(prev.nodes ?? [], on), asked], asOf: on, only: new Set([asked.id]) })
+    const ask = () => deps.odds({ text, questions: [...nodesAsQuestions(prev.nodes ?? [], on), asked], asOf: on, only: new Set([asked.id]) })
+    let od = await ask()
     cost += od.cost_usd ?? 0
+    // One retry when they come back empty (the company build's flake, 2026-11-29).
+    if (!od.ok) { od = await ask(); cost += od.cost_usd ?? 0 }
     if (!od.ok) return { ok: false, reason: `no odds: ${od.reason}`, cost_usd: cost }
     // 3. The node, its effects, its links.
     const made = toNodes([asked], od.odds, on, { known: new Map((prev.nodes ?? []).map(n => [n.node_id, n])) })
@@ -187,10 +205,72 @@ async function buildEvent({ question, by, userId }, deps) {
     return { ok: true, draft, summary: summaryText(after, callMoves(prev.industries, applied.industries), names), cost_usd: cost }
 }
 
+const said = (w) => (!w ? 'not scored' : w.p_win >= 0.6 ? `called to WIN (${pct(w.p_win)})` : w.p_lose >= 0.6 ? `called to LOSE (${pct(w.p_lose)})` : `no call (win ${pct(w.p_win)}, lose ${pct(w.p_lose)})`)
+
+/** A company build's summary — its call near and far, and the questions the house will read it by. Pure. */
+export function companySummary(symbol, name, row, nodes = []) {
+    return [`**${symbol}${name ? ` — ${name}` : ''}**: the house's own read on the company`, '',
+        `Next 6 months: ${said(row)}. 6–24 months: ${said(row?.far)}.`, '',
+        'What it will be read by:', ...nodes.map(n => `- ${n.question}${n.resolve_by ? ` (decided by ${n.resolve_by})` : ''} — ${n.options.map(o => `${o.label} ${pct(o.p)}`).join(' / ')}`),
+        "\nConfirm opens it in the house's forecast — its questions are moved by its news each week and graded when decided. A forecast in test, not advice."].join('\n')
+}
+
+async function buildCompany({ symbol, question, userId }, deps) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    const head = await deps.latest()
+    if (!head) return { ok: false, reason: 'the house has no forecast yet' }
+    const prev = await deps.read(head.run_id)
+    const db = await deps.readDb()
+    const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
+    const me = looks.find(d => d.symbol === sym)
+    if (!me || me.illiquid) return { ok: false, reason: `the house reads single companies only when they trade enough (a market cap of $300M or more and $1M a day) — ${sym} is not among them; its industry's and themes' calls are its read` }
+    const key = `co:${sym}`
+    if (await db.collection(PARTS).findOne({ key, status: 'open' })) return { ok: false, reason: `the house already reads ${sym} on its own — ask me about it in chat` }
+    const on = deps.now()
+    const names = new Map((prev.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
+    const part = { key, kind: 'co', symbol: sym, basket: me.basket, name: me.name, source: 'user',
+        event: { why: `A USER asked: "${String(question).slice(0, 300)}" — read the company for it` },
+        paths: (prev.industries ?? []).find(r => `${r.level}:${r.code}` === me.basket)?.paths ?? [] }
+    // ONE RETRY when the odds come back empty (dev, 2026-11-29: 2 of 4 RKLB builds — the odds answer named no asked question).
+    let r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names })
+    if (!r?.ok && /no odds/.test(String(r?.reason ?? ''))) {
+        const spent = r.cost_usd ?? 0
+        r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names })
+        if (r) r.cost_usd = (r.cost_usd ?? 0) + spent
+    }
+    if (!r?.ok) return { ok: false, reason: String(r?.reason ?? 'it could not be built').replace(/^co:[A-Z0-9.-]+: /, ''), cost_usd: r?.cost_usd ?? 0 }
+    const record = { ...r.part, asked_by: { user: String(userId ?? 'unknown'), on }, links: r.links ?? [], reviewed_on: on, quiet_weeks: 0 }
+    const coNames = new Map(looks.map(d => [d.symbol, d.name]))
+    const rows = scoreParts(prev, [record], r.nodes, record.links, coNames).get(key) ?? []
+    const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, cost_usd: r.cost_usd ?? 0 }
+    return { ok: true, draft, summary: companySummary(sym, me.name, rows.find(x => x.symbol === sym), r.nodes), cost_usd: r.cost_usd ?? 0 }
+}
+
+async function saveCompany(draft, deps) {
+    const key = draft.part.key
+    const db = await deps.writeDb()
+    if (await db.collection(PARTS).findOne({ key, status: 'open' })) return { ok: false, reason: 'already_tracked' }
+    const head = await deps.latest()
+    if (!head) return { ok: false, reason: 'not_built' }
+    const prev = await deps.read(head.run_id)
+    const on = deps.now()
+    // The users' places beside CAPS.co: the oldest of them closed first (its questions run on until they are answered).
+    const users = await db.collection(PARTS).find({ status: 'open', asked_by: { $exists: true } }, { projection: { _id: 0, key: 1, asked_by: 1 } }).toArray()
+    const oldest = users.sort((a, b) => String(a.asked_by?.on ?? '').localeCompare(String(b.asked_by?.on ?? ''))).slice(0, Math.max(0, users.length - USER_CAP + 1))
+    for (const p of oldest) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: on, closed_why: "the users' places were full (the oldest goes first)" } })
+    const looks = await db.collection(LOOK).find({}, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()
+    const rows = scoreParts(prev, [draft.part], draft.nodes, draft.part.links ?? [], new Map(looks.map(d => [d.symbol, d.name]))).get(key) ?? []
+    await db.collection(PARTS).updateOne({ key }, { $set: { ...draft.part, status: 'open', opened_on: on, scores: { as_of: on, head: head.run_id, rows } }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
+    if (draft.nodes?.length) await db.collection(CNODES).insertMany(draft.nodes.map(n => ({ ...n })))
+    await Promise.resolve(deps.fresh()).catch(() => {})
+    logger.info(LOG, "a user's company part saved", { key, questions: draft.nodes?.length ?? 0 })
+    return { ok: true, part: key }
+}
+
 /** Build a user's question → `{ ok: true, draft, summary, cost_usd }` or `{ ok: false, reason }`. Never throws. */
 export async function buildUserQuestion({ question, by = null, check = null, userId = null } = {}, deps = _deps) {
     try {
-        if (check?.verdict === 'company') return { ok: false, reason: `the house's read on a single company is built next — for now, ask me about ${check.company ?? 'it'} in chat` }
+        if (check?.verdict === 'company') return await buildCompany({ symbol: check.company, question, userId }, deps)
         return await buildEvent({ question, by, userId }, deps)
     } catch (err) {
         logger.warn(LOG, 'the build failed', err.message)
@@ -205,6 +285,7 @@ export async function buildUserQuestion({ question, by = null, check = null, use
  */
 export async function saveUserQuestion(draft, deps = _deps) {
     try {
+        if (draft?.kind === 'company' && draft.part) return await saveCompany(draft, deps)
         if (draft?.kind !== 'event' || !draft.node) return { ok: false, reason: 'not_built' }
         const busy = await deps.busy()
         if (busy) return { ok: false, reason: 'network_busy' }

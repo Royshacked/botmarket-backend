@@ -115,8 +115,12 @@ The weekly update then treats it like any question: moved by news, resolved on i
 2. The mode's shell: registry / modes / builds / questions / the card, the cap and `forecast_questions`; FE picker,
    card, summary. **BUILT 2026-11-29** (desks/forecast.desk.js — a builder whose turn is code; asking.answerForecast: what
    the house tracks goes to an Axl turn on the user's question, a new one is a build; forecastQuestions.service).
-3. The company build (§3).
-4. The event build (§4) and the save as a new run; prod's narrow write. **BUILT 2026-11-29** except prod's write
+3. The company build (§3). **BUILT 2026-11-29** (userQuestion buildCompany / saveCompany on companyParts.buildPart; a user's
+   part keeps its own place beside CAPS.co — chooseParts skips it — USER_CAP of them, the oldest closed). Dev preview RKLB:
+   ~$0.05–0.07 on the test model, ~3 minutes (the profile reads); the odds answer came back naming no asked question in 2 of 4
+   runs — ONE RETRY added; the root cause (the company layer's odds numbering) is the weekly's too, open.
+4. The event build (§4) and the save as a new run; prod's narrow write. **BUILT 2026-11-29**, prod's write too
+   (sourceDb.situationWriteDb, the saves only)
    (situation/userQuestion.js; the users' places: layers.USER_CAP / userOut, skipped by holdCaps and treeBuild.limitOut).
    **The status quo moves nothing** (dev preview, 2026-11-29: "no recession" at 85% mapped UP took Regional Banks' far call
    0% → 85% on one question; Roy chose (a)): the framer names the answer that means nothing changes, and its effects are

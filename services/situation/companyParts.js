@@ -119,7 +119,8 @@ export function chooseParts(candidates, openParts = []) {
     const openKeys = new Set(openParts.map(p => p.key))
     const keep = openParts.slice(), fresh = []
     for (const kind of Object.keys(CAPS)) {
-        let free = CAPS[kind] - openParts.filter(p => p.kind === kind).length
+        // A user's part (forecast-questions.md §6 2, Roy 2026-11-29: "same") keeps its own place beside the caps.
+        let free = CAPS[kind] - openParts.filter(p => p.kind === kind && !p.asked_by).length
         for (const c of candidates.filter(x => x.kind === kind && !openKeys.has(x.key))) { if (free <= 0) break; fresh.push(c); free-- }
     }
     return { keep, open: fresh }
