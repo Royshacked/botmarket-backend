@@ -5,7 +5,7 @@
 // `cache` (`{ get(stage), put(stage, value) }`) keeps each paid stage's result, so a build that died goes on from there.
 
 import { buildState } from './state.js'
-import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores } from './layers.js'
+import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores, userOut } from './layers.js'
 import { buildExposures } from './exposure.js'
 import { scoreIndustries, wouldBeEntries, fillDegrees, marketOnlyWide } from './industries.js'
 import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
@@ -50,8 +50,17 @@ export function _setIO(io) { Object.assign(_io, io) }
  * counted; a cut one takes all under it. `industries` sets each sector's places for starting questions. A trend's cause and
  * rival (trees §5.1) rank at least as high as their trend, so they go before filler. Pure.
  */
-export function limitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
+export function limitOut(all, limits, opts = {}) {
     if (!limits) return new Map()
+    // Users' questions (forecast-questions.md §6 1b) keep their own places beside the limits — the oldest out past USER_CAP —
+    // and the house's limits count without them (and without what hangs under them).
+    const users = new Set(withDescendants(all, all.filter(n => n.asked_by).map(n => n.node_id)))
+    const out = houseLimitOut(all.filter(n => !users.has(n.node_id)), limits, opts)
+    for (const id of withDescendants(all, [...userOut(all).keys()])) out.set(id, 'cap')
+    return out
+}
+
+function houseLimitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
     const map = new Map(nodes.map(n => [n.node_id, n])), roots = storyRoots(nodes)
     const own = new Map(nodes.map(n => [n.node_id, rankOf(n) * reach(nodes, n.node_id, map)])), best = new Map(own)
     for (const n of nodes) for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); best.set(g.node_id, Math.max(best.get(g.node_id), own.get(n.node_id))) }

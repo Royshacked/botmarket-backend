@@ -15,7 +15,7 @@ import { asking as defaultAsking } from './asking.js'
 import { needsQuestions } from './questions.js'
 
 /** The modes the picker offers → the agent that holds the floor in each. */
-export const MODES = Object.freeze({ general: 'axl', mentor: 'mentor', portfolio: 'portfolio', analyst: 'analyst' })
+export const MODES = Object.freeze({ general: 'axl', mentor: 'mentor', portfolio: 'portfolio', analyst: 'analyst', forecast: 'forecast' })
 
 /** The mode a floor means. Pure; exported for tests and the client's twin (mode.utils). */
 export function modeOf(floor) {

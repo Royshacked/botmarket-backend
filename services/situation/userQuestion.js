@@ -1,0 +1,244 @@
+// A USER'S QUESTION BUILT INTO THE HOUSE'S NETWORK (docs/design/forecast-questions.md §3–§4; Roy, 2026-11-29). The
+// Forecast mode's build: what its desk's turn runs (desks/forecast.desk.js) and what its Confirm saves.
+//
+// AN EVENT (§4) — the network's own steps on ONE question, nothing new:
+//   1. FRAME it (Sonnet): 2–4 answers that cover what can happen, rough odds, its layer, the industries / themes it may
+//      move, how far out — checked by grow.shapeQuestion (its refusals: "does an industry beat the market", 2–4 answers);
+//   2. ODDS the house way (odds.giveOdds, `only` it: three runs that must agree, the network's text around it);
+//   3. a NODE (odds.toNodes), its EFFECTS (odds.mapTrees) and its LINKS to the rest (network.linksFor);
+//   4. a PREVIEW of what it changes: the latest run with it, spread (propagate) and re-scored — the summary says which
+//      industries' and themes' calls move.
+// The DRAFT is only the new question, its links and its odds' forecasts — small enough for the session. CONFIRM
+// (saveUserQuestion) applies it to the latest run THEN (a weekly that ran meanwhile is built on, not overwritten) and saves
+// a new run, kind 'question', the run's date kept (the weekly's schedule reads it). A user's question keeps its own
+// places beside the caps (layers.USER_CAP, the oldest out) and goes on Roy's review card (§6 3).
+//
+// A COMPANY (§3) — step 3; until it is built, a company question with no part of its own ends NOT BUILT.
+//
+//   buildUserQuestion({ question, by, check, userId })  → `{ ok: true, draft, summary, cost_usd }` or `{ ok: false, reason }`
+//   saveUserQuestion(draft)                             → `{ ok: true, run_id }` or `{ ok: false, reason }`
+// Neither throws.
+
+import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { shapeQuestion, nodesAsQuestions } from './grow.js'
+import { giveOdds, toNodes, mapTrees } from './odds.js'
+import { linksFor } from './network.js'
+import { propagate, anchorFor } from './propagate.js'
+import { effectsFromNodes } from './build.js'
+import { scoreIndustries, wouldBeEntries } from './industries.js'
+import { withMacroScores, anchorLinks, userOut, withDescendants, capDrop } from './layers.js'
+import { growText } from './update.js'
+import { listThemes } from './themes.js'
+import { longStatus } from './horizon.js'
+import { latestRun, readRun, saveRun, getBusy } from './store.js'
+import { SECTORS, MACRO } from './sectors.js'
+import { testModel } from './testModel.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[situation.userQuestion]'
+export const FRAME_MODEL = 'claude-sonnet-5-5', FRAME_EFFORT = 'medium'
+/** A move in a call's odds the summary names (5 points). */
+export const MOVE_SHOWN = 0.05
+const LEVELS = ['low', 'medium', 'high']
+const pct = (p) => `${Math.round((p ?? 0) * 100)}%`
+const today = () => new Date().toISOString().slice(0, 10)
+
+export function frameSchema() {
+    const str = { type: 'string' }
+    return { type: 'object', additionalProperties: false, required: ['refuse', 'question', 'layer', 'options', 'status_quo', 'impact', 'uncertainty', 'why', 'industries', 'months'], properties: {
+        refuse: { type: ['string', 'null'], description: 'null, or why this cannot be a forecast question' },
+        question: str, layer: { type: 'string', enum: [MACRO, ...SECTORS.map(s => s.code)] },
+        options: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['key', 'label', 'rough'], properties: { key: str, label: str, rough: { type: 'integer' } } } },
+        status_quo: { type: ['string', 'null'], description: 'the key of the answer that means nothing changes from today, or null' },
+        impact: { type: 'string', enum: LEVELS }, uncertainty: { type: 'string', enum: LEVELS }, why: str,
+        industries: { type: 'array', items: str }, months: { type: 'integer' },
+    } }
+}
+
+export const FRAME_SYSTEM = `You turn a user's question into a question of the house's forecasting network. The network asks questions about what happens next — each decided by a date, with 2–4 answers that between them cover what can happen — and scores industries and themes over the answers.
+Write ONE question from the user's:
+- "question": plain, one event, decided by a date ("Does the Fed cut its rate at any meeting by June 30, 2027?"). Keep the user's event and, when they gave one, their date or threshold. A "what happens to X if Y" question asks Y — whether it happens — and names X among the industries it moves.
+- "options": 2–4 answers that cover what can happen, each with a short snake_case "key", a "label" and a "rough" chance in whole percent (they need not sum to 100).
+- "status_quo": the key of the answer that means NOTHING CHANGES from today (no cut, no recession, the truce holds as it is), or null when every answer is a change. That answer moves nothing: the forecast already stands on today.
+- "layer": "macro" for the economy, policy, geopolitics, markets; else the GICS sector code it is about.
+- "impact" (how much it moves industries) and "uncertainty" (how open it is): low / medium / high.
+- "why": one line on why it matters for markets.
+- "industries": the codes from THE INDUSTRIES AND THEMES list it may move, most moved first (up to 8).
+- "months": how many months until it is decided.
+- "refuse": null — unless it cannot be a question of the network: whether an industry or the market beats another (that is what the network forecasts), nothing that could ever be decided by a date, or advice. Then say why in one line and fill the rest as best you can.
+Only what is given.`
+
+/** The framing call's user turn. Pure. */
+export function framePrompt(question, by, asOf, targets) {
+    return [`TODAY: ${asOf}.`, `THE USER'S QUESTION: ${String(question).trim()}`, by ? `DECIDED BY: ${by} (the user's choice)` : 'DECIDED BY: the house sets the date.', '',
+        'THE INDUSTRIES AND THEMES (code — name):', ...targets.map(t => `${t.code} — ${t.name}`)].join('\n')
+}
+
+const _deps = {
+    latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
+    call: (args) => callAnthropicStructured(args), odds: (args) => giveOdds(args), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
+    links: (nodes, ids) => linksFor(nodes, ids, []),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
+    now: () => today(),
+}
+export function _setDeps(d) { Object.assign(_deps, d) }
+
+/** The run's scoring targets as the scorer and the mapping take them (an override's shape, with the themes'). Pure. */
+export function targetsOf(run) {
+    return (run?.industries ?? []).map(r => ({ code: r.code, name: String(r.name).replace(/ \(theme\)$/, ''), level: r.level, ...(r.level === 'theme' ? { theme: r.theme ?? r.code } : {}) }))
+}
+
+/**
+ * The latest run with the user's question in it → `{ nodes, links, industries, userDrops, spread }`. The question (and
+ * its links to nodes still live) added; users' questions past USER_CAP out, the oldest first, with what hangs under them;
+ * the new node anchored, everything spread and re-scored on the run's date. Pure.
+ */
+export function applyQuestion(prev, draft) {
+    const asOf = prev.run.as_of
+    let nodes = [...(prev.nodes ?? []).filter(n => n.node_id !== draft.node.node_id), draft.node]
+    const out = new Set(withDescendants(nodes, [...userOut(nodes).keys()]))
+    const userDrops = nodes.filter(n => out.has(n.node_id)).map(n => ({ ...capDrop(n, 'cap', asOf), note: `a user's question, moved out: the ${out.size > 1 ? 'users\' places' : 'users\' places'} were full on ${asOf} (the oldest goes first)` }))
+    nodes = nodes.filter(n => !out.has(n.node_id))
+    const ids = new Set(nodes.map(n => n.node_id))
+    let links = [...(prev.links ?? []), ...(draft.links ?? [])].filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id))
+    if (ids.has(draft.node.node_id)) nodes = nodes.map(n => (n.node_id === draft.node.node_id ? { ...n, anchor: anchorFor(nodes, links, n.node_id, asOf) } : n))
+    nodes = anchorLinks(nodes, links)
+    const spread = propagate(nodes, links)
+    nodes = spread.nodes
+    const inds = targetsOf(prev)
+    const effects = effectsFromNodes(nodes)
+    const prevRow = new Map((prev.industries ?? []).map(r => [String(r.code), r]))
+    const industries = withMacroScores(scoreIndustries(nodes, links, effects, inds, { asOf }), nodes, links, effects, inds, { asOf })
+        .map(r => ({ ...r, early_warning: prevRow.get(String(r.code))?.early_warning ?? [] }))
+    return { nodes, links, industries, userDrops, spread }
+}
+
+/** What the question changes in the calls, near and far → `[{ name, window, from, to }]`, biggest first. Pure. */
+export function callMoves(before = [], after = []) {
+    const was = new Map(before.map(r => [String(r.code), r]))
+    const moves = []
+    for (const r of after) {
+        const b = was.get(String(r.code))
+        if (!b || r.level === 'market') continue
+        for (const w of ['near', 'far']) {
+            const x = w === 'near' ? b : b.far, y = w === 'near' ? r : r.far
+            if (!x || !y) continue
+            const dw = (y.p_win ?? 0) - (x.p_win ?? 0), dl = (y.p_lose ?? 0) - (x.p_lose ?? 0)
+            if (Math.max(Math.abs(dw), Math.abs(dl)) >= MOVE_SHOWN) moves.push({ name: String(r.name).replace(/ \(theme\)$/, ' (theme)'), window: w, win: [x.p_win, y.p_win], lose: [x.p_lose, y.p_lose], by: Math.max(Math.abs(dw), Math.abs(dl)) })
+        }
+    }
+    return moves.sort((a, b) => b.by - a.by)
+}
+
+/** The build's summary — the question, its answers with the house's odds, what each moves, what it changes. Pure. */
+export function summaryText(node, moves, names = new Map()) {
+    const opt = (o) => `- ${o.label}: ${pct(o.p)}${(o.effects ?? []).length ? ` — moves ${(o.effects ?? []).slice(0, 5).map(e => `${names.get(String(e.code)) ?? e.code} ${e.direction === 'up' ? '↑' : '↓'}`).join(', ')}` : ''}`
+    return [`**${node.question}**${node.resolve_by ? ` — decided by ${node.resolve_by}` : ''}`, '', "The house's odds:", ...node.options.map(opt),
+        node.reasoning ? `\nWhy: ${String(node.reasoning).slice(0, 500)}` : null,
+        moves.length ? `\nWhat it changes in the forecast:\n${moves.slice(0, 6).map(m => `- ${m.name} (${m.window === 'near' ? 'next 6 months' : '6–24 months'}): win ${pct(m.win[0])} → ${pct(m.win[1])}, lose ${pct(m.lose[0])} → ${pct(m.lose[1])}`).join('\n')}` : '\nIt moves no call by 5 points or more on its own.',
+        "\nConfirm puts it into the house's forecast — it is moved by the news each week and graded when it is decided."].filter(x => x !== null).join('\n')
+}
+
+async function buildEvent({ question, by, userId }, deps) {
+    let cost = 0, payer = null
+    try { payer = await deps.payer() } catch { /* unbooked */ }
+    const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) deps.record(payer, m, usage).catch(() => {}) }
+    const head = await deps.latest()
+    if (!head) return { ok: false, reason: 'the house has no forecast yet' }
+    const prev = await deps.read(head.run_id)
+    const on = deps.now()
+    const targets = targetsOf(prev)
+    const names = new Map(targets.map(t => [String(t.code), t.name]))
+    // 1. Frame it.
+    const fr = await deps.call({ model: testModel() ?? FRAME_MODEL, effort: FRAME_EFFORT, systemPrompt: FRAME_SYSTEM, user: framePrompt(question, by, on, targets), schema: frameSchema(), onUsage })
+    const f = fr?.data
+    if (!f) return { ok: false, reason: 'the question could not be framed', cost_usd: cost }
+    if (f.refuse) return { ok: false, reason: String(f.refuse).slice(0, 240), cost_usd: cost }
+    const shaped = shapeQuestion(f, new Set(targets.map(t => String(t.code))))
+    if (shaped.refused) return { ok: false, reason: shaped.refused, cost_usd: cost }
+    if ((prev.nodes ?? []).some(n => n.status === 'live' && n.question.trim().toLowerCase() === shaped.question.toLowerCase())) return { ok: false, reason: 'the house asks this already', cost_usd: cost }
+    const asked = { id: 'user_q', ...shaped, tree: `user_${on}_${Math.random().toString(36).slice(2, 7)}`, role: null, role_of: null, given: null, answered: null }
+    // 2. Odds the house way, the network's text around it.
+    const themes = await Promise.resolve(deps.themes()).catch(() => [])
+    const text = growText(prev, prev.nodes ?? [], [], on, names, themes)
+    const od = await deps.odds({ text, questions: [...nodesAsQuestions(prev.nodes ?? [], on), asked], asOf: on, only: new Set([asked.id]) })
+    cost += od.cost_usd ?? 0
+    if (!od.ok) return { ok: false, reason: `no odds: ${od.reason}`, cost_usd: cost }
+    // 3. The node, its effects, its links.
+    const made = toNodes([asked], od.odds, on, { known: new Map((prev.nodes ?? []).map(n => [n.node_id, n])) })
+    if (!made.nodes.length) return { ok: false, reason: made.dropped[0]?.note ? `it was left out: ${made.dropped[0].note}` : 'it got no odds', cost_usd: cost }
+    let node = { ...made.nodes[0], asked_by: { user: String(userId ?? 'unknown'), on } }
+    const mp = await deps.map([node], targets, prev.nodes ?? [])
+    cost += mp.cost_usd ?? 0
+    if (!mp.ok) return { ok: false, reason: `it could not be mapped to the industries (${mp.reason})`, cost_usd: cost }
+    // THE STATUS QUO MOVES NOTHING (dev, 2026-11-29: "no recession" at 85% mapped as UP for half the market took Regional
+    // Banks' far call from 0% to 85% on one question): the forecast already stands on today, so only an answer that is a
+    // CHANGE from it carries effects. The framer names it; the code holds it.
+    const still = node.options.some(o => o.key === f.status_quo) ? f.status_quo : null
+    node = { ...node, options: node.options.map(o => ({ ...o, effects: o.key === still ? [] : mp.effects.get(`${node.node_id}|${o.key}`) ?? [] })) }
+    const nl = await deps.links([...(prev.nodes ?? []), node], [node.node_id])
+    cost += nl.cost_usd ?? 0
+    const draft = { kind: 'event', node, links: nl.links ?? [], forecasts: made.forecasts, head_run_id: head.run_id, cost_usd: cost }
+    // 4. What it changes.
+    const applied = applyQuestion(prev, draft)
+    const after = applied.nodes.find(n => n.node_id === node.node_id) ?? node
+    return { ok: true, draft, summary: summaryText(after, callMoves(prev.industries, applied.industries), names), cost_usd: cost }
+}
+
+/** Build a user's question → `{ ok: true, draft, summary, cost_usd }` or `{ ok: false, reason }`. Never throws. */
+export async function buildUserQuestion({ question, by = null, check = null, userId = null } = {}, deps = _deps) {
+    try {
+        if (check?.verdict === 'company') return { ok: false, reason: `the house's read on a single company is built next — for now, ask me about ${check.company ?? 'it'} in chat` }
+        return await buildEvent({ question, by, userId }, deps)
+    } catch (err) {
+        logger.warn(LOG, 'the build failed', err.message)
+        return { ok: false, reason: `the build failed (${err.message})` }
+    }
+}
+
+/**
+ * Confirm: the draft applied to the latest run NOW and saved as a new run (kind 'question', the run's date kept) → `{ ok,
+ * run_id }` or `{ ok: false, reason }`. Refused while an update runs (it would save over it), or when the house asks the
+ * question already. Never throws.
+ */
+export async function saveUserQuestion(draft, deps = _deps) {
+    try {
+        if (draft?.kind !== 'event' || !draft.node) return { ok: false, reason: 'not_built' }
+        const busy = await deps.busy()
+        if (busy) return { ok: false, reason: 'network_busy' }
+        const head = await deps.latest()
+        if (!head) return { ok: false, reason: 'not_built' }
+        const prev = await deps.read(head.run_id)
+        if ((prev.nodes ?? []).some(n => n.status === 'live' && (n.node_id === draft.node.node_id || n.question.trim().toLowerCase() === draft.node.question.trim().toLowerCase()))) return { ok: false, reason: 'already_tracked' }
+        const applied = applyQuestion(prev, draft)
+        const asOf = prev.run.as_of
+        const live = applied.nodes.filter(n => n.status === 'live')
+        const prevDropped = prev.dropped ?? {}
+        const dropped = { ...prevDropped, open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length,
+            resolved: applied.nodes.filter(n => n.status === 'resolved').length, dropped: [...(prevDropped.dropped ?? []), ...applied.userDrops] }
+        dropped.considered = dropped.open + dropped.settled + dropped.resolved + dropped.dropped.length
+        const kept = new Set(applied.nodes.map(n => n.node_id))
+        const forecasts = (draft.forecasts ?? []).filter(f => kept.has(f.node_id))
+        const p = prev.run?.stats ?? {}
+        const stats = {
+            cost_usd: draft.cost_usd ?? 0, user_question: { node_id: draft.node.node_id, by: draft.node.asked_by?.user ?? null, question: draft.node.question },
+            changes: applied.spread.changes, rounds: applied.spread.rounds, settled: applied.spread.settled,
+            // On Roy's review card (forecast-questions.md §6 3).
+            review: [{ node_id: draft.node.node_id, why: 'user_question' }],
+            entries: wouldBeEntries(prev.industries ?? [], applied.industries, asOf), long: longStatus(applied.nodes, applied.links, asOf),
+            // The network stays what it was built as (update.isTreeRun reads the marker), with its layers and targets.
+            ...(p.trees ? { trees: p.trees } : {}), ...(p.sectors ? { sectors: p.sectors } : {}), ...(p.mapped_targets ? { mapped_targets: p.mapped_targets } : {}),
+        }
+        if ((await deps.latest())?.run_id !== head.run_id) return { ok: false, reason: 'head_moved' }
+        const saved = await deps.save({ run: { kind: 'question', as_of: asOf, parent_run_id: head.run_id }, state: prev.state ?? null, sector_states: prev.sector_states ?? [],
+            nodes: applied.nodes, links: applied.links, dropped, industries: applied.industries, forecasts, outside: [], stats })
+        if (!saved?.ok) return { ok: false, reason: saved?.reason ?? 'save_failed' }
+        logger.info(LOG, 'a user\'s question saved', { run_id: saved.run_id, node_id: draft.node.node_id })
+        return { ok: true, run_id: saved.run_id, node_id: draft.node.node_id }
+    } catch (err) {
+        logger.warn(LOG, 'the save failed', err.message)
+        return { ok: false, reason: `save_failed: ${err.message}` }
+    }
+}

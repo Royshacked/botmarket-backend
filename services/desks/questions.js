@@ -18,7 +18,7 @@ import { sizeWords } from '../userProfile.service.js'
  * the questions window like in trader and portfolio; the user clicks a name; if the name exists the user decides whether
  * to update; after send we are back in Axl's chat, without remnants of the analyst chat or the user's choices".
  */
-export const ASKS = Object.freeze(['mentor', 'portfolio', 'analyst'])
+export const ASKS = Object.freeze(['mentor', 'portfolio', 'analyst', 'forecast'])
 
 /** A ticker as the analyst's card takes it. */
 export const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/
@@ -153,11 +153,31 @@ export function analystQuestions({ symbol = null, covered = [] } = {}) {
     ]
 }
 
+/** The Forecast card's answers (docs/design/forecast-questions.md §1). */
+export const BY_HOUSE = 'Let the house choose'
+export const SHOW_HOUSE = "Show me the house's"
+export const BUILD_MINE = 'Build mine anyway'
+
+/**
+ * THE FORECAST CARD (Roy, 2026-11-29): the question in the user's words, by when (optional — the house sets one), and what
+ * to do when the house tracks a NEAR one — show it, or build theirs anyway (spending the week's question).
+ */
+export function forecastQuestions() {
+    return [
+        { id: 'question', header: 'Question', question: 'What do you want to know? An event — "will the Fed cut by June?" — or a company — "is QUBT good for investment?"', multiSelect: false, other: true, options: [] },
+        { id: 'by', header: 'By when', question: 'By when should it be decided?', multiSelect: false, other: true, default: BY_HOUSE,
+            options: [{ label: BY_HOUSE, description: 'The house sets the date' }, { label: 'Within 3 months' }, { label: 'Within 6 months' }, { label: 'Within a year' }] },
+        { id: 'near', header: 'If close', question: 'If the house already tracks a near question?', multiSelect: false, other: false, default: SHOW_HOUSE,
+            options: [{ label: SHOW_HOUSE, description: 'The answer now — nothing built, your weekly question kept' }, { label: BUILD_MINE, description: 'Your exact question goes into the forecast (one a week)' }] },
+    ]
+}
+
 /** The card for a builder, or null when it asks nothing. */
 export function questionsFor(agent, ctx = {}) {
     if (agent === 'mentor') return traderQuestions(ctx)
     if (agent === 'portfolio') return portfolioQuestions(ctx)
     if (agent === 'analyst') return analystQuestions(ctx)
+    if (agent === 'forecast') return forecastQuestions()
     return null
 }
 
@@ -181,6 +201,7 @@ export function needsQuestions(agent, state, origin, input = null) {
     if (agent === 'mentor') return !s.draft
     if (agent === 'portfolio') return !s.mandate && !s.portfolioId && !s.reviewMode && !s.adoptDraftId && !s.pendingPlan && !s.reviewUpdate
     if (agent === 'analyst') return !s.draft
+    if (agent === 'forecast') return !s.draft
     return false
 }
 

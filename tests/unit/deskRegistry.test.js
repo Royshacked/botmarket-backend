@@ -42,7 +42,7 @@ test('an <edit> reopens the three editable kinds at the desk that owns each — 
 
 test('the session store speaks for every agent and seals onto every kind a desk produces', () => {
     // `scanner` left with Argus (2026-11-28).
-    assert.deepEqual([...SESSION_AGENTS].sort(), ['analyst', 'axl', 'echo', 'mentor', 'portfolio', 'strategy'])
+    assert.deepEqual([...SESSION_AGENTS].sort(), ['analyst', 'axl', 'echo', 'forecast', 'mentor', 'portfolio', 'strategy'])
     // `scan` left on 2026-11-09: Argus's single pick rides the chain to Mentor and produces no entity of its own.
     assert.deepEqual([...CONTEXT_KINDS].sort(), ['coverage', 'industry_view', 'portfolio', 'setup'])
     assert.equal(agentForKind('scan'), null)
@@ -53,7 +53,7 @@ test('the session store speaks for every agent and seals onto every kind a desk 
 test('history depth per desk is what each agent carried before the move', () => {
     const depth = Object.fromEntries(Object.values(DESKS).map(d => [d.agent, d.maxMessages]))
     // Argus (`scanner`, 10) was deleted on 2026-11-28.
-    assert.deepEqual(depth, { axl: 20, analyst: 8, mentor: 8, portfolio: 10, strategy: 8, echo: 10 })
+    assert.deepEqual(depth, { axl: 20, analyst: 8, mentor: 8, portfolio: 10, strategy: 8, echo: 10, forecast: 4 })
 })
 
 test('the admin desks talk in their own scope; everyone else in the one chat', () => {

@@ -15,7 +15,8 @@
 import { randomUUID } from 'node:crypto'
 import { isLayer, MACRO } from './sectors.js'
 
-export const RUN_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'event', 'sectors'])
+// 'question' (2026-11-29, forecast-questions.md §4): a user's question added to the latest run — no news, no update.
+export const RUN_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'event', 'sectors', 'question'])
 export const SECTIONS = Object.freeze(['regime', 'policy', 'money', 'stories', 'prices', 'calendar'])
 export const TAGS = Object.freeze(['fact', 'reading'])
 export const NODE_KINDS = Object.freeze(['open', 'settled'])
@@ -229,8 +230,11 @@ export function checkNode(input = {}) {
     const asked_on = realDate(input.asked_on) ? input.asked_on : null
     // The THEMES a story was written to decide (layers §8.4): kept whatever the mapping does, so a theme stays covered.
     const themes = [...new Set((Array.isArray(input.themes) ? input.themes : []).map(String).filter(c => /^T_[a-z0-9_]+$/.test(c)))].slice(0, 4)
+    // A USER's question (forecast-questions.md, 2026-11-29): who asked it and when it joined — it keeps its own places
+    // beside the caps (layers / treeBuild: USER_CAP), never dropped by them.
+    const asked_by = input.asked_by && typeof input.asked_by === 'object' && input.asked_by.user ? { user: String(input.asked_by.user), on: realDate(input.asked_by.on) ? input.asked_by.on : null } : null
     return ok({
-        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on, ...(themes.length ? { themes } : {}),
+        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on, ...(themes.length ? { themes } : {}), ...(asked_by ? { asked_by } : {}),
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,

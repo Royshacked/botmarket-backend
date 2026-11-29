@@ -65,13 +65,26 @@ function macroOut(sorted, cap) {
     return out
 }
 
+/** The places USERS' questions keep beside the caps (forecast-questions.md §6 1b, Roy 2026-11-29). */
+export const USER_CAP = 10
+
+/**
+ * Users' questions over USER_CAP → `Map(node id → 'cap')`: the OLDEST live ones out first (by when they joined). Users'
+ * questions are never counted in the house's caps (holdCaps, treeBuild.limitOut skip them) — they keep these places. Pure.
+ */
+export function userOut(nodes, cap = USER_CAP) {
+    const users = nodes.filter(n => n.status === 'live' && n.asked_by).sort((a, b) => String(b.asked_by.on ?? '').localeCompare(String(a.asked_by.on ?? '')))
+    return new Map(users.slice(cap).map(n => [n.node_id, 'cap']))
+}
+
 /**
  * The cap per layer → `Map(node id → 'cap' | 'story_full' | 'long_full')` of those moved out, lowest-ranked first in each layer: macro
  * over OPEN_CAP (macroOut), its long questions over LONG_CAP; each sector over SECTOR_CAP; then every sector together over SECTORS_TOTAL_CAP. Only LIVE,
- * OPEN nodes count. Pure.
+ * OPEN nodes count — and never a user's question (userOut). Pure.
  */
 export function holdCaps(nodes, { macro = OPEN_CAP, sector = SECTOR_CAP, total = SECTORS_TOTAL_CAP, long = LONG_CAP, asOf = null, unmapped = new Set() } = {}) {
-    const open = nodes.filter(n => n.status === 'live' && n.kind === 'open')
+    // Users' questions keep their own places (userOut), never these.
+    const open = nodes.filter(n => n.status === 'live' && n.kind === 'open' && !n.asked_by)
     const rank = (n) => rankOf(n, unmapped)
     const out = new Map()
     const byLayer = new Map()
@@ -108,6 +121,7 @@ export function withDescendants(nodes, ids) {
 /** The cap per layer, and every node hanging under one moved out with it → `Map(node id → reason)`. Pure. */
 export function capOut(nodes, caps) {
     const held = holdCaps(nodes, caps)
+    for (const [id, r] of userOut(nodes)) held.set(id, r)
     return new Map(withDescendants(nodes, held.keys()).map(id => [id, held.get(id) ?? 'cap']))
 }
 

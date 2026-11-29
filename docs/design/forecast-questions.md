@@ -110,9 +110,15 @@ The weekly update then treats it like any question: moved by news, resolved on i
 
 ## 7. Build order (once approved)
 
-1. The check (§2): candidates + the judge, as a service with tests; Axl answers from it in chat.
+1. The check (§2): candidates + the judge, as a service with tests; Axl answers from it in chat. **BUILT 2026-11-29**
+   (situation/questionCheck.js, Axl's ask_forecast; 8 live questions $0.06).
 2. The mode's shell: registry / modes / builds / questions / the card, the cap and `forecast_questions`; FE picker,
-   card, summary.
+   card, summary. **BUILT 2026-11-29** (desks/forecast.desk.js — a builder whose turn is code; asking.answerForecast: what
+   the house tracks goes to an Axl turn on the user's question, a new one is a build; forecastQuestions.service).
 3. The company build (§3).
-4. The event build (§4) and the save as a new run; prod's narrow write.
+4. The event build (§4) and the save as a new run; prod's narrow write. **BUILT 2026-11-29** except prod's write
+   (situation/userQuestion.js; the users' places: layers.USER_CAP / userOut, skipped by holdCaps and treeBuild.limitOut).
+   **The status quo moves nothing** (dev preview, 2026-11-29: "no recession" at 85% mapped UP took Regional Banks' far call
+   0% → 85% on one question; Roy chose (a)): the framer names the answer that means nothing changes, and its effects are
+   cleared. Dev preview after it: $0.19 on the test model, the recession branch (17%) moves the exposed names ~15 points.
 5. Drive it on dev (an event question, a company question, a duplicate, the cap), measure the cost, then prod.

@@ -83,6 +83,13 @@ export const DESKS = Object.freeze({
         agent: 'strategy', desk: 'strategy', brand: 'Pythia', role: 'industry strategist', entityKind: 'industry_view', editable: false, routable: false, does: null,
         scope: 'strategy', admin: true, maxMessages: 8, asleep: true,
     }),
+    // THE FORECAST MODE (docs/design/forecast-questions.md, Roy 2026-11-29): a builder whose turn is code — a user's question
+    // built into the house's forecast. A MODE only: no desk key (no <route> names it), not routable (no desk's prompt lists
+    // it); Axl answers what the house tracks himself (ask_forecast) and the picker opens the rest.
+    forecast: Object.freeze({
+        agent: 'forecast', desk: null, brand: 'Forecast', role: 'forecast', entityKind: null, editable: false, routable: false, does: null,
+        scope: 'main', admin: false, maxMessages: 4,
+    }),
 })
 
 // `trade` is Axl's older word for one new trade. A desk never sends anyone there; Axl may. Every trade STARTS at Mentor

@@ -71,6 +71,8 @@ export function midQuestion(text) {
 export function generatable(state, agent = 'mentor') {
     if (agent === 'portfolio') return state?.reviewMode ? state?.reviewed === true : !!state?.pendingPlan
     if (agent === 'analyst') return state?.standing === true && !!state?.draft
+    // The Forecast mode (forecast-questions.md): a built question on the table.
+    if (agent === 'forecast') return !!state?.draft
     return !!state?.draft && state?.view?.readiness?.ready === true
 }
 
@@ -116,9 +118,15 @@ export function passReason(text) {
     return m ? m[1].replace(/\*\*/g, '').trim().slice(0, 300) : null
 }
 
-/** A builder's "nothing to build", in its own words: the analyst's PASS, anyone's "No trade:". → its reason, or null. */
-export const declineReason = (text, agent) => (agent === 'analyst' ? passReason(text) ?? noTradeReason(text) : noTradeReason(text))
-export const BUILDERS = Object.freeze(['mentor', 'portfolio', 'analyst'])
+/** The Forecast mode's "nothing to build" — a line starting "NOT BUILT —" (forecast.desk). → its reason, or null. Pure. */
+export function notBuiltReason(text) {
+    const m = String(text ?? '').match(/(?:^|\n)\s*NOT BUILT\s*[:—–-]\s*(.+)/)
+    return m ? m[1].trim().slice(0, 300) : null
+}
+
+/** A builder's "nothing to build", in its own words: the analyst's PASS, the forecast's NOT BUILT, anyone's "No trade:". → its reason, or null. */
+export const declineReason = (text, agent) => (agent === 'analyst' ? passReason(text) ?? noTradeReason(text) : agent === 'forecast' ? notBuiltReason(text) : noTradeReason(text))
+export const BUILDERS = Object.freeze(['mentor', 'portfolio', 'analyst', 'forecast'])
 export const ACTIVE = Object.freeze(['building', 'awaiting'])
 const now = () => Date.now()
 
@@ -139,6 +147,10 @@ export function buildTitle(agent, answers = {}, state = null) {
         const obj = String(answers.objective?.choice ?? answers.objective?.other ?? '').trim()
         return obj ? `${obj} book` : 'a portfolio'
     }
+    if (agent === 'forecast') {
+        const q = String(answers.question?.other ?? state?.question?.text ?? '').trim()
+        return q ? `"${q.length > 48 ? `${q.slice(0, 47)}…` : q}"` : 'a question'
+    }
     return 'coverage'
 }
 
@@ -153,10 +165,12 @@ export function stillWorking(session, agent, depth = 0) {
 
 /** The builds in a session, for Axl's turn context — one line each. Pure. */
 export function buildLines(agentState = {}) {
-    const ROLE = { mentor: 'the trader', portfolio: 'the portfolio manager', analyst: 'the analyst' }
+    const ROLE = { mentor: 'the trader', portfolio: 'the portfolio manager', analyst: 'the analyst', forecast: "the forecast (a user's question built into it)" }
     const SAY = { queued: 'queued behind another build', building: 'building in the background', awaiting: 'has a question for the user — on the card above the prompt box, answered there', declined: 'found NO TRADE — the user may Change it or Dismiss it', ready: 'READY — waiting for the user to review and Generate it in the pane', failed: 'failed — the user can try it again' }
     return BUILDERS.map(a => [a, agentState?.[a]?.build]).filter(([, b]) => b && SAY[b.status])
-        .map(([a, b]) => `- ${ROLE[a]}: ${b.title} — ${a === 'analyst' && b.status === 'declined' ? `PASSED — no price target it can defend${b.reason ? ` (${b.reason})` : ''}; the user may Change it or Dismiss it` : SAY[b.status]}`)
+        .map(([a, b]) => `- ${ROLE[a]}: ${b.title} — ${a === 'analyst' && b.status === 'declined' ? `PASSED — no price target it can defend${b.reason ? ` (${b.reason})` : ''}; the user may Change it or Dismiss it`
+            : a === 'forecast' && b.status === 'declined' ? `NOT BUILT${b.reason ? ` — ${b.reason}` : ''}; the user may Dismiss it`
+                : a === 'forecast' && b.status === 'ready' ? "READY — the user reviews it and Confirms it into the house's forecast" : SAY[b.status]}`)
 }
 
 // The turn path, imported when a queued build starts: turns.js → … → here would otherwise be a cycle.

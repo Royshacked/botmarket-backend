@@ -11,8 +11,8 @@ import { withSessionLock, laneKey } from '../../services/desks/turnLock.js'
 const user = { _id: 'u1', role: 'user' }
 
 test('the mode a floor means: a builder on the floor is its mode, anyone else is General', () => {
-    assert.deepEqual(Object.keys(MODES), ['general', 'mentor', 'portfolio', 'analyst'])
-    for (const b of ['mentor', 'portfolio', 'analyst']) assert.equal(modeOf(b), b)
+    assert.deepEqual(Object.keys(MODES), ['general', 'mentor', 'portfolio', 'analyst', 'forecast'])
+    for (const b of ['mentor', 'portfolio', 'analyst', 'forecast']) assert.equal(modeOf(b), b)
     for (const f of ['axl', 'echo', 'proteus', 'scanner', 'strategy', null, undefined]) assert.equal(modeOf(f), 'general', String(f))
 })
 

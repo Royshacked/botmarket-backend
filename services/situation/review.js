@@ -42,7 +42,7 @@ export function cardLines(run) {
         for (const n of run.nodes.filter(x => x.kind === 'open' && x.status === 'live' && (!sectorsOnly || layerOf(x) !== 'macro'))) lines.push(`• ${where(n)}${n.question} — ${opts(n)}`)
         return { title: sectorsOnly ? `The sector layer is built (${run.run.as_of}): ${lines.length} open sector questions to review` : `The situation network is built (${run.run.as_of}): ${lines.length} open questions to review`, lines }
     }
-    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', promoted: 'moved up to the macro layer', reworded: 'reworded by the outcomes review' }
+    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', promoted: 'moved up to the macro layer', reworded: 'reworded by the outcomes review', user_question: "a user's question — drop it if it is not one the house should ask" }
     const unforeseen = new Set(run.run.stats?.unforeseen ?? [])
     for (const it of run.run.stats?.review ?? []) {
         const n = nodes.get(it.node_id)
@@ -55,7 +55,7 @@ export function cardLines(run) {
         } else if (it.why === 'woken') lines.push(`• ${label.woken}: ${where(n)}${n.question} → ${n.options.find(o => o.key === it.option)?.label ?? it.option} (${pct(n.options.find(o => o.key === it.option)?.p ?? 0)})`)
         else lines.push(`• ${where(n)}${n.question} (${label[it.why] ?? it.why}${it.by ? `, ${Math.round(it.by * 100)} pts` : ''}) — ${opts(n)}`)
     }
-    const kind = run.run.kind === 'event' ? `Event update: ${run.run.trigger}` : run.run.kind === 'rebuild' ? 'Monthly rebuild' : 'Weekly update'
+    const kind = run.run.kind === 'event' ? `Event update: ${run.run.trigger}` : run.run.kind === 'rebuild' ? 'Monthly rebuild' : run.run.kind === 'question' ? "A user's question added" : 'Weekly update'
     return { title: `${kind} (${run.run.as_of}): ${lines.length ? `${lines.length} to review` : 'nothing past your review line'}`, lines }
 }
 

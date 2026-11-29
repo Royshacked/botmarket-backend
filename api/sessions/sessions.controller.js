@@ -176,7 +176,7 @@ export const editSessionState = handle('editSessionState', async (req, res) => {
 // it lands after any running turn (the session lock) and arrives on the channel as the floor.
 export const setSessionMode = handle('setSessionMode', async (req, res) => {
     const out = await modes.setMode({ user: req.user, sessionId: req.params.id, mode: req.body?.mode })
-    if (out.reason) return sendReason(res, out.reason, { overrides: { invalid_mode: [400, 'mode must be general, mentor, portfolio or analyst'] } })
+    if (out.reason) return sendReason(res, out.reason, { overrides: { invalid_mode: [400, 'mode must be general, mentor, portfolio, analyst or forecast'] } })
     out.done.catch(() => {})
     res.status(202).json({ mode: out.mode, floor: out.floor })
 })

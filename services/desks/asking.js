@@ -12,11 +12,39 @@
 import { sessionService } from '../session.service.js'
 import { userProfileService } from '../userProfile.service.js'
 import { withSessionLock } from './turnLock.js'
-import { questionsFor, checkAnswers, answersText, nameOf, SYMBOL_RE, UPDATE_IT } from './questions.js'
+import { questionsFor, checkAnswers, answersText, nameOf, SYMBOL_RE, UPDATE_IT, BY_HOUSE, BUILD_MINE } from './questions.js'
 import { builds as defaultBuilds, buildTitle } from './builds.js'
 import { candidates as defaultCandidates, pickQuestion, FIND_ONE } from './candidates.js'
 import { coverageService } from '../../api/analyst/coverage.service.js'
 import { logger } from '../logger.service.js'
+
+// The Forecast mode's reads (forecast-questions.md §2, §5), imported when its card is answered.
+const defaultForecast = {
+    check: async (q) => (await import('../situation/questionCheck.js')).checkQuestion(q),
+    hasPart: async (sym) => Boolean((await (await import('../situation/networkView.js')).networkView(sym))?.company),
+    canAsk: async (userId) => (await import('../forecastQuestions.service.js')).canAsk(userId),
+    record: async (row) => (await import('../forecastQuestions.service.js')).recordQuestion(row),
+}
+
+/**
+ * What the Forecast card's answer leads to (forecast-questions.md §2). Pure. `check` the question check's result;
+ * `hasPart` whether a company question's company has a part of its own.
+ * → 'answer' (Axl answers it from what the house tracks — nothing built) · 'build' (a new question, a near one the user
+ * wants built anyway, or a company with no part of its own).
+ */
+export function forecastPath(check, { near = null, hasPart = false } = {}) {
+    if (!check?.ok) return 'answer'
+    if (check.verdict === 'new') return 'build'
+    if (check.verdict === 'close') return near === BUILD_MINE ? 'build' : 'answer'
+    if (check.verdict === 'company') return hasPart ? 'answer' : 'build'
+    return 'answer'
+}
+
+/** The line when the week's question is spent. Pure. */
+export function weekUsedLine(next) {
+    const day = next ? new Date(next).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Monday'
+    return `You've built your question for this week — the next one opens on ${day}. Ask me anything the house already tracks in the meantime.`
+}
 
 /** A new coverage's first turn (the analyst's card answered with a name the house does not cover). Pure. */
 export function coverNote(symbol) {
@@ -43,7 +71,42 @@ const sameName = (ticker, a) => String(a?.other || a?.choice || '').toUpperCase(
 // The turn path, imported when an answer runs its turn: turns.js → … → sessionTurn → here would otherwise be a cycle.
 const defaultRunTurn = async (args) => (await import('./turns.js')).runQueued(args)
 
-export function makeAsking({ sessions = sessionService, profiles = userProfileService, lock = withSessionLock, runTurn = defaultRunTurn, builds = defaultBuilds, finder = defaultCandidates, coverage = coverageService, analyst = defaultAnalyst } = {}) {
+export function makeAsking({ sessions = sessionService, profiles = userProfileService, lock = withSessionLock, runTurn = defaultRunTurn, builds = defaultBuilds, finder = defaultCandidates, coverage = coverageService, analyst = defaultAnalyst, forecast = defaultForecast } = {}) {
+    /**
+     * THE FORECAST CARD ANSWERED (forecast-questions.md §2; Roy, 2026-11-29) — inside the lock. The card leaves nothing in
+     * the chat (hidden) and the floor goes back to Axl. The question is CHECKED against what the house tracks: what it can
+     * answer (the same question, a near one the user wants shown, a company with a part, advice, a refusal) goes to AXL —
+     * the user's question is his turn, and he answers it from ask_forecast; nothing is built and the week's question is
+     * kept. A new one — or a near one built anyway, or a company with no part — needs the week's question: recorded, then
+     * the forecast build starts in the background.
+     */
+    async function answerForecast({ user, sessionId, card, state, checked }) {
+        const question = String(checked.answers.question?.other ?? checked.answers.question?.choice ?? '').trim()
+        if (question.length < 8) return { reason: 'no_question' }
+        const marked = await sessions.updateRef({ sessionId, userId: user._id, seq: card.seq, ref: { ...card.ref, state: 'answered', answers: checked.answers, hidden: true }, match: { 'ref.state': 'open' } })
+        if (marked.reason) return { reason: 'already_answered' }
+        const { asking: _answered, ...rest } = state ?? {}
+        const agent = 'forecast'
+        const byA = checked.answers.by
+        const by = byA?.other ? byA.other : byA?.choice && byA.choice !== BY_HOUSE ? byA.choice : null
+        const check = await forecast.check(question).catch(() => ({ ok: false }))
+        const hasPart = check?.verdict === 'company' && check.company ? await forecast.hasPart(check.company).catch(() => false) : false
+        const path = forecastPath(check, { near: checked.answers.near?.choice ?? null, hasPart })
+        await sessions.setAgentState({ sessionId, userId: user._id, agent, state: rest })
+        await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
+        if (path === 'answer') return { agent, ask: question }
+        const allowed = await forecast.canAsk(user._id).catch(() => ({ ok: true }))
+        if (!allowed.ok) {
+            await sessions.append({ sessionId, userId: user._id, message: { agent, role: 'assistant', content: weekUsedLine(allowed.next) } })
+            return { agent, capped: true }
+        }
+        const recordId = await forecast.record({ userId: user._id, sessionId, question, by, verdict: check.verdict, near: check.match?.question ?? null, company: check.company ?? null }).catch(() => null)
+        const q = { text: question, by, verdict: check.verdict, near: check.match ?? null, company: check.company ?? null, recordId }
+        const input = { answered: true }
+        const started = await builds.start({ user, sessionId, agent, state: { ...rest, asked: true, question: q }, title: buildTitle(agent, checked.answers), text: question, input })
+        return { agent, text: question, input, run: started.run, build: started.build, picking: false }
+    }
+
     /**
      * THE ANALYST'S CARD ANSWERED (Roy, 2026-11-21) — inside the lock. The card leaves nothing in the chat (hidden), the
      * floor goes back to Axl, and: a name the house does not cover → a new coverage build in the background; a covered
@@ -159,6 +222,7 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             const checked = checkAnswers(card.ref.questions, answers)
             if (!checked.ok) return { reason: checked.reason }
             if (agent === 'analyst') return answerAnalyst({ user, sessionId, card, state, checked })
+            if (agent === 'forecast') return answerForecast({ user, sessionId, card, state, checked })
             // The accounts the turn binds to are the ones the user picked — and only those.
             const picked = Object.values(checked.answers).flatMap(a => a.accountIds ?? [])
             const chosen = (Array.isArray(accounts) ? accounts : []).filter(a => a && picked.includes(String(a.id)))
@@ -187,6 +251,14 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         })
         if (ready.reason) return ready
         if (ready.mid) return { agent: ready.agent, resumed: true }
+        if (ready.capped) return { agent: ready.agent, capped: true }
+        // Answered from what the house tracks: the user's question is Axl's turn (ask_forecast) — nothing is built.
+        if (ready.ask) {
+            const turnId = `forecast_ask_${sessionId}_${Date.now()}`
+            runTurn({ user, sessionId, agent: 'axl', text: ready.ask, input: {}, origin: 'user', turnId })
+                .catch(err => logger.warn(LOG, "the forecast question's Axl turn failed", err.message))
+            return { turnId, agent: 'axl', answered: true }
+        }
         if (ready.none) return { agent: ready.agent, none: true }
         if (ready.began) return { agent: ready.agent, build: ready.build?.id ?? null, revision: true }
         if (!ready.run) return { agent: ready.agent, queued: true, build: ready.build.id }
