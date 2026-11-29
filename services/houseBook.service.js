@@ -25,7 +25,7 @@ import { addMonths } from './forecastClock.js'
 import { getTickerAggregates } from '../providers/candles.provider.js'
 import { fetchLastPrice } from './lastPrice.service.js'
 import { readsFor as timingReads, readTimingRecord } from './bookTiming.service.js'
-import { networkViews, leadCall, BOOK_WINDOW } from './situation/networkView.js'
+import { networkViews, leadCall, forecastOf, BOOK_WINDOW } from './situation/networkView.js'
 import { logger } from './logger.service.js'
 
 const LOG = '[houseBook]'
@@ -420,7 +420,8 @@ export async function houseBook({ deps = _deps } = {}) {
     // STILL CALLED — by the NETWORK, whoever sent the name (Roy, 2026-11-28, option A: Pythia sleeps, so her chain's names
     // stay on a list only while the network calls them too; forecast-view.md step 5). Her verdicts are no longer read.
     const sent = [...origins.keys()].concat(Object.values(picks ?? {}).flat().map(p => p.symbol))
-    const net = sent.length ? await _networkNow(sent, deps) : null
+    // Every covered name's view (2026-11-29): a row shows the network's odds beside the analyst's upside.
+    const net = sent.length || symbols.length ? await _networkNow([...sent, ...symbols], deps) : null
     for (const [b, list] of Object.entries(picks ?? {})) {
         for (const p of list) { Object.assign(p, networkStill(p.network ?? {}, b, net, p.symbol)); delete p.assessment_id; delete p.network }
     }
@@ -435,6 +436,8 @@ export async function houseBook({ deps = _deps } = {}) {
         const row = bookRow(c, { close: s?.close ?? l?.close ?? null, name: s?.name ?? null, closeDay: s?.close ? closes.day : l?.day ?? null,
             mark: marks.get(`${c.symbol}|${c.price_target?.set_at ?? ''}`) ?? null, spyNow, origin, today })
         if (origin) Object.assign(row.origin, networkStill(origin, b, net, c.symbol))
+        // The network's odds on the book's window (swing near, long term far), beside the analyst's upside.
+        row.forecast = forecastOf(net?.[String(c.symbol).toUpperCase()] ?? null, BOOK_WINDOW[b] ?? 'near')
         row.timing = timingOf(row, timing.get(c.symbol))
         out[b].push(row)
     }

@@ -75,7 +75,23 @@ const _deps = {
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 let _lists = null   // { at, promise }
-export function _resetKept() { _lists = null }
+let _book = null    // { at, promise } — the house's whole book, shared by the lists and Covered
+export function _resetKept() { _lists = null; _book = null }
+
+/**
+ * THE HOUSE'S BOOK, KEPT (Roy, 2026-11-29: "covered names dont load" — prod's book took 15 s+ and was rebuilt on every
+ * open of Covered, past the client's 30 s): one read for LISTS_KEEP_MS, one in flight, shared by the lists (forecastLists)
+ * and Covered (GET /api/forecast/book). A failed read is not kept. → the book, or throws.
+ */
+export function keptBook(deps = _deps) {
+    const now = Date.now()
+    if (!_book || now - _book.at > LISTS_KEEP_MS) {
+        const promise = Promise.resolve(deps.book())
+        _book = { at: now, promise }
+        promise.catch(() => { if (_book?.promise === promise) _book = null })
+    }
+    return _book.promise
+}
 
 /**
  * The eleven GICS sectors by code — fixed by GICS. The map only needs their names; reading them from the engine's
@@ -135,7 +151,7 @@ export function flagLines(doc) {
 }
 
 /** A list row as the view shows it. Pure. */
-const listRow = (r) => ({ symbol: r.symbol, name: r.name ?? null, industry: r.industry ?? null, rating: r.rating ?? null, price: r.price ?? null, target: r.target ?? null,
+const listRow = (r) => ({ symbol: r.symbol, forecast: r.forecast ?? null, name: r.name ?? null, industry: r.industry ?? null, rating: r.rating ?? null, price: r.price ?? null, target: r.target ?? null,
     upside_pct: r.upside_pct ?? null, target_date: r.target_date ?? null, timing: r.timing ?? null, origin: r.origin ? { source: r.origin.source, subject: r.origin.subject ?? null, kind: r.origin.kind ?? null } : null })
 
 /**
@@ -196,7 +212,7 @@ export function askedByUsers(run, userParts = [], limit = 10) {
 export async function forecastLists(deps = _deps) {
     const now = Date.now()
     if (!_lists || now - _lists.at > LISTS_KEEP_MS) {
-        const promise = Promise.resolve(deps.book()).then(book => ({
+        const promise = keptBook(deps).then(book => ({
             ...Object.fromEntries(['swing', 'long_term'].map(b => [b, (book?.[b] ?? []).filter(r => r.list === 'on' && r.state === 'live').map(listRow)])),
             timing_record: book?.record?.timing ?? null,
         }))

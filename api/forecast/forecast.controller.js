@@ -1,6 +1,5 @@
-import { forecastView, forecastLists, industryStory, companyStory, writeNote } from '../../services/situation/forecast.js'
+import { forecastView, forecastLists, industryStory, companyStory, writeNote, keptBook } from '../../services/situation/forecast.js'
 import { latestRun } from '../../services/situation/store.js'
-import { houseBook } from '../../services/houseBook.service.js'
 import { echoService, EVENT_ID } from '../../services/echo.service.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
@@ -63,7 +62,8 @@ export const postNote = handle('postNote', async (req, res) => {
  * horizon, each with where it came from and how it is doing — the Forecast view's Covered tab.
  */
 export const getBook = handle('getBook', async (req, res) => {
-    res.json(await houseBook())
+    // The book kept (forecast.keptBook): shared with the lists, so Covered after a list is instant.
+    res.json(await keptBook())
 })
 
 /** GET /api/forecast/echo — Echo's events (docs/design/echo-pipeline.md), the house's and the user's own: the Event driven tab. */

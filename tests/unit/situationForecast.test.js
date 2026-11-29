@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -208,4 +208,21 @@ test('askedByUsers: the users\' questions in the forecast — an event\'s likeli
     assert.equal(a[0].near.call, 'win')
     assert.ok(!JSON.stringify(a).includes('secret'), 'who asked is never sent')
     assert.deepEqual(askedByUsers({}, []), [])
+})
+
+test('keptBook: one read of the house\'s book, shared by the lists and Covered; one in flight; a failed read is not kept', async () => {
+    _resetKept()
+    let reads = 0
+    const book = { swing: [{ symbol: 'JPM', list: 'on', state: 'live' }], long_term: [], record: {} }
+    const deps = { book: async () => { reads++; return book } }
+    const [a, b] = await Promise.all([keptBook(deps), keptBook(deps)])
+    assert.equal(a, book); assert.equal(b, book)
+    assert.equal((await forecastLists(deps)).swing.length, 1)
+    assert.equal(reads, 1, 'the lists read the same kept book')
+    _resetKept()
+    let n = 0
+    const flaky = { book: async () => { if (n++ === 0) throw new Error('down'); return book } }
+    await assert.rejects(keptBook(flaky), /down/)
+    assert.equal(await keptBook(flaky), book, 'the failure was not kept')
+    _resetKept()
 })

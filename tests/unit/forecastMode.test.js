@@ -7,6 +7,7 @@ import { memDb } from '../helpers/memDb.js'
 import { makeSessionService } from '../../services/session.service.js'
 import { forecastQuestions, questionsFor, needsQuestions, checkAnswers, BY_HOUSE, SHOW_HOUSE, BUILD_MINE } from '../../services/desks/questions.js'
 import { makeAsking, forecastPath, weekUsedLine } from '../../services/desks/asking.js'
+import { forecastNote } from '../../services/desks/forecastNote.js'
 import { makeModes, MODES } from '../../services/desks/modes.js'
 import { makeBuilds, generatable, buildTitle, declineReason, BUILDERS, buildLines } from '../../services/desks/builds.js'
 import { forecastDesk, forecastNextState, NOT_BUILT, _setDeps as setDeskDeps } from '../../services/desks/forecast.desk.js'
@@ -136,6 +137,17 @@ test('a question the house tracks: the card leaves nothing, the floor is Axl\'s,
     assert.equal(after.agentState.forecast.build, undefined)
     assert.equal(rows[0].ref.hidden, true)
     assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['axl', 'Will the Fed hike in January?', 'user']])
+    // Axl is told why nothing was built (Roy, 2026-11-29: "no indication in ui that something happens").
+    assert.deepEqual(turns[0].input.forecast, { verdict: 'same', reason: null, near: 'Q', company: null })
+})
+
+test('forecastNote: why a Forecast-mode question was not built, said first — the week\'s question kept; none on any other turn', () => {
+    assert.match(forecastNote({ verdict: 'same' }), /FORECAST MODE[\s\S]*NOT built: the house already tracks this exact question\. Nothing was built and their weekly question is kept\. Say that in ONE short line first/)
+    assert.match(forecastNote({ verdict: 'close', near: 'Does the Fed cut by Dec 31?' }), /a near question \("Does the Fed cut by Dec 31\?"\)[\s\S]*"Build mine anyway"/)
+    assert.match(forecastNote({ verdict: 'not_a_question', reason: 'a view' }), /asks for a view or advice[\s\S]*\(a view\)[\s\S]*as an event/)
+    assert.match(forecastNote({ verdict: 'failed' }), /could not run just now/)
+    assert.equal(forecastNote(null), null)
+    assert.equal(forecastNote({}), null)
 })
 
 test('a new question: recorded, then the forecast build starts in the background with the question on its table; Axl\'s chat', async () => {
@@ -146,6 +158,9 @@ test('a new question: recorded, then the forecast build starts in the background
     const st = after.agentState.forecast
     assert.deepEqual([st.build.status, st.question.text, st.question.by, st.question.recordId, st.asked], ['building', 'Will the US go into recession in 2027?', 'Within a year', 'fq_9', true])
     assert.deepEqual([recorded[0].userId, recorded[0].verdict], ['u1', 'new'])
+    // No chat line for a build: its pulse under the prompt says it (Roy, 2026-11-29).
+    const { rows } = await answered(FC({ ok: true, verdict: 'new' }), A('Will the US go into recession in 2027?'))
+    assert.ok(!rows.some(r => r.agent === 'forecast' && r.role === 'assistant' && r.kind !== 'questions'))
     assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['forecast', 'Will the US go into recession in 2027?', 'opening']], 'the build\'s first turn')
 })
 

@@ -88,6 +88,22 @@ export function leadCall(view, window = 'near') {
 }
 
 /**
+ * The network's ODDS for a name on a window, as a row shows them (Roy, 2026-11-29: "show the odds … and upside to analyst
+ * target") → `{ window, on, name, call, p_win, p_lose }`: the lead call when there is one; else the company's own scores,
+ * else its nearest basket's (no call) — `on` says which. Null without a view or a score. Pure.
+ */
+export function forecastOf(view, window = 'near') {
+    if (!view) return null
+    const at = (on, name, w) => (w ? { window, on, name, call: w.call ?? null, p_win: w.p_win ?? null, p_lose: w.p_lose ?? null } : null)
+    const lead = leadCall(view, window)
+    if (lead) {
+        const src = lead.on === 'company' ? view.company?.[window] : [...view.industries, ...view.themes].find(r => r.name === lead.name)?.[window]
+        return at(lead.on, lead.name, src)
+    }
+    return at('company', view.symbol, view.company?.[window]) ?? at('industry', view.industries[0]?.name ?? null, view.industries[0]?.[window]) ?? null
+}
+
+/**
  * The network's STANCE for a book (swing | long_term): `with` (it calls the name, its industry or a theme of it to win
  * on the book's window), `against` (to lose), `none` (no call — or no view). Replaces Pythia's stance (pythiaStance).
  * Pure.

@@ -94,7 +94,8 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         const path = forecastPath(check, { near: checked.answers.near?.choice ?? null, hasPart })
         await sessions.setAgentState({ sessionId, userId: user._id, agent, state: rest })
         await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
-        if (path === 'answer') return { agent, ask: question }
+        // Answered, not built: Axl's turn is told why (axl.desk forecastNote) — the user sees it was checked, not lost.
+        if (path === 'answer') return { agent, ask: question, forecast: { verdict: check?.ok ? check.verdict : 'failed', reason: check?.reason ?? null, near: check?.match?.question ?? null, company: check?.company ?? null } }
         const allowed = await forecast.canAsk(user._id).catch(() => ({ ok: true }))
         if (!allowed.ok) {
             await sessions.append({ sessionId, userId: user._id, message: { agent, role: 'assistant', content: weekUsedLine(allowed.next) } })
@@ -104,6 +105,7 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         const q = { text: question, by, verdict: check.verdict, near: check.match ?? null, company: check.company ?? null, recordId }
         const input = { answered: true }
         const started = await builds.start({ user, sessionId, agent, state: { ...rest, asked: true, question: q }, title: buildTitle(agent, checked.answers), text: question, input })
+        // No chat line for it: the build's pulse under the prompt says it, as for every builder (Roy, 2026-11-29).
         return { agent, text: question, input, run: started.run, build: started.build, picking: false }
     }
 
@@ -255,7 +257,7 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         // Answered from what the house tracks: the user's question is Axl's turn (ask_forecast) — nothing is built.
         if (ready.ask) {
             const turnId = `forecast_ask_${sessionId}_${Date.now()}`
-            runTurn({ user, sessionId, agent: 'axl', text: ready.ask, input: {}, origin: 'user', turnId })
+            runTurn({ user, sessionId, agent: 'axl', text: ready.ask, input: { forecast: ready.forecast ?? null }, origin: 'user', turnId })
                 .catch(err => logger.warn(LOG, "the forecast question's Axl turn failed", err.message))
             return { turnId, agent: 'axl', answered: true }
         }

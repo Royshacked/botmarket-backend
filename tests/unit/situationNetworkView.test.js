@@ -130,3 +130,15 @@ test('networkViews: no run, or a failed read → {} (never throws); basketView r
     assert.deepEqual(await networkViews(['NVDA']), {})
     assert.equal(await basketView('45'), null)
 })
+
+test('forecastOf: the odds a row shows — the lead call\'s (company, else a basket, else a theme), else the company\'s scores, else its basket\'s; null without a view', async () => {
+    const { forecastOf } = await import('../../services/situation/networkView.js')
+    const w = (p_win, p_lose, call = null) => ({ p_win, p_lose, call })
+    const view = { symbol: 'GEV', company: { near: w(0.75, 0.17, 'win'), far: w(0.4, 0.2) }, industries: [{ name: 'Heavy Electrical Equipment', near: w(0.5, 0.1), far: w(0.62, 0.1, 'win') }], themes: [] }
+    assert.deepEqual(forecastOf(view, 'near'), { window: 'near', on: 'company', name: 'GEV', call: 'win', p_win: 0.75, p_lose: 0.17 })
+    assert.deepEqual(forecastOf(view, 'far'), { window: 'far', on: 'industry', name: 'Heavy Electrical Equipment', call: 'win', p_win: 0.62, p_lose: 0.1 })
+    const quiet = { symbol: 'X', company: null, industries: [{ name: 'Banks', near: w(0.3, 0.2), far: null }], themes: [] }
+    assert.deepEqual(forecastOf(quiet, 'near'), { window: 'near', on: 'industry', name: 'Banks', call: null, p_win: 0.3, p_lose: 0.2 })
+    assert.equal(forecastOf(quiet, 'far'), null)
+    assert.equal(forecastOf(null), null)
+})
