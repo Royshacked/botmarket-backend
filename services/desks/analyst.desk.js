@@ -13,7 +13,10 @@ const LOG = '[analyst:desk]'
 // Enrich chatState with coverage data from the DB so the agent always knows what's already
 // covered — without depending on the frontend to send it. The frontend can still override
 // by pre-populating either field; we only fill what's missing.
-export async function _resolveCoverageContext(chatState, seed) {
+// The house's forecast on a name as text (forecast.tools houseForecastText), imported when a coverage turn needs it.
+const readHouseForecast = async (sym) => (await import('../tools/forecast.tools.js')).houseForecastText(sym)
+
+export async function _resolveCoverageContext(chatState, seed, { houseForecast = readHouseForecast } = {}) {
     const state = { ...chatState }
 
     if (!state.coverage_symbols?.length) {
@@ -30,6 +33,15 @@ export async function _resolveCoverageContext(chatState, seed) {
         : chatState.active_symbol
             ? String(chatState.active_symbol).toUpperCase().trim()
             : null
+
+    // The house's forecast on the name (Roy, 2026-11-29: the analyst addresses it — never sets his target from it).
+    if (ticker && !state.house_forecast) {
+        try {
+            state.house_forecast = await houseForecast(ticker)
+        } catch (err) {
+            logger.warn(LOG, '_resolveCoverageContext: the house forecast was not read (non-fatal)', err.message)
+        }
+    }
 
     if (ticker && !state.existing_coverage) {
         try {

@@ -275,8 +275,11 @@ ${audienceBlock}
  * message so it is frozen history by the next turn. PURE; '' when there is no draft yet.
  */
 export function _buildTurnContext(chatState) {
-    return chatState?.draft
+    const draft = chatState?.draft
         ? `---\nDraft coverage so far (carry set fields forward, only change what's discussed):\n${JSON.stringify(chatState.draft, null, 2)}`
         : ''
+    // THE HOUSE'S FORECAST on the name, given by code to every coverage turn (Roy, 2026-11-29): the thesis answers it.
+    const house = chatState?.house_forecast ? `---\nTHE HOUSE'S FORECAST on the name (address it — see "The house's forecast"):\n${chatState.house_forecast}` : ''
+    return [draft, house].filter(Boolean).join('\n')
 }
 

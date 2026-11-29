@@ -27,12 +27,8 @@ const _deps = {
         const [{ situationDb }, { PARTS }] = await Promise.all([import('../situation/sourceDb.js'), import('../situation/companyParts.js')])
         return Boolean(await (await situationDb()).collection(PARTS).findOne({ key: `co:${String(sym).toUpperCase()}`, status: 'open' }, { projection: { _id: 0, key: 1 } }))
     },
-    company: async (sym) => {
-        const [{ companyStory, forecastLists }, { formatCompany }] = await Promise.all([import('../situation/forecast.js'), import('../tools/forecast.tools.js')])
-        const [st, lists] = await Promise.all([companyStory(sym), forecastLists().catch(() => null)])
-        const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === sym) })).find(x => x.r)
-        return formatCompany(st, row ? { book: row.book, ...row.r } : null)
-    },
+    // The house's forecast on the name as text — one helper, shared with ask_forecast and the analyst's turns.
+    company: async (sym) => (await import('../tools/forecast.tools.js')).houseForecastText(sym),
     matchText: async (m) => (await import('../situation/questionCheck.js')).matchText(m),
     canAsk: (userId) => canAsk(userId), record: (row) => recordQuestion(row),
     build: (args) => buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),

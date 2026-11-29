@@ -84,3 +84,12 @@ test('formatCompany with no call: its odds all the same — the company\'s own, 
     assert.match(t, /NEAR \(0–6 months\): no call — win 0%, lose 40% \(on the company itself\)\. FAR \(6–24 months\): no call — win 43%, lose 33% \(on its industry, Systems Software\)\./)
     assert.match(formatCompany({ ...st, odds: null }), /NEAR \(0–6 months\): no call on it, its industry or a theme of it/)
 })
+
+test('houseForecastText: a name\'s forecast as text, with its place on the lists; nothing for no symbol; never throws', async () => {
+    const { houseForecastText } = await import('../../services/tools/forecast.tools.js')
+    const deps = { company: async (s) => ({ symbol: s, run: { as_of: '2026-11-28' }, lead: { near: { on: 'company', name: s, call: 'win', p: 0.72 }, far: null }, paths: { near: [], far: [] } }),
+        lists: async () => ({ swing: [{ symbol: 'JPM', timing: { verdict: 'now' } }], long_term: [] }) }
+    assert.match(await houseForecastText('jpm', deps), /^JPM — the house's forecast as of 2026-11-28[\s\S]*called to WIN \(72%\)[\s\S]*ON THE HOUSE'S SWING LIST — timing: now/)
+    assert.equal(await houseForecastText('', deps), null)
+    assert.equal(await houseForecastText('JPM', { ...deps, company: async () => { throw new Error('down') } }), null)
+})

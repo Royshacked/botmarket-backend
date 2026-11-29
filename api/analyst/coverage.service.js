@@ -874,8 +874,12 @@ async function setHorizonView(id, book, raw, io = _io) {
 async function deleteCoverage(id) {
     try {
         const db  = await getDb()
+        const doc = await db.collection(COLLECTION).findOne({ id }, { projection: { _id: 0, id: 1, symbol: 1 } })
         const res = await db.collection(COLLECTION).deleteOne({ id })
         if (!res.deletedCount) return { ok: false, reason: 'not_found' }
+        // Remembered, so the daily sync with the other book deletes it there too rather than copying it back
+        // (coverageSync.service; Roy, 2026-11-29).
+        if (doc?.symbol) await db.collection('coverage_tombstones').updateOne({ symbol: doc.symbol }, { $set: { symbol: doc.symbol, id: doc.id, deleted_at: new Date().toISOString() } }, { upsert: true }).catch(err => logger.warn(LOG, 'the tombstone was not written', err.message))
         return { ok: true }
     } catch (err) {
         logger.error(LOG, 'coverage delete failed', err)

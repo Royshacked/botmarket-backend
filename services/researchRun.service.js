@@ -498,12 +498,14 @@ const _io = {
     // rides in chatState as it does at the desk — Prometheus is told which names are taken so it
     // never starts a second thesis by mistake. `existing_coverage` is not set: the run never
     // researches a covered name.
-    async research({ opening, covered, userId, audience, model, signal, onSpend, mode = null, existing = null }) {
-        const { analystAgentService } = await import('./agents/analyst.agent.service.js')
+    async research({ symbol = null, opening, covered, userId, audience, model, signal, onSpend, mode = null, existing = null }) {
+        const [{ analystAgentService }, { houseForecastText }] = await Promise.all([import('./agents/analyst.agent.service.js'), import('./tools/forecast.tools.js')])
+        // The house's forecast on the name, which the thesis answers (Roy, 2026-11-29).
+        const house = symbol ? await houseForecastText(symbol).catch(() => null) : null
         return analystAgentService.chatStream({
             messages: openingTurn(opening),
             // A view or a reinit is FOR a covered name: Prometheus reads it as EXISTING COVERAGE (update mode).
-            chatState: existing ? { existing_coverage: existing } : mode ? {} : { coverage_symbols: [...covered] },
+            chatState: { ...(existing ? { existing_coverage: existing } : mode ? {} : { coverage_symbols: [...covered] }), ...(house ? { house_forecast: house } : {}) },
             userId, audience, model: model ?? undefined, signal, onSpend, ...(mode ? { mode } : {}),
         })
     },

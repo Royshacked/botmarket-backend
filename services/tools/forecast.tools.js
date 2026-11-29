@@ -98,6 +98,20 @@ export function formatCompany(st, list = null) {
 
 const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q) }
 
+/**
+ * THE HOUSE'S FORECAST ON ONE NAME, as text (formatCompany with its place on the lists) — or null when the forecast says
+ * nothing of it. ask_forecast's company read, and what the analyst's coverage turns are given (Roy, 2026-11-29). Never throws.
+ */
+export async function houseForecastText(symbol, deps = _deps) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    if (!sym) return null
+    try {
+        const [st, lists] = await Promise.all([deps.company(sym), Promise.resolve(deps.lists()).catch(() => null)])
+        const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === sym) })).find(x => x.r)
+        return formatCompany(st, row ? { book: row.book, ...row.r } : null)
+    } catch { return null }
+}
+
 /** The check's answer as the tool's text. `company` the company's text (formatCompany) when the question was one. Pure. */
 export function askText(r, company = null) {
     if (!r?.ok) return `Could not check the question against the house's forecast just now${r?.reason ? ` (${r.reason})` : ''}.`
@@ -117,12 +131,7 @@ export function makeForecastHandlers(deps = _deps) {
         ask_forecast: makeToolHandler('ask_forecast', async ({ question } = {}) => {
             if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
             const r = await deps.check(String(question))
-            let company = null
-            if (r?.ok && r.verdict === 'company' && r.company) {
-                const [st, lists] = await Promise.all([deps.company(r.company), Promise.resolve(deps.lists()).catch(() => null)])
-                const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === r.company) })).find(x => x.r)
-                company = formatCompany(st, row ? { book: row.book, ...row.r } : null)
-            }
+            const company = r?.ok && r.verdict === 'company' && r.company ? await houseForecastText(r.company, deps) : null
             return askText(r, company)
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol } = {}) => {

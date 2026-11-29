@@ -230,3 +230,24 @@ test('answer mode: the standing thesis framed as the answer\'s source (not "upda
     assert.equal(result.phase, null)
     assert.match(result.reply, /withdrew the target/)
 })
+
+// ── The house's forecast in every coverage turn (Roy, 2026-11-29: the analyst addresses it, never sets his target from it) ──
+test('a coverage turn carries THE HOUSE\'S FORECAST on the name; without one, only the draft (or nothing)', async () => {
+    const { _buildTurnContext } = await import('../../services/agents/analyst.agent.service.js')
+    const t = _buildTurnContext({ draft: { symbol: 'QUBT' }, house_forecast: 'QUBT — the house\'s forecast as of 2026-11-28.\nNEAR (0–6 months): no call — win 0%, lose 40%.' })
+    assert.match(t, /^---\nDraft coverage so far[\s\S]*---\nTHE HOUSE'S FORECAST on the name \(address it — see "The house's forecast"\):\nQUBT — the house's forecast/)
+    assert.equal(_buildTurnContext({}), '')
+    assert.match(_buildTurnContext({ house_forecast: 'x' }), /^---\nTHE HOUSE'S FORECAST on the name/)
+    const s = await _resolveCoverageContext({ active_symbol: 'qubt', coverage_symbols: ['X'], existing_coverage: { symbol: 'QUBT' } }, null, { houseForecast: async (sym) => `${sym} forecast` })
+    assert.equal(s.house_forecast, 'QUBT forecast')
+    const failed = await _resolveCoverageContext({ active_symbol: 'QUBT', coverage_symbols: ['X'], existing_coverage: { symbol: 'QUBT' } }, null, { houseForecast: async () => { throw new Error('down') } })
+    assert.equal(failed.house_forecast, undefined, 'a failed read is not fatal')
+})
+
+test('the analyst\'s prompt: answer the house\'s forecast in every thesis, its breaking questions into the kill criteria — never the target', async () => {
+    const fs = await import('node:fs')
+    const p = fs.readFileSync(new URL('../../prompts/analyst_system_prompt.md', import.meta.url), 'utf8')
+    assert.match(p, /\*\*"Against the house's forecast:"\*\*/)
+    assert.match(p, /it never sets your target/)
+    assert.match(p, /into `kill_criteria`/)
+})
