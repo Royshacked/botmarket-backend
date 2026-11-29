@@ -490,11 +490,7 @@ services/
                             CLOSED only (a bar ends an hour on or at market.service equityCloseMin; a later bar
                             closes it), dated "YYYY-MM-DD HH:MM" ET; no break candidate, no deep stop, no heavy days.
                             mentor.agent _lensTimeframe reads it for a day-trade draft; the risk read counts hours.
-  runup.tools.js            get_runup_history — the RUN-UP yardstick for a catalyst read (horizon-chains.md §3):
-                            the stock's move into each of its last reports over the sessions left, vs SPY;
-                            median / quartiles / up share, and THIS CYCLE (the usual full 10-session run-up and
-                            how much is already moved — runupSpent), the move THROUGH each report (throughStats,
-                            all and after beats — runup-reads.md §3), ending on the JSON line copied as `runup`
+  runup.tools.js            (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   agentUtils.js           shared tool handlers, makePromptLoader, makeToolHandler,
                           formatMoney/buildAccountLines, stripEmitTags, runtime glue.
                           cleanReply (every desk's reply, stripped from the shared ALL_EMIT_TAGS,
@@ -975,7 +971,8 @@ services/
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
-  dailyScreener.service.js  the HOTLIST's overnight pass (docs/design/daily-names.md §6, build phase 2):
+  dailyScreener.service.js  the overnight STATS pass (daily-names.md §6) — kept when the Hotlist was deleted (2026-11-29):
+                            the house's lists price from daily_screener_stats and the timing read charts from it.
                             once per trading day (dueSessionDay: after 18:00 ET, or before the next open
                             to catch up), the liquid universe (fmp screenUniverseRaw, one read), SPY and
                             each name's daily bars PACED at DAILY_SCREENER_RPM, the next earnings date →
@@ -985,50 +982,15 @@ services/
                             DAILY_SCREENER. The arithmetic is dailyScreener.stats.js (pure): the §2.1
                             gates, RS vs SPY matched by session, the overhead levels, NR7 / inside day,
                             the trough cycle
-  hotlist.week.js           THIS WEEK, OVERNIGHT (hotlist-day-archive.md §3, 2026-10-25): after the nightly stats, the
-                            RUN-UP rule — a report on the 6th session (inWindow), the last 3 reports beat (beatStreak,
-                            one FMP /earnings read per window name), price ≥ $5 and $5M a day, SPY over its 200-day
-                            (the run's `spy.over_sma200`, dailyScreener.service spyOverSma200; under it the board is
-                            written EMPTY with `closed`). Every name equal, grade 'R', `hb_<day>_week`, checkpoint
-                            'overnight'; rebuilt once a partial run is done. Its outcomes enter at the board day's OPEN;
-                            hotlistResearch hands EVERY name to Prometheus. runWeekBoard, in the screener's monitor tick
-  hotlist.boards.js         the boards, shared: indexes, latestBoard, etDate, etNow, BOARD_STALE_MS, withNews — lifted out
-                            of the archived checkpoint pass (2026-10-25)
-  hotlist.day.js            THE DAY BOARDS, revived 2026-11-11 WITHOUT GRADES (argus-rework.md §3.3): 09:20 (`open`,
-                            the extended book) · 10:30 (`mid`) · 14:30 (`eod`) ET, a 30-minute window each, weekdays.
-                            The archived pass's pool (earnings reported, rating changes, fresh news, movers in
-                            session, the overnight structures), the column's hard gates and in-play rule
-                            (hotlist.columns failedGate / inPlay — LONG-SIDE: names moving UP so far), the in-play
-                            numbers and a catalyst BY TIMESTAMP (catalystOf: 3 newest headlines + report / rating
-                            flags; a fresh one stands in for the old labeller's "material"). OWN COLLECTION
-                            `hotlist_day_boards` (`hd_<day>_<checkpoint>`, 10 days kept) — never hotlist_boards, whose
-                            boards merge into This week's day_list. No grade, free range, labeller, Argus read, wide
-                            set or outcome log. Claimed (claimRun), paced (DAILY_SCREENER_RPM), a 429 retried then
-                            partial. runDayBoard in the screener's tick; dayBoards / todayBoards / nextCheckpoint read
-                            2026-11-12: NO SPREAD GATE at 09:20 (the pre-market book is thin odd lots; the spread stays on
-                            the row). `dayFacts` / `dayLine` live here — Argus's list and hotlistSeed's `hd_` hand-off
-                            (a row builds with Mentor) read a name's line the same way
+  hotlist.week.js           (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
+  hotlist.boards.js         (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
+  hotlist.day.js            (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   (the day CHECKPOINT pass with grades and the day replay stay ARCHIVED — see archive/README.md)
-  hotlist.columns.js        the hotlist's columns, PURE: the §2.1 gates per column, in play per column (§2.2,
-                            §5), the overhead levels each counts, FREE RANGE to the nearest (% and × ATR;
-                            nothing above = open sky), the §5.1 A/B/C cut-offs. Long side only — the week's
-                            catalyst must have surprised UP. The week's two ways in: a catalyst, or a report
-                            2–10 days ahead (money arriving dropped 2026-10-24). No entry, stop, target or R:R (§5)
+  hotlist.columns.js        (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   (the checkpoint's news labeller was ARCHIVED 2026-10-25 with it — archive/README.md)
-  hotlist.outcomes.js       the hotlist's OUTCOME LOG (§7, build phase 4): every graded cell, scored LONG
-                            from the board's price over its column's window (open = the 09:30 hourly bar,
-                            mid 10:30→close, eod 14:30→close, tomorrow the next session, week five
-                            sessions) — MFE, MAE, the return at the end, and whether it REACHED its
-                            free-range level → `hotlist_outcomes`. Off-session, at most hourly, paced,
-                            stops on a 429; bars still missing three sessions after a window closed are
-                            given up (no outcome). summarize → per column and grade: n, hit rate, median
-                            MFE, mean return; a column is VERIFIED at 40 sessions AND 30 samples, which
-                            the board stamps (`unverified_columns`). Also names the `hotlist_boards`
-                            collection (hotlist.boards re-exports it: no import cycle). Since 2026-10-25 the
-                            overnight board enters at the board day's OPEN, and the week's summary carries
-                            `rule` — the run-up rule's own record (grade 'R')
+  hotlist.outcomes.js       (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   hotlist.argus.js          (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
-  hotlistResearch.service.js the SHORT-SWING CHAIN (horizon-chains.md §4): after the OVERNIGHT week board (hotlist.week,
+  hotlistResearch.service.js (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
                             2026-10-25) EVERY name — `context.rule`, no Argus (on an older 09:20 board, Argus's
                             picks) → research queue (source `hotlist`) → Prometheus's catalyst reads, inside a
                             DAILY cap (HOTLIST_RESEARCH_MAX_NAMES / _MAX_USD), on the screener's monitor tick;
@@ -1037,26 +999,7 @@ services/
                             `research_queued_at` on hand-off (the tick catches up an unstamped one). requestRead —
                             a USER's "Catalyst read" on a This week row (POST /api/hotlist/reads), outside the
                             house $, HOTLIST_MANUAL_READS a day
-  catalystRead.service.js   CATALYST READS (horizon-chains.md §3) — Prometheus's short-swing answer in its own
-                            collection `catalyst_reads`, never coverage. He reads the catalyst AND the company
-                            (get_fundamentals; `company` sound / weak / broken) and sets HIS OWN target
-                            `{price, low, high, why}` from a fresh quote (ownTarget, 2026-10-24). The tools'
-                            number — spot × (1 + what is open) off compute_event_delta, or the run-up off
-                            get_runup_history — is his YARDSTICK (`target.yardstick`), never the target: no
-                            number of his on a credible / priced_in read is a pass, `no_target`. Other passes
-                            (`pass_reason`): the verdict, `company` (broken), `too_small` (minOpenPct),
-                            `already_ran`, `report_too_close`, `nothing_open`. A target past STRETCH_X (3) × the
-                            implied move or the yardstick is flagged `target.stretch` — shown, never blocked. A
-                            5–30 day window ending the session before a report inside it; graded hit by the live
-                            price inside the window, and past it by the window's own daily bars (hit / expired vs
-                            SPY). One active read per symbol — the `one_active_read` partial unique index.
-                            A RUN-UP RULE name (`context.rule`; _ruleRead, runup-reads.md): confirmed on
-                            `run_up.worth`, target optional on an exit, pass `not_worth`; `through_report` hold
-                            (needs a target; window to the session after the report — holdValidUntil) or exit; a
-                            confirmed read with no target settles `closed` on its window vs SPY.
-                            liveRead (a symbol's active read) + readFacts (it as one line) feed Mentor's week
-                            hand-off. GET /api/hotlist/reads. markWindows (2026-10-27): every settled read AND pass
-                            held to its window's last close vs SPY → `window_mark` — the scorecard's yardstick
+  catalystRead.service.js   (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   ratingBands.js            THE HOUSE'S RATING BANDS (2026-10-28): a rating is the band of the target's implied return
                             against SPY's over its horizon (8% a year). Since 2026-11-21 the margin is 0.25σ of the
                             stock's own σ over the horizon (strong at 0.5σ; stockProfile.horizonSigma, the flat 8% a year
@@ -1110,7 +1053,7 @@ services/
                             the daily-screener monitor (2×15 names a run); BOOK_TIMING=false stops it. houseBook
                             attaches `timing` (timingOf) to the rows
   hotlist.argus.js          (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
-  hotlistBacktest.service.js THE WEEK REPLAY (daily-names.md §7.5): the live This week rules over past sessions —
+  hotlistBacktest.service.js (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
                             stats before D, D's open, the live cell and window — per grade, path and the pool, one
                             summary doc in `hotlist_backtest`; run by scripts/replay-hotlist-week.mjs. A run-up
                             trade (a report inside the window) is scored up to the close BEFORE the report, as
@@ -1171,19 +1114,7 @@ services/
                             SPY on 27 facts at Monday's open (featuresAt); per-fact quintiles cut before the held-out
                             year (binByFeature) and a logistic regression fitted before, scored after (fitAndScore).
                             scripts/lab-movers.mjs
-  hotlist.service.js        the hotlist's READ side: todayHotlist / boardById / hotlistOutcomes for the
-                            API, and hotlistSeed — a "Build with Mentor" hand-off is a REFERENCE (board
-                            id + column, scanSeed.util), resolved here from the STORED board into the
-                            horizon (COLUMN_HORIZON), the facts line and Argus's note — no grade is handed on
-                            (`unverified` is always false, 2026-10-24); on a week hand-off, `catalyst_facts`
-                            (Prometheus's live read via catalystRead liveRead + readFacts: the take-profit at
-                            his target, out by the read's date). Mentor's seed section relays them (free range
-                            is room, not a target). No grade letter reaches any client; the grades still gate
-                            the columns, order the board, and are scored by the outcome log and the replay.
-                            "Did it work" (daily-names.md §7.1): cellResult / withResults put each graded
-                            cell's outcome-log result on the day list and every board (boardWithResults);
-                            todayHotlist lists the past `days`. A board's `wide` (graded names past the cut + the
-                            ungraded POOL) is the outcome log's, never the client's (_public strips it)
+  hotlist.service.js        (DELETED 2026-11-29 with the Hotlist — Roy: "all we need from there now is coverages, and event driven"; git history has it)
   oneShot.service.js        ONE model call, no tools, to whichever provider a registry id lives on
                             (modelRoute → callAnthropicOnce / callOpenAICompatOnce). The hotlist's news
                             labels and Argus's read use it; monitor.claude still carries its own copy
@@ -1782,8 +1713,9 @@ monitoring/
                             events to Prometheus (ECHO_READS=false: off; Proteus's queue dropped 2026-11-21).
   prometheusScorecard.monitor.service.js  Every 6h from boot: Prometheus's calls due a mark
                             (prometheusCalls.gradeDue, paced 400 ms a name) + the catalyst reads' window marks. Ungated
-  dailyScreener.monitor.service.js  Every 30 min: runs the hotlist's overnight pass when a trading day's
-                            is due and not done (runNightly). Opt-in DAILY_SCREENER
+  dailyScreener.monitor.service.js  Every 5 min: the overnight STATS pass when a trading day's is due and not done
+                            (runNightly), then the trader's timing read on the lists (bookTiming). The Hotlist's
+                            boards it once carried were DELETED 2026-11-29. Opt-in DAILY_SCREENER
   pythiaWeekly.monitor.service.js  Every 3h: runs (or resumes) Pythia's week when the engine's latest complete
                             price run has none. Opt-in PYTHIA_WEEKLY (replaced INDUSTRY_SCREEN, 2026-10-11)
   coverage.monitor.service.js  Prometheus's slow loop (dueLoop, hourly tick, ~daily per name, every
@@ -1871,16 +1803,7 @@ scripts/                    ops one-offs — none run by `npm test`. Kinds: migr
                             (counts, the important Fed days named), a busy day's page, back, Esc. Reuses its
                             sign-in session from the out dir (sign-in is rate-limited); needs the backend
                             RUNNING the calendar routes. `node scripts/drive-floor-lists.mjs [baseUrl] [outDir]`
-  drive-hotlist.mjs         Drives the Floor's HOTLIST (2026-10-21, daily-names.md §11 phase 6): the row, the
-                            panel over the chat (Argus's read, stars, grades, free range, checkpoint tabs,
-                            picks-only), Build with Mentor and Ask Argus. The board is a FIXTURE served for
-                            /api/hotlist and the two hand-off turns are captured then aborted — it checks
-                            the seed's board reference and Argus's question without a model call or a
-                            turn written. `node scripts/drive-hotlist.mjs [baseUrl] [outDir]`
-  drive-hotlist-week.mjs    Drives THIS WEEK on the run-up rule (2026-10-25) against the REAL dev server: the latest
-                            overnight week board as /api/hotlist serves it, one stubbed Prometheus read — no day tabs,
-                            no Boards view, the confirmed / Run-up names views, no tape or room columns, the Info text.
-                            `node scripts/drive-hotlist-week.mjs [baseUrl] [outDir]`
+  (drive-hotlist*.mjs and replay-hotlist-week.mjs DELETED 2026-11-29 with the Hotlist)
   drive-thesis-followups.mjs Drives the THESIS lens (2026-11-02/03, thesis-lens-followups.md): GNRC as a bare name — the
                             deep stop offered with its date, B offered when it is taken, the risk read before the
                             limits, two scenarios with validity; NXST straight through — the away edge at the live

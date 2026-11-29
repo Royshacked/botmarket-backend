@@ -160,6 +160,18 @@ queue (its record: `network_feed` on prod), plus the daily pick-up, so Prometheu
 Accepted: the network moves only when the laptop runs dev's week; what is tried on dev shows on prod; a change to the
 network's stored shape needs prod redeployed with it. Live-checked 2026-11-29 as a reader on an empty own database.
 
+## 8c. The Hotlist deleted (Roy, 2026-11-29: "all we need from there now is coverages, and event driven")
+
+The Forecast view takes its two tabs: **Covered** (the whole house book, `GET /api/forecast/book`) and **Event driven**
+(Echo's events, `GET /api/forecast/echo`, `/echo/:id`); a row or a linked company opens the company page. Gone, code and
+data: This week (the run-up rule), the day boards, the checkpoint boards and outcome log, the screener's research chain,
+Prometheus's catalyst / run-up read everywhere (his CATALYST mode, get_runup_history, Mentor's short term swing read —
+a short swing now builds with no analyst read, like a day trade), the scorecard UI (Roy designs a new one; the coverage
+calls' record stays), the row page with its measured profile and "Chat about it", Axl's get_hotlist and `<show>hotlist`.
+Kept: the nightly stats pass and its monitor (the lists' prices, the timing read), and the screener LABS (research code:
+their two shared helpers moved to labStats.util.js).
+Data: `scripts/delete-hotlist.mjs` (dry run by default; backs up first) — dev applied 2026-11-29; prod after the deploy.
+
 ## 9. Open, for Roy
 
 None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia

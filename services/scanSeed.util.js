@@ -45,7 +45,6 @@ export function sanitizeScanSeed(raw) {
         thesis:           s('thesis'),
         analysis:         s('analysis'),
         window:           (from || to) ? { from, to } : null,
-        hotlist:          _hotlistRef(raw.hotlist, ticker.toUpperCase()),
         book:             _bookRef(raw.book, ticker.toUpperCase()),
         echo:             _echoRef(raw.echo, ticker.toUpperCase()),
     }
@@ -62,23 +61,6 @@ function _echoRef(raw, ticker) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
     const event = typeof raw.event === 'string' ? raw.event.trim() : ''
     return ECHO_EVENT_ID.test(event) ? { event, ticker } : null
-}
-
-// `hb_` — the This week boards (hotlist.boards); `hd_` — the day boards (hotlist.day, 2026-11-12: built with Mentor).
-const HOTLIST_BOARD_ID = /^h[bd]_\d{4}-\d{2}-\d{2}_[a-z]+$/
-const HOTLIST_COLUMNS  = new Set(['open', 'mid', 'eod', 'tomorrow', 'week'])
-
-/**
- * A hotlist hand-off is a REFERENCE — which board, which column — never the board's facts: those are
- * read back from the board by the server (hotlist.service hotlistSeed), the way the house label is
- * worked out from the ticker rather than taken off a request. Null unless both parts are well-formed.
- */
-function _hotlistRef(raw, ticker) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-    const board  = typeof raw.board === 'string' ? raw.board.trim() : ''
-    const column = typeof raw.column === 'string' ? raw.column.trim() : ''
-    if (!HOTLIST_BOARD_ID.test(board) || !HOTLIST_COLUMNS.has(column)) return null
-    return { board, column, symbol: ticker }
 }
 
 const BOOK_COLUMNS = new Set(['swing', 'long_term'])

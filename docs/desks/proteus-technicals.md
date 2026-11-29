@@ -42,10 +42,8 @@ One text form, `services/stockProfile.format.js`:
   against the side's natural stop. `get_levels_for { ticker, ratio, horizon, side }` (`tools/stockProfile.tools.js`,
   P3): the user's "I want 3:1" → stop at the noise, target ratio × stop, prices from the last close, and what that ratio
   cost on this stock. It never refuses a ratio; the trade is Mentor's.
-- **The Hotlist row page** — `GET /api/hotlist/profile/:symbol?horizon` (`hotlistBehaviour.profileRow`, `ROW_SCALE`):
-  "How it trades" in bottom lines (`rowLines`).
 
 ## Proving it
 
-`tests/unit/stockProfile.test.js`, `stockProfileFormat.test.js`, `hotlistBehaviour.test.js`, `companyView.test.js`.
-Drives (design step 7): Axl on a company, Mentor asked "3:1 on KO", the Hotlist row page.
+`tests/unit/stockProfile.test.js`, `stockProfileFormat.test.js`, `companyView.test.js`.
+Drives (design step 7): Axl on a company, Mentor asked "3:1 on KO". (The Hotlist row page went with the Hotlist, 2026-11-29.)

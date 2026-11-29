@@ -2,8 +2,8 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { memDb } from '../helpers/memDb.js'
 import {
-    readKindFor, readTarget, coverageRead, catalystRead, readFor, requestRead, settlePending, pendingReads, onReadSettled,
-    readPending, resumePending, _resetPending, SOURCE, PASS_FRESH_DAYS, freshness, researchedAt, } from '../../services/mentorReads.service.js'
+    readKindFor, readTarget, coverageRead, readFor, requestRead, settlePending, pendingReads, onReadSettled,
+    readPending, resumePending, _resetPending, SOURCE, freshness, researchedAt, } from '../../services/mentorReads.service.js'
 import { makeMentorActions } from '../../services/desks/actions/mentor.actions.js'
 import { setupReason } from '../../api/setups/setupReasons.js'
 import { makeSessionService } from '../../services/session.service.js'
@@ -11,7 +11,6 @@ import { makeChainRunner, readWaitLine } from '../../services/chain/runner.js'
 import { receiverOf, briefFor } from '../../services/chain/contracts.js'
 import { KIND, makeArtifact } from '../../services/chain/artifact.js'
 import { _buildReadSection } from '../../services/agents/mentor.agent.service.js'
-import { researchOpening } from '../../services/researchRun.service.js'
 
 // MENTOR'S READS (docs/design/argus-rework.md step 3; Roy, 2026-11-11): before Mentor builds, Prometheus's read on the name
 // for the horizon — coverage for swing / long term, a catalyst read for short term swing, none intraday. Code checks it,
@@ -25,10 +24,10 @@ beforeEach(() => _resetPending())
 
 // ─── What each horizon needs; where the build stands ─────────────────────────
 
-test('the read by horizon: coverage for swing and long term, a catalyst read for short term swing, none intraday', () => {
+test('the read by horizon: coverage for swing and long term, none for short term swing (deleted 2026-11-29) or intraday', () => {
     assert.equal(readKindFor('swing'), 'coverage')
     assert.equal(readKindFor('long term'), 'coverage')
-    assert.equal(readKindFor('short term swing'), 'catalyst')
+    assert.equal(readKindFor('short term swing'), null)
     assert.equal(readKindFor('intraday'), null)
     assert.equal(readKindFor('day'), null)
     assert.equal(readKindFor(null), 'coverage', 'no horizon yet: the DECIDING read (argus-rework.md §2.3)')
@@ -92,20 +91,11 @@ test('coverage as a read: his rating and target, the thesis\'s first sentence; a
     assert.equal(coverageRead({ ...COV, status: 'target_hit' }).against, true)
 })
 
-test('a catalyst read: a live one is for the trade; a pass is against it and says why', () => {
-    assert.equal(catalystRead({ status: 'active', verdict: 'credible', read: 'A real beat.', target: null, run_up: { worth: false } }).against, false)
-    const pass = catalystRead({ status: 'pass', verdict: 'priced_in', pass_reason: 'too_small', read: 'The move already happened. The rest.' })
-    assert.equal(pass.against, true)
-    assert.equal(pass.facts, 'the analyst (priced_in): no trade — too small; The move already happened.')
-})
-
 function deps(over = {}) {
     const calls = { enqueue: [], startRun: [] }
     return {
         calls,
         coverage: async () => null,
-        liveCatalyst: async () => null,
-        latestCatalyst: async () => null,
         listQueue: async () => [],
         enqueue: async (row) => { calls.enqueue.push(row); return { ok: true, id: 'rq_1' } },
         startRun: async (a) => { calls.startRun.push(a); return { ok: true } },
@@ -124,21 +114,14 @@ test('readFor: live coverage is ready; a horizon that needs none, or no symbol, 
     assert.equal((await readFor('NVDA', 'swing', deps({ coverage: async () => ({ ...COV, status: 'retired' }) }))).state, 'missing', 'retired is no read')
 })
 
-test('readFor: a live catalyst read is ready; a recent pass is the answer (passed), asked with the freshness window', async () => {
-    let since = null
-    const live = await readFor('SMCI', 'short term swing', deps({ liveCatalyst: async () => ({ status: 'active', verdict: 'credible', read: 'x', run_up: { worth: false } }) }))
-    assert.equal(live.state, 'ready')
-    const pass = await readFor('SMCI', 'short term swing', deps({ latestCatalyst: async (s, o) => { since = o.sinceMs; return { status: 'pass', verdict: 'unclear', pass_reason: 'no_target' } } }))
-    assert.equal(pass.state, 'passed')
-    assert.equal(pass.against, true)
-    assert.equal(since, NOW - PASS_FRESH_DAYS.catalyst * DAY)
-})
-
 test('readFor: a waiting row says how many are ahead — the running run\'s rest and the queued rows before it', async () => {
     const mine = { symbol: 'NVDA', status: 'queued', created_at: '2026-11-11T14:00:00Z', context: { mentor: true } }
     const listQueue = async (q) => (q.symbols ? [mine] : [{ created_at: '2026-11-11T13:00:00Z' }, { created_at: '2026-11-11T13:30:00Z' }, mine, { created_at: '2026-11-11T14:30:00Z' }])
     const r = await readFor('NVDA', 'swing', deps({ listQueue, getRun: () => ({ status: 'running', total: 10, position: 4 }) }))
     assert.deepEqual(r, { kind: 'coverage', state: 'waiting', need: 'new', ahead: 8, running: true })
+    // An old Hotlist catalyst row still queued (the read was deleted 2026-11-29) is no one's wait: not counted ahead.
+    const dead = async (q) => (q.symbols ? [mine] : [{ created_at: '2026-11-11T13:00:00Z', context: { hotlist: true } }, { created_at: '2026-11-11T13:30:00Z' }, mine])
+    assert.equal((await readFor('NVDA', 'swing', deps({ listQueue: dead }))).ahead, 1)
     // A catalyst row does not answer a coverage question.
     const other = await readFor('NVDA', 'swing', deps({ listQueue: async () => [{ ...mine, context: { hotlist: true } }] }))
     assert.equal(other.state, 'missing')
@@ -170,12 +153,6 @@ test('requestRead: a missing read is queued as the trader\'s, the house run star
     const again = await requestRead({ symbol: 'NVDA', horizon: 'swing', sessionId: 's1', userId: 'u1' }, d)
     assert.equal(again.asked, false)
     assert.equal(d.calls.enqueue.length, 1)
-})
-
-test('requestRead: a short-term swing asks for a CATALYST read (the run tells it apart by context.hotlist)', async () => {
-    const d = deps()
-    await requestRead({ symbol: 'SMCI', horizon: 'short term swing', sessionId: 's1', userId: 'u1' }, d)
-    assert.deepEqual(d.calls.enqueue[0].context, { hotlist: true, requested: true, mentor: true, horizon: 'short term swing', sessionId: 's1' })
 })
 
 test('requestRead: a read on file, a horizon with none, or a failed queue asks for nothing', async () => {
@@ -252,12 +229,6 @@ test('no line when the read was not newly asked for, and a failed ask never brea
     assert.equal((await rows(boom.sessions, s2)).length, 0)
 })
 
-test('the wait line: no queue named when nothing is ahead; a catalyst read is named as one', () => {
-    assert.equal(readWaitLine({ symbol: 'SMCI', horizon: 'short term swing' }, { kind: 'catalyst', ahead: 0 }),
-        'Before I build the short term swing trade on SMCI, I\'m reading the business first — a catalyst read. I\'ll carry on as soon as it lands.')
-    assert.match(readWaitLine({ symbol: 'X', horizon: 'swing' }, { kind: 'coverage', ahead: 1 }), /behind 1 name in/)
-})
-
 test('a landed read: the analyst\'s line, then the read handed to the trader and his turn queued — on the same name and horizon only', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
@@ -303,14 +274,6 @@ test('The trader\'s context each turn: the read to validate with; against → a 
     assert.match(_buildReadSection({ ...base, state: 'unknown' }), /could not be checked just now/)
     assert.equal(_buildReadSection({ symbol: 'NVDA', horizon: 'intraday', kind: null }), '')
     assert.equal(_buildReadSection(null), '')
-})
-
-test('The analyst is told a user is building the trade: coverage on the book\'s target horizon, a catalyst read on the short swing', () => {
-    assert.equal(researchOpening({ symbol: 'NVDA', context: { mentor: true, horizon: 'swing' } }),
-        'Research NVDA for coverage — a user is building a SWING trade on it with the trader, who needs your read before he builds. Set the price target on a 3m or 6m horizon.')
-    assert.match(researchOpening({ symbol: 'NVDA', context: { mentor: true, horizon: 'long term' } }), /LONG TERM trade .* on a 12m or 18m or 24m horizon/)
-    assert.match(researchOpening({ symbol: 'SMCI', context: { hotlist: true, mentor: true, requested: true, horizon: 'short term swing' } }),
-        /^Catalyst read on SMCI — a user is building a SHORT-TERM SWING \(2–10 days\) on it with the trader/)
 })
 
 // ─── The fixes after the step-3 bug hunt (Roy, 2026-11-11: "fix the rest") ───
@@ -409,13 +372,6 @@ test('CR #8: two settles at once hand one read on ONCE — the passes run in tur
     assert.deepEqual(handed, ['NVDA'])
 })
 
-test('CR #5: only a PASS stands as the catalyst answer — a spent read (hit, expired, graded) gets a fresh one', async () => {
-    for (const status of ['hit', 'expired', 'graded', 'active']) {
-        const r = await readFor('SMCI', 'short term swing', deps({ latestCatalyst: async () => ({ status, verdict: 'credible', read: 'x' }) }))
-        assert.equal(r.state, 'missing', status)
-    }
-})
-
 test('CR #4: the trader is told a read failed — never left building without a word', () => {
     assert.match(_buildReadSection({ symbol: 'NVDA', horizon: 'swing', kind: 'coverage', state: 'failed' }),
         /THE ANALYST COULD NOT MAKE A READ on NVDA for the swing trade \(his coverage\).*ask the user whether to build without it/)
@@ -451,9 +407,10 @@ test('#5 after a restart the waiting reads are found again from their rows — t
         { symbol: 'OLD', status: 'queued', source: 'mentor', requestedBy: 'u3', context: { mentor: true, horizon: 'swing' } },
     ]
     const back = deps({ listQueue: async () => rowsBack })
-    assert.deepEqual(await resumePending(back), { resumed: 2 })
-    assert.deepEqual(pendingReads().map(p => [p.sessionId, p.symbol, p.kind, p.userId]), [['s9', 'NVDA', 'coverage', 'u1'], ['s8', 'SMCI', 'catalyst', 'u2']])
-    assert.deepEqual(back.calls.startRun, [{ userId: null, symbols: ['NVDA', 'SMCI'] }])
+    // An old catalyst row (the read was deleted 2026-11-29) is not resumed: nothing answers it.
+    assert.deepEqual(await resumePending(back), { resumed: 1 })
+    assert.deepEqual(pendingReads().map(p => [p.sessionId, p.symbol, p.kind, p.userId]), [['s9', 'NVDA', 'coverage', 'u1']])
+    assert.deepEqual(back.calls.startRun, [{ userId: null, symbols: ['NVDA'] }])
     assert.deepEqual(await resumePending(deps({ listQueue: async () => null })), { resumed: 0 })
 })
 

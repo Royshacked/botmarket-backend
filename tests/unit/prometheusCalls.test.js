@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isNewCall, callFromCoverage, marksFor, entryDay, gradeCall, coverageRecord, catalystRecord, summarise, MIN_JUDGE } from '../../services/prometheusCalls.service.js'
+import { isNewCall, callFromCoverage, marksFor, entryDay, gradeCall, coverageRecord, summarise, MIN_JUDGE } from '../../services/prometheusCalls.service.js'
 import { callsFromTrail } from '../../services/prometheusCalls.backfill.js'
-import { windowMark } from '../../services/catalystRead.service.js'
 import { _tick } from '../../monitoring/prometheusScorecard.monitor.service.js'
 
 // Prometheus's scorecard (Roy, 2026-10-27: "do the scorecard") — every call frozen, graded vs SPY.
@@ -79,24 +78,6 @@ test('the record: forward and backfill apart, holds apart from directional calls
     assert.equal(summarise(Array(MIN_JUDGE).fill(1)).judge, true)
 })
 
-test('catalyst reads: the backed ones against the passes, each on its window mark', () => {
-    const rd = (status, vs, reason = null) => ({ status, pass_reason: reason, window_mark: vs == null ? undefined : { vs_spy: vs } })
-    const r = catalystRecord([rd('hit', 3), rd('expired', -1), rd('pass', -2, 'already_ran'), rd('pass', 0, 'too_small'), rd('active', null)])
-    assert.deepEqual([r.backed.reads, r.backed.hit, r.backed.window.mean], [2, 1, 1])
-    assert.deepEqual([r.passes.reads, r.passes.window.mean, r.passes.by_reason.already_ran.mean], [2, -1, -2])
-    assert.equal(r.open, 1)
-})
-
-test('windowMark: held to the window’s last close vs SPY; no window, no prices, or not in yet', () => {
-    const read = { set_at: '2026-03-02T15:00:00.000Z', valid_until: '2026-03-10T21:00:00.000Z', price_at_read: 50, spy_at_read: 400 }
-    const now = Date.parse('2026-03-11T12:00:00Z')
-    assert.deepEqual(windowMark(read, { close: 55, spy_close: 404 }, now), { return_pct: 10, spy_return_pct: 1, vs_spy: 9, basis: 'window', at: new Date(now).toISOString() })
-    assert.equal(windowMark({ ...read, valid_until: read.set_at }, null, now).basis, 'no_window')
-    assert.equal(windowMark({ ...read, price_at_read: null }, { close: 55, spy_close: 404 }, now).basis, 'unpriced')
-    assert.equal(windowMark(read, null, now), null, 'bars not in — try again')
-    assert.equal(windowMark(read, null, now + 5 * 86_400_000).basis, 'unpriced')
-})
-
 test('the seed: every call in a trail, oldest first, from today’s document walked back', () => {
     const doc = {
         id: 'cov_X_1', symbol: 'X', created_at: '2026-01-01T10:00:00.000Z', rating: 'buy', price_target: { value: 130, horizon: '12m', set_at: '2026-03-01T00:00:00.000Z' },
@@ -113,9 +94,9 @@ test('the seed: every call in a trail, oldest first, from today’s document wal
     assert.deepEqual(callsFromTrail({ ...doc, revisions: [] }).map(c => c.at), ['2026-03-01T00:00:00.000Z'], 'no trail: today’s call at its set_at')
 })
 
-test('the grader runs both passes', async () => {
-    const r = await _tick({ calls: async () => ({ graded: 1 }), windows: async () => ({ marked: 2 }) })
-    assert.deepEqual(r, { calls: { graded: 1 }, windows: { marked: 2 } })
+test('the grader runs the calls pass', async () => {
+    const r = await _tick({ calls: async () => ({ graded: 1 }) })
+    assert.deepEqual(r, { calls: { graded: 1 } })
 })
 
 // Roy, 2026-10-28: "if I want to see how the coverages did with the new rating, I need to see it in the scorecard".

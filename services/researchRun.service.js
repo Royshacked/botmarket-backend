@@ -72,7 +72,7 @@ export async function startRun({ userId, audience = null, model = null, symbols 
     if (state.run?.status === 'running' || state.starting) return { ok: false, reason: 'already_running', run: getRun() }
     state.starting = true
 
-    let queued, covered, liveReads = new Set()
+    let queued, covered
     try {
         // `symbols`: a run for these names only (a sleeve's, the house week's) — read BY them, not filtered out of the
         // queue's first page, where a backlog of older rows hid them (code review 2026-10-23); without it, the whole
@@ -83,15 +83,13 @@ export async function startRun({ userId, audience = null, model = null, symbols 
             const want = new Set(symbols.map(_sym))
             queued = queued.filter(q => want.has(_sym(q.symbol)))
         }
-        // `source`: one chain's rows only (horizon-chains.md §4) — a symbol can wait for a catalyst read AND for coverage,
+        // `source`: one chain's rows only (horizon-chains.md §4) — a symbol can wait for two chains at once,
         // and the Hotlist's run must not spend its day's budget on Pythia's row for the same name, or the reverse.
         if (source) queued = queued.filter(q => q.source === source)
         if (!queued.length)  return { ok: false, reason: 'nothing_queued' }
 
         try { covered = await deps.coveredSymbols() }
         catch (err) { logger.error(LOG, 'could not read the coverage book — run not started', err); return { ok: false, reason: 'coverage_unavailable' } }
-        // A Hotlist row is a CATALYST read (horizon-chains.md §3): what skips it is a live read on the name, not coverage.
-        if (queued.some(isCatalystItem)) liveReads = await Promise.resolve(deps.liveCatalystSymbols?.()).catch(() => null) ?? new Set()
     } finally {
         state.starting = false
     }
@@ -106,7 +104,7 @@ export async function startRun({ userId, audience = null, model = null, symbols 
         position:   0,           // names decided so far (any outcome)
         current:    null,        // the symbol mid-turn
         covered:    0,
-        read:       0,           // catalyst reads stored (horizon-chains.md §3)
+        read:       0,           // other-horizon views stored (a Mentor build's)
         skipped:    0,
         passed:     0,
         failed:     0,
@@ -124,7 +122,7 @@ export async function startRun({ userId, audience = null, model = null, symbols 
     // promise resolves (the listener runs inside it), and nulling that run's controller would leave
     // it unstoppable.
     const abort = state.abort
-    _loop(run, queued, covered, { userId, audience, model, signal: abort.signal, liveReads }, deps)
+    _loop(run, queued, covered, { userId, audience, model, signal: abort.signal }, deps)
         .catch(err => logger.error(LOG, 'run loop crashed', err))
         .finally(() => { if (state.abort === abort) state.abort = null })
 
@@ -144,24 +142,29 @@ export function stopRun() {
     return { ok: true, run: getRun() }
 }
 
-async function _loop(run, queued, covered, { userId, audience, model, signal, liveReads = new Set() }, deps) {
+async function _loop(run, queued, covered, { userId, audience, model, signal }, deps) {
     for (const item of queued) {
         if (run.stop) break
         // A BUDGET (the house week's, house-research-chain.md step 5): no new name once it is spent. The names left are
         // still `queued`, and the next run takes them.
         if (run.max_usd != null && run.cost_usd >= run.max_usd) { run.budget_hit = true; break }
         const symbol = _sym(item.symbol)
-        const catalyst = isCatalystItem(item)
+        // An old Hotlist row (a CATALYST read — deleted with the Hotlist, 2026-11-29): nothing answers it any more.
+        if (isCatalystItem(item)) {
+            await deps.reject(item.id, 'read_deleted')
+            _settle(run, { symbol, outcome: 'skipped', reason: 'read_deleted' })
+            run.skipped++
+            continue
+        }
         // A Mentor build's read on a name ALREADY covered (argus-rework.md step 3): its OTHER horizon (`view` — a
         // <horizon_view> beside the coverage), or a retired / watchlist coverage re-researched (`reinit`). Both are FOR a
         // covered name, so the covered skip below is not theirs.
-        const view = !catalyst && isViewItem(item) ? item.context.view : null
-        const reinit = !catalyst && !view && item?.context?.reinit === true
+        const view = isViewItem(item) ? item.context.view : null
+        const reinit = !view && item?.context?.reinit === true
 
-        // Coverage skips a covered name; a catalyst read skips a name with a LIVE read — a covered name still gets one
-        // (a catalyst read never blocks or replaces coverage).
-        if (catalyst ? liveReads.has(symbol) : covered.has(symbol) && !view && !reinit) {
-            const reason = catalyst ? 'live_read' : 'already_covered'
+        // Coverage skips a covered name (a view or a reinit is FOR one).
+        if (covered.has(symbol) && !view && !reinit) {
+            const reason = 'already_covered'
             await deps.reject(item.id, reason)
             _settle(run, { symbol, outcome: 'skipped', reason })
             run.skipped++
@@ -210,7 +213,7 @@ async function _loop(run, queued, covered, { userId, audience, model, signal, li
                 continue
             }
             const ask = () => deps.research({ item, symbol, opening: researchOpening(item), covered, userId, audience, model, signal, onSpend,
-                mode: catalyst ? 'catalyst' : view ? 'horizon' : null, existing })
+                mode: view ? 'horizon' : null, existing })
             let result = await ask()
             // A turn that SAID NOTHING is the model failing, not Prometheus passing (prod 2026-11-21: TSLA "no_edge" after
             // 29 s and $0.025 — Luna leaked its tool syntax and wrote no reply). Asked once more; still nothing → `failed`,
@@ -232,7 +235,7 @@ async function _loop(run, queued, covered, { userId, audience, model, signal, li
 
             if (view) {
                 // His view for the other book, saved beside the coverage (coverage.service setHorizonView). No block is his
-                // pass — recorded like a catalyst read's, so Mentor is told and it is not asked again at once.
+                // pass — recorded as a pass, so Mentor is told and it is not asked again at once.
                 const parsed = result?.horizonView ?? null
                 if (!parsed) {
                     await deps.reject(item.id, 'no_read')
@@ -245,36 +248,6 @@ async function _loop(run, queued, covered, { userId, audience, model, signal, li
                     await deps.markDone(item.id)
                     _settle(run, { symbol, outcome: 'read', reason: null, cost_usd: priced() })
                     run.read++
-                } else {
-                    await leave({ reason: saved?.reason ?? 'save_failed', detail: saved?.detail ?? null })
-                    _settle(run, { symbol, outcome: 'failed', reason: saved?.reason ?? 'save_failed', cost_usd: priced() })
-                    run.failed++
-                }
-                continue
-            }
-
-            if (catalyst) {
-                // The catalyst read (horizon-chains.md §3) goes to its own collection; a read with no target (contradicted,
-                // unsized) is stored too — as a pass — so the day's record says the name was looked at.
-                const parsed = result?.catalyst ?? null
-                if (!parsed) {
-                    await deps.reject(item.id, 'no_read')
-                    _settle(run, { symbol, outcome: 'passed', reason: 'no_read', cost_usd: priced() })
-                    run.passed++
-                    continue
-                }
-                const saved = await deps.saveCatalyst(parsed, { symbol, source: item.source ?? 'hotlist', context: item.context ?? null })
-                if (saved?.ok) {
-                    await deps.markDone(item.id)
-                    liveReads.add(symbol)
-                    const live = saved.doc?.status === 'active'
-                    _settle(run, { symbol, outcome: live ? 'read' : 'passed', reason: live ? null : saved.doc?.pass_reason ?? saved.doc?.verdict ?? 'pass', readId: saved.doc?.id ?? null, cost_usd: priced() })
-                    if (live) run.read++
-                    else run.passed++
-                } else if (saved?.reason === 'live_read') {
-                    await deps.reject(item.id, 'live_read')
-                    _settle(run, { symbol, outcome: 'skipped', reason: 'live_read', cost_usd: priced() })
-                    run.skipped++
                 } else {
                     await leave({ reason: saved?.reason ?? 'save_failed', detail: saved?.detail ?? null })
                     _settle(run, { symbol, outcome: 'failed', reason: saved?.reason ?? 'save_failed', cost_usd: priced() })
@@ -390,13 +363,13 @@ const _withoutKeys = (o, keys) => Object.fromEntries(Object.entries(o ?? {}).fil
 const _sym = s => String(s ?? '').toUpperCase().trim()
 
 /**
- * A research turn that SAID NOTHING: no coverage, no catalyst read, no view — and an EMPTY reply (cleaned: cleanReply
+ * A research turn that SAID NOTHING: no coverage, no view — and an EMPTY reply (cleaned: cleanReply
  * empties a channel leak and its stray words). A pass is a written decision ("no edge here, because…"); silence is the
  * model failing. Pure.
  */
 export function silentTurn(result) {
     if (!result) return true
-    if (result.coverage || result.catalyst || result.horizonView) return false
+    if (result.coverage || result.horizonView) return false
     return !String(result.reply ?? '').trim()
 }
 
@@ -405,7 +378,7 @@ export function isViewItem(item) {
     return item?.context?.mentor === true && ['swing', 'long_term'].includes(item?.context?.view)
 }
 
-/** A queue row the Hotlist sent — researched as a catalyst read, saved beside coverage (horizon-chains.md §3-§4). Pure. */
+/** A queue row the Hotlist sent for a CATALYST read (deleted 2026-11-29) — skipped as `read_deleted`. Pure. */
 export function isCatalystItem(item) {
     return Boolean(item?.context?.hotlist)
 }
@@ -440,22 +413,6 @@ export function bookOfItem(item) {
 export function researchOpening(item) {
     const c = item?.context
     const symbol = _sym(item?.symbol)
-    // From the HOTLIST (horizon-chains.md §4): Argus's "this week" pick — a CATALYST READ, not coverage. The board's facts
-    // and his reason travel; the mode block (analyst_mode_catalyst.md) says what to do with them.
-    if (isCatalystItem(item)) {
-        // From MENTOR (argus-rework.md step 3): a user is building a short-term swing on the name — no board, no pick.
-        if (c.mentor) return `Catalyst read on ${symbol} — a user is building a SHORT-TERM SWING (2–10 days) on it with the trader, who needs your read before he builds. Is there a real catalyst, what is it worth, how much is still open, and what can break it inside the window?`
-        const facts = c.facts ? ` The board: ${c.facts}.` : ''
-        // A read a user asked for (`requested`) on a name Argus did not pick says so, rather than nothing. The overnight
-        // board's names (`rule`, 2026-10-25) were listed by the run-up rule — no one picked them, and it says so.
-        const argus = c.why ? ` It was picked for the board: ${c.why}${c.caution ? ` What would make it wrong: ${c.caution}` : ''}`
-            : c.rule ? ` The run-up rule listed it — a report about six sessions out, the last three beat; no one picked it.${c.requested ? ' A user asked for this read now.' : ''}`
-                : c.requested ? ' No one picked it for the board; a user asked for this read.' : ''
-        // A rule name asks the rule's two questions (docs/design/runup-reads.md §2), and when the trade opens — the board's
-        // day, often the session after the read (a Saturday read for Monday's board).
-        if (c.rule) return `Catalyst read on ${symbol} — the Hotlist's run-up rule listed it THIS WEEK, bought at the ${c.day ?? 'next'} open.${facts}${argus} Two questions: (a) were its last reports good enough to go into the run-up, and (b) is the report itself worth holding through, or out before it?`
-        return `Catalyst read on ${symbol} — the Hotlist graded it THIS WEEK (2–10 days) on ${c.day ?? 'today'}.${facts}${argus} Is the catalyst real, what is it worth, how much is still open, and what can break it inside the window?`
-    }
     // From the HOUSE SCAN (step 7): Pythia's verdict on the industry or theme sent it — the thesis and risks travel,
     // and "priced in" is Prometheus's question, name by name (pythia-assessment.md §10).
     if (c?.pythia) {
@@ -545,21 +502,10 @@ const _io = {
         const { analystAgentService } = await import('./agents/analyst.agent.service.js')
         return analystAgentService.chatStream({
             messages: openingTurn(opening),
-            // A catalyst read is not coverage: the book's names are not its business (horizon-chains.md §3). A view or a
-            // reinit is FOR a covered name: Prometheus reads it as EXISTING COVERAGE (update mode).
+            // A view or a reinit is FOR a covered name: Prometheus reads it as EXISTING COVERAGE (update mode).
             chatState: existing ? { existing_coverage: existing } : mode ? {} : { coverage_symbols: [...covered] },
             userId, audience, model: model ?? undefined, signal, onSpend, ...(mode ? { mode } : {}),
         })
-    },
-
-    // The catalyst reads (horizon-chains.md §3): their own collection, beside coverage.
-    async saveCatalyst(parsed, opts) {
-        const { catalystReadService } = await import('./catalystRead.service.js')
-        return catalystReadService.saveRead(parsed, opts)
-    },
-    async liveCatalystSymbols() {
-        const { catalystReadService } = await import('./catalystRead.service.js')
-        return catalystReadService.liveSymbols()
     },
 
     // A Mentor build's read on a covered name (argus-rework.md step 3): the coverage it is for, its other horizon's view,

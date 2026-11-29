@@ -164,7 +164,7 @@ export function makeEchoHandlers({ userId = null, sessionId = null, read = echoS
             }), { requestedBy: String(userId), maxUsd: Infinity })
             const lines = res.names.map(n => `- ${n.symbol}: ${READ_WORDS[n.read] ?? n.read}; the technical analyst's profile queued`)
             const run = res.research?.outcome === 'busy' ? '\nThe analyst is busy with another run — these wait in line.' : ''
-            return `Sent on (swing):\n${lines.join('\n')}${run}\nThe reads land in the analyst's coverage and the technical analyst's profiles — the user finds them on the Hotlist and with the trader.`
+            return `Sent on (swing):\n${lines.join('\n')}${run}\nThe reads land in the analyst's coverage and the technical analyst's profiles — the user finds them in the Forecast view (Covered, Event driven) and with the trader.`
         }, (err) => `Could not send the names on: ${err.message}`, LOG),
 
         // Roy, 2026-11-19: "Echo decides if the user's event is worth it — if it is, it treats it as a regular event". The

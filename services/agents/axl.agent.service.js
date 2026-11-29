@@ -16,7 +16,6 @@ import { makeExperienceHandlers, EXPERIENCE_TOOL_SPEC } from '../tools/experienc
 import { makeMarketBriefHandlers, MARKET_BRIEF_TOOL_SPEC } from '../tools/marketBrief.tools.js'
 import { makeForecastHandlers, FORECAST_TOOL_SPEC } from '../tools/forecast.tools.js'
 import { makeNewsHandlers, NEWS_TOOL_SPEC } from '../tools/news.tools.js'
-import { makeHotlistHandlers, HOTLIST_TOOL_SPEC } from '../tools/hotlist.tools.js'
 import { makeCompanyViewHandlers, COMPANY_VIEW_TOOL_SPEC } from '../tools/companyView.tools.js'
 import { makeIndustryReadHandlers } from './strategy.agent.service.js'
 import { makeItemStatusHandlers, ITEM_STATUS_TOOL_SPEC } from '../tools/itemStatus.tools.js'
@@ -77,9 +76,6 @@ export const TOOLS = toolsFor({
     // that can answer only the broadcast half has to send a headline question to a desk that would
     // then have to form a view to answer it.
     get_news: NEWS_TOOL_SPEC.get_news,
-    // Appended last, per the rule above. Today's hotlist, so a `<show>hotlist` comes with a line on
-    // what is in it (Roy, 2026-10-22). A broadcast, like the brief: the handler is unbound.
-    get_hotlist: HOTLIST_TOOL_SPEC.get_hotlist,
     // Appended last, per the rule above. What the brief and the headlines do not cover: a question
     // about global markets or a geopolitical event is Axl's to answer, not a desk's (Roy, 2026-11-06).
     // Unbound like them, since it runs server-side and never sees the user. The two broadcast rules
@@ -180,7 +176,7 @@ export function buildSurfaceSection(surface) {
 async function chatStream({ messages = [], audience = null, isAdmin = false, surface = 'chat', model: requestedModel, reasoningEffort, userId, onToken, onToolStart, onReasoning, onChart, signal,
     askSpecialist = null,   // the turn's ask_specialist handler (desks/subagent.js) — null where there is no session
     sessionId = null,       // where a background build's "ready" line goes (get_company_view) — null in a direct message
-    specialistHint = null,  // the role the user addressed (the Hotlist's Echo tab, "@event analyst") — Axl asks it
+    specialistHint = null,  // the role the user addressed (the Forecast view's Event driven tab, "@event analyst") — Axl asks it
     builds = [],            // the builds in this session, one line each (desks/builds.js buildLines) — step 5b
     _run = runAgentStream,   // the shared contract-test seam — see runAgentStream in agentIO.js
     _tradingContextHandlers = makeTradingContextHandlers,
@@ -191,7 +187,6 @@ async function chatStream({ messages = [], audience = null, isAdmin = false, sur
     _marketHoursHandlers = makeMarketHoursHandlers,
     _forecastHandlers = makeForecastHandlers,
     _newsHandlers = makeNewsHandlers,
-    _hotlistHandlers = makeHotlistHandlers,
     _companyViewHandlers = makeCompanyViewHandlers,
     _industryReadHandlers = makeIndustryReadHandlers,
     _itemStatusHandlers = makeItemStatusHandlers,
@@ -259,8 +254,6 @@ ${audienceBlock}` : ''}` },
         // Unbound as well, and here it is the load-bearing kind: the tool that fetches headlines about
         // a name the user very likely holds is the one that must not be able to see that they hold it.
         ..._newsHandlers(),
-        // Unbound: the hotlist is built once for everyone.
-        ..._hotlistHandlers(),
         ..._experienceHandlers(userId),
         // Bound to the user (their own events) and the session (the "ready" line).
         ..._companyViewHandlers({ userId, sessionId }),

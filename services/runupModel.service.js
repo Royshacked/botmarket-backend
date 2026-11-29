@@ -8,7 +8,7 @@
 
 import { HYPOTHESES, runHypothesis, siAsOf, dpShares } from './screenerLab.service.js'
 import { FEATURES as MOVER_FEATURES, featuresAt } from './moverDiff.service.js'
-import { beatSurprise } from './hotlistBacktest.service.js'
+import { beatSurprise } from './labStats.util.js'
 
 const _r = (n, d = 4) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : null)
 const _mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)

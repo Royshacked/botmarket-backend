@@ -14,7 +14,7 @@
 //
 // Pure: the data (screenerLab.data) comes in; no IO here.
 
-import { groupStats, beatSurprise } from './hotlistBacktest.service.js'
+import { groupStats, beatSurprise } from './labStats.util.js'
 
 /** Round-trip cost, in %, by the name's 20-day average dollar volume — the spread and slippage a fill gives away. */
 export const COST_BY_ADV = Object.freeze([[100e6, 0.05], [20e6, 0.1], [5e6, 0.25], [0, 0.5]])

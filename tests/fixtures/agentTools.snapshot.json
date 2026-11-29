@@ -941,26 +941,6 @@
             }
         },
         {
-            "name": "get_runup_history",
-            "description": "The run-up yardstick for a name with a report AHEAD: over each of its last reports (up to 12), the move from `lead_days` sessions before the report to the close before it, and the same against SPY — the median, the quartiles, how often it rose; and the move THROUGH each report (the close before it to the close the session after), all and after beats — what holding the report has done. The target for a run-up trade (in now, out the day before the report) comes from this line, not from compute_event_delta, which needs an event that has happened. lead_days defaults to the sessions left until the report, today included.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. RCL"
-                    },
-                    "lead_days": {
-                        "type": "number",
-                        "description": "Optional: sessions before the report to measure from (2–15). Omit to use the sessions left until the next report."
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
             "name": "get_forecast",
             "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
             "input_schema": {
@@ -1904,20 +1884,17 @@
         },
         {
             "name": "get_horizon_list",
-            "description": "The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. `horizon`: \"intraday\" or \"day\" (today's latest day board), \"short term swing\" (This week), \"swing\" or \"long term\" (the house's Swing / Long term Buys with the analyst's target and the timing read). Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.",
+            "description": "The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. `horizon`: \"swing\" or \"long term\" (the house's Swing / Long term Buys with the analyst's target and the timing read) — the house keeps no intraday or short term swing list. Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "horizon": {
                         "type": "string",
                         "enum": [
-                            "intraday",
-                            "day",
-                            "short term swing",
                             "swing",
                             "long term"
                         ],
-                        "description": "The trade's horizon — which list to read."
+                        "description": "The trade's horizon — which list to read (the house keeps only these two)."
                     }
                 },
                 "required": [
@@ -2220,19 +2197,6 @@
                 "required": [
                     "category"
                 ]
-            }
-        },
-        {
-            "name": "get_hotlist",
-            "description": "Today's HOTLIST — THIS WEEK's run-up names, built overnight after the close (the day-trade boards were archived 2026-10-25), long side only. The rule: a company reporting in six sessions whose last three reports all beat the estimate, while SPY is over its 200-day — bought at the next open, out at the close before the report; every qualifying name is listed equally (a small, fixed daily budget split across them, not a ranking). For each name: its report date, the rule's reason, and the price at the close before the list (not live). The analyst reads every name and sets a catalyst target — that read, not the list, is the verdict. When SPY is under its 200-day the list is empty and says so. Older days may still show the archived day boards' names and the stock picker's picks. Use it to say what is on the hotlist in a line or two; never present a name as a reason a stock will rise.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "limit": {
-                        "type": "number",
-                        "description": "How many names to list, 1–30 (default 10). Picks and in-play names come first."
-                    }
-                }
             }
         },
         {

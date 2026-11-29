@@ -64,7 +64,7 @@ export function replyExtras(payload) {
 // The Floor's lists, as a `<show>` opens them (routing.util SHOW_LISTS; Roy, 2026-10-22).
 const LIST_LINES = Object.freeze({
     orders: "Here's what's awaiting orders.", trades: "Here are your trades.",
-    portfolios: "Here are your portfolios.", hotlist: "Here's today's hotlist.",
+    portfolios: "Here are your portfolios.",
     positions: "Here are your positions.", board: "Here's the forecast board.", research: "Here's the research queue.",
 })
 

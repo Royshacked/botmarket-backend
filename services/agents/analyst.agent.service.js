@@ -21,7 +21,6 @@ import { buildTagCaptures } from '../llmStream.util.js'
 import { DESKS } from '../desks/registry.js'
 import { makeRouteCapture, buildRouteRule } from '../routing.util.js'
 import { VALUATION_TOOLS, VALUATION_TOOL_HANDLERS } from '../tools/valuation.tools.js'
-import { RUNUP_TOOLS, RUNUP_TOOL_HANDLERS } from '../tools/runup.tools.js'
 import { makeForecastHandlers, FORECAST_TOOL_SPEC } from '../tools/forecast.tools.js'
 import { logger } from '../logger.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
@@ -36,10 +35,6 @@ const MAX_MESSAGES = DESKS.analyst.maxMessages
 // it to that mode's verdict instead of a <coverage> draft. Injected as its own block so the coverage-mode prefix
 // stays byte-identical and keeps its cache. (The first mode, the quick read on an Aether name, went with the event
 // board on 2026-11-18.)
-// CATALYST READ — the short swing's mode (docs/design/horizon-chains.md §3): the Hotlist's "this week" picks get a
-// catalyst target (what the catalyst is worth, what is still open) instead of coverage.
-const _catalystMode = makePromptLoader(join(__dirname, '../../prompts/analyst_mode_catalyst.md'), LOG)
-const CATALYST_LOG = '[analystAgent-catalyst]'   // its own ledger row
 // HORIZON VIEW — a covered name's OTHER horizon (docs/design/argus-rework.md step 3, two targets, stage 1): a Mentor build
 // on a horizon the coverage's one target does not answer. A `<horizon_view>` beside the coverage, never a rewrite of it.
 const _horizonMode = makePromptLoader(join(__dirname, '../../prompts/analyst_mode_horizon.md'), LOG)
@@ -48,8 +43,10 @@ const HORIZON_LOG = '[analystAgent-horizon]'   // its own ledger row
 // analyst's to answer, not Axl's): from the standing thesis and his read tools, in conversation — no <coverage>, no phases.
 const _answerMode = makePromptLoader(join(__dirname, '../../prompts/analyst_mode_answer.md'), LOG)
 const ANSWER_LOG = '[analystAgent-answer]'   // its own ledger row
-export const MODES = Object.freeze({ COVERAGE: null, CATALYST: 'catalyst', HORIZON: 'horizon', ANSWER: 'answer' })
-const MODE_LOG = { catalyst: CATALYST_LOG, horizon: HORIZON_LOG, answer: ANSWER_LOG }
+// (The CATALYST READ mode — the Hotlist's run-up read and Mentor's short term swing read — was DELETED with the Hotlist,
+// 2026-11-29.)
+export const MODES = Object.freeze({ COVERAGE: null, HORIZON: 'horizon', ANSWER: 'answer' })
+const MODE_LOG = { horizon: HORIZON_LOG, answer: ANSWER_LOG }
 
 export const TOOLS = [
     // web_search leads, then the SHARED valuation module (its own single home), then the
@@ -74,8 +71,6 @@ export const TOOLS = [
         // the array prefix.
         get_market_hours: MARKET_HOURS_TOOL_SPEC.get_market_hours,
     }),
-    // The catalyst read's run-up yardstick (runup.tools.js) — inserted ahead of consult, which stays last.
-    ...RUNUP_TOOLS,
     // THE HOUSE'S FORECAST on the name, its industry and themes (forecast-view.md §5; Roy, 2026-11-28 — in the slot Pythia's
     // case held: the situation network replaces her). Ahead of remember_about_user and consult, which stay last.
     ...toolsFor({ get_forecast: FORECAST_TOOL_SPEC.get_forecast }),
@@ -94,7 +89,6 @@ export const TOOLS = [
 
 const TOOL_HANDLERS = {
     ...VALUATION_TOOL_HANDLERS,
-    ...RUNUP_TOOL_HANDLERS,
     ...makeForecastHandlers(),
     get_fundamentals:    makeToolHandler('get_fundamentals',    ({ ticker }) => getFundamentals(ticker),  (e, { ticker }) => `Could not fetch fundamentals for ${ticker}: ${e.message}`, LOG),
     get_sec_filings:     makeToolHandler('get_sec_filings',     ({ ticker }) => getSecFilings(ticker),    (e, { ticker }) => `Could not fetch SEC filings for ${ticker}: ${e.message}`, LOG),
@@ -143,8 +137,6 @@ async function chatStream({
     const { reply, coverage } = _parseAnalystResponse(raw)
     logger.info(LOG, 'chatStream done', { replyLength: reply.length, hasCoverage: Boolean(coverage), mode, phase: phase.get() })
     const routing = route.result()   // { route, routeSymbol, opening, edit } — the controller validates
-    // A catalyst read never enters the book either: its <catalyst_read> is what comes back, any <coverage> dropped.
-    if (mode === MODES.CATALYST) return { reply, phase: phase.get(), catalyst: _parseCatalystRead(raw), ...routing }
     // A horizon view never rewrites the coverage: its <horizon_view> is what comes back, any <coverage> dropped.
     if (mode === MODES.HORIZON) return { reply, phase: phase.get(), horizonView: _parseHorizonView(raw), ...routing }
     // An answer never drafts: what it says is the reply, any <coverage> dropped.
@@ -162,43 +154,7 @@ export function _parseAnalystResponse(raw) {
     return { reply, coverage: _cleanDraft(parseEmitBlock(text, 'coverage', LOG)) }
 }
 
-const CATALYST_VERDICTS = new Set(['credible', 'priced_in', 'contradicted', 'unclear'])
-const CATALYST_KINDS = new Set(['earnings', 'guidance', 'contract', 'regulatory', 'product', 'rating', 'deal', 'other'])
 const _txt = (v, n = 600) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null)
-const _list = (v, n = 6) => (Array.isArray(v) ? v : []).map(x => _txt(x, 300)).filter(Boolean).slice(0, n)
-const _numOr = (v) => { const n = Number(v); return v == null || !Number.isFinite(n) ? null : n }
-const COMPANY_VERDICTS = new Set(['sound', 'weak', 'broken'])
-
-// HIS TARGET (Roy, 2026-10-24: "Prometheus should analyze the catalyst and company and decide of a short-term swing PT"):
-// the price, a positive number, or no target; the band kept only as a band (both ends, around the price).
-export function _cleanOwnTarget(t) {
-    if (!t || typeof t !== 'object' || Array.isArray(t)) return null
-    const price = _numOr(t.price)
-    if (!(price > 0)) return null
-    const low = _numOr(t.low), high = _numOr(t.high)
-    const band = low > 0 && high > 0 && low <= price && price <= high
-    return { price, low: band ? low : null, high: band ? high : null, why: _txt(t.why, 400) }
-}
-
-// (a) Were the reports good enough to go into the run-up — a boolean, else unanswered (null).
-export function _cleanRunUpCall(r) {
-    if (!r || typeof r !== 'object' || typeof r.worth !== 'boolean') return null
-    return { worth: r.worth, why: _txt(r.why, 400) }
-}
-
-// (b) Hold through the report or exit before it — `hold` / `exit`, else unanswered (null).
-const THROUGH_CALLS = new Set(['hold', 'exit'])
-export function _cleanThrough(t) {
-    if (!t || typeof t !== 'object' || !THROUGH_CALLS.has(t.call)) return null
-    return { call: t.call, why: _txt(t.why, 400) }
-}
-
-// How the company stands under the trade — sound / weak / broken, else unchecked (null).
-export function _cleanCompany(c) {
-    if (!c || typeof c !== 'object' || !COMPANY_VERDICTS.has(c.verdict)) return null
-    return { verdict: c.verdict, why: _txt(c.why, 400) }
-}
-
 /**
  * The <horizon_view> block, checked: a known book, a numeric target. The horizon and the rating are settled at the save
  * (coverage.service normalizeHorizonView — the book's horizons, the house's bands). Null with no usable block — a pass.
@@ -217,75 +173,6 @@ export function _parseHorizonView(raw) {
         why: _txt(q.why, 800),
         kill: (Array.isArray(q.kill) ? q.kill : []).map(k => _txt(k, 200)).filter(Boolean).slice(0, 4),
     }
-}
-
-/**
- * The <catalyst_read> block (horizon-chains.md §3), checked rather than trusted: a verdict
- * outside the four is `unclear`, confidence clamped, evidence kept only with a fact, the delta only as the tool's own
- * numbers — plus the catalyst, the window (5–30 days) and the short-swing clauses. Null when there is no block.
- */
-export function _parseCatalystRead(raw) {
-    const q = parseEmitBlock(raw ?? '', 'catalyst_read', LOG)
-    if (!q || typeof q !== 'object' || Array.isArray(q)) return null
-    const conf = Number(q.confidence)
-    const c = q.catalyst && typeof q.catalyst === 'object' ? q.catalyst : {}
-    const days = Number(q.window_days)
-    return {
-        ticker:      _txt(q.ticker, 12)?.toUpperCase() ?? null,
-        verdict:     CATALYST_VERDICTS.has(q.verdict) ? q.verdict : 'unclear',
-        catalyst:    { what: _txt(c.what, 300), date: /^\d{4}-\d{2}-\d{2}$/.test(c.date ?? '') ? c.date : null,
-            kind: CATALYST_KINDS.has(c.kind) ? c.kind : 'other', material: c.material === true },
-        news_driven: typeof q.news_driven === 'boolean' ? q.news_driven : null,
-        window_days: Number.isFinite(days) ? Math.min(30, Math.max(5, Math.round(days))) : 14,
-        confidence:  Number.isFinite(conf) ? Math.min(Math.max(conf, 0), 1) : null,
-        read:        _txt(q.read, 1200) ?? '',
-        target:      _cleanOwnTarget(q.target),
-        company:     _cleanCompany(q.company),
-        // Exactly one yardstick: a run-up line wins (a report ahead is what the trade is), and a delta beside it is
-        // dropped — or the run-up's target would be priced off the delta's spot (code review 2026-10-24).
-        delta:       _cleanRunup(q.runup) ? null : _cleanDelta(q.delta),
-        runup:       _cleanRunup(q.runup),
-        delta_basis: _txt(q.delta_basis, 400),
-        // The run-up rule's two questions (docs/design/runup-reads.md §2): worth the run-up, and hold or exit the report.
-        run_up:      _cleanRunUpCall(q.run_up),
-        through_report: _cleanThrough(q.through_report),
-        implied_move_pct: _numOr(q.implied_move_pct),
-        history:     _txt(q.history, 300),
-        positioning: _txt(q.positioning, 300),
-        event_risk:  _list(q.event_risk),
-        kill:        _list(q.kill),
-        evidence:    (Array.isArray(q.evidence) ? q.evidence : [])
-            .filter(e => e && typeof e.fact === 'string' && e.fact.trim()).slice(0, 10)
-            .map(e => ({ fact: e.fact.trim().slice(0, 300), source: typeof e.source === 'string' ? e.source.trim().slice(0, 120) : '' })),
-    }
-}
-
-// The `delta` the model copied off compute_event_delta: numbers or null per field, nothing else
-// kept, and null when there is no usable percentage in it (an unsized read, a loss-maker's dollar
-// figure alone, or a block the model typed by hand with words in the numbers).
-const DELTA_FIELDS = ['exposed_revenue_pct', 'shock_pct', 'shock_low', 'shock_high', 'incremental_margin', 'persistence_quarters',
-                      'delta_price_pct', 'delta_price_low', 'delta_price_high', 'implied_price', 'spot', 'moved_pct', 'remaining_pct', 'delta_net_income']
-export function _cleanDelta(d) {
-    if (!d || typeof d !== 'object' || Array.isArray(d)) return null
-    const out = {}
-    for (const k of DELTA_FIELDS) {
-        const n = Number(d[k])
-        out[k] = d[k] == null || !Number.isFinite(n) ? null : n
-    }
-    out.fy = typeof d.fy === 'string' || typeof d.fy === 'number' ? String(d.fy) : null
-    return out.delta_price_pct === null ? null : out
-}
-
-// The `runup` line copied off get_runup_history (runup.tools.js): its numbers, the report date and the basis, nothing
-// else — and null without a median or a report date to end the window on.
-// The cycle's three (2026-10-24): the usual FULL run-up and how much of it this cycle has already moved.
-const RUNUP_FIELDS = ['lead_days', 'n', 'median_pct', 'p25_pct', 'p75_pct', 'up_share', 'median_excess_pct', 'full_lead', 'full_median_pct', 'so_far_pct',
-                      'through_n', 'through_median_pct', 'through_p25_pct', 'through_p75_pct', 'through_up_share', 'through_beat_median_pct']
-export function _cleanRunup(u) {
-    if (!u || typeof u !== 'object' || Array.isArray(u)) return null
-    const out = { basis: 'run_up', report: /^\d{4}-\d{2}-\d{2}$/.test(u.report ?? '') ? u.report : null }
-    for (const k of RUNUP_FIELDS) out[k] = _numOr(u[k])
-    return out.median_pct === null || !out.report ? null : out
 }
 
 // Light guard on the draft (full normalization happens at initiate): must be an object with a symbol.
@@ -377,7 +264,6 @@ ${audienceBlock}
         cachedBlock(_systemPrompt() + buildRouteRule('analyst') + LANGUAGE_RULE + VOICE_RULE + VENUE_RULE + buildStandingProposalRule('coverage', 'Initiate / Revise') + BREVITY_RULE),
         // The mode module AFTER the spine and BEFORE the dynamic block, as its own cached block:
         // coverage turns keep their prefix untouched, and a mode's turns share one across names.
-        ...(mode === MODES.CATALYST ? [cachedBlock(_catalystMode())] : []),
         ...(mode === MODES.HORIZON ? [cachedBlock(_horizonMode())] : []),
         ...(answering ? [cachedBlock(_answerMode())] : []),
         { type: 'text', text: dynamic },

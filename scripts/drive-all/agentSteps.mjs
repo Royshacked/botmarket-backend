@@ -180,7 +180,7 @@ const STEPS_RAW = [
         if (!t.check(active === 'PAPER', `standing in PAPER (${active || '?'})`)) throw new Error('not on paper — refusing to drive the desks')
 
         // A name the house covers ON A SWING HORIZON, with a price to put levels on.
-        const book = (await api(t, 'GET', '/api/hotlist/book')).body ?? {}
+        const book = (await api(t, 'GET', '/api/forecast/book')).body ?? {}
         const swing = (book.swing ?? []).filter(c => c.status === 'active' && c.price > 5 && /^(3m|6m)$/.test(c.horizon ?? '')
             && /buy/.test(c.rating ?? ''))
             .sort((a, b) => String(b.set_at).localeCompare(String(a.set_at)))

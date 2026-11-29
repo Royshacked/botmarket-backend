@@ -117,7 +117,7 @@ export const MENTOR_TOOLS = [
     // THE HOUSE'S LIST (forecast-view.md §6 1; Roy, 2026-11-28 — Argus is dropped, the trader finds the name): read when the
     // user has no name. Same slot rules as the sizing call: past the breakpoint, before consult.
     ...toolsFor({
-        get_horizon_list: `The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. \`horizon\`: "intraday" or "day" (today's latest day board), "short term swing" (This week), "swing" or "long term" (the house's Swing / Long term Buys with the analyst's target and the timing read). Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.`,
+        get_horizon_list: `The house's list for a HORIZON — the ONLY names you may offer when the user has no name of their own. \`horizon\`: "swing" or "long term" (the house's Swing / Long term Buys with the analyst's target and the timing read) — the house keeps no intraday or short term swing list. Offer two or three from it, one line each on why; the user picks. A name not in the answer is not yours to offer; an empty list says why — say that.`,
     }),
     ...toolsFor({
         [CLOSE_TOOL]: `Close the saved setup being edited here: its status turns to closed and the trade monitor stops watching it. It cannot be reopened. Call it only when the USER has said to close it or let it go, never on your own read that the trade is gone: say that, and ask. Saying a setup is closed without this call leaves it open.`,
@@ -864,7 +864,7 @@ ${read.map(l => `  ${l.startsWith('- ') ? `  ${l}` : `- ${l}`}`).join('\n')}
 }
 
 /**
- * The name handed over — by Argus, the Hotlist or the house's book. PURE; empty string when the user arrived on
+ * The name handed over — by the house's book or Echo. PURE; empty string when the user arrived on
  * their own, which is the ordinary case.
  *
  * A HAND-OFF CARRIES NO SETUP OF THE USER'S, so it opens RISK-BASED (docs/design/mentor-modes.md, Roy 2026-11-01).
@@ -881,16 +881,7 @@ ${seed.echo_facts ? 'FROM ECHO, THE EVENT ANALYST' : seed.book_facts ? "FROM THE
   thesis: ${seed.thesis}` : ''}`
         + `${seed.analysis ? `
   the read it came with: ${seed.analysis}` : ''}`
-        // From the HOTLIST (daily-names.md) — not "today's": a day board's line carries its own date (yesterday's before the open): read back from the stored board by code, not from the
-        // request. The board measures ROOM — free range to the next overhead level — and sets no
-        // entry, stop or target; those are built here, with the user.
-        + (seed.hotlist_facts ? `
-  From the HOTLIST: ${seed.hotlist_facts}.${seed.horizon ? ` That column's horizon is ${seed.horizon} — the user's to confirm.` : ''}${seed.caution ? `
-  the caution it came with: ${seed.caution}` : ''}
-  Free range is room, not a target: the board has no entry, stop or target, and you build those with the user.${seed.catalyst_facts ? `
-  the analyst's catalyst read on it: ${seed.catalyst_facts}.
-  His target, when he set one, is CONTEXT — the house's price for the run-up, said in one line — never the take-profit: YOU find the target on the chart, as § How you build every trade says (Roy, 2026-11-01). The trade is out by the read's date: before the report, unless he says HOLD THROUGH it — then the report is part of the trade, and say so.` : ''}` : '')
-        // From the house's SWING / LONG TERM book (the Hotlist's longer lists, 2026-10-24): read back from the name's
+        // From the house's SWING / LONG TERM book (the Forecast view's lists): read back from the name's
         // coverage by code. Its horizon is the price target's; the target is Prometheus's valuation, not a take-profit.
         + (seed.book_facts ? `
   From the house's ${seed.book_name === 'long_term' ? 'LONG TERM' : 'SWING'} book: ${seed.book_facts}.${seed.horizon ? ` The horizon is ${seed.horizon} — the user's to confirm.` : ''}${seed.caution ? `

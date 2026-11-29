@@ -75,7 +75,6 @@ import { sessionsRoutes }    from './api/sessions/sessions.routes.js'
 import { turnsRoutes }       from './api/turns/turns.routes.js'
 import { marketRoutes }      from './api/market/market.routes.js'
 import { calendarRoutes }    from './api/calendar/calendar.routes.js'
-import { hotlistRoutes }     from './api/hotlist/hotlist.routes.js'
 import { situationRoutes }   from './api/situation/situation.routes.js'
 import { forecastRoutes }    from './api/forecast/forecast.routes.js'
 import { talosService }     from './monitoring/talos.monitor.service.js'
@@ -86,9 +85,6 @@ import { ensureIndustryViewIndexes } from './api/strategy/industryView.service.j
 import { ensurePythiaWeeklyIndexes } from './services/pythiaWeekly.service.js'
 import { dailyScreenerMonitorService } from './monitoring/dailyScreener.monitor.service.js'
 import { ensureDailyScreenerIndexes } from './services/dailyScreener.service.js'
-import { ensureHotlistBoardIndexes } from './services/hotlist.boards.js'
-import { ensureDayBoardIndexes } from './services/hotlist.day.js'
-import { ensureHotlistOutcomeIndexes } from './services/hotlist.outcomes.js'
 import { ensureIndustryAssessmentIndexes } from './api/strategy/industryAssessment.service.js'
 import { ensurePythiaCallsIndexes } from './api/strategy/pythiaCalls.service.js'
 import { ensureThemeIndexes } from './api/strategy/theme.service.js'
@@ -229,7 +225,6 @@ app.use('/api/sessions',    sessionsRoutes)
 app.use('/api/turns',       turnsRoutes)
 app.use('/api/market',      marketRoutes)
 app.use('/api/calendar',    calendarRoutes)
-app.use('/api/hotlist',     hotlistRoutes)
 app.use('/api/situation',   situationRoutes)   // the situation network's board — allow-listed users only (SITUATION_USERS)
 app.use('/api/forecast',    forecastRoutes)    // the Forecast view — the network's results, read-only, every user (forecast-view.md)
 app.use('/api/chat',        chatRoutes)
@@ -245,10 +240,7 @@ ensureExperienceIndexes()
 ensureWorkspaceIndexes()
 ensurePendingActionIndexes()
 ensureIndustryViewIndexes().catch(() => {})   // Pythia's industry_view (api/strategy/industryView.service.js)
-ensureDailyScreenerIndexes().catch(() => {})       // the hotlist's overnight pass (services/dailyScreener.service.js)
-ensureHotlistBoardIndexes().catch(() => {})        // the hotlist's boards (services/hotlist.boards.js)
-ensureDayBoardIndexes().catch(() => {})            // the day boards, their own collection (services/hotlist.day.js)
-ensureHotlistOutcomeIndexes().catch(() => {})      // the hotlist's outcome log (services/hotlist.outcomes.js)
+ensureDailyScreenerIndexes().catch(() => {})       // the overnight stats pass (services/dailyScreener.service.js): the lists' prices, the timing read's charts
 ensurePythiaWeeklyIndexes().catch(() => {})      // Pythia's week: the change scan and its assessments (services/pythiaWeekly.service.js)
 ensureEchoEventIndexes().catch(() => {})          // the events reaching a company — Axl's company view (services/echoEvents.service.js)
 ensureIndustryAssessmentIndexes().catch(() => {}) // Pythia's industry_assessment (api/strategy/industryAssessment.service.js)

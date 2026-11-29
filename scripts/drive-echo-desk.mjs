@@ -8,7 +8,7 @@
 //
 //   AETHER_DB=test node scripts/drive-echo-desk.mjs [outDir]
 //
-// /api/hotlist/echo* is answered IN THIS PROCESS from the engine's db (prod's forward test, read only). The chat is the
+// /api/forecast/echo* is answered IN THIS PROCESS from the engine's db (prod's forward test, read only). The chat is the
 // real backend's. Signs in as `ui-smoke`. LOOK at the screenshots.
 import dns from 'node:dns'
 import 'dotenv/config'
@@ -30,7 +30,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 const errors = []
 page.on('pageerror', e => errors.push(`PAGEERROR ${e.message.slice(0, 200)}`))
 page.on('console', m => { if (m.type() === 'error') errors.push(`console ${m.text().slice(0, 200)}`) })
-await page.route('**/api/hotlist/echo**', async route => {
+await page.route('**/api/forecast/echo**', async route => {
     const id = new URL(route.request().url()).pathname.match(/\/echo\/([^/]+)$/)?.[1]
     const body = id ? await echoService.getEvent(decodeURIComponent(id)) : list
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })

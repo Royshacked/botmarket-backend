@@ -13,7 +13,7 @@
 // Pure: the lab's data in (screenerLab.data, with the `history`, `grades` and `targets` extras), no IO.
 
 import { testable } from './screenerLab.service.js'
-import { beatSurprise } from './hotlistBacktest.service.js'
+import { beatSurprise } from './labStats.util.js'
 
 const _r = (n, d = 2) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : null)
 const _pct = (a, b) => (a > 0 && b > 0 ? (a / b - 1) * 100 : null)

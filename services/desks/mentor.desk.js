@@ -8,7 +8,6 @@
 import { mentorAgentService, emptyMentorState } from '../agents/mentor.agent.service.js'
 import { parseClientTime } from '../../api/_shared/parse.util.js'
 import { sanitizeScanSeed } from '../scanSeed.util.js'
-import { hotlistSeed } from '../hotlist.service.js'
 import { bookSeed } from '../houseBook.service.js'
 import { echoSeed } from '../echoLevels.service.js'
 import { networkView, viewLine } from '../situation/networkView.js'
@@ -126,20 +125,7 @@ async function _proteusRead(state, emit = null) {
  */
 async function _labelSeed(seed, userId = null) {
     if (seed) seed.house = viewLine(await networkView(seed.ticker)) || null
-    // A HOTLIST hand-off (daily-names.md §8) names a board and a column; what it says about the name —
-    // the horizon, the grade, the free range, the catalyst, Argus's pick note — is read back from the
-    // stored board, never taken off the request. A board that is gone leaves an ordinary seed.
-    if (seed?.hotlist) {
-        const h = await hotlistSeed(seed.hotlist).catch(() => null)
-        if (h) {
-            seed.horizon            = h.horizon
-            seed.hotlist_facts      = h.hotlist_facts
-            seed.catalyst_facts     = h.catalyst_facts ?? null
-            seed.thesis           ??= h.thesis ?? null
-            seed.caution            = h.caution ?? null
-        }
-    }
-    // A hand-off off the Hotlist's SWING / LONG TERM lists (the house's coverage, 2026-10-24): the name's coverage is
+    // A hand-off off the house's SWING / LONG TERM / Covered lists (the Forecast view's) (the house's coverage, 2026-10-24): the name's coverage is
     // read back by code — its book (the target's horizon) sets the trade's horizon; the thesis in numbers rides along.
     if (seed?.book) {
         const b = await bookSeed(seed.book).catch(() => null)
@@ -151,7 +137,7 @@ async function _labelSeed(seed, userId = null) {
             seed.caution  ??= b.caution ?? null
         }
     }
-    // A hand-off off the Hotlist's ECHO tab (echo-pipeline.md Step 6; Roy 2026-11-19: "Mentor considers its levels but
+    // A hand-off off the Forecast view's EVENT DRIVEN tab (Echo's) (echo-pipeline.md Step 6; Roy 2026-11-19: "Mentor considers its levels but
     // trades his regular setup"): the event, the link, its score and flag, and the simulator rule's levels — read back
     // by code, said to Mentor as considerations.
     if (seed?.echo) {

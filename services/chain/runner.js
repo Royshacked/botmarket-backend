@@ -72,8 +72,7 @@ export function readWaitLine(t, r) {
         const ahead = r.ahead > 0 ? ` It waits in line behind ${r.ahead} name${r.ahead === 1 ? '' : 's'} in the house's research (about four minutes each).` : ''
         return `Before I say whether ${t.symbol} is worth trading, and on which horizon, I'm reading the business first — ${again}.${ahead} I'll carry on as soon as it lands.`
     }
-    const what = r.kind !== 'coverage' ? 'a catalyst read'
-        : r.need === 'view' ? `the ${t.horizon} view (the coverage is on the other horizon)`
+    const what = r.need === 'view' ? `the ${t.horizon} view (the coverage is on the other horizon)`
             : r.need === 'reinit' ? 'the coverage again (it was not live)' : 'the full coverage'
     const ahead = r.ahead > 0 ? ` It waits in line behind ${r.ahead} name${r.ahead === 1 ? '' : 's'} in the house's research (about four minutes each).` : ''
     return `Before I build the ${t.horizon} trade on ${t.symbol}, I'm reading the business first — ${what}.${ahead} I'll carry on as soon as it lands.`

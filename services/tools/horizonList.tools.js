@@ -2,12 +2,11 @@
  * THE HOUSE'S LIST for one horizon — the only place a name is picked from when the user has none. MENTOR's since
  * 2026-11-28 (his get_horizon_list and mentorPicks.service; forecast-view.md §6) — Argus's until he was deleted:
  *
- *   intraday / day     → today's latest day board (§3.3, hotlist.day — 09:20 / 10:30 / 14:30 ET): the names in play,
- *                        no grade, no direction; before the first board, says when the next is and lists nothing
- *   short term swing   → This week (the run-up rule, hotlist.week; read through todayHotlist + formatHotlist, Axl's
- *                        hotlist text — one formatter)
  *   swing / long term  → the house's Swing / Long term lists (houseBook: on the list, live, rated buy or strong buy),
  *                        with Prometheus's target and the trader's timing read (bookTiming, through houseBook's own deps)
+ *
+ *   intraday / day / short term swing → NO LIST since 2026-11-29: the day boards and This week went with the Hotlist (Roy:
+ *                        "get rid of hotlist") — the reply says so and there is no pick.
  *
  * The handler hands every name it listed to `onNames` (a caller's pick gate). mentorPicks reads a list directly
  * (horizonList) and keeps only listed names.
@@ -16,16 +15,11 @@
  */
 
 import { makeToolHandler } from '../agentUtils.js'
-import { todayHotlist } from '../hotlist.service.js'
 import { houseBook } from '../houseBook.service.js'
-import { formatHotlist } from './hotlist.tools.js'
-import { todayBoards, nextCheckpoint, dayLine, headlineWhen, CHECKPOINT_WORDS } from '../hotlist.day.js'
-// The day-board line is hotlist.day's (one formatter: the list here, Mentor's hand-off in hotlist.service).
-export { dayLine, headlineWhen }
 import { TRADE_HORIZONS } from '../entity/vocabulary.js'
 
 const LOG = '[horizonList.tools]'
-/** The most names one list carries — the whole This week board and the long end of a book fit. */
+/** The most names one list carries — the long end of a book fits. */
 export const MAX_NAMES = 30
 const BUY = new Set(['buy', 'strong_buy'])
 const BOOK_OF = Object.freeze({ swing: 'swing', 'long term': 'long_term' })
@@ -73,48 +67,10 @@ export function formatBookList(horizon, rows) {
     }
 }
 
-/** Today's This week board → `{ text, names }`. Pure. Its text is Axl's hotlist text (one formatter). */
-export function formatWeekList(today) {
-    const rows = (today?.day_list ?? []).slice(0, MAX_NAMES)
-    return { text: formatHotlist(today, MAX_NAMES), names: rows.map(r => r.symbol).filter(Boolean) }
-}
-
-const _hhmmEt = (ms) => (Number.isFinite(ms)
-    ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)) : null)
-
-/** When a board's quotes were taken, "09:20" or "09:20–09:25" (ET). Pure. A board takes minutes, so one time would lie. */
-export function quotedSpan(rows) {
-    const at = (rows ?? []).map(r => r.quoted_at).filter(Number.isFinite)
-    if (!at.length) return null
-    const [a, b] = [_hhmmEt(Math.min(...at)), _hhmmEt(Math.max(...at))]
-    return a === b ? a : `${a}–${b}`
-}
-
-/**
- * Today's latest day board → `{ text, names }`. Pure. `boards` newest first (todayBoards); `next` the next board's time
- * (nextCheckpoint) or null. The in-play rules are LONG-SIDE (a gap up, above the open, the top of the day's range), so the
- * board lists names moving UP so far — and predicts nothing about where they go next; the text says both.
- */
-export function formatDayList(boards, next) {
-    const b = boards?.[0]
-    if (!b) {
-        return { text: `No day board yet today${next ? ` — the next is at ${next} ET` : ' — the boards run 09:20, 10:30 and 14:30 ET on trading days'}. There is no intraday list to pick from right now: say so; no pick.`, names: [] }
-    }
-    const rows = (b.rows ?? []).slice(0, MAX_NAMES)
-    const when = CHECKPOINT_WORDS[b.checkpoint] ?? `${b.checkpoint} board`
-    if (!rows.length) return { text: `The ${when} has no names in play${b.status === 'partial' ? ' (it stopped early, rate-limited)' : ''} — nothing to pick for intraday. Say so; no pick.`, names: [] }
-    return {
-        text: [`The ${when} — ${rows.length} name${rows.length === 1 ? '' : 's'} in play, quoted ${quotedSpan(rows) ?? _hhmmEt(b.finished_at) ?? 'at the board'} ET (not live)${b.status === 'partial' ? ', a partial board' : ''}. In play means moving UP so far (a gap up, above the open, near the day's high); the board has no grade and does not predict where a name goes next.`,
-            ...rows.map(r => `  ${dayLine(r, b.day ?? null)}`)].join('\n'),
-        names: rows.map(r => r.symbol),
-    }
-}
-
 /** The horizon's list → `{ text, names }`. Exported for tests through the handler's deps. */
 async function _list(horizon, deps) {
-    if (horizon === 'intraday' || horizon === 'day') return formatDayList(await deps.dayBoards(), nextCheckpoint(deps.now()))
-    if (horizon === 'short term swing') return formatWeekList(await deps.week())
     const book = BOOK_OF[horizon]
+    if (!book) return { text: `The house keeps no ${horizon} list — only Swing and Long term. There is nothing to pick for ${horizon}: say so; no pick.`, names: [] }
     return formatBookList(horizon, (await deps.book())?.[book])
 }
 
@@ -145,5 +101,5 @@ export function makeHorizonListHandlers({ onNames = () => {}, deps = {} } = {}) 
 
 /** The list reads, with test seams. */
 function _withDeps(deps = {}) {
-    return { week: () => todayHotlist(), book: () => houseBook(), dayBoards: () => todayBoards(), now: () => Date.now(), ...deps }
+    return { book: () => houseBook(), ...deps }
 }

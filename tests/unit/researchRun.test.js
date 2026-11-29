@@ -64,6 +64,15 @@ test('researchRun: covered names are skipped, the rest are researched and their 
     assert.deepEqual(run.results.map(r => r.outcome), ['skipped', 'covered', 'covered'])
 })
 
+test('researchRun: an old Hotlist catalyst row (the read was deleted 2026-11-29) is rejected as read_deleted, never researched', async () => {
+    const d = makeDeps({ queued: [q('SMCI', { source: 'hotlist', context: { hotlist: true, day: '2026-11-20' } }), q('UNH')], answers: { UNH: draft('UNH') } })
+    await startRun({ userId: 'u1' }, d)
+    const run = await settled()
+    assert.deepEqual(d.calls.rejected, [['rq_SMCI', 'read_deleted']])
+    assert.deepEqual(d.calls.researched.map(r => r.symbol), ['UNH'])
+    assert.equal(run.skipped, 1)
+})
+
 test('researchRun: a turn with no <coverage> is a pass, rejected with reason no_edge', async () => {
     const d = makeDeps({ queued: [q('PFE')], answers: { PFE: { reply: 'Nothing here.', coverage: null } } })
     await startRun({ userId: 'u1' }, d)
@@ -327,7 +336,6 @@ test('silentTurn: empty reply and nothing parsed; anything written or parsed is 
     assert.equal(silentTurn({ reply: '  ' }), true)
     assert.equal(silentTurn({ reply: 'Nothing here.' }), false)
     assert.equal(silentTurn({ reply: '', coverage: { symbol: 'X' } }), false)
-    assert.equal(silentTurn({ reply: '', catalyst: {} }), false)
 })
 
 test('cleanReply: a channel leak and its stray words leave nothing; prose beside a leak line stays', () => {

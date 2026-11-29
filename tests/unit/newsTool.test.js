@@ -126,11 +126,11 @@ test('Axl carries the tool, and it is APPENDED last', () => {
     // The kit is compared by index by the snapshot test and cached by array prefix — a tool inserted
     // mid-array invalidates Axl's cached tool block on every request until it re-warms.
     //
-    // get_news sits after every tool that was there before it; get_hotlist (2026-10-22) and web_search (2026-11-06) were appended
+    // get_news sits after every tool that was there before it; web_search (2026-11-06) were appended
     // after it, which is the rule working, not breaking.
     // + ABOUT THE USER 2026-11-13, + the subagents 2026-11-20, + the house's work, the industry reads and the monitors'
     // view 2026-11-21 (axl-one-voice.md), + the situation network 2026-11-23 (allow-listed users only) — every one appended at the end.
-    assert.deepEqual(names.slice(names.indexOf('get_news')), ['get_news', 'get_hotlist', 'web_search', 'remember_about_user', 'ask_specialist',
+    assert.deepEqual(names.slice(names.indexOf('get_news')), ['get_news', 'web_search', 'remember_about_user', 'ask_specialist',
         // − Pythia's themes (list_themes, get_theme) 2026-11-28: she sleeps (forecast-view.md).
         'get_company_view', 'get_industry_news', 'get_industry_moves', 'get_industry_money', 'get_capex_leaders', 'get_geopolitics', 'get_item_status', 'get_situation'])
 })

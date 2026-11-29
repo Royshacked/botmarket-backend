@@ -64,3 +64,11 @@ test('horizonList: one horizon read directly; an unknown horizon is null', async
     assert.deepEqual([r.horizon, r.names], ['swing', ['EOG']])
     assert.equal(await horizonList('weekly'), null)
 })
+
+test('horizonList: no intraday or short term swing list since the Hotlist was deleted (2026-11-29) — said, no names', async () => {
+    for (const h of ['intraday', 'day', 'short term swing']) {
+        const r = await horizonList(h, { book: async () => { throw new Error('the book is not read for ' + h) } })
+        assert.deepEqual(r.names, [])
+        assert.match(r.text, /keeps no .* list — only Swing and Long term/)
+    }
+})

@@ -10,7 +10,7 @@
 // Pure: the lab's data in (screenerLab.data), no IO.
 
 import { trade, testable, labWeeks } from './screenerLab.service.js'
-import { beatSurprise } from './hotlistBacktest.service.js'
+import { beatSurprise } from './labStats.util.js'
 
 const _r = (n, d = 2) => (Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : null)
 const _mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)

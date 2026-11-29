@@ -754,7 +754,6 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["symbol"]
     },
-    // Axl's read of today's hotlist (services/tools/hotlist.tools.js; Roy, 2026-10-22).
     // The monitors' view of ONE of the user's items (services/tools/itemStatus.tools.js — Roy, 2026-11-21).
     get_item_status: {
         "type": "object",
@@ -790,17 +789,11 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["symbol"]
     },
-    get_hotlist: {
-        "type": "object",
-        "properties": {
-            "limit": { "type": "number", "description": "How many names to list, 1–30 (default 10). Picks and in-play names come first." }
-        }
-    },
     // Argus's list for a horizon — the only names he picks from (services/tools/horizonList.tools.js; argus-rework.md §3.1).
     get_horizon_list: {
         "type": "object",
         "properties": {
-            "horizon": { "type": "string", "enum": ["intraday", "day", "short term swing", "swing", "long term"], "description": "The trade's horizon — which list to read." }
+            "horizon": { "type": "string", "enum": ["swing", "long term"], "description": "The trade's horizon — which list to read (the house keeps only these two)." }
         },
         "required": ["horizon"]
     },

@@ -156,7 +156,7 @@ export function splitEdit(raw) {
 // (forecast-view.md); `heatmap` opens the Forecast view. An ADMIN's list would go in ADMIN_SHOWS
 // (a trader's show of it is dropped, `routeFields`) — none since the research queue stopped being a list (2026-10-31).
 // `watchlists` (Argus's scans) left on 2026-11-09 with the list itself (archive/README.md).
-export const SHOW_LISTS = new Set(['positions', 'orders', 'trades', 'portfolios', 'hotlist'])
+export const SHOW_LISTS = new Set(['positions', 'orders', 'trades', 'portfolios'])
 const ADMIN_SHOWS = new Set()
 export const SHOW_KINDS = new Set(['setup', 'ticket', 'heatmap', 'calendar', ...SHOW_LISTS])
 // The screens — a show whose ref is optional, because what it opens exists without one.

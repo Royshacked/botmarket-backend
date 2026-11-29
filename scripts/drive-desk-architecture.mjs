@@ -36,7 +36,6 @@ const { sessionService } = await import('../services/session.service.js')
 const { startTurn } = await import('../services/desks/turns.js')
 const { readTarget, readFor, readPending } = await import('../services/mentorReads.service.js')
 const { normalizeBuild, activeName } = await import('../services/mentorBuild.util.js')
-const { todayBoards } = await import('../services/hotlist.day.js')
 
 const C = { dim: '\x1b[2m', ok: '\x1b[32m', bad: '\x1b[31m', head: '\x1b[36m', off: '\x1b[0m' }
 const step = (s) => console.log(`\n${C.head}── ${s}${C.off}`)
@@ -181,19 +180,6 @@ async function partView(user) {
     expect(!(await readPending(h2.agentState?.mentor, undefined, { sessionId: sid })), 'Generate is no longer held')
 }
 
-async function partIntraday(user) {
-    step('INTRADAY — no name, an intraday trade: Argus picks from today\'s day board')
-    const boards = await todayBoards()
-    if (!expect(boards.length > 0, `a day board today (${boards.map(b => `${b.checkpoint}:${b.rows?.length ?? 0}`).join(' ') || 'none'})`)) return
-    const onBoard = new Set(boards.flatMap(b => (b.rows ?? []).map(r => r.symbol)))
-    const { pick, reply } = await pickFlow(user, 'intraday', 'Intraday')
-    if (!onBoard.size) { expect(!pick, `an empty board gives no pick (${short(reply, 160)})`); return }
-    if (!expect(!!pick?.ticker, `argus_pick: ${pick ? `${pick.ticker} — ${short(pick.thesis, 120)}` : 'none'}`)) return
-    expect(onBoard.has(pick.ticker), `${pick.ticker} is on today's day board`)
-    const back = await doneFor('mentor', 'chain')
-    expect(back?.data.status === 'done', `handed back to Mentor (${back?.data.status})`)
-}
-
 async function partOneQuestion(user) {
     step('ONE QUESTION — Mentor asks size, risk and R:R once, then builds, generates and arms')
     const db = await getDb()
@@ -288,7 +274,6 @@ async function run() {
     for (const p of todo) {
         if (p === 'pick') await partPick(user)
         else if (p === 'view') await partView(user)
-        else if (p === 'intraday') await partIntraday(user)
         else if (p === 'oneq') await partOneQuestion(user)
         else if (p === 'atlas') await partAtlas(user)
         else expect(false, `unknown part ${p}`)

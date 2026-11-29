@@ -4,8 +4,8 @@
 // and running the missing one, is CODE — never Mentor's call, never a tool he may forget:
 //
 //   swing / long term   → Prometheus's COVERAGE (it is the 3–6 / 12–24 month target)
-//   short term swing    → his CATALYST read (the one This week already runs)
-//   intraday / day      → none (a 10:30 move has nothing for him to judge; the day board's catalyst is the read)
+//   short term swing    → none since 2026-11-29 (his catalyst read went with the Hotlist — Roy: delete it everywhere)
+//   intraday / day      → none (a 10:30 move has nothing for him to judge)
 //   NO HORIZON YET      → his COVERAGE, to DECIDE the trade (argus-rework.md §2.3, Roy 2026-11-12: "let's trade TSLA" —
 //                         Mentor says the direction and the horizon from Prometheus's and Proteus's reads). Fresh means
 //                         researched within FRESH_RESEARCH_DAYS and no report since; older, it is re-researched first
@@ -17,14 +17,13 @@
 // pending read is checked; a landed one goes to the settle hook (the chain runner's `readSettled`, which hands Mentor
 // the read and runs his turn); one still waiting starts the next run if none is going.
 //
-// A PASS IS AN ANSWER. Coverage passed on (no edge), or a catalyst read with no target, is the read — "against the trade"
+// A PASS IS AN ANSWER. Coverage passed on (no edge) is the read — "against the trade"
 // — and is not asked for again: Mentor states it and asks the user once (Roy: the user decides).
 //
 // ONE PROCESS, IN MEMORY, like the sleeves — but a restart does not lose the hand-off: the session rides on the queue row,
 // and `resumePending` (at boot) finds the waiting reads again.
 
 import { coverageService, VIEW_HORIZONS } from '../api/analyst/coverage.service.js'
-import { catalystReadService, readFacts } from './catalystRead.service.js'
 import { researchQueueService } from './researchQueue.service.js'
 import { researchRunService, onRunSettled, getRun } from './researchRun.service.js'
 import { bookFacts } from './houseBook.service.js'
@@ -36,7 +35,7 @@ const LOG = '[mentorReads]'
 export const SOURCE = 'mentor'
 
 /** The read each horizon needs; a horizon not here needs none. */
-export const READ_OF = Object.freeze({ swing: 'coverage', 'long term': 'coverage', 'short term swing': 'catalyst' })
+export const READ_OF = Object.freeze({ swing: 'coverage', 'long term': 'coverage' })
 /** Coverage that is the read. Retired and `watchlist` (watched, never rated) are not: they are re-researched (`reinit`). */
 const COVERAGE_LIVE = ['active', 'target_hit', 'thesis_broken']
 const COVERAGE_STALE = ['retired', 'watchlist']
@@ -45,8 +44,8 @@ const BOOK_OF_HORIZON = Object.freeze({ swing: 'swing', 'long term': 'long_term'
 /** A second-horizon view stands this long; then the name is asked again (two targets, stage 1). */
 export const VIEW_FRESH_DAYS = 30
 const BUY = new Set(['buy', 'strong_buy'])
-/** How long a PASS stands as the answer before it may be asked again. A catalyst read's window is about a week. */
-export const PASS_FRESH_DAYS = Object.freeze({ catalyst: 5, coverage: 30 })
+/** How long a PASS stands as the answer before it may be asked again. */
+export const PASS_FRESH_DAYS = Object.freeze({ coverage: 30 })
 const DAY_MS = 86_400_000
 /** A coverage that DECIDES a trade must have been researched this recently, with no report since (Roy, 2026-11-12). */
 export const FRESH_RESEARCH_DAYS = 30
@@ -57,8 +56,6 @@ const PASS_REASONS = new Set(['no_edge', 'no_read', 'horizon_off_book'])
 
 const _deps = {
     coverage:     (s) => coverageService.getCoverageBySymbol(s),
-    liveCatalyst: (s) => catalystReadService.liveRead(s),
-    latestCatalyst: (s, o) => catalystReadService.latestRead(s, o),
     listQueue:    (q) => researchQueueService.listQueue(q),
     enqueue:      (row) => researchQueueService.enqueue(row),
     requeue:      (id) => researchQueueService.requeue(id),
@@ -74,7 +71,7 @@ const _deps = {
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
-/** The read a horizon needs: 'coverage' · 'catalyst' · null. No horizon yet (null) is the DECIDING read: coverage. Pure. */
+/** The read a horizon needs: 'coverage' · null. No horizon yet (null) is the DECIDING read: coverage. Pure. */
 export const readKindFor = (horizon) => (horizon == null ? 'coverage' : READ_OF[String(horizon).toLowerCase()] ?? null)
 
 /** When a coverage was last RESEARCHED in full (its initiation, a re-model, a re-initiation) — ISO, or null. Pure. */
@@ -109,7 +106,6 @@ export function decisionRead(cov, researched) {
 
 const _sym = (s) => String(s ?? '').toUpperCase().trim()
 const _first = (t, n = 240) => { const s = String(t ?? '').trim(); const m = s.match(/^.{20,400}?[.!?](\s|$)/); return (m ? m[0] : s.slice(0, n)).trim() || null }
-const _isCatalystRow = (r) => Boolean(r?.context?.hotlist)
 
 /**
  * The name and horizon Mentor's build is on — from his LEDGER (mentorBuild.util): the active name and its SETTLED
@@ -161,13 +157,6 @@ export function coverageRead(cov) {
     }
 }
 
-/** A catalyst read → `{ facts, against }`. A pass (no target) is against: it says why. Pure. */
-export function catalystRead(read) {
-    if (read.status === 'active') return { facts: readFacts(read) ?? `the analyst (${read.verdict}): ${_first(read.read) ?? 'read on file'}`, against: false }
-    const why = _first(read.read)
-    return { facts: `the analyst (${read.verdict ?? 'unclear'}): no trade — ${String(read.pass_reason ?? 'pass').replace(/_/g, ' ')}${why ? `; ${why}` : ''}`, against: true }
-}
-
 /**
  * Where Prometheus's read on `symbol` for `horizon` stands. Never throws: a failed lookup reads as `unknown` (Mentor is
  * told the read could not be checked, and nothing is queued on a guess).
@@ -196,7 +185,7 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
                 if (f.fresh) return { kind, state: 'ready', decide: true, researched: f.researched, ...decisionRead(cov, f.researched) }
                 need = 'reinit'
             } else need = cov && COVERAGE_STALE.includes(cov.status) ? 'reinit' : 'new'
-        } else if (kind === 'coverage') {
+        } else {
             const book = BOOK_OF_HORIZON[String(horizon).toLowerCase()]
             const cov = await deps.coverage(sym)
             if (cov && COVERAGE_LIVE.includes(cov.status)) {
@@ -205,19 +194,12 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
                 if (v && deps.now() - Date.parse(v.set_at) < VIEW_FRESH_DAYS * DAY_MS) return { kind, state: 'ready', view: true, ...viewRead(cov, v) }
                 need = 'view'
             } else need = cov && COVERAGE_STALE.includes(cov.status) ? 'reinit' : 'new'
-        } else {
-            const live = await deps.liveCatalyst(sym)
-            if (live) return { kind, state: 'ready', ...catalystRead(live) }
-            // Only a PASS is an answer that stands (CR 2026-11-11): a read that hit its target, expired or was graded is
-            // spent, and the name gets a fresh one.
-            const last = await deps.latestCatalyst(sym, { sinceMs: since })
-            if (last?.status === 'pass') return { kind, state: 'passed', ...catalystRead(last) }
         }
         const rows = await deps.listQueue({ symbols: [sym], status: ['queued', 'in_research', 'rejected'], limit: 50 })
         if (rows === null) return { kind, state: 'unknown' }
         const book = decide ? null : BOOK_OF_HORIZON[String(horizon).toLowerCase()]
         const answers = (r) => (need === 'view' ? r.context?.view === book : need === 'reinit' ? r.context?.reinit === true : need === 'new' ? !r.context?.view && !r.context?.reinit : true)
-        const mine = rows.filter(r => _isCatalystRow(r) === (kind === 'catalyst') && answers(r))
+        const mine = rows.filter(r => !r.context?.hotlist && answers(r))
         // A claim that carries a reason was decided against (researchRun leaves a failed turn, a failed save or a Stop
         // `in_research` with its reason), and one untouched past STALE_CLAIM_MS is a dead process's: neither is coming.
         const dead = mine.find(r => r.status === 'in_research' && (r.reason || deps.now() - Date.parse(r.updated_at ?? r.created_at) > STALE_CLAIM_MS))
@@ -227,7 +209,7 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
         const passed = mine.filter(r => r.status === 'rejected' && PASS_REASONS.has(r.reason) && Date.parse(r.updated_at ?? r.created_at) >= since).pop()
         if (passed) {
             return { kind, state: 'passed', against: true,
-                facts: `The analyst researched ${sym} on ${String(passed.updated_at ?? passed.created_at).slice(0, 10)} and passed — ${String(passed.reason).replace(/_/g, ' ')}; no ${kind === 'coverage' ? 'coverage' : 'catalyst target'}` }
+                facts: `The analyst researched ${sym} on ${String(passed.updated_at ?? passed.created_at).slice(0, 10)} and passed — ${String(passed.reason).replace(/_/g, ' ')}; no coverage` }
         }
         const failedAt = sessionId ? _failed.get(`${sessionId}|${sym}|${kind}`) : null
         if (failedAt && deps.now() - failedAt < FAILED_HOLD_MS) return { kind, state: 'failed', at: failedAt, ...(need ? { need } : {}) }
@@ -245,7 +227,8 @@ async function _ahead(row, deps) {
     const inRun = running ? Math.max(0, (run.total ?? 0) - (run.position ?? 0)) : 0
     if (row.status === 'in_research') return { ahead: 0, running: true }
     const queued = await deps.listQueue({ status: 'queued', limit: 1000 }) ?? []
-    const before = queued.filter(q => String(q.created_at) < String(row.created_at)).length
+    // An old Hotlist catalyst row (deleted 2026-11-29) is no one's wait: a run skips it as `read_deleted`.
+    const before = queued.filter(q => !q.context?.hotlist && String(q.created_at) < String(row.created_at)).length
     return { ahead: inRun + before, running }
 }
 
@@ -293,8 +276,7 @@ export async function requestRead({ symbol, horizon, sessionId, userId }, deps =
             const base = { mentor: true, horizon, ...(horizon == null ? { decide: true } : {}), ...(sessionId ? { sessionId: String(sessionId) } : {}),
                 // A covered name's OTHER horizon (a <horizon_view>), or a retired / watchlist coverage re-researched.
                 ...(before.need === 'view' ? { view: BOOK_OF_HORIZON[String(horizon ?? '').toLowerCase()] } : before.need === 'reinit' ? { reinit: true } : {}) }
-            const context = kind === 'catalyst' ? { hotlist: true, requested: true, ...base } : base
-            const res = await deps.enqueue({ symbol: sym, source: SOURCE, requestedBy: userId ? String(userId) : 'house', context })
+            const res = await deps.enqueue({ symbol: sym, source: SOURCE, requestedBy: userId ? String(userId) : 'house', context: base })
             if (!res?.ok) { logger.warn(LOG, 'read not queued', { symbol: sym, kind, reason: res?.reason ?? null }); return { kind, state: 'unknown' } }
         }
         if (sessionId) _pending.set(`${sessionId}|${sym}|${kind}`, { sessionId, userId: userId ? String(userId) : null, symbol: sym, horizon, kind, at: deps.now() })
@@ -387,9 +369,10 @@ export async function resumePending(deps = _deps) {
         for (const r of rows ?? []) {
             const sessionId = r.context?.sessionId
             if (!sessionId) continue
-            const kind = _isCatalystRow(r) ? 'catalyst' : 'coverage'
+            if (r.context?.hotlist) continue   // an old catalyst row (the read was deleted 2026-11-29): nothing will answer it
+            const kind = 'coverage'
             _pending.set(`${sessionId}|${r.symbol}|${kind}`, { sessionId, userId: r.requestedBy === 'house' ? null : r.requestedBy ?? null,
-                symbol: r.symbol, horizon: r.context?.decide ? null : r.context?.horizon ?? (kind === 'catalyst' ? 'short term swing' : 'swing'), kind, at: deps.now() })
+                symbol: r.symbol, horizon: r.context?.decide ? null : r.context?.horizon ?? 'swing', kind, at: deps.now() })
             n++
         }
         if (!n) return { resumed: 0 }

@@ -89,28 +89,11 @@ at four quarters: forward EPS is annual, and an effect that outlives it is a re-
 below is its caller. It was built for the **quick read** — Prometheus's verdict on a name the Aether event board
 reached — which was deleted with the board on 2026-11-18; `git log` has it.
 
-### The catalyst read — the short-swing mode (2026-10-23; his own target 2026-10-24)
+### The catalyst read — DELETED 2026-11-29
 
-[horizon-chains.md](../design/horizon-chains.md). The Hotlist's This week picks (Argus's, queued source `hotlist`, or a
-user's "Catalyst read" on a row) are read in mode `catalyst` (`prompts/analyst_mode_catalyst.md`, ledger key
-`analystAgent-catalyst`, emit tag `catalyst_read`) and saved by `services/catalystRead.service.js` in their own
-collection, **`catalyst_reads` — never coverage** (coverage is one doc per symbol and Atlas sizes off it). He reads the
-catalyst AND the company (`get_fundamentals` once; `company` sound / weak / broken) and decides **his own short-swing
-target** `{price, low, high, why}`, measured from a fresh quote. The tools' number — the event delta, or the run-up
-record (`get_runup_history`) for a report ahead — is his **yardstick** (`target.yardstick`), never the target. Passes
-(`pass_reason`): no number of his (`no_target`), `company` (broken), `too_small`, `already_ran`, `report_too_close`,
-`nothing_open`, or the verdict itself. A target past 3× the implied move or the yardstick is flagged `target.stretch`,
-not blocked. One live read per symbol, a window ending the session before a report inside it, **graded at the window's
-end** (`hit` / `expired` vs SPY; a pass is on record, not a trade). A covered name still gets one; a read never touches
-its coverage.
-
-**On a run-up rule name (2026-10-31, [runup-reads.md](../design/runup-reads.md))** the read answers two questions instead:
-**(a)** `run_up.worth` — were the last reports good (real beats, revenue and guidance with them, estimates rising) and can
-the company carry it; **(b)** `through_report.call` — `hold` through the report or `exit` before it, off the tool's new
-record through past reports. Confirmed = worth it, a company not broken, a window left; the target is optional on an
-exit; a hold needs one and runs (and is graded) to the close of the session after the report. The stock's own run-up
-record and this cycle's move are context — `already_ran` and `no_target` no longer pass a rule name; `not_worth` does. A
-confirmed read with no target settles `closed` on its window vs SPY.
+The short-swing mode (catalyst / run-up reads on the Hotlist's This week, and Mentor's short term swing read) went with
+the Hotlist (docs/design/forecast-view.md §8c): the mode, its prompt, `get_runup_history`, `catalyst_reads`. Git history has
+it ([horizon-chains.md](../design/horizon-chains.md), [runup-reads.md](../design/runup-reads.md) are history).
 
 ## The gates — what the write refuses, and what it merely flags
 
@@ -362,8 +345,7 @@ target value or horizon) is frozen when made and graded against SPY at 1, 3, 6, 
 horizon, signed by the rating (a sell that fell scores like a buy that rose; holds shown apart), plus whether the
 target was reached inside the horizon. A later call supersedes the one before; both keep being graded. Calls from
 before the scorecard are seeded from each document's revision trail (`source: backfill`) and shown apart.
-The catalyst reads he backed are set against the ones he passed on, both held to the window's end (`window_mark`).
-Shown in the Hotlist under Covered companies ("Prometheus's scorecard", since 2026-10-28); `GET /api/hotlist/scorecard`; graded every 6 h
+Its screen (the Hotlist's, under Covered companies) was DELETED 2026-11-29 — Roy designs a new one; the record is kept and graded every 6 h
 (prometheusScorecard.monitor). Under 20 graded calls a number is shown dim.
 
 **The clock rule now holds** (same day): forecastClock's "reaffirming a call keeps its clock" only worked when
@@ -380,7 +362,6 @@ restarted the window (and cleared the early-hit ratchet). `keepClock` in updateC
 | **The research run** | (Since 2026-10-31 there is no admin list, Start all, Stop or Requeue — Roy: "we dont need anymore the research queue mechanism and list". The queue is the house's pipe only: Pythia's week, the Hotlist's reads and Atlas's sleeves each run their own source.) `researchRun.service`: the whole queue, headless, one name at a time — the same agent, prompt and context, only the audience changes. Skips a name the house already covers (whether the standing thesis needs a look is the pencil's judgment, not the machine's); a PASS is recorded as `rejected: no_edge`; a failed save stays `in_research` with the error. One run at a time, in memory — the day the backend outlives the laptop is the day it needs a collection. **Since 2026-10-23** every name carries its `cost_usd` (~$0.04 on Luna), a house run books to the first admin as `researchRun`, and the run over Pythia's names STARTS BY ITSELF after her week and is picked up by the weekly monitor (`houseResearch.service`, a rolling-week budget `HOUSE_RESEARCH_MAX_USD`); a Pythia name's target must sit on her book's horizon — swing 3m/6m, long term 12m–24m — or it is rejected `horizon_off_book` ([house-research-chain.md](../design/house-research-chain.md)) | house coverage, then `sleeve_sourced` to the Atlas that asked |
 | **Atlas mid-review** | `<coverage_refresh>` → `coverageRefresh.service`, route-and-return: Prometheus rewrites ONE name's coverage (initiate or append a revision), then a `coverage_refreshed` card tells the user to resume. Artifact-mediated: Prometheus writes the doc, Atlas re-reads it — no live judgment injection between agents | the doc, re-read on resume |
 | **The monitor** | the same hop, `userId: null` — a house run; the card fans out to every admin | a fresh target and band |
-| **The Hotlist** | catalyst-read mode (above): Argus's This week picks by code (`hotlistResearch.service`, a daily cap), or a user's "Catalyst read" (POST /api/hotlist/reads) | a `catalyst_reads` row — his target, or a pass with its reason |
 | **Mentor, before a build** (2026-11-11) | by CODE, never Mentor's call. **A covered name's OTHER horizon** (two targets, stage 1): a `<horizon_view>` in his `horizon` mode (`analyst_mode_horizon.md`), against his coverage, saved as `coverage.horizon_views.<book>` by `setHorizonView` — its own rating (the house's band), target on the book's horizon, why, what breaks it; the main target, thesis and rating untouched. A retired or watchlist coverage is re-researched and saved live again (`reinit`). The rest: (`mentorReads.service`, [argus-rework.md](../design/argus-rework.md) step 3): once a build has a name and a confirmed horizon — swing / long term → coverage, short term swing → a catalyst read, intraday → none. Queued as source `mentor` (the opening says a user is building the trade; a swing target on 3m/6m, a long-term one on 12m–24m), run as the house BY SYMBOL on the one run, waiting in line. A pass is the answer, not asked again (5 days for a catalyst read, 30 for coverage). Every swing / long-term name a user opens enters house coverage (Roy accepted it, 2026-11-11) | coverage or a `catalyst_reads` row; the chain hands it to Mentor, whose turn runs |
 | **Every desk, reading** | `getCoverage` / `listSymbols` (the one-field projection — Prometheus's own context, the run's skip list and the sleeve orchestrator used to pull whole documents to learn a ticker) | the house view |
 

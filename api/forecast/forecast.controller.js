@@ -1,5 +1,7 @@
 import { forecastView, forecastLists, industryStory, companyStory, writeNote } from '../../services/situation/forecast.js'
 import { latestRun } from '../../services/situation/store.js'
+import { houseBook } from '../../services/houseBook.service.js'
+import { echoService, EVENT_ID } from '../../services/echo.service.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 
@@ -52,4 +54,27 @@ export const postNote = handle('postNote', async (req, res) => {
     const r = await writeNote(head.run_id)
     if (!r.ok) throw httpError(502, r.reason)
     res.json({ ok: true, note: r.note })
+})
+
+// ─── moved from the Hotlist (deleted 2026-11-29; Roy: "all we need from there now is coverages, and event driven") ───
+
+/**
+ * GET /api/forecast/book — the house's whole book (services/houseBook.service.js): live coverage split by its target's
+ * horizon, each with where it came from and how it is doing — the Forecast view's Covered tab.
+ */
+export const getBook = handle('getBook', async (req, res) => {
+    res.json(await houseBook())
+})
+
+/** GET /api/forecast/echo — Echo's events (docs/design/echo-pipeline.md), the house's and the user's own: the Event driven tab. */
+export const getEcho = handle('getEcho', async (req, res) => {
+    res.json(await echoService.listEvents(req.user?._id ?? null))
+})
+
+/** GET /api/forecast/echo/:id — one event: every link with its map line, factors, market check, flag and grades. */
+export const getEchoEvent = handle('getEchoEvent', async (req, res) => {
+    if (!EVENT_ID.test(String(req.params.id))) throw httpError(400, 'not an event id')
+    const ev = await echoService.getEvent(req.params.id, req.user?._id ?? null)
+    if (!ev) throw httpError(404, 'no such event')
+    res.json(ev)
 })

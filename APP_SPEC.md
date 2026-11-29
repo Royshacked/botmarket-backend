@@ -548,23 +548,16 @@ fundamentals, Mentor trades.
   The pick gate is code (`scanner.agent.service`): an `<argus_pick>` not shown this turn gets a second look at every
   house list today, and is otherwise dropped with a line under the reply ("give Mentor the name yourself"). An empty
   list says why (SPY under its 200-day: the house does not short yet) and no pick is made.
-- **The day boards** (`services/hotlist.day.js`, `GET /api/hotlist/day?day=` → `{ day, boards, days }`): 09:20 ·
-  10:30 · 14:30 ET on weekdays, in their OWN collection `hotlist_day_boards` (never `hotlist_boards`, whose boards
-  merge into This week). A row is a name IN PLAY — moving up so far, by the column's long-side rule — with price,
-  gap, relative volume, range position, ATR, why, and its catalyst by timestamp (headlines + report / rating flags).
-  **No grade, no free range, no result.** The Floor shows them on the Hotlist's Intraday tab.
+- **The day boards and This week were DELETED on 2026-11-29 with the Hotlist** (docs/design/forecast-view.md §8c): the
+  house keeps no intraday or short term swing list.
 - **Prometheus's read before Mentor builds** (`services/mentorReads.service.js`). Once the build has a name and a
-  CONFIRMED horizon: coverage for swing / long term, a catalyst read for short term swing, none intraday. A missing
+  CONFIRMED horizon: coverage for swing / long term; none for short term swing (its catalyst read was deleted
+  2026-11-29) or intraday. A missing
   read is queued on the research queue (source `mentor`) and the house's one run started; it **waits in line** and
   Mentor says how many names are ahead. When it lands the chain hands it to Mentor and his turn runs. Mentor
   validates with it; a read **against** the trade is said plainly and the user asked once — their call. While the read
   runs, **Generate is held**: readiness is dark and the press answers `read_pending` (409). A name read this way
   enters house coverage like any other.
-- **The 09:20 board has no spread gate** (2026-11-12): FMP's pre-market book is thin odd lots, and 0.05% failed every
-  name on its first live run. The spread stays on the row; price, dollar volume and ATR still gate.
-- **A day-board row builds with Mentor** (2026-11-12): the Intraday tab's row page hands the name on as an `hd_`
-  reference (board id + its checkpoint); `hotlistSeed` reads the board's line about the name back (`hotlist.day
-  dayFacts` — the same `dayLine` Argus's list uses) as an intraday hand-off.
 - **A day trade (intraday · day) — 2026-11-14.** No analyst read is asked for or waited on: the technical read and the
   chart decide it, read from the hand-off's own name and horizon on the first turn (Mentor's context says NO ANALYST
   READ). The trader's read of how it trades is by horizon (5-minute / 1-hour views). The trade is drawn on the
@@ -657,8 +650,6 @@ render (a history-only label in the frontend).
   `get_levels_for { ticker, ratio, horizon, side }` (P3): the user's "I want 3:1" → the stop at the noise, the target
   ratio × the stop, in prices from the last close, with how often that pair's target came first. It never refuses a
   ratio; the trade stays Mentor's.
-- **The opened Hotlist row** (`GET /api/hotlist/profile/:symbol?horizon`, `hotlistBehaviour.profileRow`): "How it
-  trades" in bottom lines on the row's scale (`ROW_SCALE`) — σ, the swing scale, the natural levels, trend or revert.
 
 ---
 
@@ -722,8 +713,8 @@ pick.
   layer-1 yardstick; underreacted winner, overreacted loser, fully priced), WATCHED (`echoWatch`: follow-ups and the
   watched names' earnings and filings re-run Steps 3–4; expiry), and GRADED (`echoValidate`: flagged vs same-sector
   stand-ins and the unflagged at 5–120 sessions; each factor alone). The loop is opt-in (`ECHO_PIPELINE=true`).
-- **The app**: `GET /api/hotlist/echo` and `GET /api/hotlist/echo/:id` (`echo.service`) — the Hotlist's Echo tab: events of every kind, links
-  ranked by score, "why it scores" factor by factor; a name goes to the trader (`echoLevels`: the simulator rules'
+- **The app**: `GET /api/forecast/echo` and `GET /api/forecast/echo/:id` (`echo.service`) — the Forecast view's Event driven tab
+  (since 2026-11-29; the Hotlist's Echo tab before): events of every kind, links ranked by score; a name goes to the trader (`echoLevels`: the simulator rules'
   levels as considerations — Mentor trades his regular setup) or the event analyst.
 - **Names go on to Prometheus** (`services/echoReads.service.js`, swing; Proteus's profile queue dropped 2026-11-21 — it builds on demand): a house event's FLAGGED links
   once, after its day-5 check (`echo_handoffs`), inside the house's weekly budget (`ECHO_RESEARCH_MAX_USD`, $2); a

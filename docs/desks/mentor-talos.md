@@ -1043,16 +1043,8 @@ ledger as a CLAIM; the opening turn validates the claims and proposes the blanks
 at the first unsettled stage. A brought plan differs only in what the ledger already holds, which is
 why it lands on sizing by itself and Mentor asks only for what is missing.
 
-**From the Hotlist and the house's book** (2026-10-21 / 2026-10-24). "Build with Mentor" on a Hotlist row is a
-REFERENCE the server resolves (`scanSeed.util`), never request text. A `hotlist` ref (board id + column →
-`hotlist.service hotlistSeed`) carries the board's facts line (free range is room, not a target), the column's horizon
-(the user's to confirm), Argus's why and caution — no grade (`unverified` is always false) — and, on **This week**,
-`catalyst_facts`: Prometheus's live catalyst read (`catalystRead readFacts`). Since 2026-11-01 (Roy: "when building
-with Mentor in this week — Mentor will find the target") his target is CONTEXT, said in one line; the take-profit is
-Mentor's, from the chart (§ The thesis lens) — it used to be built at his target. Out by the read's date. Since 2026-10-31
-([runup-reads.md](../design/runup-reads.md)) a run-up read may carry no target ("confirmed for the run-up, no target of
-his" — the take-profit is Mentor's to build with the user) and a call on the report: a HOLD THROUGH it replaces the
-board's "the setup must be out before it". A `book` ref (Swing /
+**From the house's book and Echo** (2026-10-24; the Hotlist's board hand-off and its catalyst facts were DELETED with the
+Hotlist, 2026-11-29). A hand-off is a REFERENCE the server resolves (`scanSeed.util`), never request text. A `book` ref (Swing /
 Long term → `houseBook bookSeed`) carries the coverage's facts — rating, target and date, upside, origin, what would
 break it — and its horizon from the target's own book; the target is a valuation, not a take-profit. Both land in
 `_buildSeedSection` ("ARGUS HANDED YOU THIS NAME" / "FROM THE HOUSE'S BOOK").

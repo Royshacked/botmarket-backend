@@ -2,8 +2,7 @@
 // by Mentor"). When a user wants a trade and has no name — the build card's "Find one for me" — the trader reads the
 // house's list for the horizon and offers two or three names from it; the user picks on a card.
 //
-// THE GATE IS CODE'S, as it was Argus's: the list is read here (horizonList — the Hotlist's day boards, This week, the
-// house's Swing / Long term Buys), the model sees only that list, and any name it gives that is not on it is dropped.
+// THE GATE IS CODE'S, as it was Argus's: the list is read here (horizonList — the house's Swing / Long term Buys), the model sees only that list, and any name it gives that is not on it is dropped.
 // Each listed name carries the situation network's line on it (networkView — the house label, job E), so the choice
 // weighs how the house sees its industry; the model is told that line is context, never a reason a trade works.
 //

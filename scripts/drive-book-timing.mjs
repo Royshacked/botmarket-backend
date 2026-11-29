@@ -4,7 +4,7 @@
 //
 //   node scripts/drive-book-timing.mjs [baseUrl] [outDir]   (default http://localhost:5173 — the Vite dev server)
 //
-// Against the dev backend (restarted, so /api/hotlist/book carries `timing`). Two passes, one sign-in as `ui-smoke`:
+// Against the dev backend (restarted, so /api/forecast/book carries `timing`). Two passes, one sign-in as `ui-smoke`:
 // a desktop as the admin, then a 390-px phone with /api/auth/me answered as a TRADER (the panel's view only) — the same
 // table for every user. Proves: the Timing column on Swing with Now / Wait cells and their hover, a row's page carries
 // Argus's line, Covered companies has no column, and no "Ask Argus" on Swing, This week or a row's page.

@@ -18,13 +18,18 @@ Forecast view (heat map · the view · Swing · Long term) and through Axl (`get
 registry); Atlas's reads of her are off. **Argus (`scanner`) was DELETED on 2026-11-28** — his jobs went to Mentor
 (mentorPicks.service, the timing read) and the network; his old messages still render (RETIRED_BOT_IDS).
 
+**The HOTLIST was DELETED on 2026-11-29** (Roy: "all we need from there now is coverages, and event driven"): its
+Covered and Event driven tabs are the Forecast view's (`/api/forecast/book`, `/echo`); This week, the day boards, the
+boards' engines, Prometheus's catalyst / run-up read (Mentor's short term swing read too), the scorecard UI and the row
+page are gone, code and data. The nightly STATS pass stays (dailyScreener: the lists' prices, the timing read's charts).
+
 **Echo is Axl's SUBAGENT since 2026-11-20** (docs/design/modes-and-builders.md): Axl asks him (`ask_specialist`,
 services/desks/subagent.js); he answers inside Axl's turn and never holds the floor.
 
 **Proteus is NOT a desk since 2026-11-21** (docs/design/proteus-v2.md): no chat, no subagent. He is a per-stock behaviour
 profile measured by code in the stock's own σ on three scales (day / swing / long term) — services/stockProfile.*, stored
 in `stock_profiles` like coverage. Axl reads it (`get_company_view`), Mentor reads it on the trade's scale and asks
-`get_levels_for` for a requested reward : risk; the Hotlist row shows its bottom lines. A DESCRIPTION, never a rule that
+`get_levels_for` for a requested reward : risk. A DESCRIPTION, never a rule that
 beats holding. The v1 engine (indicator / pattern tests, moves, steps) was DELETED, code and data.
 
 The builders
