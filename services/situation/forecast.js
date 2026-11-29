@@ -28,7 +28,7 @@ import { callSide } from './industries.js'
 import { MARKET_LEVEL, MARKET } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
-import { readHead, networkView, viewLine, leadCall, BOOK_WINDOW } from './networkView.js'
+import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
 import { PARTS, CNODES } from './companyParts.js'
 
 const LOG = '[situation.forecast]'
@@ -293,6 +293,9 @@ export async function companyStory(symbol, deps = _deps) {
         return {
             symbol: sym, run: { run_id: latest.run_id, as_of: view.as_of }, view, line: viewLine(view),
             lead: { near: leadCall(view, BOOK_WINDOW.swing), far: leadCall(view, BOOK_WINDOW.long_term) },
+            // The ODDS even with no call (Roy, 2026-11-29: "even if it doesn't reach the 60 percent — am I supposed to see the
+            // odds?"): the lead call's, else the company's own scores, else its basket's — the rows' forecastOf.
+            odds: { near: forecastOf(view, 'near'), far: forecastOf(view, 'far') },
             paths: behind, measured,
             // The analyst's live thesis — the client's own coverage list may not have loaded yet (the drive of 2026-11-28).
             coverage: cov && cov.status !== 'retired' ? cov : null,

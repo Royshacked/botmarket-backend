@@ -75,3 +75,12 @@ test('the handler: summary by default, an industry by name, a company by ticker;
     const broken = makeForecastHandlers({ view: async () => { throw new Error('db') } }).get_forecast
     assert.match((await broken({})).message, /Could not read the house's forecast: db/)
 })
+
+test('formatCompany with no call: its odds all the same — the company\'s own, else its industry\'s (Roy, 2026-11-29)', async () => {
+    const { formatCompany } = await import('../../services/tools/forecast.tools.js')
+    const st = { symbol: 'QUBT', run: { as_of: '2026-11-28' }, lead: { near: null, far: null }, paths: { near: [], far: [] },
+        odds: { near: { window: 'near', on: 'company', name: 'QUBT', call: null, p_win: 0, p_lose: 0.4 }, far: { window: 'far', on: 'industry', name: 'Systems Software', call: null, p_win: 0.43, p_lose: 0.33 } } }
+    const t = formatCompany(st)
+    assert.match(t, /NEAR \(0–6 months\): no call — win 0%, lose 40% \(on the company itself\)\. FAR \(6–24 months\): no call — win 43%, lose 33% \(on its industry, Systems Software\)\./)
+    assert.match(formatCompany({ ...st, odds: null }), /NEAR \(0–6 months\): no call on it, its industry or a theme of it/)
+})

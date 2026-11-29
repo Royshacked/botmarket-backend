@@ -134,6 +134,8 @@ test('companyStory: the network\'s line and leads, the branches behind its own c
     assert.equal(co.symbol, 'JPM')
     assert.match(co.line, /calls its industry Banks to win \(70%\)/)
     assert.deepEqual(co.lead.near, { on: 'industry', name: 'Banks', call: 'win', p: 0.7 })
+    // The odds ride beside the lead, called or not (Roy, 2026-11-29): here the lead's own.
+    assert.deepEqual([co.odds.near.on, co.odds.near.name, co.odds.near.call, co.odds.near.p_win], ['industry', 'Banks', 'win', 0.7])
     assert.deepEqual([co.paths.on, co.paths.near[0].question], ['company', 'Fed hikes?'])
     assert.deepEqual(co.measured, { swing: 'swing bottom', long: 'long bottom' })
     assert.equal(co.coverage, null, 'no coverage read in this harness')

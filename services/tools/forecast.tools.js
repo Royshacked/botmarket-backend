@@ -83,11 +83,13 @@ export function formatIndustry(st) {
 /** One company; `list` its row on a house list (`{ book, … }`) or null. Pure. */
 export function formatCompany(st, list = null) {
     if (!st) return null
-    const lead = (l) => (!l ? 'no call on it, its industry or a theme of it' : `called to ${l.call.toUpperCase()} (${pct(l.p)}) — ${l.on === 'company' ? 'on the company itself' : `on its ${l.on}, ${l.name}`}`)
+    // No call (under 60%): its odds all the same — the company's own, else its industry's (Roy, 2026-11-29).
+    const odds = (f) => (f && (f.p_win != null || f.p_lose != null) ? `no call — win ${pct(f.p_win)}, lose ${pct(f.p_lose)} (${f.on === 'company' ? 'on the company itself' : `on its ${f.on}, ${f.name}`})` : 'no call on it, its industry or a theme of it')
+    const lead = (l, f) => (!l ? odds(f) : `called to ${l.call.toUpperCase()} (${pct(l.p)}) — ${l.on === 'company' ? 'on the company itself' : `on its ${l.on}, ${l.name}`}`)
     const t = list ? timingWords(list.timing) : null
     return [
         `${st.symbol} — the house's forecast as of ${st.run.as_of}. A forecast in test, untested; not advice.`,
-        `NEAR (0–6 months): ${lead(st.lead?.near)}. FAR (6–24 months): ${lead(st.lead?.far)}.`,
+        `NEAR (0–6 months): ${lead(st.lead?.near, st.odds?.near)}. FAR (6–24 months): ${lead(st.lead?.far, st.odds?.far)}.`,
         st.paths?.near?.length || st.paths?.far?.length
             ? `WHAT DRIVES IT (${st.paths.on === 'company' ? 'its own call' : `its industry, ${st.paths.name}`}):\n${[...(st.paths.near ?? []), ...(st.paths.far ?? [])].slice(0, 6).map(ifLine).join('\n')}` : null,
         list ? `ON THE HOUSE'S ${list.book === 'swing' ? 'SWING' : 'LONG TERM'} LIST${t ? ` — timing: ${t.replace(/[.\s]+$/, '')}` : ''}.` : 'Not on the house\'s Swing or Long term list.',
