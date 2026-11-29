@@ -19,7 +19,8 @@ export function makeForecastActions({ save = defaultSave, mark = defaultMark, re
         /** Confirm: the built question goes into the house's network. */
         async generate({ state }) {
             const draft = state?.draft
-            if (!draft) return { reason: 'nothing_to_commit' }
+            // An ANSWER (the house tracks it already) has nothing to confirm: its summary offers Done only.
+            if (!draft || draft.kind === 'answer') return { reason: 'nothing_to_commit' }
             const out = await save(draft)
             if (!out?.ok) return { reason: out?.reason ?? 'not_built' }
             await Promise.resolve(mark(state?.question?.recordId, { status: 'saved', ...(out.run_id ? { run_id: out.run_id } : {}), ...(out.part ? { part: out.part } : {}) })).catch(() => {})

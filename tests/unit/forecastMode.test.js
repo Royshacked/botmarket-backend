@@ -6,11 +6,10 @@ import assert from 'node:assert/strict'
 import { memDb } from '../helpers/memDb.js'
 import { makeSessionService } from '../../services/session.service.js'
 import { forecastQuestions, questionsFor, needsQuestions, checkAnswers, BY_HOUSE, SHOW_HOUSE, BUILD_MINE } from '../../services/desks/questions.js'
-import { makeAsking, forecastPath, weekUsedLine } from '../../services/desks/asking.js'
-import { forecastNote } from '../../services/desks/forecastNote.js'
+import { makeAsking } from '../../services/desks/asking.js'
 import { makeModes, MODES } from '../../services/desks/modes.js'
 import { makeBuilds, generatable, buildTitle, declineReason, BUILDERS, buildLines } from '../../services/desks/builds.js'
-import { forecastDesk, forecastNextState, NOT_BUILT, _setDeps as setDeskDeps } from '../../services/desks/forecast.desk.js'
+import { forecastNextState, NOT_BUILT, forecastPath, weekUsedLine, answerSummary, _run } from '../../services/desks/forecast.desk.js'
 import { makeForecastActions } from '../../services/desks/actions/forecast.actions.js'
 import { weekStart, canAsk, recordQuestion, markQuestion, COLLECTION } from '../../services/forecastQuestions.service.js'
 import { deskOf, PIPELINE_KEYS } from '../../services/desks/registry.js'
@@ -38,14 +37,14 @@ test('the mode: a builder with no desk key (no <route> names it), not routable, 
     assert.ok(!PIPELINE_KEYS.includes('forecast'))
 })
 
-test('forecastPath: new, a near one built anyway, a company with no part → build; everything the house can answer → Axl', () => {
+test('forecastPath: new, a near one built anyway, a company with no part of its OWN → build; what the house can answer → answer; no check → failed', () => {
     assert.equal(forecastPath({ ok: true, verdict: 'new' }), 'build')
     assert.equal(forecastPath({ ok: true, verdict: 'close' }, { near: SHOW_HOUSE }), 'answer')
     assert.equal(forecastPath({ ok: true, verdict: 'close' }, { near: BUILD_MINE }), 'build')
-    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { hasPart: true }), 'answer')
-    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { hasPart: false }), 'build')
+    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { ownPart: true }), 'answer')
+    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { ownPart: false }), 'build', 'a member row in a theme\'s part is not its own read (QUBT, 2026-11-29)')
     for (const v of ['same', 'not_a_question', 'refused']) assert.equal(forecastPath({ ok: true, verdict: v }, { near: BUILD_MINE }), 'answer', v)
-    assert.equal(forecastPath({ ok: false }), 'answer', 'a failed check: Axl says what he can')
+    assert.equal(forecastPath({ ok: false }), 'failed')
     assert.match(weekUsedLine('2026-12-07T00:00:00.000Z'), /the next one opens on Monday, Dec 7/)
 })
 
@@ -82,22 +81,64 @@ test('the builds: done is a draft on the table; its title is the question; its n
     assert.equal(declineReason(`${NOT_BUILT} the house's places are full.`, 'forecast'), "the house's places are full.")
     assert.equal(declineReason('No trade: x', 'forecast'), null)
     assert.match(buildLines({ forecast: { build: { status: 'ready', title: '"Q"' } } })[0], /the forecast .*READY — the user reviews it and Confirms it/)
+    assert.match(buildLines({ forecast: { build: { status: 'ready', title: '"Q"' }, draft: { kind: 'answer' } } })[0], /ANSWERED from what the house already tracks — its summary is shown; nothing to confirm/)
 })
 
-test('the desk\'s turn is code: READY with the draft and the record marked; NOT BUILT with why; Confirm saves, clears the table', async () => {
-    const marks = []
-    setDeskDeps({ build: async ({ question }) => ({ ok: true, draft: { question }, summary: 'The house would track it.', cost_usd: 1.2 }), mark: async (id, set) => { marks.push([id, set.status]) } })
-    const q = { text: 'Will the Fed cut by June?', recordId: 'fq_1' }
-    const ok = await forecastDesk.run({ state: { question: q } })
-    assert.deepEqual([ok.reply, ok.draft], ['The house would track it.', { question: 'Will the Fed cut by June?' }])
-    assert.deepEqual(forecastNextState({ question: q }, ok), { question: q, draft: { question: 'Will the Fed cut by June?' } })
-    setDeskDeps({ build: async () => ({ ok: false, reason: 'it asks whether an industry beats the market' }) })
-    const no = await forecastDesk.run({ state: { question: q } })
-    assert.equal(no.reply, `${NOT_BUILT} it asks whether an industry beats the market.`)
-    assert.equal(forecastNextState({ question: q, draft: { old: 1 } }, no).draft, null)
-    assert.deepEqual(marks, [['fq_1', 'ready'], ['fq_1', 'declined']])
-    assert.match((await forecastDesk.run({ state: {} })).reply, /^NOT BUILT — there is no question/)
+// THE TURN ON ITS OWN LANE (Roy, 2026-11-29: "pulsing checking or building under the user prompt box and when finished
+// offering a summary like with other builders; Axl can talk about it after it already exists").
+const deskDeps = (check, over = {}) => {
+    const log = { records: [], marks: [], builds: [] }
+    return { log, d: { check: async () => check, ownPart: async () => false, company: async (s) => `${s} — the house's read`, matchText: async (m) => `${m.question}\n  • Hikes: 40%`,
+        canAsk: async () => ({ ok: true }), record: async (row) => { log.records.push(row); return 'fq_9' },
+        build: async (a) => { log.builds.push(a); return { ok: true, draft: { kind: 'event', node: {} }, summary: 'The house would track it.', cost_usd: 1.2 } },
+        mark: async (id, set) => { log.marks.push([id, set.status]) }, ...over } }
+}
+const turn = (d, question = { text: 'Will the Fed hike in January?', near: SHOW_HOUSE }) => _run({ state: { question }, common: { userId: 'u1' } }, d)
 
+test('the turn: what the house tracks ends READY with an ANSWER summary (Done only) — nothing built, nothing recorded, the week kept', async () => {
+    const { d, log } = deskDeps({ ok: true, verdict: 'same', match: { question: 'Does the Fed raise rates in January?' } })
+    const r = await turn(d)
+    assert.deepEqual(r.draft, { kind: 'answer', verdict: 'same' })
+    assert.match(r.reply, /^\*\*The house already tracks this\.\*\* Nothing was built — your weekly question is kept\.\n\nDoes the Fed raise rates in January\?/)
+    assert.deepEqual([log.records, log.builds], [[], []])
+    assert.equal(r.question.verdict, 'same')
+    const co = await turn(deskDeps({ ok: true, verdict: 'company', company: 'GEV' }, { ownPart: async () => true }).d, { text: 'Is GEV good?', near: SHOW_HOUSE })
+    assert.match(co.reply, /^\*\*The house already reads GEV on its own\.\*\*[\s\S]*GEV — the house's read/)
+    assert.match(answerSummary({ verdict: 'close', differs: 'by Dec, not June' }, 'Q\n  ONLY IF "P?" → Yes: these odds hold on that branch alone — say so, never as plain odds.'),
+        /near question\*\* — by Dec, not June[\s\S]*these odds hold only on that branch\.[\s\S]*choose "Build mine anyway"/)
+    assert.match(answerSummary({ verdict: 'not_a_question', reason: 'a view' }), /Not a question the forecast can decide\*\* — a view[\s\S]*Ask it as an event/)
+})
+
+test('the turn: a new question spends the week (recorded, built) → READY to Confirm; a company with no part of its own is built', async () => {
+    const { d, log } = deskDeps({ ok: true, verdict: 'new' })
+    const r = await turn(d, { text: 'Will the US go into recession in 2027?', by: 'Within a year', near: SHOW_HOUSE })
+    assert.deepEqual([r.reply, r.draft.kind, r.question.recordId], ['The house would track it.', 'event', 'fq_9'])
+    assert.deepEqual([log.records[0].userId, log.records[0].verdict, log.builds[0].by, log.builds[0].userId], ['u1', 'new', 'Within a year', 'u1'])
+    assert.deepEqual(log.marks, [['fq_9', 'ready']])
+    const co = deskDeps({ ok: true, verdict: 'company', company: 'QUBT' })
+    await turn(co.d, { text: 'Is QUBT good for investment?', near: SHOW_HOUSE })
+    assert.equal(co.log.builds[0].check.company, 'QUBT', 'no part of its own: its part is opened')
+    const near = deskDeps({ ok: true, verdict: 'close', match: { question: 'by Dec?' } })
+    await turn(near.d, { text: 'Will the Fed cut by June?', near: BUILD_MINE })
+    assert.equal(near.log.builds.length, 1, 'built anyway')
+})
+
+test('the turn: NOT BUILT with why — the week used (nothing recorded), the build\'s refusal (marked declined), a failed check', async () => {
+    const capped = deskDeps({ ok: true, verdict: 'new' }, { canAsk: async () => ({ ok: false, reason: 'week_used', next: '2026-12-07T00:00:00.000Z' }) })
+    const c = await turn(capped.d)
+    assert.match(c.reply, /^NOT BUILT — your question for this week is built already — the next one opens on Monday, Dec 7\./)
+    assert.deepEqual([c.draft, capped.log.records.length], [undefined, 0])
+    const no = deskDeps({ ok: true, verdict: 'new' }, { build: async () => ({ ok: false, reason: 'it asks whether an industry beats the market' }) })
+    const n = await turn(no.d)
+    assert.equal(n.reply, `${NOT_BUILT} it asks whether an industry beats the market.`)
+    assert.deepEqual(no.log.marks, [['fq_9', 'declined']])
+    assert.equal(forecastNextState({ question: {}, draft: { old: 1 } }, n).draft, null)
+    assert.match((await turn(deskDeps({ ok: false }).d)).reply, /^NOT BUILT — the check against the forecast could not run/)
+    assert.match((await _run({ state: {} }, deskDeps({}).d)).reply, /^NOT BUILT — there is no question/)
+})
+
+test('Confirm saves a built question and clears the table; an ANSWER has nothing to confirm', async () => {
+    const q = { text: 'Will the Fed cut by June?', recordId: 'fq_1' }
     const saved = []
     const reviewed = []
     const actions = makeForecastActions({ save: async (d) => ({ ok: true, run_id: 'r2', draft: d }), mark: async (id, set) => { saved.push([id, set]) }, review: async (id) => { reviewed.push(id) } })
@@ -106,21 +147,21 @@ test('the desk\'s turn is code: READY with the draft and the record marked; NOT 
     assert.deepEqual(saved, [['fq_1', { status: 'saved', run_id: 'r2' }]])
     assert.deepEqual(reviewed, ['r2'], "on Roy's review card")
     assert.equal((await actions.generate({ state: {} })).reason, 'nothing_to_commit')
+    assert.equal((await actions.generate({ state: { draft: { kind: 'answer' } } })).reason, 'nothing_to_commit')
     assert.equal((await makeForecastActions({ save: async () => ({ ok: false, reason: 'head_moved' }) }).generate({ state: { draft: {} } })).reason, 'head_moved')
 })
 
-function rig(forecast) {
+function rig() {
     const { db } = memDb()
     const sessions = makeSessionService({ getDb: async () => db })
     const turns = []
     const runTurn = async (x) => { turns.push(x) }
     const builds = makeBuilds({ sessions, depth: () => 0, runTurn })
-    const asks = makeAsking({ sessions, profiles: { read: async () => null }, runTurn, builds, coverage: { listSymbols: async () => [], getCoverageBySymbol: async () => null }, forecast })
+    const asks = makeAsking({ sessions, profiles: { read: async () => null }, runTurn, builds, coverage: { listSymbols: async () => [], getCoverageBySymbol: async () => null } })
     return { sessions, asks, turns, modes: makeModes({ sessions, asks }) }
 }
-const FC = (check, over = {}) => ({ check: async () => check, hasPart: async () => false, canAsk: async () => ({ ok: true }), record: async () => 'fq_9', ...over })
-async function answered(forecast, answers) {
-    const r = rig(forecast)
+async function answered(answers) {
+    const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     const { card } = await (await r.modes.setMode({ user, sessionId: s.sessionId, mode: 'forecast' })).done
     const out = await r.asks.answer({ user, sessionId: s.sessionId, seq: card, answers })
@@ -130,49 +171,14 @@ async function answered(forecast, answers) {
 }
 const A = (q, near = SHOW_HOUSE) => ({ question: { other: q }, by: { choice: BY_HOUSE }, near: { choice: near } })
 
-test('a question the house tracks: the card leaves nothing, the floor is Axl\'s, and his turn runs on the user\'s question — nothing built', async () => {
-    const { out, after, rows, turns } = await answered(FC({ ok: true, verdict: 'same', match: { question: 'Q' } }), A('Will the Fed hike in January?'))
-    assert.deepEqual([out.agent, out.answered], ['axl', true])
-    assert.equal(after.floor, 'axl')
-    assert.equal(after.agentState.forecast.build, undefined)
-    assert.equal(rows[0].ref.hidden, true)
-    assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['axl', 'Will the Fed hike in January?', 'user']])
-    // Axl is told why nothing was built (Roy, 2026-11-29: "no indication in ui that something happens").
-    assert.deepEqual(turns[0].input.forecast, { verdict: 'same', reason: null, near: 'Q', company: null })
-})
-
-test('forecastNote: why a Forecast-mode question was not built, said first — the week\'s question kept; none on any other turn', () => {
-    assert.match(forecastNote({ verdict: 'same' }), /FORECAST MODE[\s\S]*NOT built: the house already tracks this exact question\. Nothing was built and their weekly question is kept\. Say that in ONE short line first/)
-    assert.match(forecastNote({ verdict: 'close', near: 'Does the Fed cut by Dec 31?' }), /a near question \("Does the Fed cut by Dec 31\?"\)[\s\S]*"Build mine anyway"/)
-    assert.match(forecastNote({ verdict: 'not_a_question', reason: 'a view' }), /asks for a view or advice[\s\S]*\(a view\)[\s\S]*as an event/)
-    assert.match(forecastNote({ verdict: 'failed' }), /could not run just now/)
-    assert.equal(forecastNote(null), null)
-    assert.equal(forecastNote({}), null)
-})
-
-test('a new question: recorded, then the forecast build starts in the background with the question on its table; Axl\'s chat', async () => {
-    const recorded = []
-    const { out, after, turns } = await answered(FC({ ok: true, verdict: 'new' }, { record: async (row) => { recorded.push(row); return 'fq_9' } }), { ...A('Will the US go into recession in 2027?'), by: { choice: 'Within a year' } })
+test('the card answered: it leaves nothing, the floor is Axl\'s, and the forecast\'s build starts at once on its own lane — no Axl turn, no chat line', async () => {
+    const { out, after, rows, turns } = await answered({ ...A('Will the US go into recession in 2027?'), by: { choice: 'Within a year' } })
     assert.equal(out.agent, 'forecast')
     assert.equal(after.floor, 'axl')
     const st = after.agentState.forecast
-    assert.deepEqual([st.build.status, st.question.text, st.question.by, st.question.recordId, st.asked], ['building', 'Will the US go into recession in 2027?', 'Within a year', 'fq_9', true])
-    assert.deepEqual([recorded[0].userId, recorded[0].verdict], ['u1', 'new'])
-    // No chat line for a build: its pulse under the prompt says it (Roy, 2026-11-29).
-    const { rows } = await answered(FC({ ok: true, verdict: 'new' }), A('Will the US go into recession in 2027?'))
-    assert.ok(!rows.some(r => r.agent === 'forecast' && r.role === 'assistant' && r.kind !== 'questions'))
-    assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['forecast', 'Will the US go into recession in 2027?', 'opening']], 'the build\'s first turn')
-})
-
-test('a near one built anyway is a build; the week used: a line from the forecast, nothing built, nothing recorded', async () => {
-    const near = await answered(FC({ ok: true, verdict: 'close', match: { question: 'by Dec?' } }), A('Will the Fed cut by June?', BUILD_MINE))
-    assert.equal(near.after.agentState.forecast.build.status, 'building')
-    assert.equal(near.after.agentState.forecast.question.near.question, 'by Dec?')
-    let recorded = 0
-    const capped = await answered(FC({ ok: true, verdict: 'new' }, { canAsk: async () => ({ ok: false, reason: 'week_used', next: '2026-12-07T00:00:00.000Z' }), record: async () => { recorded++ } }), A('Will the US go into recession in 2027?'))
-    assert.equal(capped.out.capped, true)
-    assert.equal(capped.after.agentState.forecast.build, undefined)
-    assert.match(capped.rows.at(-1).content, /You've built your question for this week — the next one opens on Monday, Dec 7/)
-    assert.equal(recorded, 0)
-    assert.equal((await answered(FC({ ok: true, verdict: 'new' }), A('short'))).out.reason, 'no_question')
+    assert.deepEqual([st.build.status, st.question.text, st.question.by, st.question.near, st.asked], ['building', 'Will the US go into recession in 2027?', 'Within a year', SHOW_HOUSE, true])
+    assert.equal(rows[0].ref.hidden, true)
+    assert.ok(!rows.some(r => r.role === 'assistant' && r.kind !== 'questions'), 'no chat line: the pulse says it')
+    assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['forecast', 'Will the US go into recession in 2027?', 'opening']], 'the build\'s first turn — never Axl\'s')
+    assert.equal((await answered(A('short'))).out.reason, 'no_question')
 })

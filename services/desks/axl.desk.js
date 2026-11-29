@@ -5,7 +5,6 @@ import { axlAgentService } from '../agents/axl.agent.service.js'
 import { getMarketBrief } from '../marketBrief.service.js'
 import { askSpecialist as defaultAskSpecialist } from './subagent.js'
 import { DESKS } from './registry.js'
-import { forecastNote } from './forecastNote.js'
 
 export const axlDesk = {
     agent: 'axl',
@@ -17,8 +16,6 @@ export const axlDesk = {
             // The answering roles, called as a tool (modes-and-builders.md §3) — bound to this session and this turn's stream.
             askSpecialist: sessionId ? defaultAskSpecialist({ user, sessionId, emit, signal, audience: common.audience }) : null,
             specialistHint: specialistHint(input?.via),
-            // A question asked in the FORECAST MODE and not built (asking.answerForecast): why, said first.
-            appNote: forecastNote(input?.forecast),
         })),
     // route / routeSymbol / edit / show / opening are appended by the caller, validated for this user.
     done: (result, { routing: { route } }) => ({

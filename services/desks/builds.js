@@ -170,7 +170,7 @@ export function buildLines(agentState = {}) {
     return BUILDERS.map(a => [a, agentState?.[a]?.build]).filter(([, b]) => b && SAY[b.status])
         .map(([a, b]) => `- ${ROLE[a]}: ${b.title} — ${a === 'analyst' && b.status === 'declined' ? `PASSED — no price target it can defend${b.reason ? ` (${b.reason})` : ''}; the user may Change it or Dismiss it`
             : a === 'forecast' && b.status === 'declined' ? `NOT BUILT${b.reason ? ` — ${b.reason}` : ''}; the user may Dismiss it`
-                : a === 'forecast' && b.status === 'ready' ? "READY — the user reviews it and Confirms it into the house's forecast" : SAY[b.status]}`)
+                : a === 'forecast' && b.status === 'ready' ? (agentState?.forecast?.draft?.kind === 'answer' ? 'ANSWERED from what the house already tracks — its summary is shown; nothing to confirm' : "READY — the user reviews it and Confirms it into the house's forecast") : SAY[b.status]}`)
 }
 
 // The turn path, imported when a queued build starts: turns.js → … → here would otherwise be a cycle.

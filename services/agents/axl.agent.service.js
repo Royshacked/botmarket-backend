@@ -179,7 +179,6 @@ export function buildSurfaceSection(surface) {
 async function chatStream({ messages = [], audience = null, isAdmin = false, surface = 'chat', model: requestedModel, reasoningEffort, userId, onToken, onToolStart, onReasoning, onChart, signal,
     askSpecialist = null,   // the turn's ask_specialist handler (desks/subagent.js) — null where there is no session
     sessionId = null,       // where a background build's "ready" line goes (get_company_view) — null in a direct message
-    appNote = null,         // the app's note for this turn (axl.desk forecastNote: a Forecast-mode question not built)
     specialistHint = null,  // the role the user addressed (the Forecast view's Event driven tab, "@event analyst") — Axl asks it
     builds = [],            // the builds in this session, one line each (desks/builds.js buildLines) — step 5b
     _run = runAgentStream,   // the shared contract-test seam — see runAgentStream in agentIO.js
@@ -271,10 +270,9 @@ ${audienceBlock}` : ''}` },
         ...(askSpecialist ? { ask_specialist: askSpecialist } : {}),
     }
     // The user addressed a specialist (a tab, a mention): the question is its — Axl asks it rather than answering.
-    const hinted = specialistHint && askSpecialist
+    const conversation = specialistHint && askSpecialist
         ? attachTurnContext(normalized, `[App note, not the user's words: the user asked this of the ${specialistHint.role} — call ask_specialist with specialist "${specialistHint.key}" unless it is plainly not that role's question.]`)
         : normalized
-    const conversation = appNote ? attachTurnContext(hinted, appNote) : hinted
 
     const raw = await _run({
         log: LOG, requestedModel, userId,
