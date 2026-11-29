@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -192,4 +192,20 @@ test('writeNote: storylines stored per run on Opus; a reply with no storyline is
     assert.equal((await writeNote('r1', deps({ call: async () => ({ data: { ...reply, storylines: [] } }) }).d)).reason, 'the note came back without a storyline')
     assert.equal((await writeNote('r1', deps({ call: async () => { throw new Error('api') } }).d)).ok, false)
     assert.equal((await writeNote('r1', deps({ read: async () => null }).d)).reason, 'no such run')
+})
+
+test('askedByUsers: the users\' questions in the forecast — an event\'s likeliest answers and date, a company\'s call — newest first, never who asked', () => {
+    const run = { nodes: [
+        { node_id: 'u1', status: 'live', asked_by: { user: 'secret', on: '2026-11-28' }, question: 'Does the US enter a recession in 2027?', resolve_by: '2027-12-31',
+            options: [{ label: 'No', p: 0.83 }, { label: 'Yes', p: 0.17 }] },
+        { node_id: 'u2', status: 'dropped', asked_by: { user: 'x', on: '2026-11-29' }, question: 'gone', options: [] },
+        { node_id: 'h', status: 'live', question: 'a house question', options: [] },
+    ] }
+    const parts = [{ key: 'co:RKLB', symbol: 'RKLB', name: 'Rocket Lab', asked_by: { on: '2026-11-29' }, scores: { rows: [{ symbol: 'RKLB', ...s(0.7, 0.1, { held: { p_win: 0.7, p_lose: 0.1 } }) }] } }]
+    const a = askedByUsers(run, parts)
+    assert.deepEqual(a.map(x => [x.kind, x.question ?? x.symbol]), [['company', 'RKLB'], ['event', 'Does the US enter a recession in 2027?']])
+    assert.deepEqual(a[1].answers, [{ label: 'No', p: 0.83 }, { label: 'Yes', p: 0.17 }])
+    assert.equal(a[0].near.call, 'win')
+    assert.ok(!JSON.stringify(a).includes('secret'), 'who asked is never sent')
+    assert.deepEqual(askedByUsers({}, []), [])
 })

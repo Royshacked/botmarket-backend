@@ -68,6 +68,8 @@ const _deps = {
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     // The company layer for the note: the open parts (their scored rows carry the paths behind each call) and their questions.
     parts: async () => (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, kind: 1, name: 1, symbol: 1, why: 1, picked: 1, 'scores.rows': 1 } }).toArray(),
+    // The users' company parts for the "Asked by users" strip (forecast-questions.md §6 4) — never who asked.
+    userParts: async () => (await situationDb()).collection(PARTS).find({ status: 'open', 'asked_by.on': { $exists: true } }, { projection: { _id: 0, key: 1, symbol: 1, name: 1, 'asked_by.on': 1, 'scores.rows': 1 } }).toArray(),
     cnodes: async (keys) => (await situationDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live' }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
@@ -163,11 +165,28 @@ export async function forecastView(deps = _deps) {
         return {
             // No questions (Roy, 2026-11-28: users do not see how the network works) — tableQuestions stays for the note's writer.
             run: { run_id: latest.run_id, as_of: run.run.as_of }, note, flags: flagLines(flags), market, industries, sectors, themes,
+            asked: askedByUsers(run, await Promise.resolve(deps.userParts?.()).catch(() => []) ?? []),
         }
     } catch (err) {
         logger.warn(LOG, 'the view was not read', err.message)
         return { run: null, error: 'not read' }
     }
+}
+
+/**
+ * ASKED BY USERS (forecast-questions.md §6 4; Roy, 2026-11-29): the users' questions now in the house's forecast — an event's
+ * question with its likeliest answers and date; a company's call — newest first. Never who asked. Pure.
+ */
+export function askedByUsers(run, userParts = [], limit = 10) {
+    const events = (run?.nodes ?? []).filter(n => n.status === 'live' && n.asked_by).map(n => ({
+        kind: 'event', question: n.question, resolve_by: n.resolve_by ?? null, on: n.asked_by.on ?? null,
+        answers: [...(n.options ?? [])].sort((a, b) => (b.p ?? 0) - (a.p ?? 0)).slice(0, 2).map(o => ({ label: o.label, p: r3(o.p) })),
+    }))
+    const companies = userParts.map(p => {
+        const row = (p.scores?.rows ?? []).find(r => r.symbol === p.symbol) ?? null
+        return { kind: 'company', symbol: p.symbol, name: p.name ?? null, on: p.asked_by?.on ?? null, near: row ? windowView(row) : null }
+    })
+    return [...events, ...companies].sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? ''))).slice(0, limit)
 }
 
 /**
