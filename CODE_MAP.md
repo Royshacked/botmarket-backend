@@ -1273,8 +1273,16 @@ services/
                             (mapPart: relative to each company's industry, the part's main branches included unless a
                             company question hangs under them → part.network), links, scores; the weekly (reviewPart: update.js's call on the part's
                             questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
-                            situation_company_parts, situation_company_nodes. runParts = the week. listParts = the
+                            situation_company_parts, situation_company_nodes. runParts = the week (EPS answered by code,
+                            review, follow-ups via companyGrow before closing, closing, new parts, scores). listParts = the
                             board's Companies tab (GET /api/situation/companies, allow-listed).
+  situation/companyGrow.js  THE COMPANY FOLLOW-UPS (layers §8.8): growPart = a part's weekly grow — answered questions
+                            first, then live answers, ≤2 an answer, in the part's limit; one Sonnet call
+                            (prompts/situation_company_grow.md), then odds, mapPart, links. Called by runParts before closing.
+  situation/companyEarnings.js THE EARNINGS QUESTION (layers §8.8): every open part keeps a live one — EPS vs the FMP
+                            consensus written (neededEps) and answered (resolveEps) by CODE, beside the part's limit;
+                            `story` ones (segment, margin, guidance) are the model's, answered by the review. One report,
+                            one question (epsTaken, open parts only); no actual 45 days after its date → dropped.
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.

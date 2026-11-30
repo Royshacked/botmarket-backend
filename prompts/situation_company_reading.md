@@ -20,7 +20,12 @@ profile. Say "unclear" rather than invent.
   company's own story ("Does Lilly's share of new GLP-1 scripts stay above 55% through Q2 2027?");
 - for a SINGLE company: 2 to 4 questions — what happens next to it, and whether it SPREADS to its peers ("Do two more
   regional banks report deposit outflows above 5% by April 30, 2027?");
-- for an industry or a theme: as many as are worth asking, at most the limit given — fewer good ones beat many weak ones.
+- for an industry or a theme: as many as are worth asking, at most the limit given — fewer good ones beat many weak ones;
+- AT LEAST ONE EARNINGS QUESTION (`earnings: true`): what the next report of the most exposed company shows on the line
+  its story turns on here — a segment's revenue, a margin, orders or backlog, a unit count, the guidance for the year —
+  with the number in the question and the report it is decided by ("In its Q4 report due about Feb 5, 2027, does
+  Delta's fuel cost per gallon come in above $2.60?"). Never EPS against the consensus: code writes that question.
+  Every other question is `earnings: false`.
 
 Every question follows the network's rules:
 - ONE event per question: never "does X happen AND does Y happen". A question under a branch already assumes that

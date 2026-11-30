@@ -11,7 +11,10 @@
 //   5c  the scores: ONE sampling of the head's nodes and links plus the parts' questions and links, company effects ONLY
 //       → a row per company, a CALL under the network's rule (industries.callSide). Every company effect is RELATIVE TO
 //       THE COMPANY'S OWN INDUSTRY (how its calls are graded), and the main branches behind a part are mapped onto its
-//       companies too, except a branch a company question hangs under (it carries it) — Roy, 2026-11-28 (mapPart).
+//       companies too, except a branch a company question hangs under (it carries it) — Roy, 2026-11-28 (mapPart);
+//   5d  the weekly (reviewPart: moves and answers on the part's companies' news) and closing (closeVerdict);
+//   §8.8 the weekly FOLLOW-UPS (companyGrow.growPart) and every open part's EARNINGS question (companyEarnings.js: EPS
+//       against the consensus written and answered by code; a story one written by the model) — Roy, 2026-11-29.
 // Company questions move company scores only; they reach the layers above by their links and the joined reading — the
 // up-links are KEPT, not yet applied to the main network (an open item).
 
@@ -38,6 +41,8 @@ import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSy
 import { checkResolutions } from './outcomes.js'
 import { dropOrphans } from './propagate.js'
 import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
+import { neededEps, resolveEps, isEps, epsDue, epsTaken, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
+import { resolve } from './propagate.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -72,8 +77,11 @@ const _deps = {
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
     grade: (today) => gradeCalls(today),
     basketNames: () => readBasketNames(),
+    // The weekly follow-ups (companyGrow.js imports this file, so it is loaded when first used).
+    grow: async (part, nodes, o) => (await import('./companyGrow.js')).growPart(part, nodes, o),
 }
-export function _setDeps(d) { Object.assign(_deps, d) }
+/** Tests: `earningsRows` reaches companyEarnings.js (FMP's earnings rows for a symbol). */
+export function _setDeps(d) { const { earningsRows, ...rest } = d; Object.assign(_deps, rest); if (earningsRows) _setEarningsDeps({ rows: earningsRows }) }
 
 const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const pct = (x) => (x == null ? 'n/a' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`)
@@ -197,9 +205,9 @@ export function readingSchema() {
     const opt = { type: 'object', additionalProperties: false, required: ['key', 'label'], properties: { key: { type: 'string' }, label: { type: 'string' } } }
     return { type: 'object', additionalProperties: false, required: ['picked', 'questions'], properties: {
         picked: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['symbol', 'exposure'], properties: { symbol: { type: 'string' }, exposure: { type: 'string' } } } },
-        questions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['question', 'options', 'under', 'about', 'impact', 'months', 'why'], properties: {
+        questions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['question', 'options', 'under', 'about', 'impact', 'months', 'why', 'earnings'], properties: {
             question: { type: 'string' }, options: { type: 'array', items: opt }, under: { type: ['integer', 'null'] }, about: { type: 'array', items: { type: 'string' } },
-            impact: { type: 'string', enum: [...LEVELS] }, months: { type: 'integer' }, why: { type: 'string' } } } } } }
+            impact: { type: 'string', enum: [...LEVELS] }, months: { type: 'integer' }, why: { type: 'string' }, earnings: { type: 'boolean' } } } } } }
 }
 
 /** The reading's user turn. Pure. */
@@ -237,16 +245,62 @@ export function readAnswer(data, part, { branches = [], shortlisted = [] }) {
     const questions = []
     for (const [i, q] of (data?.questions ?? []).entries()) {
         if (questions.length >= MAX_QUESTIONS[part.kind]) break
-        const about = [...new Set((q.about ?? []).map(s => clean(s, 12).toUpperCase()).filter(s => pickedSet.has(s)))]
-        if (!about.length || !clean(q.question, 300)) continue
-        const options = (q.options ?? []).map(o => ({ key: clean(o.key, 40).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''), label: clean(o.label, 160) })).filter(o => o.key && o.label)
-        if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.key)).size !== options.length) continue
-        const b = Number.isInteger(q.under) ? branches[q.under - 1] : null
-        questions.push({ id: `${part.key}#${i + 1}`, question: clean(q.question, 300), tree: slug(part.key), layer, impact: LEVELS.includes(q.impact) ? q.impact : 'medium', uncertainty: 'medium',
-            why: clean(q.why, 300), months: Number.isInteger(q.months) ? q.months : null, about, industries: about.map(companyCode),
-            options: options.map(o => ({ ...o, rough: Math.round(100 / options.length), ends: null })), given: b ? { q: b.node_id, option: b.option } : null, role: null, role_of: null, answered: null })
+        const s = shapeCompanyQuestion(q, `${part.key}#${i + 1}`, part, { branches, pickedSet, layer })
+        if (s) questions.push(s)
     }
     return { picked, questions }
+}
+
+/**
+ * One written company question (the reading's, the weekly grow's) → the writer's shape, or null when unusable: about
+ * picked companies only, 2–4 distinct options (lower_snake keys), under a listed branch (`under` its number) or alone.
+ * `earnings: true` marks a STORY earnings question (companyEarnings.js), about its first company. Pure.
+ */
+export function shapeCompanyQuestion(q, id, part, { branches = [], pickedSet = new Set(), layer = MACRO }) {
+    const about = [...new Set((q?.about ?? []).map(s => clean(s, 12).toUpperCase()).filter(s => pickedSet.has(s)))]
+    if (!about.length || !clean(q.question, 300)) return null
+    // EPS against the consensus is code's question (companyEarnings.epsQuestion); the model's copy of it is dropped.
+    if (asksEps(q.question)) return null
+    const options = (q.options ?? []).map(o => ({ key: clean(o.key, 40).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''), label: clean(o.label, 160) })).filter(o => o.key && o.label)
+    if (options.length < 2 || options.length > 4 || new Set(options.map(o => o.key)).size !== options.length) return null
+    const b = Number.isInteger(q.under) ? branches[q.under - 1] ?? null : null
+    return { id, question: clean(q.question, 300), tree: slug(part.key), layer, impact: LEVELS.includes(q.impact) ? q.impact : 'medium', uncertainty: 'medium',
+        why: clean(q.why, 300), months: Number.isInteger(q.months) ? q.months : null, about, industries: about.map(companyCode),
+        options: options.map(o => ({ ...o, rough: Math.round(100 / options.length), ends: null })), given: b ? { q: b.node_id, option: b.option } : null, role: null, role_of: null, answered: null,
+        ...(q.earnings === true ? { earnings: { kind: 'story', symbol: about[0] } } : {}) }
+}
+
+/** Does a written question ask EPS against the consensus (code's question)? Guidance ("as management expects") is not it. Pure. */
+export const asksEps = (text) => /\bEPS\b|earnings per share/i.test(String(text ?? '')) && /consensus|estimate/i.test(String(text ?? ''))
+
+/** The picked companies, a single company's own first (its EPS question is about it, not a peer). Pure. */
+export const ownFirst = (picked, part) => [...(picked ?? [])].sort((a, b) => Number(b.symbol === part.symbol) - Number(a.symbol === part.symbol))
+
+/** The part's own live questions against its limit: the code-written EPS one left out (it sits beside the limit). Pure. */
+export const ownLive = (nodes, key) => nodes.filter(n => n.part === key && n.status === 'live' && !isEps(n)).length
+
+/**
+ * The text the odds read for a part's questions: what opened it (`opening`: openerText at the build, the stored `why`
+ * after — a stored part keeps no signals or members), its companies with their facts and exposure, and each one's past
+ * surprises against the consensus (the base rate of its EPS question). `facts` symbol → fact line, `docs` symbol → look
+ * document. Pure.
+ */
+export function partText(opening, picked, facts, docs = new Map()) {
+    return [opening, '', 'THE COMPANIES:', ...picked.map(p => `- ${facts.get(p.symbol) ?? p.symbol}; exposure — ${p.exposure}`),
+        ...picked.map(p => surpriseLine(docs.get(p.symbol))).filter(Boolean).map(l => `- ${l}`)].join('\n')
+}
+
+/**
+ * The written questions' fields carried onto their nodes: `part`, `about`, `earnings`, `first_p` (the odds it was asked
+ * with — the triage's hit rate counts a move from them, scorecard.triageHits); an EPS node is due a few days after its
+ * report, not on the odds' date. Pure.
+ */
+export function withWritten(nodes, questions, partKey) {
+    return nodes.map(n => {
+        const q = questions.find(x => x.question === n.question)
+        return { ...n, part: partKey, about: q?.about ?? [], ...(q?.earnings ? { earnings: q.earnings } : {}),
+            ...(q?.earnings?.kind === 'eps' ? { resolve_by: epsDue(q.earnings.report_on) } : {}), first_p: Object.fromEntries(n.options.map(o => [o.key, o.p])) }
+    })
 }
 
 /**
@@ -271,7 +325,7 @@ export function ancestors(questions, head) {
  * chain above each question shown), the mapping onto the picked companies (MAP_RUNS runs agreed), the links against the
  * main questions it touches. A step that fails fails the part (tried again next week), its cost counted.
  */
-export async function buildPart(part, { asOf, head, looks, flags, names = new Map() }) {
+export async function buildPart(part, { asOf, head, looks, flags, names = new Map(), taken = new Set() }) {
     let cost = 0, payer = null
     const gaps = []
     try { payer = await _deps.payer() } catch { /* unbooked */ }
@@ -289,17 +343,22 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     try { res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.readingSystem(), user: readingPrompt(part, { asOf, names, branches, companies }), schema: readingSchema(), onUsage }) } catch (err) { return { ok: false, reason: `${part.key}: the reading failed: ${err.message}`, cost_usd: cost } }
     const { picked, questions } = readAnswer(res?.data, part, { branches, shortlisted: list })
     if (!picked.length || !questions.length) return { ok: false, reason: `${part.key}: the reading gave ${picked.length} companies and ${questions.length} usable questions`, cost_usd: cost }
+    // The part's EPS question, written by code (companyEarnings.js): the most exposed picked company reporting soon.
+    // A copy: the caller's `taken` learns the company only when the part is built (below).
+    const eps = await neededEps(part, [], ownFirst(picked, part).map(p => ({ symbol: p.symbol, name: companies.find(c => c.symbol === p.symbol)?.name })), partLayer(part, list), asOf, new Set(taken))
+    if (eps.question) questions.push(eps.question)
+    if (eps.gap) gaps.push(eps.gap)
     // The odds: the chain above each question is shown (its main ancestors as questions); only the part's are answered.
     const above = ancestors(questions, head)
-    const text = [openerText(part, names), '', 'THE COMPANIES:', ...picked.map(p => `- ${companies.find(c => c.symbol === p.symbol)?.fact}; exposure — ${p.exposure}`)].join('\n')
+    const text = partText(openerText(part, names), picked, new Map(companies.map(c => [c.symbol, c.fact])), new Map(list.map(d => [d.symbol, d])))
     const o = await _deps.odds({ text, questions: [...nodesAsQuestions(above, asOf), ...questions], asOf, only: new Set(questions.map(q => q.id)) })
     cost += o.cost_usd ?? 0
     if (!o.ok) return { ok: false, reason: `${part.key}: no odds (${o.reason})`, cost_usd: cost }
     gaps.push(...(o.gaps ?? []))
     const built = toNodes(questions, o.odds, asOf, { known: new Map(above.map(n => [n.node_id, n])) })
-    // `first_p`: the odds it was asked with — the triage's hit rate counts a move from them (scorecard.triageHits).
-    const nodes = built.nodes.map(n => ({ ...n, part: part.key, about: questions.find(q => q.question === n.question)?.about ?? [], first_p: Object.fromEntries(n.options.map(o => [o.key, o.p])) }))
-    if (!nodes.length) return { ok: false, reason: `${part.key}: every question was dropped (${built.dropped.map(d => d.note).join('; ')})`, cost_usd: cost }
+    const nodes = withWritten(built.nodes, questions, part.key)
+    // The EPS question alone is no part: at least one of the reading's questions must stand.
+    if (!nodes.some(n => !isEps(n))) return { ok: false, reason: `${part.key}: every question of the reading was dropped (${built.dropped.map(d => d.note).join('; ') || 'no reason given'})`, cost_usd: cost }
     // The mapping onto the picked companies (`C_` codes), relative to each one's own industry, two runs agreed: the part's
     // questions AND the main network's branches it stands on (`network`).
     const targets = picked.map(p => ({ ...p, ...companies.find(c => c.symbol === p.symbol) }))
@@ -313,6 +372,7 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     if (!l.ok) gaps.push(`${part.key}: the links call failed; the part has none`)
     const record = { key: part.key, kind: part.kind, source: part.source, opened_on: asOf, status: 'open', name: part.name ?? null, basket: part.basket ?? null, symbol: part.symbol ?? null, code: part.code ?? null,
         why: openerText(part, names), shortlist: list.map(d => d.symbol), picked, network, cost_usd: cost, dropped: built.dropped.length }
+    for (const n of mapped.filter(isEps)) taken.add(n.earnings.symbol)
     return { ok: true, part: record, nodes: mapped, links: l.links ?? [], cost_usd: cost, gaps }
 }
 
@@ -377,7 +437,9 @@ export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
 export const CLOSE_QUIET_WEEKS = 2
 /** The days of company news a review reads (at most; since the last review when sooner). */
 export const REVIEW_DAYS = 7
-/** The update decisions a part's weekly applies: v1 has no follow-ups or new questions (Roy, 2026-11-27). */
+/** The weekly follow-ups spend at most this share of the budget; the rest is kept for the new parts (Roy, 2026-11-29). */
+export const GROW_SHARE = 0.5
+/** The update decisions a part's weekly review applies: it writes no new questions or options (Roy, 2026-11-27); the follow-ups are companyGrow's (§8.8). */
 export const REVIEW_DECISIONS = Object.freeze(['moves_option', 'resolves', 'none'])
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
@@ -395,11 +457,12 @@ export function closeVerdict(part, { candidateKeys = new Set(), liveThemes = new
     return { close: liveCount === 0, why: liveCount === 0 ? 'every question is answered or ended' : null, quiet_weeks: 0 }
 }
 
-/** The weekly's header: a company part, only moves, resolutions and the due questions. Pure. */
-export function reviewHeader(part) {
+/** The weekly's header: a company part, only moves, resolutions and the due questions; `byCode` the EPS questions' numbers, whose odds may move but which are never resolved. Pure. */
+export function reviewHeader(part, byCode = []) {
     return [`A COMPANY PART (${part.key}): ${clean(part.why, 600)}`,
         'THE NETWORK below is this part\'s questions only, about its companies; the articles are those companies\' news.',
-        'Decide only `moves_option`, `resolves` or `none` this week: no new options, no new questions, nothing `outside`.'].join('\n')
+        'Decide only `moves_option`, `resolves` or `none` this week: no new options, no new questions, nothing `outside`.',
+        ...(byCode.length ? [`Question${byCode.length > 1 ? 's' : ''} ${byCode.join(', ')} (EPS against the consensus) ${byCode.length > 1 ? 'are' : 'is'} answered from the reported numbers by code, never by you: move the odds on news (a pre-announcement, a guidance change), never resolve ${byCode.length > 1 ? 'them' : 'it'}.`] : [])].join('\n')
 }
 
 /** The part's companies' news `from` → `until` → articles (noise out, at most PER_NAME a company). Never throws. */
@@ -415,8 +478,9 @@ export async function partNews(symbols, from, until) {
 /**
  * ONE part's weekly (layers §8.6 5): its companies' news since the last review, the network's own update call
  * (prompts/situation_update.md, the update's schema whole) on the part's live questions with a company header, the
- * resolution check, then update.applyAnswer — only moves, resolutions and the due questions are applied (v1: no
- * follow-ups, no new questions or options; any the model writes are listed `skipped`). No news and nothing due: no call.
+ * resolution check, then update.applyAnswer — only moves, resolutions and the due questions are applied (the review
+ * writes no new questions or options; any the model writes are listed `skipped`; the follow-ups are companyGrow's). An
+ * EPS question's odds may move, but it is never resolved here (code answers it). No news and nothing due: no call.
  * → `{ ok, nodes, moved, resolved, refused, skipped, articles, cost_usd, gap }` (`nodes`: the part's, changed). Never throws.
  */
 export async function reviewPart(part, nodes, { asOf, names = new Map() }) {
@@ -424,19 +488,23 @@ export async function reviewPart(part, nodes, { asOf, names = new Map() }) {
     const since = part.reviewed_on && part.reviewed_on > addDays(asOf, -REVIEW_DAYS) ? part.reviewed_on : addDays(asOf, -REVIEW_DAYS)
     if (!live.length) return { ok: true, nodes, moved: [], resolved: [], refused: [], skipped: [], articles: 0, cost_usd: 0, gap: null }
     const { articles, gap } = await partNews((part.picked ?? []).map(p => p.symbol), since, asOf)
-    const due = live.some(n => n.resolve_by && n.resolve_by <= asOf)
+    const due = live.some(n => !isEps(n) && n.resolve_by && n.resolve_by <= asOf)
     if (!articles.length && !due) return { ok: true, nodes, moved: [], resolved: [], refused: [], skipped: [], articles: 0, cost_usd: 0, gap }
     let cost = 0, payer = null
     try { payer = await _deps.payer() } catch { /* unbooked */ }
     const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
     const list = numbered(nodes)
+    // An EPS question is answered by CODE only (companyEarnings.resolveEps): the review may move its odds, never answer it.
+    const byCode = list.filter(x => isEps(x.node)).map(x => x.n)
     let res
     try {
-        res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.updateSystem(), user: updatePrompt(asOf, since, list, articles, [], reviewHeader(part), { names }), schema: updateSchema(), onUsage })
+        res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.updateSystem(), user: updatePrompt(asOf, since, list, articles, [], reviewHeader(part, byCode), { names }), schema: updateSchema(), onUsage })
     } catch (err) { return { ok: false, reason: `${part.key}: the review failed: ${err.message}`, cost_usd: cost } }
     if (!res?.data) return { ok: false, reason: `${part.key}: the review returned no answer`, cost_usd: cost }
     const skipped = (res.data.events ?? []).filter(e => !REVIEW_DECISIONS.includes(e.decision)).map(e => ({ decision: e.decision, summary: clean(e.summary, 300) }))
-    const data = { ...res.data, events: (res.data.events ?? []).filter(e => REVIEW_DECISIONS.includes(e.decision)) }
+    const coded = new Set(byCode)
+    const data = { ...res.data, events: (res.data.events ?? []).filter(e => REVIEW_DECISIONS.includes(e.decision) && !(e.decision === 'resolves' && coded.has(e.node))),
+        due: (res.data.due ?? []).filter(d => !coded.has(d.node)) }
     const checked = await withChecks(data, list, asOf, names, _deps.check)
     cost += checked.cost_usd ?? 0
     const a = applyAnswer(checked.data, list, nodes, asOf, nodes[0]?.layer)
@@ -489,7 +557,7 @@ export async function listParts() {
             network: (p.network ?? []).map(b => ({ node_id: b.node_id, option: b.option, effects: b.effects.map(e => ({ symbol: String(e.code).slice(2), direction: e.direction, bucket: e.bucket })) })),
             companies: (p.picked ?? []).map(c => { const r = rows.get(c.symbol); return { symbol: c.symbol, name: name.get(c.symbol) ?? null, exposure: c.exposure, p_win: r?.p_win ?? null, p_lose: r?.p_lose ?? null, call: r?.call ?? null } }),
             questions: nodes.filter(n => n.part === p.key).sort((a, b) => String(a.resolve_by ?? '9').localeCompare(String(b.resolve_by ?? '9'))).map(n => ({
-                node_id: n.node_id, question: n.question, status: n.status, resolve_by: n.resolve_by ?? null, given: n.given ?? null, was_under: n.was_under ?? null, about: n.about ?? [], resolved: n.resolved ?? null,
+                node_id: n.node_id, question: n.question, status: n.status, resolve_by: n.resolve_by ?? null, given: n.given ?? null, was_under: n.was_under ?? null, about: n.about ?? [], resolved: n.resolved ?? null, earnings: n.earnings?.kind ?? null,
                 options: n.options.map(o => ({ key: o.key, label: o.label, p: o.p, first: n.first_p?.[o.key] ?? null, effects: (o.effects ?? []).map(e => ({ symbol: String(e.code).slice(2), direction: e.direction, bucket: e.bucket })) })),
             })),
         }
@@ -500,15 +568,21 @@ export async function listParts() {
 
 // ─── the week ───
 /**
- * The company parts for a week (layers §8.6), in order:
+ * The company parts for a week (layers §8.6, §8.8), in order:
+ *   0. the EPS questions whose report is out, answered by CODE (companyEarnings.resolveEps; one with no actual 45 days
+ *      on is dropped); the companies the OPEN parts' live EPS questions take (`taken`: one report, one question);
  *   1. the WEEKLY of every part with live questions (open, or closed and still running): reviewPart, inside `budget`;
  *      then the questions whose main branch fell are dropped (dropFallen);
- *   2. CLOSING (closeVerdict): an open part that closes frees its place; a closed part with no live question is `gone`;
+ *   1b. the FOLLOW-UPS of every open part not closing on its own terms (companyGrow.growPart, once a week), until the
+ *      spend reaches GROW_SHARE of `budget`; a single company whose grow failed or was skipped is not closed for it;
+ *   2. CLOSING (closeVerdict; a single company counts its own questions, not the EPS one): an open part that closes
+ *      frees its place; a closed part with no live question is `gone`;
  *   3. the openings against the head: the parts still open keep their places, new ones take the free places (CAPS),
- *      each built inside `budget` (a part is not started once the spend reaches it);
+ *      each built inside `budget` (a part is not started once the spend reaches it), with `taken`;
  *   4. every OPEN part scored (a closed part's questions run on until answered, but it makes no calls).
  * A part reviewed in the last 6 days is not reviewed again (a rerun the same week). `save: false` (the DRY RUN) reads no
- * stored part and writes nothing. → `{ ok, reviewed, closed, gone, opened, kept, failed, scores, cost_usd }`.
+ * stored part and writes nothing. → `{ ok, eps_resolved, eps_dropped, reviewed, grown, closed, gone, opened, kept,
+ * failed, scores, grades, cost_usd }`.
  */
 export async function runParts({ asOf = null, save = true, budget = Infinity, only = null } = {}) {
     const today = asOf ?? _deps.now().toISOString().slice(0, 10)
@@ -531,6 +605,13 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     let cnodes = stored.length ? await db.collection(CNODES).find({ part: { $in: stored.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
     const before = new Map(cnodes.map(n => [n.node_id, JSON.stringify(n)]))
     const weekAgo = addDays(today, -(REVIEW_DAYS - 1))
+    // 0. The EPS questions whose report is out, answered by CODE from FMP's numbers (companyEarnings.resolveEps): no model.
+    const eps = await resolveEps(cnodes, today, resolve)
+    cnodes = eps.nodes
+    for (const g of eps.gaps) logger.warn(LOG, g)
+    // The companies already asked about (a live EPS question anywhere): one report is asked once.
+    // Only the OPEN parts' count: a closed part is scored nowhere, so its EPS question must not keep a company from one that is.
+    const taken = epsTaken(cnodes.filter(n => stored.some(p => p.key === n.part && p.status === 'open')))
     for (const p of stored) {
         const mine = cnodes.filter(n => n.part === p.key)
         if (!mine.some(n => n.status === 'live') || (p.reviewed_on && p.reviewed_on >= weekAgo)) continue
@@ -542,19 +623,40 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         cnodes = cnodes.map(n => got.get(n.node_id) ?? n)
         p.reviewed_on = today
         reviewed.push({ key: p.key, articles: r.articles, moved: r.moved, resolved: r.resolved.map(x => ({ node_id: x.node_id, option: x.option, unforeseen: x.unforeseen })), refused: r.refused.length, skipped: r.skipped, gap: r.gap, cost_usd: r.cost_usd })
-        logger.info(LOG, `${p.key}: reviewed — ${r.articles} articles, ${r.moved.length} moved, ${r.resolved.length} answered${r.skipped.length ? `, ${r.skipped.length} new question(s)/option(s) not applied (v1)` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
+        logger.info(LOG, `${p.key}: reviewed — ${r.articles} articles, ${r.moved.length} moved, ${r.resolved.length} answered${r.skipped.length ? `, ${r.skipped.length} new question(s)/option(s) not applied (the review writes none)` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
     }
     const fallen = dropFallen(head, cnodes)
     cnodes = fallen.cnodes
-
-    // 2. Closing.
     const candidates = openers({ industries: head.industries ?? [], flags, themes })
     const candidateKeys = new Set(candidates.map(c => c.key)), liveThemes = new Set(themes.map(t => t.code))
+
+    // 1b. THE FOLLOW-UPS (companyGrow.growPart; Roy, 2026-11-29): every OPEN part that does not close this week on its own
+    // terms (a quiet industry, a theme gone) grows once a week — its answered questions first, then its live answers, in
+    // its room — and keeps its EPS question. Before the closing, so a single company whose questions are all answered
+    // grows what comes next or closes (the lone-question rule, one level down).
+    const grown = [], missed = new Set()
+    for (const p of stored.filter(x => x.status === 'open')) {
+        if (closeVerdict(p, { candidateKeys, liveThemes, liveCount: 1 }).close || (p.grown_on && p.grown_on >= weekAgo)) continue
+        // The follow-ups take at most GROW_SHARE of the budget: the rest is kept for the week's new parts.
+        if (cost >= budget * GROW_SHARE) { missed.add(p.key); failed.push({ key: p.key, reason: `the follow-ups' share of the budget ($${(budget * GROW_SHARE).toFixed(2)}) is spent: not grown` }); continue }
+        const r = await _deps.grow(p, cnodes.filter(n => n.part === p.key), { asOf: today, head, looks, names, coNames: codeNames, taken })
+        cost += r.cost_usd ?? 0
+        if (!r.ok) { missed.add(p.key); failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd }); continue }
+        const got = new Map(r.nodes.map(n => [n.node_id, n]))
+        cnodes = [...cnodes.map(n => got.get(n.node_id) ?? n), ...r.added]
+        p.grown_on = today
+        p.links = [...(p.links ?? []), ...(r.links ?? [])]
+        grown.push({ key: p.key, added: r.added.map(n => n.node_id), ended: r.ended ?? 0, eps: r.eps ?? null, gaps: r.gaps ?? [], cost_usd: r.cost_usd ?? 0 })
+        logger.info(LOG, `${p.key}: grown — ${r.added.length} new question(s), ${r.ended ?? 0} answer(s) ended${r.eps ? `, EPS question on ${r.eps}` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
+    }
+
+    // 2. Closing. A single company closes when none of ITS questions is live (the EPS question runs on, never keeps it open).
     const liveOf = (key) => cnodes.filter(n => n.part === key && n.status === 'live').length
     const stillOpen = [], closed = [], gone = []
     for (const p of stored) {
         if (p.status === 'closed') { if (!liveOf(p.key)) gone.push(p); continue }
-        const v = closeVerdict(p, { candidateKeys, liveThemes, liveCount: liveOf(p.key) })
+        // A part whose grow failed or was skipped this week is not closed for having nothing live: it grows next week.
+        const v = closeVerdict(p, { candidateKeys, liveThemes, liveCount: missed.has(p.key) ? Math.max(1, ownLive(cnodes, p.key)) : ownLive(cnodes, p.key) })
         if (!v.close) { stillOpen.push({ ...p, quiet_weeks: v.quiet_weeks }); continue }
         if (liveOf(p.key)) closed.push({ ...p, status: 'closed', closed_on: today, closed_why: v.why }); else gone.push({ ...p, closed_on: today, closed_why: v.why })
     }
@@ -566,7 +668,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const built = []
     for (const p of open) {
         if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
-        const r = await buildPart(p, { asOf: today, head, looks, flags, names })
+        const r = await buildPart(p, { asOf: today, head, looks, flags, names, taken })
         cost += r.cost_usd ?? 0
         if (r.ok) built.push(r); else failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd })
         logger.info(LOG, `${p.key}: ${r.ok ? `built — ${r.part.picked.length} companies, ${r.nodes.length} questions, ${r.links.length} links` : `failed — ${r.reason}`}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
@@ -580,7 +682,9 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
-        for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n })
+        // Upsert: the follow-ups grown this week are new nodes.
+        for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n }, { upsert: true })
+        for (const g of grown) { const p = stored.find(x => x.key === g.key); await db.collection(PARTS).updateOne({ key: g.key }, { $set: { grown_on: today, links: p.links } }) }
         for (const b of built) {
             await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, reviewed_on: today, quiet_weeks: 0, links: b.links }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
             if (b.nodes.length) await db.collection(CNODES).insertMany(b.nodes.map(n => ({ ...n })))
@@ -595,6 +699,6 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })
         grades = { frozen: frozen.length, ...(await _deps.grade(today)) }
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, grown, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
 }
 

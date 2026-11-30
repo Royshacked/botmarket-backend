@@ -486,7 +486,7 @@ questions alone). Kept weekly, per part.
 
 **5. The weekly after (code + model).** ▶ First version WITHOUT follow-ups: each week, the resolution review of the
 part's due questions (outcomes.reviewOutcomes) and fresh odds on that week's company headlines; follow-ups that sharpen
-(grow) come in a second version, once the first parts have been seen.
+(grow) come in a second version, once the first parts have been seen. **Built 2026-11-29: §8.8.**
 
 **6. Closing.** ▶ An industry part closes after 2 weeks in a row neither called nor flagged; a theme part when the theme
 is dropped; a single-company part when its questions are all answered or ended. Its questions run on until answered or
@@ -531,7 +531,7 @@ opened again until it is gone. Live check on dev (4 of the dry run's parts, real
 branch is MISSING from the head (a fresh build gives new ids) stands alone (`was_under` keeps the old branch), not
 dropped; an ANSWERED company question's effect counts until its window ends (v1 grows no follow-ups, so the lone rule's
 "grow it or close it" waits for follow-ups). Follow-ups in the company layer: after everything else is seen to work
-(Roy, 2026-11-28).
+(Roy, 2026-11-28). **Superseded 2026-11-29: the follow-ups are BUILT, with an earnings question in every part (§8.8).**
 
 **5e BUILT 2026-11-28** (`companyGrades.js`; scorecard `companies`). Each week's company CALLS are frozen in
 `situation_company_calls`, one a company a week (`<week>|<symbol>`; a company in two parts once, both named), with
@@ -577,7 +577,7 @@ effects; e.g. a 50bp hike: ARR, ORC, AGNC down, BXMT up; US rigs: HAL with them,
 down against off-price). Calls 15 → 11: gone CVCO, POWL, CIEN, ZS, SHOE, new HCI — the relative wording and the
 mapping run again (two runs must agree), not separable without a repeat. The theme parts had no network branches: dev's
 network was built before the themes were live (no theme rows). No minimum of questions for a company call (Roy:
-not yet; follow-ups come after everything works).
+not yet; follow-ups come after everything works — built 2026-11-29, §8.8).
 
 ### 8.7 Beyond industries: the market, scenarios, a theme heating up (Roy's three questions, 2026-11-28; PLAN, not built — ▶ Roy's)
 
@@ -615,7 +615,7 @@ rebuild; nothing says WHY NOW or HOW HOT, and heat spread across industries is n
 - Needs a few weeks of company flags for the theme's own history; about two days.
 
 **Order (recommended):** the market (1) → the scenario read (2) → theme heat (3), after the relative mapping and before
-the company follow-ups.
+the company follow-ups (all three were built first; the follow-ups followed on 2026-11-29, §8.8).
 
 **Roy, 2026-11-28 — DECIDED:**
 - **The market** against CASH (each call's own return; a lose call's minus it), its own series beside the verdict.
@@ -697,6 +697,66 @@ search, as leads, never as evidence. Dev: no theme hot this week; run back to 20
   third of them now pushing up; the lean stays (SPY down 61%, QQQ 83%, IWM 83%) — partly the network's own view (it
   gives a 25bp December hike 94%). The board and Axl say "pushed up / pushed down by the network's events", never the
   chance the price rises or falls.
+
+### 8.8 The company follow-ups and the earnings question (Roy, 2026-11-29; BUILT)
+
+Roy: "let's do the companies follow up, making sure that at least one of the questions asks about earnings results
+prediction." His four choices (2026-11-29):
+
+1. **What grows: answered + live, in the room.** Once a week (`grown_on`), for every OPEN part that does not close
+   this week on its own terms (a quiet industry, a theme gone): its ANSWERED questions with nothing under the answer
+   first (the lone-question rule, trees §6.0, one level down: grow it or close it), then its live answers with nothing
+   live under them and no `ends`, by chance × impact, at most 10 a call, below depth 3 inside the part (counted from
+   its first question still open). At most **2 follow-ups an answer**, never past the part's own limit (15 / 15 / 4).
+   One Sonnet call a part (prompts/situation_company_grow.md): follow-ups that sharpen WHICH of its companies gain or
+   lose, or `ends` with a reason. Then the part's usual chain on the new questions only: the network's odds (their
+   chain shown), the mapping onto the part's companies (`mapPart`, relative to their industry), the links.
+   `services/situation/companyGrow.js` (`growPart`), called by `runParts` after the review, BEFORE the closing — so
+   a single company whose questions are all answered grows what comes next, or closes.
+2. **The earnings rule: every OPEN part keeps a live earnings question, always.** Two kinds
+   (`services/situation/companyEarnings.js`; a node's `earnings.kind`):
+   - **`eps`: EPS against the consensus, WRITTEN BY CODE.** The most exposed picked company (a single company's own
+     first) whose next report falls within 120 days with a consensus in FMP's earnings rows: "What EPS does X report
+     in its results due about <date>, against the $c consensus?", three answers (beats by more than the band /
+     within it / misses), the band 5% of the consensus and never under 2 cents. Due 7 days after the report. Written
+     at the build (`buildPart`) and at the weekly when the part has none live (the next quarter after an answer). The
+     odds read the company's own past surprises (`surpriseLine`). It sits BESIDE the part's limit, never in it, and
+     never keeps a single-company part open by itself (`closeVerdict` counts `ownLive`).
+   - **`story`: what else the report shows that the story turns on** — a segment's revenue, a margin, orders or
+     backlog, a unit count, the year's guidance — with its number, written by the model: the reading asks for at
+     least one, and the weekly grow asks again when the part has none live and there is room.
+3. **How they are answered: mixed.** `eps` by CODE from FMP's actual (the reported row nearest the report date, from
+   20 days before to 45 after; measured against the consensus IN the question, not FMP's later one), first thing in
+   the week (`resolveEps`, `resolved.by: 'code'`); missing 45 days after the report date, it is DROPPED (never
+   graded, named as a gap) and the next week writes the next report's. The weekly
+   review may MOVE an EPS question's odds on news (a pre-announcement) but its `resolves` and `due` on one are dropped,
+   and an EPS question's date alone calls no review. `story` by the usual review and resolution check.
+4. A model's own EPS-against-the-consensus question (reading or grow) is dropped (`asksEps`): code's is the one.
+
+**The bug hunt's four, fixed (Roy, 2026-11-29: "fix all"):** (1) the scorecard's triage hit rate leaves the EPS
+question out — it is answered after every report, so it said nothing of the triage; (2) ONE REPORT, ONE QUESTION: a
+company with a live EPS question in any part (house or a user's) is skipped by the next part (`epsTaken`), so its
+company score never counts one report twice — a part whose every reporting company is asked elsewhere has none of
+its own (named as a gap); (3) about HALF the week's budget for the follow-ups (`GROW_SHARE`): no part is grown once
+the week's spend (the reviews included) reaches half the budget, so the last one grown may pass it, and the rest is
+kept for the week's new parts; (4) an EPS question with no reported EPS 45 days after its date is DROPPED (never
+graded), and the next week writes the next report's.
+
+**The QA/CR/docs cycle's eight, fixed (Roy, 2026-11-29: "Go"):** the scorecard now READS `earnings` (its projection
+left it out, so fix (1) did nothing outside the tests); a single company's EPS question is about IT at the build as at
+the weekly (`ownFirst`: the reading may list a peer first); a single company whose grow FAILED or was skipped by the
+budget is kept open that week, not closed for having nothing live; only OPEN parts' EPS questions take a company (a
+closed part is scored nowhere); a part is not built on its EPS question alone; old bare-number EPS history is skipped
+in the odds' line (no "NaN%"); `asksEps` drops only EPS against a consensus or estimate (a guidance question saying
+"as management expects" stays); the grow's odds are asked ONCE MORE when they come back empty (dev: the Mortgage
+REITs' grow lost its week to it). Also stated: a live EPS question's answers are not grown; once answered, what follows
+is (through the lone-question rule).
+
+Live check on dev, 2026-11-29 (nothing saved; Sonnet, real FMP): CrowdStrike's part, full at 4, got only its EPS
+question (beats 50% / in line 37% / misses 13%); Mortgage REITs (10 live) grew 4 follow-ups under live answers (one a
+story question: AGNC's Q4 economic return) plus AGNC's EPS question, and ended 6 answers with reasons; **$0.12 for the
+two**. Not yet seen: a follow-up under an ANSWERED company question (none answered on dev yet), an EPS question
+answered by code on real data (the first reports fall in January).
 
 ## 9. Training
 

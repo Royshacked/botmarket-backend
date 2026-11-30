@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { networkSchema, networkPrompt, combineRuns, assemble, uncertainty, buildNetwork, _setIO, OPEN_CAP, STRENGTH_SHIFT, NO_SIGNPOST } from '../../services/situation/network.js'
+import { networkSchema, networkPrompt, combineRuns, optionKey, assemble, uncertainty, buildNetwork, _setIO, OPEN_CAP, STRENGTH_SHIFT, NO_SIGNPOST } from '../../services/situation/network.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { propagate } from '../../services/situation/propagate.js'
 
@@ -17,6 +17,12 @@ const state = { as_of: '2025-01-07', sections: { regime: [{ as_of: '2025-01-07',
 test('the schema is strict; the prompt numbers the questions with their option keys', () => {
     const s = networkSchema()
     assert.equal(s.properties.nodes.items.additionalProperties, false)
+    // Given the questions, every option field is one of their keys (given, links, probabilities, signposts).
+    const k = networkSchema([Q('A?', ['yes', 'no']), Q('B?', ['yes', 'all'])]), it = k.properties.nodes.items.properties
+    assert.deepEqual(it.probabilities.items.properties.option.enum, ['yes', 'no', 'all'])
+    assert.deepEqual(it.signposts.items.properties.option.enum, ['yes', 'no', 'all'])
+    assert.deepEqual(it.given.anyOf[0].properties.option.enum, ['yes', 'no', 'all'])
+    assert.deepEqual(k.properties.links.items.properties.from.properties.option.enum, ['yes', 'no', 'all'])
     const p = networkPrompt(state, [Q('Tariffs in Q1?', ['yes', 'no'])])
     assert.match(p, /1\. \[tariffs_trade\] Tariffs in Q1\?\n {3}options: yes = yes; no = no/)
     assert.match(p, /- 2025-01-07 \[fact\] 10y 4.6%/)
@@ -53,6 +59,18 @@ test('combineRuns: an answer with keys matching none of the question is no answe
     const c = combineRuns(runs, qs, '2025-01-07')
     near(c.nodes.get(1).p[0], 0.8) // the mismatched run is left out, not averaged in as 50/50
     assert.equal(c.nodes.has(2), false, 'no run used its keys: the question is absent')
+})
+
+test('combineRuns: an option named by its LABEL counts as its key (dev 2026-11-30: the empty odds)', () => {
+    const qs = [{ ...Q('EPS vs consensus?', ['beats', 'in_line', 'misses']), options: [
+        { key: 'beats', label: 'Above $0.39 (beats by more than the band)' }, { key: 'in_line', label: '$0.35 to $0.39' }, { key: 'misses', label: 'Below $0.35' }] }]
+    const run = ans(1, { 'Above $0.39 (beats by more than the band)': 0.3, ' $0.35 TO $0.39 ': 0.3, 'Below $0.35': 0.4 })
+    const c = combineRuns([{ nodes: [run], links: [] }], qs, '2025-01-07')
+    assert.ok(c.nodes.has(1), 'not dropped as "keys match none"')
+    near(c.nodes.get(1).p[2], 0.4)
+    assert.equal(c.nodes.get(1).signposts.beats, 'sign of Above $0.39 (beats by more than the band)')
+    assert.equal(optionKey(qs[0], 'in_line'), 'in_line')
+    assert.equal(optionKey(qs[0], 'nonsense'), null)
 })
 
 test('assemble: duplicates and low impact dropped; the open cap holds; settled nodes are outside it; children follow parents', () => {

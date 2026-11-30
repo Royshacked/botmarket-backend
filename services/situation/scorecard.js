@@ -277,7 +277,8 @@ export function triageHits(parts, cnodes, passed = 0) {
     const moved = (n) => n.status === 'resolved' || n.options.some(o => n.first_p?.[o.key] != null && Math.abs(o.p - n.first_p[o.key]) >= TRIAGE_HIT_MOVE)
     const by = (source) => {
         const ps = parts.filter(p => p.kind === 'co' && p.source === source)
-        const hits = ps.filter(p => cnodes.some(n => n.part === p.key && n.status !== 'dropped' && moved(n))).length
+        // The code-written EPS question (companyEarnings.js) is answered after every report: it says nothing of the triage.
+        const hits = ps.filter(p => cnodes.some(n => n.part === p.key && n.status !== 'dropped' && n.earnings?.kind !== 'eps' && moved(n))).length
         return { parts: ps.length, hits, rate: ps.length ? hits / ps.length : null }
     }
     return { passed, surprise: by('surprise'), big: by('big') }
@@ -379,7 +380,7 @@ export async function buildScorecard() {
  * The company layer's part of the scorecard (layers §8.6 7): the company calls' series (graded and stored by
  * companyGrades.js; from the test's start when it has one) and the triage's hit rate. Unreadable → `{ error }`, said.
  */
-async function companiesCard(db, startedOn) {
+export async function companiesCard(db, startedOn) {
     try {
         // Imported here: companyParts → companyGrades → this module, so a static import would be a cycle.
         const [{ PARTS, CNODES }, { FLAGS }] = await Promise.all([import('./companyParts.js'), import('./companyFlags.js')])
@@ -387,7 +388,7 @@ async function companiesCard(db, startedOn) {
         const [calls, parts, cnodes, flags] = await Promise.all([
             db.collection(COMPANY_CALLS).find(startedOn ? { as_of: { $gte: startedOn } } : {}, P).toArray(),
             db.collection(PARTS).find({ kind: 'co' }, { projection: { _id: 0, key: 1, kind: 1, source: 1 } }).toArray(),
-            db.collection(CNODES).find({ part: /^co:/ }, { projection: { _id: 0, part: 1, status: 1, options: 1, first_p: 1 } }).toArray(),
+            db.collection(CNODES).find({ part: /^co:/ }, { projection: { _id: 0, part: 1, status: 1, options: 1, first_p: 1, earnings: 1 } }).toArray(),
             db.collection(FLAGS).find({ triage: { $exists: true } }, { projection: { 'triage.verdicts.pass': 1 } }).toArray(),
         ])
         const passed = flags.reduce((s, f) => s + (f.triage?.verdicts ?? []).filter(v => v.pass).length, 0)

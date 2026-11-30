@@ -4,8 +4,9 @@
 //   1. the cheap LOOK, one piece a tick (companyLook.lookPiece), until every company is fresh this week;
 //   2. the FLAGS once the look is done (companyFlags.flagWeek);
 //   3. the TRIAGE once the flags are in (companyTriage.triageWeek), inside the builds' weekly ceiling (its cost counts there);
-//   4. the COMPANY PARTS once the triage is in (companyParts.runParts: the weekly of the open parts, closing, the new
-//      parts, the scores), inside what is left of the builds' weekly ceiling;
+//   4. the COMPANY PARTS once the triage is in (companyParts.runParts: the EPS questions answered by code, the weekly of
+//      the open parts, their follow-ups, closing, the new parts, the scores), inside what is left of the builds' weekly
+//      ceiling;
 //   5. the FEED once the parts are scored (feed.runFeed: the network's names to Prometheus; forecast-view.md §4);
 //   6. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day),
 //      and the feed's pick-up (feed.resumeFeed: names a busy or dead research run left waiting).

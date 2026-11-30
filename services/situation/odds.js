@@ -65,9 +65,9 @@ export function stories(questions) {
     return [...out.values()]
 }
 
-/** The odds call's schema: the network's answer without its tree, duplicate and link parts. Pure. */
-export function oddsSchema() {
-    const node = networkSchema().properties.nodes.items
+/** The odds call's schema: the network's answer without its tree, duplicate and link parts; options by the batch's keys. Pure. */
+export function oddsSchema(batch = null) {
+    const node = networkSchema(batch).properties.nodes.items
     const { given: _g, duplicate_of: _d, ...properties } = node.properties
     return { type: 'object', additionalProperties: false, required: ['nodes'], properties: { nodes: { type: 'array', items: { ...node, required: node.required.filter(k => k !== 'given' && k !== 'duplicate_of'), properties } } } }
 }
@@ -116,7 +116,7 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
     const batches = pack(stories(questions).map(asked).filter(s => s.length), ODDS_BATCH)
     const run = async (batch) => {
         const user = oddsPrompt(text, questions, batch, answeredText)
-        const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(),
+        const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(batch),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
             .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
         const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))

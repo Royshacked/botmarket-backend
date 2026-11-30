@@ -56,13 +56,24 @@ const _io = {
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
-const ref = { type: 'object', additionalProperties: false, required: ['question', 'option'], properties: { question: { type: 'integer' }, option: { type: 'string' } } }
 const lag = { type: 'object', additionalProperties: false, required: ['min', 'max'], properties: { min: { type: 'integer' }, max: { type: 'integer' } } }
 
-/** The structured answer's schema. Pure. */
-export function networkSchema() {
-    const kv = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['option', 'value'], properties: { option: { type: 'string' }, value: { type: 'number' } } } }
-    const sign = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['option', 'signpost'], properties: { option: { type: 'string' }, signpost: { type: 'string' } } } }
+/** The option field: any string, or (given the asked questions) one of their KEYS. Pure. */
+export function optionField(questions = null) {
+    const keys = [...new Set((questions ?? []).flatMap(q => (q.options ?? []).map(o => o.key)).filter(k => typeof k === 'string' && k))]
+    return keys.length ? { type: 'string', enum: keys } : { type: 'string' }
+}
+
+/**
+ * The structured answer's schema. With `questions`, every `option` the model writes is one of their keys (an enum): it
+ * cannot answer by an option's label (dev 2026-11-30: "Below zero" for `negative` emptied a batch's odds). The enum pools
+ * the asked questions' keys; a key of another question is still caught by `combineRuns`. Pure.
+ */
+export function networkSchema(questions = null) {
+    const option = optionField(questions)
+    const ref = { type: 'object', additionalProperties: false, required: ['question', 'option'], properties: { question: { type: 'integer' }, option } }
+    const kv = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['option', 'value'], properties: { option, value: { type: 'number' } } } }
+    const sign = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['option', 'signpost'], properties: { option, signpost: { type: 'string' } } } }
     return {
         type: 'object', additionalProperties: false, required: ['nodes', 'links'],
         properties: {
@@ -106,16 +117,29 @@ export function uncertainty(ps) {
 }
 
 /**
+ * What the model named an option by → the question's key. Its key as given; else its LABEL, case and spacing aside (dev
+ * 2026-11-30: a company grow's odds came back as "Below zero" for `negative`, "Above $0.39 (beats…)" for `beats` — every
+ * answer weighed 0 and the batch was empty, "no odds were given"). Anything else → null. Pure.
+ */
+export function optionKey(q, said) {
+    if (said == null) return null
+    if (q.options.some(o => o.key === said)) return said
+    const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+    const s = norm(said)
+    return q.options.find(o => norm(o.key) === s || norm(o.label) === s)?.key ?? null
+}
+
+/**
  * The runs combined, per question (1-based) → `{ nodes: Map(q → combined), links: [...] }`. Options the model left
  * out count as 0; an answer whose keys match none of the question's counts as no answer; a question no run answered
- * is absent. Pure.
+ * is absent. An option named by its LABEL counts as its key (`optionKey`). Pure.
  */
 export function combineRuns(runs, questions, asOf) {
     const nodes = new Map()
     questions.forEach((q, i) => {
         const n = i + 1
         // An answer giving no weight to any of the question's own keys (wrong keys, all zero) is missing, not uniform.
-        const weightOf = (a, key) => Math.max(0, Number(a.probabilities?.find(p => p.option === key)?.value) || 0)
+        const weightOf = (a, key) => Math.max(0, Number(a.probabilities?.find(p => optionKey(q, p.option) === key)?.value) || 0)
         const answers = runs.map(r => (r?.nodes ?? []).find(x => x.question === n))
             .filter(a => a && q.options.some(o => weightOf(a, o.key) > 0))
         if (!answers.length) return
@@ -134,7 +158,7 @@ export function combineRuns(runs, questions, asOf) {
             reasoning: answers[0].reasoning ?? null, base_rate: answers.find(a => a.base_rate)?.base_rate ?? null,
             lag: lags.length ? { min: Math.round(median(lags.map(l => l.min))), max: Math.round(median(lags.map(l => l.max))) } : null,
             resolve_by: dates.length ? dates[dates.length >> 1] : null,
-            signposts: Object.fromEntries(q.options.map(o => [o.key, answers.map(a => a.signposts?.find(s => s.option === o.key)?.signpost).find(Boolean) ?? null])),
+            signposts: Object.fromEntries(q.options.map(o => [o.key, answers.map(a => a.signposts?.find(s => optionKey(q, s.option) === o.key)?.signpost).find(Boolean) ?? null])),
             given: majority(answers.map(a => (a.given ? { question: a.given.question, option: a.given.option } : null))),
             duplicate_of: majority(answers.map(a => a.duplicate_of ?? null)),
         })
@@ -242,7 +266,7 @@ export async function buildNetwork(state, questions, { cap = OPEN_CAP, layer = '
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const user = networkPrompt(state, questions, title)
     const one = () => _io.call({
-        model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: networkSchema(),
+        model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: networkSchema(questions),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
     }).then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'a network run failed', { error: err.message }); return null })
     const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean)

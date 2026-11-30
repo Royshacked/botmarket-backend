@@ -47,6 +47,7 @@ import { situationWriteDb, situationDb } from './sourceDb.js'
 import { USER_CAP } from './layers.js'
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
+import { epsTaken } from './companyEarnings.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.userQuestion]'
@@ -231,11 +232,14 @@ async function buildCompany({ symbol, question, userId }, deps) {
     const part = { key, kind: 'co', symbol: sym, basket: me.basket, name: me.name, source: 'user',
         event: { why: `A USER asked: "${String(question).slice(0, 300)}" — read the company for it` },
         paths: (prev.industries ?? []).find(r => `${r.level}:${r.code}` === me.basket)?.paths ?? [] }
+    // A company whose EPS question lives in a house part is not asked again (one report, one question; layers §8.8).
+    let taken = new Set()
+    try { taken = epsTaken(await db.collection(CNODES).find({ status: 'live', 'earnings.kind': 'eps' }, { projection: { _id: 0 } }).toArray()) } catch { /* none known: the build writes its own */ }
     // ONE RETRY when the odds come back empty (dev, 2026-11-29: 2 of 4 RKLB builds — the odds answer named no asked question).
-    let r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names })
+    let r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken })
     if (!r?.ok && /no odds/.test(String(r?.reason ?? ''))) {
         const spent = r.cost_usd ?? 0
-        r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names })
+        r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken })
         if (r) r.cost_usd = (r.cost_usd ?? 0) + spent
     }
     if (!r?.ok) return { ok: false, reason: String(r?.reason ?? 'it could not be built').replace(/^co:[A-Z0-9.-]+: /, ''), cost_usd: r?.cost_usd ?? 0 }

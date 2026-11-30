@@ -42,6 +42,18 @@ test('giveOdds: the median of the runs by question; a batch with under two answe
     assert.match((await giveOdds({ text: 'STATE', questions: tree(), asOf })).reason, /only 1 of 3 runs/)
 })
 
+test('giveOdds: each batch is asked with a schema whose options are ITS keys only — no label can be written (dev 2026-11-30)', async () => {
+    const seen = []
+    const qs = [q('a'), q('e', { tree: 'eps', options: [{ key: 'beats', label: 'Above $0.39' }, { key: 'in_line', label: '$0.35–$0.39' }, { key: 'misses', label: 'Below $0.35' }] })]
+    _setIO({ payer: async () => null, system: () => 'S', call: async (a) => { seen.push(a.schema); return { data: { nodes: [] } } } })
+    await giveOdds({ text: 'STATE', questions: qs, asOf, only: new Set(['e']) })
+    assert.ok(seen.length > 0)
+    const items = seen[0].properties.nodes.items.properties
+    assert.deepEqual(items.probabilities.items.properties.option.enum, ['beats', 'in_line', 'misses'], 'only the batch asked, not the shown tree')
+    assert.deepEqual(items.signposts.items.properties.option.enum, ['beats', 'in_line', 'misses'])
+    assert.equal(oddsSchema().properties.nodes.items.properties.probabilities.items.properties.option.enum, undefined, 'no questions: any string')
+})
+
 test('toNodes: follow-ups hang under their branch and never resolve before it; `ends` is kept; a valid bundle', () => {
     const odds = new Map([['a', odd()], ['b', odd(0.7, { resolve_by: '2025-02-01' })], ['c', odd()], ['z', odd(0.9)]])
     const { nodes, forecasts, dropped } = toNodes(tree(), odds, asOf)
