@@ -117,6 +117,14 @@ test('an industry: chances in 0–1, win + lose ≤ 1, a known bucket', () => {
     assert.match(checkIndustry({ ...i, bucket: 'huge' }).reason, /bucket/)
 })
 
+test("an industry keeps a theme's whole code, even the longest one themeCode makes (dev 2026-11-29: the save's duplicate key)", async () => {
+    const { themeCode } = await import('../../services/situation/themes.js')
+    const longest = themeCode('abcdefghijklmnopqrstuvwxyzabc')   // T_ + 24
+    for (const code of ['T_optics_in_data_centres', 'T_satellite_broadband', longest]) {
+        assert.equal(checkIndustry({ code, name: 'x', p_win: 0.5, p_lose: 0.1, level: 'theme' }).value.code, code)
+    }
+})
+
 test("a forecast: Roy's override keeps the model's number", () => {
     assert.equal(checkForecast({ node_id: 'n', option: 'yes', p: 0.85, set_by: 'llm', resolve_by: '2025-03-31' }).ok, true)
     assert.match(checkForecast({ node_id: 'n', option: 'yes', p: 0.7, set_by: 'roy' }).reason, /llm_p/)

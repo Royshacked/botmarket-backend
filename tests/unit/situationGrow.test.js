@@ -199,11 +199,33 @@ test('growNetwork: only unhandled answers below the depth are asked; ends that c
     assert.match(asked[0], /^1\. "c\?" → YES/)                   // the worthiest first: 60% × high
     assert.deepEqual(r.added.map(q => [q.question, q.given]), [['New?', { q: 'c', option: 'yes' }]])
     assert.deepEqual(r.ends.map(e => [e.node_id, e.option, e.ends]), [['a', 'no', 'stops'], ['c', 'no', 'stops']])
-    assert.equal(seen.filter(a => a.systemPrompt === 'gaps').length, 0)
+    // No sector had news, but 35 and 45 have no question of their own: THIN, so both are looked at (thinSectors).
+    assert.equal(seen.filter(a => a.systemPrompt === 'gaps').length, 2)
+    assert.ok(r.stats.thin.includes('35') && r.stats.thin.includes('45'))
+    const own = (id, layer) => liveNode(id, { layer, tree: id, options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] })
+    const full = [...['s1', 's2', 's3'].map(i => own(i, '35')), ...['t1', 't2', 't3'].map(i => own(i, '45'))]
+    const quiet = model({ gaps: () => ({ industries: [], questions: [] }) })
+    await growNetwork({ text: 'T', nodes: full, industries: INDS, asOf: '2025-01-07', sectors: [] })
+    assert.equal(quiet.filter(a => a.systemPrompt === 'gaps').length, 0, 'no news, no thin sector: no gaps call')
     const gapped = model({ gaps: () => ({ industries: [], questions: [] }) })
-    await growNetwork({ text: 'T', nodes: [liveNode('z', { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] })], industries: INDS, asOf: '2025-01-07', sectors: ['35'] })
+    await growNetwork({ text: 'T', nodes: full, industries: INDS, asOf: '2025-01-07', sectors: ['35'] })
     assert.equal(gapped.filter(a => a.systemPrompt === 'gaps').length, 1)
     assert.equal(gapped.filter(a => a.systemPrompt === 'grow').length, 0)   // nothing unhandled: no grow call
+})
+
+test('growNetwork: a THIN sector is looked at with no news, and a macro question naming its industry does not cover it (dev 2026-11-27: IT kept 1 question)', async () => {
+    const done = { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: 'x', effects: [{ code: '45301020', direction: 'up', bucket: 'small' }] }, { key: 'no', label: 'N', p: 0.5, ends: 'x', effects: [] }] }
+    const ns = [liveNode('m', { ...done }), liveNode('it', { layer: '45', tree: 'it', options: done.options.map(o => ({ ...o, effects: [] })) }), ...['s1', 's2', 's3'].map(i => liveNode(i, { ...done, layer: '35', tree: i }))]
+    const calls = model({ gaps: () => ({ industries: [], questions: [] }) })
+    const r = await growNetwork({ text: 'T', nodes: ns, industries: INDS, asOf: '2025-01-07', sectors: [] })
+    assert.equal(r.ok, true, r.reason)
+    assert.ok(r.stats.thin.includes('45') && !r.stats.thin.includes('35'), '35 has three of its own')
+    const g = calls.filter(a => a.systemPrompt === 'gaps')
+    assert.equal(g.length, 1)
+    assert.match(g[0].user, /YOUR SECTOR: .*\(45\)/)
+    assert.match(g[0].user, /ONLY 1 QUESTION OF THIS SECTOR'S OWN/)
+    assert.match(g[0].user, /45301020/, 'Semis is listed although the macro question names it')
+    assert.equal(r.stats.coverage.find(c => c.sector === '45').thin, 1)
 })
 
 test('growNetwork on a rebuild: the stories call sees the network and writes only new stories; a NEW trend gets its companions, an old one is not asked', async () => {

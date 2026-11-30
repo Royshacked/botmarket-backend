@@ -397,6 +397,9 @@ export async function growWeekly({ nodes, prev, results, asOf, exposures, names 
     const sectors = fresh ? SECTORS.map(x => x.code) : results.filter(r => r.layer !== MACRO && r.news?.articles?.length).map(r => r.layer)
     // What the Grow may name: the industries and the live themes (the targets the mapping reads), else the run before.
     const inds = (exposures?.length ? exposures : (prev.industries ?? [])).map(r => ({ code: r.code, name: r.name }))
+    // The run before scores only the industries some question moves: one that lost its questions is missing there, and
+    // the gaps step cannot see it. Said, never silent.
+    if (!exposures?.length) gaps.push(`the exposures were not read: the Grow looked only at the ${inds.length} industries the run before scored`)
     const g = await _io.grow({ text, nodes, industries: inds, asOf, maxDepth: LIMITS.depth, minWorth: LIMITS.minWorth, sectors, newStories: Boolean(fresh), themes: themes.map(t => ({ code: t.code, name: t.name })) })
     cost += g.cost_usd ?? 0
     if (!g.ok) return { ok: false, nodes, grown: [], stats: null, gaps: [`the weekly Grow failed (${g.reason}); no tree grew this week`], cost_usd: cost }

@@ -223,20 +223,37 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
 }
 
 /**
+ * A sector with fewer live questions OF ITS OWN than this is THIN. Dev 2026-11-27: a build lost all 19 Information
+ * Technology questions (their odds came back empty), and the weekly's gaps step saw nothing to fill — it looks only at
+ * sectors with news, and counted each IT industry covered by any question naming it (a macro one's small effect). So a
+ * thin sector is looked at every weekly, and only its own near questions cover it.
+ */
+export const THIN_SECTOR = 3
+/** How many of `questions` are the sector's own (its layer). Pure. */
+export const ownQuestions = (questions, code) => questions.filter(q => q.layer === code).length
+/** The sectors (codes) with fewer than THIN_SECTOR questions of their own. Pure. */
+export const thinSectors = (questions) => SECTORS.map(s => s.code).filter(c => ownQuestions(questions, c) < THIN_SECTOR)
+
+/**
  * THE GAPS STEP over `questions` as they stand (changed in place: industries told, ended answers reopened, the new
  * questions pushed) → the questions it added, ungrown. `sectors`: the codes to look at. Counts into `stats`.
  */
-async function fillGaps({ text, questions, codes, inds: industries, m, stats, gaps, nextId, sectors }) {
+async function fillGaps({ text, questions, codes, inds: industries, m, stats, gaps, nextId, sectors, thinOn = new Set() }) {
     // The gaps: what no question answered in the NEAR window names, sector by sector, over the tree as it stands (all
     // sectors see the same one). A question further out stays in the tree; it does not cover the near window.
     const named = new Set(questions.filter(isNearQ).flatMap(q => q.industries)), tree = treeText(questions, { months: true }), before = [...questions]
     const byId = new Map(before.map(q => [q.id, q]))
     const extra = (await inBatches(sectors.map(sectorByCode).filter(Boolean), CONCURRENCY, async (sector) => {
-        const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !named.has(i.code))
-        if (!open.length) { stats.coverage.push({ sector: sector.code, industries: mine.length, open: 0 }); return [] }
+        // A THIN sector (thinSectors): only its OWN near questions cover its industries — another layer's question naming one
+        // (a macro question's small effect) does not.
+        const own = ownQuestions(questions, sector.code), thin = thinOn.has(sector.code)
+        const cover = thin ? new Set(questions.filter(q => isNearQ(q) && q.layer === sector.code).flatMap(q => q.industries)) : named
+        const mine = industries.filter(i => sectorOf(i.code) === sector.code), open = mine.filter(i => !cover.has(i.code))
+        if (!open.length) { stats.coverage.push({ sector: sector.code, industries: mine.length, open: 0, ...(thin ? { thin: own } : {}) }); return [] }
         const places = gapPlaces(mine.length)
         const branches = before.flatMap(q => q.options.map(o => ({ q, option: o.key })))
         const user = [text, '', `YOUR SECTOR: ${sector.name} (${sector.code}).`, 'THE WHOLE TREE:', tree, '', 'THE BRANCHES (to hang a question under):', ...branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`), '',
+            ...(thin ? [`THE NETWORK ASKS ONLY ${own} QUESTION${own === 1 ? '' : 'S'} OF THIS SECTOR'S OWN: its industries are listed even where another sector's or the macro picture's question names them. Ask this sector's own questions — what decides its industries in the next ${NEAR_MONTHS} months and beyond.`, ''] : []),
             `ITS INDUSTRIES THAT NO QUESTION ANSWERED WITHIN ${NEAR_MONTHS} MONTHS NAMES (${open.length}):`, industryLines(open), '', `Account for every one. At most ${places} new questions.`].join('\n')
         const g = await m.ask('gaps', user, gapsSchema())
         if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
@@ -252,7 +269,7 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
         // that question. A pointer to a question further out does not cover it.
         const near = (i) => { const q = before[i.covered_by - 1]; return q && isNearQ(q) ? q : null }
         for (const i of rows) { const q = near(i); if (q && !q.industries.includes(String(i.code))) q.industries.push(String(i.code)) }
-        stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, by_new: open.filter(i => by.has(i.code)).length,
+        stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, ...(thin ? { thin: own } : {}), by_new: open.filter(i => by.has(i.code)).length,
             by_tree: rows.filter(i => near(i) && !by.has(String(i.code))).length, nothing: rows.filter(i => !near(i) && String(i.nothing_open ?? '').trim() && !by.has(String(i.code))).length })
         return out
     })).flat().map(q => ({ id: nextId(), ...q }))
@@ -442,7 +459,11 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
             stats.new_stories = questions.filter(q => !had.has(q.id)).length
         }
         await growAll({ ...shared, from: [...questions] })
-        const extra = sectors.length ? await fillGaps({ ...shared, sectors }) : []
+        // The sectors with news, and every THIN one, news or not (thinSectors).
+        const thin = thinSectors(questions)
+        if (thin.length) stats.thin = thin
+        const look = [...new Set([...sectors, ...thin])]
+        const extra = look.length ? await fillGaps({ ...shared, sectors: look, thinOn: new Set(thin) }) : []
         await growAll({ ...shared, from: extra })
         const added = questions.filter(q => !had.has(q.id))
         const ends = questions.filter(q => had.has(q.id)).flatMap(q => q.options.filter(o => o.ends !== was.get(q.id).get(o.key)).map(o => ({ node_id: q.id, option: o.key, ends: o.ends })))

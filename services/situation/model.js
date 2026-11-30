@@ -300,8 +300,15 @@ const farOf = (f) => (f && isProb(f.p_win) && isProb(f.p_lose) && f.p_win + f.p_
     open: typeof f.open === 'boolean' ? f.open : null, held: heldOf(f.held),
 } : null)
 
+/**
+ * The longest code a scored row keeps. It was 20, and a theme's code is `T_` + up to 24 (themes.themeCode): dev 2026-11-29
+ * stored `T_optics_in_data_centres` as `T_optics_in_data_cen`, the effects kept the full code, so a re-score made two rows
+ * that the save cut to one code — the unique index refused the user's question. Longer than any code we make.
+ */
+export const CODE_MAX = 40
+
 export function checkIndustry(input = {}) {
-    const code = text(input.code, 20), name = text(input.name, 120)
+    const code = text(input.code, CODE_MAX), name = text(input.name, 120)
     if (!code || !name) return bad('an industry needs its code and name')
     const { p_win, p_lose } = input
     if (!isProb(p_win) || !isProb(p_lose)) return bad(`${name}: p_win and p_lose are between 0 and 1`)

@@ -119,9 +119,18 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
         const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(batch),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
             .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
-        const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))
-        if (runs.length < neededOf(asked)) { gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${asked} runs answered`); return }
-        for (const [n, c] of combineRuns(runs, batch, asOf).nodes) odds.set(batch[n - 1].id, c)
+        // A batch that comes back with NO odds is asked once more (dev 2026-11-27: the build's whole Information Technology
+        // batch got none — "24 questions got no odds" — and the network carried a sector with one question for days).
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))
+            const got = runs.length >= neededOf(asked) ? combineRuns(runs, batch, asOf).nodes : new Map()
+            if (got.size || attempt === 1) {
+                if (runs.length < neededOf(asked)) gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${asked} runs answered`)
+                for (const [n, c] of got) odds.set(batch[n - 1].id, c)
+                return
+            }
+            logger.warn(LOG, 'an odds batch came back empty; asked once more', { questions: batch.length, runs: runs.length })
+        }
     }
     for (let i = 0; i < batches.length; i += CONCURRENCY) await Promise.all(batches.slice(i, i + CONCURRENCY).map(run))
     const missing = questions.filter(q => (!only || only.has(q.id)) && !odds.has(q.id)).length

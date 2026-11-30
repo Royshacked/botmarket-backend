@@ -39,7 +39,20 @@ test('giveOdds: the median of the runs by question; a batch with under two answe
     assert.ok(r.cost_usd > 0)
     k = 0
     _setIO({ call: async () => { if (k++) throw new Error('down'); return { data: answer(4, 0.5) } } })
-    assert.match((await giveOdds({ text: 'STATE', questions: tree(), asOf })).reason, /only 1 of 3 runs/)
+    // Too few runs answered: the batch is asked once more (3 + 3 calls), then it is a gap.
+    assert.match((await giveOdds({ text: 'STATE', questions: tree(), asOf })).reason, /only 0 of 3 runs/)
+    assert.equal(k, 6)
+})
+
+test('giveOdds: a batch that comes back with no odds is asked once more, and the second answer is used (dev 2026-11-27: IT lost)', async () => {
+    let k = 0
+    const answer = (keys) => ({ nodes: [1, 2, 3, 4].map(i => ({ question: i, reasoning: 'r', probabilities: keys.map((option, j) => ({ option, value: j ? 0.4 : 0.6 })), base_rate: null, confidence: 'high', lag_days: { min: 1, max: 2 }, resolve_by: '2025-03-01', signposts: [] })) })
+    _setIO({ payer: async () => null, system: () => 'S', call: async () => ({ data: answer(k++ < 3 ? ['maybe', 'nope'] : ['yes', 'no']) }) })
+    const r = await giveOdds({ text: 'STATE', questions: tree(), asOf })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(k, 6)
+    assert.equal(r.odds.size, 4)
+    assert.deepEqual(r.gaps, [])
 })
 
 test('giveOdds: each batch is asked with a schema whose options are ITS keys only — no label can be written (dev 2026-11-30)', async () => {
