@@ -311,7 +311,7 @@ test('no agent spends more than 2 of the 4 breakpoints on its system prompt', ()
             .map(f => join(ROOT, 'services/agents', f)),
         join(ROOT, 'services/marketBrief.service.js'),
     ]
-    assert.ok(files.length >= 7, 'still finding the agent services')
+    assert.ok(files.length >= 6, 'still finding the agent services')   // 6 since Echo's agent was deleted (2026-11-30)
     for (const f of files) {
         const used = (readFileSync(f, 'utf8').match(BREAKPOINT) ?? []).length
         assert.ok(used <= 2, `${f} declares ${used} cache breakpoints; the budget leaves room for 2`)

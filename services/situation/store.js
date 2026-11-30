@@ -4,7 +4,7 @@
 // then marked complete, so a reader never sees half a week: `latestRun()` reads complete runs only. Old runs are kept
 // (the scorecard reads them); the live view is the latest complete run.
 //
-// The house's database (getDb), like Echo's: on Render that is `test`, on a laptop `axl_dev` — the forward test runs
+// The house's database (getDb): on Render that is `test`, on a laptop `axl_dev` — the forward test runs
 // on Render only.
 
 import { situationDb } from './sourceDb.js'

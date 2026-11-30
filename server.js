@@ -41,14 +41,12 @@ import { attach as attachChatWs } from './api/chat/chatWs.js'
 import { registerSessionChannel } from './services/sessionChannel.js'
 import { chain } from './services/desks/turns.js'
 import { resumePending as resumeMentorReads } from './services/mentorReads.service.js'
-import { echoMapJobs } from './services/echoMapJobs.service.js'
 import { builds } from './services/desks/builds.js'
 import { ensureIndexes as ensureChatIndexes } from './api/chat/chat.service.js'
 import { ensureUserIndexes } from './api/user/user.model.js'
 import { ensureIdeaIndexes } from './api/trade-ideas/tradeIdeas.service.js'
 import { ensureTradeIndexes } from './services/tradeCapture.service.js'
 import { ensureJournalIndexes } from './services/journal.service.js'
-import { ensureEchoEventIndexes } from './services/echoEvents.service.js'
 import { ensureExperienceIndexes } from './api/experience/experience.model.js'
 import { ensureWorkspaceIndexes } from './api/workspace/workspace.model.js'
 import { ensurePendingActionIndexes } from './services/pendingAction/pendingAction.repo.js'
@@ -90,8 +88,6 @@ import { ensurePythiaCallsIndexes } from './api/strategy/pythiaCalls.service.js'
 import { ensureThemeIndexes } from './api/strategy/theme.service.js'
 // import (asleep — Pythia, 2026-11-28) { pythiaCallsMonitorService } from './monitoring/pythiaCalls.monitor.service.js'
 import { prometheusScorecardMonitorService } from './monitoring/prometheusScorecard.monitor.service.js'
-import { echoReadsMonitorService } from './monitoring/echoReads.monitor.service.js'
-import { echoPipelineMonitorService } from './monitoring/echoPipeline.monitor.service.js'
 import { situationNetworkMonitorService } from './monitoring/situationNetwork.monitor.service.js'
 import { themisService }      from './monitoring/themis.monitor.service.js'
 import { executionReconciler } from './monitoring/execution.reconciler.js'
@@ -178,7 +174,8 @@ if (config.isProduction) {
 }
 
 // RETIRED DESKS. The Idea agent (legacy `idea` kind) went on 2026-07-29 and was deleted
-// 2026-08-07; the `call` desk and its monitor were deleted on 2026-11-10, data included.
+// 2026-08-07; the `call` desk and its monitor were deleted on 2026-11-10, data included. Echo (the event analyst) and
+// his two loops (echoReads, echoPipeline) were deleted on 2026-11-30.
 //
 // NB the `idea` KIND is not gone and must not be: /api/trade-ideas still serves it, and every
 // portfolio holding IS one of those documents (kindForDoc — an idea WITH a portfolioId). It is
@@ -242,7 +239,6 @@ ensurePendingActionIndexes()
 ensureIndustryViewIndexes().catch(() => {})   // Pythia's industry_view (api/strategy/industryView.service.js)
 ensureDailyScreenerIndexes().catch(() => {})       // the overnight stats pass (services/dailyScreener.service.js): the lists' prices, the timing read's charts
 ensurePythiaWeeklyIndexes().catch(() => {})      // Pythia's week: the change scan and its assessments (services/pythiaWeekly.service.js)
-ensureEchoEventIndexes().catch(() => {})          // the events reaching a company — Axl's company view (services/echoEvents.service.js)
 ensureIndustryAssessmentIndexes().catch(() => {}) // Pythia's industry_assessment (api/strategy/industryAssessment.service.js)
 ensurePythiaCallsIndexes().catch(() => {})        // Pythia's forward log, pythia_calls (api/strategy/pythiaCalls.service.js)
 ensureThemeIndexes().catch(() => {})              // Pythia's themes (api/strategy/theme.service.js)
@@ -252,8 +248,6 @@ sessionService.ensureIndexes()        // the unified chat's sessions + session_m
 chain.sweep().catch(err => logger.warn('[server]', 'chain sweep failed', err.message))
 // The reads Mentor builds were waiting on: found again from their queue rows, handed on when they land (argus-rework.md step 3).
 resumeMentorReads().catch(() => {})
-// The event analyst's maps a restart cut off: picked up again, their status lines and announcements as before (modes-and-builders.md step 2).
-echoMapJobs.sweep().catch(err => logger.warn('[server]', 'echo map sweep failed', err.message))
 // The builds a restart cut off: marked failed, so their bar offers Retry (modes-and-builders.md step 10).
 builds.sweep().catch(err => logger.warn('[server]', 'builds sweep failed', err.message))
 agentContextService.ensureIndexes()   // sealed agent contexts (services/agentContext.service.js)
@@ -298,8 +292,6 @@ function startBackgroundLoops() {
     startLoop('dailyScreener', dailyScreenerMonitorService)   // opt-in: DAILY_SCREENER
     // startLoop('pythiaCalls', pythiaCallsMonitorService)
     startLoop('prometheusScorecard', prometheusScorecardMonitorService)   // Prometheus's calls graded vs SPY
-    startLoop('echoReads',   echoReadsMonitorService)   // Echo's lagging names → Prometheus + Proteus (ECHO_READS)
-    startLoop('echoPipeline', echoPipelineMonitorService)   // Echo's events through the doc's steps (ECHO_PIPELINE, opt-in)
     startLoop('situationNetwork', situationNetworkMonitorService)   // the situation network: build, weekly, rebuild, events (SITUATION_NETWORK, opt-in)
     startLoop('themis',       themisService)
     startLoop('reconciler',   executionReconciler)

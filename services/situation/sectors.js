@@ -2,7 +2,7 @@
 //
 // The network describes the world by SECTOR (GICS, 11) and asks and scores by INDUSTRY. Each sector reads its own
 // news: a web search over its industries (webNews.js; GNews topics until 2026-11-25), two Federal Register terms (the
-// network's own — Echo's five are Echo's), and FMP news on its largest names. A busy industry split out of its sector
+// network's own — the watcher's five are intake.js's POLICY_TERMS), and FMP news on its largest names. A busy industry split out of its sector
 // would be a new entry here with an industry code (§4.1).
 //
 // An industry basket's code starts with its sector's two digits (GICS), so `sectorOf` needs no lookup.

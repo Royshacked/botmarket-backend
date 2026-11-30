@@ -7,10 +7,10 @@ import { SESSION_AGENTS, CONTEXT_KINDS } from '../../services/session.util.js'
 // The one desk registry (services/desks/registry.js). Five hand-kept lists derive from it now; these pin
 // that each derived list is EXACTLY what it replaced, so the move changed no route, no gate and no prompt.
 
-test("the pipelines a route may name: the seven it always was less Aether's (2026-11-18), Proteus's `technicals` (2026-11-12, gone 2026-11-21 — proteus-v2.md), `reception`, back to Axl (2026-11-13), and Echo's `events` (2026-11-19)", () => {
+test("the pipelines a route may name: the seven it always was less Aether's (2026-11-18), Proteus's `technicals` (2026-11-12, gone 2026-11-21 — proteus-v2.md), and `reception`, back to Axl (2026-11-13)", () => {
     // Pythia's `strategy` left with her sleep (2026-11-28, `asleep` in the registry).
-    // Argus's `scan` left with him (2026-11-28, forecast-view.md §7).
-    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'events', 'portfolio', 'reception', 'research', 'trade'])
+    // Argus's `scan` left with him (2026-11-28, forecast-view.md §7); Echo's `events` (2026-11-19) with Echo (2026-11-30).
+    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'portfolio', 'reception', 'research', 'trade'])
     assert.deepEqual([...PIPELINE_KEYS].sort(), [...VALID_PIPELINES].sort())
 })
 
@@ -19,21 +19,20 @@ test('no admin-only desk: Pythia sleeps (2026-11-28; Aether went with the event 
     assert.deepEqual([...ADMIN_PIPELINE_KEYS], [])
 })
 
-test('the routable desks, IN PROMPT ORDER — research, assist, portfolio, events (appended; Proteus no desk since 2026-11-21, Argus deleted 2026-11-28)', () => {
+test('the routable desks, IN PROMPT ORDER — research, assist, portfolio (Proteus no desk since 2026-11-21, Argus deleted 2026-11-28, Echo 2026-11-30)', () => {
     // buildRouteRule lists them in this order inside every desk's prompt; a reorder is a prompt change.
-    assert.deepEqual(Object.keys(ROUTABLE_DESKS), ['research', 'assist', 'portfolio', 'events'])
-    assert.deepEqual(Object.values(ROUTABLE_DESKS).map(d => d.agent), ['analyst', 'mentor', 'portfolio', 'echo'])
+    assert.deepEqual(Object.keys(ROUTABLE_DESKS), ['research', 'assist', 'portfolio'])
+    assert.deepEqual(Object.values(ROUTABLE_DESKS).map(d => d.agent), ['analyst', 'mentor', 'portfolio'])
     for (const d of Object.values(ROUTABLE_DESKS)) assert.ok(d.brand && d.does, d.agent)
-    // Echo takes nobody (Axl asks him); the rest are open. (Argus's `scan` — Mentor's only — was deleted 2026-11-28.)
+    // All open. (Argus's `scan` — Mentor's only — was deleted 2026-11-28; Echo's `events` — nobody's — 2026-11-30.)
     assert.deepEqual(Object.fromEntries(Object.entries(ROUTABLE_DESKS).map(([k, d]) => [k, d.routedFrom])),
-        { research: null, assist: null, portfolio: null, events: [] })
+        { research: null, assist: null, portfolio: null })
 })
 
-test('the roles Axl ASKS (modes-and-builders.md M2): the event analyst (a subagent) and the analyst (a builder, askable 2026-11-21)', async () => {
+test('the roles Axl ASKS (modes-and-builders.md M2): the analyst (a builder, askable 2026-11-21); the event analyst, the one subagent, deleted 2026-11-30', async () => {
     const { SUBAGENTS, isSubagent } = await import('../../services/desks/registry.js')
-    assert.deepEqual({ ...SUBAGENTS }, { research_analyst: 'analyst', event_analyst: 'echo' })
-    assert.equal(isSubagent('echo'), true)
-    for (const a of ['axl', 'mentor', 'portfolio', 'analyst', 'scanner', 'strategy', 'proteus', 'nobody']) assert.equal(isSubagent(a), false, a)
+    assert.deepEqual({ ...SUBAGENTS }, { research_analyst: 'analyst' })
+    for (const a of ['axl', 'echo', 'mentor', 'portfolio', 'analyst', 'scanner', 'strategy', 'proteus', 'nobody']) assert.equal(isSubagent(a), false, a)
 })
 
 test('an <edit> reopens the three editable kinds at the desk that owns each — `scan` left with Argus’s lists (2026-11-09)', () => {
@@ -41,8 +40,8 @@ test('an <edit> reopens the three editable kinds at the desk that owns each — 
 })
 
 test('the session store speaks for every agent and seals onto every kind a desk produces', () => {
-    // `scanner` left with Argus (2026-11-28).
-    assert.deepEqual([...SESSION_AGENTS].sort(), ['analyst', 'axl', 'echo', 'forecast', 'mentor', 'portfolio', 'strategy'])
+    // `scanner` left with Argus (2026-11-28), `echo` with Echo (2026-11-30).
+    assert.deepEqual([...SESSION_AGENTS].sort(), ['analyst', 'axl', 'forecast', 'mentor', 'portfolio', 'strategy'])
     // `scan` left on 2026-11-09: Argus's single pick rides the chain to Mentor and produces no entity of its own.
     assert.deepEqual([...CONTEXT_KINDS].sort(), ['coverage', 'industry_view', 'portfolio', 'setup'])
     assert.equal(agentForKind('scan'), null)
@@ -52,8 +51,8 @@ test('the session store speaks for every agent and seals onto every kind a desk 
 
 test('history depth per desk is what each agent carried before the move', () => {
     const depth = Object.fromEntries(Object.values(DESKS).map(d => [d.agent, d.maxMessages]))
-    // Argus (`scanner`, 10) was deleted on 2026-11-28.
-    assert.deepEqual(depth, { axl: 20, analyst: 8, mentor: 8, portfolio: 10, strategy: 8, echo: 10, forecast: 4 })
+    // Argus (`scanner`, 10) was deleted on 2026-11-28, Echo (`echo`, 10) on 2026-11-30.
+    assert.deepEqual(depth, { axl: 20, analyst: 8, mentor: 8, portfolio: 10, strategy: 8, forecast: 4 })
 })
 
 test('the admin desks talk in their own scope; everyone else in the one chat', () => {

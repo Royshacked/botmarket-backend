@@ -111,7 +111,7 @@ export function segmentOf(messages, agent) {
 
 /**
  * A subagent's ANSWER given inside `agent`'s turn (desks/subagent.js — `ref.via`): the user read it there, so the agent
- * that asked reads it too (Axl's next turn knows what the event analyst said). Its question stays the subagent's own.
+ * that asked reads it too (Axl's next turn knows what the analyst said). Its question stays the subagent's own.
  */
 export function isAnswerFor(m, agent) {
     return !!m && m.agent !== agent && m.role === 'assistant' && (m.kind ?? 'msg') === 'msg' && m.ref?.via === agent

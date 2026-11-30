@@ -864,7 +864,7 @@ ${read.map(l => `  ${l.startsWith('- ') ? `  ${l}` : `- ${l}`}`).join('\n')}
 }
 
 /**
- * The name handed over — by the house's book or Echo. PURE; empty string when the user arrived on
+ * The name handed over — by the house's book. PURE; empty string when the user arrived on
  * their own, which is the ordinary case.
  *
  * A HAND-OFF CARRIES NO SETUP OF THE USER'S, so it opens RISK-BASED (docs/design/mentor-modes.md, Roy 2026-11-01).
@@ -876,7 +876,7 @@ export function _buildSeedSection(seed) {
     if (!seed?.ticker) return ''
     return `
 
-${seed.echo_facts ? 'FROM ECHO, THE EVENT ANALYST' : seed.book_facts ? "FROM THE HOUSE'S BOOK" : 'A NAME HANDED OVER'}: ${seed.ticker}${seed.direction ? ` (${seed.direction})` : ''}`
+${seed.book_facts ? "FROM THE HOUSE'S BOOK" : 'A NAME HANDED OVER'}: ${seed.ticker}${seed.direction ? ` (${seed.direction})` : ''}`
         + `${seed.thesis ? `
   thesis: ${seed.thesis}` : ''}`
         + `${seed.analysis ? `
@@ -887,11 +887,7 @@ ${seed.echo_facts ? 'FROM ECHO, THE EVENT ANALYST' : seed.book_facts ? "FROM THE
   From the house's ${seed.book_name === 'long_term' ? 'LONG TERM' : 'SWING'} book: ${seed.book_facts}.${seed.horizon ? ` The horizon is ${seed.horizon} — the user's to confirm.` : ''}${seed.caution ? `
   What would break the thesis: ${seed.caution}` : ''}
   The target is the analyst's valuation over that horizon, not a take-profit: the entry, the stop and any exit are built here, with the user.` : '')
-        // From ECHO (echo-pipeline.md Step 6; Roy 2026-11-19): the event and the link, its score and day-5 flag, and the
-        // levels the simulator's coded rules would set — read back by code. CONSIDERATIONS: Mentor trades his regular setup.
-        + (seed.echo_facts ? `
-  From Echo: ${seed.echo_facts}.${seed.horizon ? ` The horizon is ${seed.horizon} — the user's to confirm.` : ''}
-  The simulator's levels are a CONSIDERATION, not the trade: weigh them — say in a line where your read agrees or differs — and build your regular setup with the user, your entry, stop and exit. Echo is unproven until its validation has the events; the flag is a lead, never a reason the trade will work.` : '')
+        // Echo's hand-off (the event, the link and the simulator's levels) went with Echo, the event analyst, on 2026-11-30.
         // Worked out by code from the ticker (networkView.viewLine; forecast-view.md §5): the situation network's call on
         // the name, its industry or a theme of it. Context the user hears once — never a reason the trade will work.
         + (seed.house ? `

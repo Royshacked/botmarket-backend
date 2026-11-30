@@ -69,11 +69,8 @@ test('server.js registers the full fleet', () => {
         // 'dailyScreener' (2026-10-21) is the hotlist's overnight pass; opt-in (DAILY_SCREENER), so it
         // registers everywhere and does nothing until turned on (daily-names.md §11).
         // 'prometheusScorecard' (2026-10-27) grades Prometheus's frozen calls vs SPY and the catalyst reads' windows.
-        // 'echoReads' (2026-11-19) sends a forward-test event's lagging names to Prometheus and Proteus once its day-5
-        // check is frozen (echo-desk.md §6); ECHO_READS=false turns it off.
-        // 'echoPipeline' (2026-11-19) walks every open Echo event through the simulator doc's steps (echo-pipeline.md);
-        // opt-in, ECHO_PIPELINE=true.
-        'coverage', 'dailyScreener', 'echoPipeline', 'echoReads', 'entries', 'exits', 'guardSweep', 'industryView', 'marketBrief', 'marketOpen', 'paperEquity',
+        // 'echoReads' and 'echoPipeline' (2026-11-19) left this list on 2026-11-30, deleted with Echo.
+        'coverage', 'dailyScreener', 'entries', 'exits', 'guardSweep', 'industryView', 'marketBrief', 'marketOpen', 'paperEquity',
         // 'splitSweep' (2026-11-22) restates open trades through a stock split (tradeSplit.service).
         // 'situationNetwork' (2026-11-23) builds and updates the situation network (situation-network.md); opt-in, SITUATION_NETWORK.
         'paperFill', 'paperMark', 'prometheusScorecard', 'pythiaCalls', 'pythiaWeekly', 'reconciler', 'situationNetwork', 'splitSweep', 'talos', 'themis',

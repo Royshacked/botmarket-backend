@@ -5,7 +5,7 @@ flow diagrams see [README.md](README.md); for file layout see [CODE_MAP.md](CODE
 
 The app turns natural-language chat into **monitored trade ideas** that route to a
 broker. Seven desks produce work — Axl (reception) · Mentor (`setup`, the trader) ·
-Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (`coverage`) · Pythia (`industry_view`, `industry_assessment`) · Echo (who an event reaches through the supply chain — 2026-11-19, no kind) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21) — and each
+Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (`coverage`) · Pythia (`industry_view`, `industry_assessment`) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21) — and each
 authored kind is watched by its desk's own background monitor. The `idea` execution tier
 has no desk, so it is watched by two kind-blind loops instead (§2). One reconciler keeps
 entity state honest against the broker. Nothing reaches a broker while its venue is shut
@@ -467,17 +467,17 @@ The other way out of Argus is **Prometheus**: an investing list goes there by th
 ### Specialists answer through Axl — they never hold the floor (2026-11-20)
 
 [docs/design/modes-and-builders.md](docs/design/modes-and-builders.md) §3 (steps 1–2 built). The roles that ANSWER — the
-event analyst (`echo`; the technical analyst `proteus` too until 2026-11-21, when Proteus stopped being a desk) — are Axl's SUBAGENTS (registry `subagent`): Axl calls
+event analyst (`echo`, DELETED 2026-11-30; the technical analyst `proteus` too until 2026-11-21, when Proteus stopped being a desk) — were Axl's
+SUBAGENTS (registry `subagent`); none is left, and the analyst, ASKABLE, runs the same mechanism. Axl calls
 `ask_specialist { specialist, question, companies: [{ticker, name}], context }` (`services/desks/subagent.js`); the role
 runs its own desk inside Axl's turn, streams as itself ("Axl · Event analyst"), and its reply is kept as its own row
 (`ref.via: 'axl'`), which Axl's next turns read, labelled. The floor never moves: "show me the hotlist" after an event
-answer is Axl's (the ANT chat, 2026-11-19). `companies` is required with the NAME — a bare "ANT" reached the event
-analyst as Ant Group. A turn addressed to a subagent (the Hotlist's Echo tab, "@event analyst", a floor an older session
-left on one) goes to Axl with `input.via`, who asks it; "@stock picker" goes to Axl too (the user never chats with the
+answer is Axl's (the ANT chat, 2026-11-19). `companies` is required with the NAME — a bare "ANT" was read as Ant Group.
+A turn addressed to a subagent ("@role", a floor an older session left on one) goes to Axl with `input.via`, who asks it
+(a floor left on the deleted Echo is plain Axl's); "@stock picker" goes to Axl too (the user never chats with the
 stock picker — only the trader's hand-off reaches him). (Mentor's hand-off to the technical analyst went with Proteus's desk
-2026-11-21 — Mentor reads the profile in his context and asks `get_levels_for`.) The event analyst's `map_event` maps in the BACKGROUND (`echoMapJobs.service.js`): the
-chat's status line says it is mapping, the chat stays free, and the event analyst gets one turn to say what it found;
-the boot sweep picks up a map a restart cut off. The analyst (`research`) stays a desk until Analyst mode (step 9).
+2026-11-21 — Mentor reads the profile in his context and asks `get_levels_for`.) (The event analyst's background maps went with Echo,
+2026-11-30.) The analyst (`research`) stays a desk until Analyst mode (step 9).
 
 ### Modes and builders — questions up front, the build in the background (2026-11-20)
 
@@ -642,7 +642,7 @@ render (a history-only label in the frontend).
 - **Like coverage** (P2, `services/stockProfile.service.js`): one profile per symbol, the house's (binds to no account), in
   `stock_profiles`; valid 7 days (the day scale 1 day). Missing or stale → built inline from the bars, code only, seconds,
   only the scales asked. Only the profile is kept, never the bars. No background queue — the day boards', Pythia's weekly
-  and Echo's profile queues were dropped.
+  and Echo's (deleted 2026-11-30) profile queues were dropped.
 - **One text form** (`services/stockProfile.format.js`): `profileBrief` · `scaleLines` · `levelsBrief` · `rowLines`.
 - **Axl** (`get_company_view`, `companyView.service`): the swing and long-term lines, said as "our technical read".
 - **Mentor** (`mentor.desk` `_proteusRead` → `mentor.agent` "THE TECHNICAL READ"): the profile on the trade's scale in his
@@ -695,33 +695,15 @@ app's own login code and the client treats every 401 as "your session expired". 
 unreachable is a failed dependency, and the message names the broker ("cTrader session expired —
 please reconnect").
 
-### Echo — who an event reaches (2026-11-19)
+### Echo — who an event reaches (2026-11-19) — DELETED 2026-11-30
 
-**Built to the simulator design** (Roy, 2026-11-19: [docs/design/echo-pipeline.md](docs/design/echo-pipeline.md), from
-`Event-Driven Supply Chain Simulator.docx`); the desk is [echo-desk.md](docs/design/echo-desk.md) (agent `echo`, desk
-`events`, the "event analyst" in chat). He sets no levels (Mentor's), judges no business (Prometheus's), calls nothing a
-pick.
-
-- **One pipeline, every event** (`services/echoPipeline.service.js`, `echo_events`): the house's — the INTAKE
-  (`echoIntake`, every 3 hours: the universe's earnings moves of 5%+, 8-K deals, the Federal Register, defense awards,
-  phase-3 results and FDA approvals, FMP news; a triage by the doc's filter — surprise, large, more than a one-off — with
-  durability and its reason) — and the user's own (`map_event` in chat — in the background since 2026-11-20, the event
-  analyst being Axl's subagent: see "Specialists answer through Axl"). Each is MAPPED (`echoChain`: layers 1–3 both
-  ways, losers and substitutes, every link checked against SEC filings — evidence, not a gate), SCORED (`echoScore`: six
-  factors 0–2, high at 8 of 12; bottleneck reasoned and read from the company's own filings; exposure stated or capped at
-  1; coverage counted), CHECKED at the 5th session (`echoCheck`: vs SPY and sector, volume, analyst actions, the
-  layer-1 yardstick; underreacted winner, overreacted loser, fully priced), WATCHED (`echoWatch`: follow-ups and the
-  watched names' earnings and filings re-run Steps 3–4; expiry), and GRADED (`echoValidate`: flagged vs same-sector
-  stand-ins and the unflagged at 5–120 sessions; each factor alone). The loop is opt-in (`ECHO_PIPELINE=true`).
-- **The app**: `GET /api/forecast/echo` and `GET /api/forecast/echo/:id` (`echo.service`) — the Forecast view's Event driven tab
-  (since 2026-11-29; the Hotlist's Echo tab before): events of every kind, links ranked by score; a name goes to the trader (`echoLevels`: the simulator rules'
-  levels as considerations — Mentor trades his regular setup) or the event analyst.
-- **Names go on to Prometheus** (`services/echoReads.service.js`, swing; Proteus's profile queue dropped 2026-11-21 — it builds on demand): a house event's FLAGGED links
-  once, after its day-5 check (`echo_handoffs`), inside the house's weekly budget (`ECHO_RESEARCH_MAX_USD`, $2); a
-  user's names only when they ask (`request_reads`: 5 at a time, 10 a week). A user's words reach the house analyst
-  QUOTED. `ECHO_READS=false` turns the hand-off off.
-- **Not wired** (Roy's calls): options implied volatility (no provider — a note for the future); earnings call
-  transcripts (FMP 402 — SEC filings instead).
+Roy: "we don't need echo and event driven". The event analyst, his pipeline (intake, chain map, score, day-5 check, wave
+watch, grades), his loops (`echoReads`, `echoPipeline`), `/api/forecast/echo`, the Forecast view's Event driven tab and
+Mentor's Echo hand-off are gone, code and data (`scripts/delete-echo.mjs`; the history is in
+[echo-pipeline.md](docs/design/echo-pipeline.md) and [echo-desk.md](docs/design/echo-desk.md)). KEPT: the Federal
+Register, FMP news and defense-award readers (`services/situation/intake.js`, the situation network's) and `sectorEtf`
+(`services/situation/market.js`, Prometheus's calls' sector yardstick). `research_queue` keeps the `echo` source so
+his old rows validate.
 
 ### The situation network — what is next, scored over every path (2026-11-23)
 
@@ -732,7 +714,7 @@ Axl as its voice and a board, for an **allow-list** only (`SITUATION_USERS`: Roy
 is deferred.
 
 - **The state** (`state.js`): a dated snapshot — regime, prices, money and calendar by code (`state.data.js`), policy,
-  stories and geopolitics by one Opus call over the week's dated news (`news.js`: Echo's readers + GNews); every item
+  stories and geopolitics by one Opus call over the week's dated news (`news.js`: the intake readers in `intake.js` + web news); every item
   dated, sourced, fact or reading; no "priced in". It asks 15–35 questions.
 - **The network** (`network.js`, `propagate.js`): three runs → median probabilities, signposts, givens (trees), links
   branch → option as log-odds shifts. Cap of 20 OPEN nodes; settled nodes outside it with a dormant branch; a dropped list
@@ -912,13 +894,7 @@ the Nasdaq-100 as the **US100 cash CFD**, but levels are read off the **NQ futur
   - The legacy `ideas` collection still exists in Mongo holding abandoned pre-cutover documents.
     Nothing reads it. It is queued to be archived and dropped.
 - `trades` — append-only point-in-time capture of each opened/closed idea (paper + live).
-- `echo_events` — every Echo event, the house's and users' (`{ _id: 'ev_…', kind, userId, date, timing, type, origin,
-  originTickers, whatChanged, size, durability, effect, filter, status, map, scores, check, triggers, grades }`).
-- `echo_intake` — every intake item seen, with its verdict (event or skip, and why) — never asked twice.
-- `echo_templates` — the last map per event type and origin, the next map's starting point.
-- `echo_handoffs` — one row per house event whose flagged names went to Prometheus (Proteus too, before 2026-11-21) (`{ _id: eventId, at, names }`).
-- (retired 2026-11-19: `echo_forward`, the engine's forward test, no longer read; `echo_user_events`, replaced by
-  `echo_events`.)
+- (`echo_events`, `echo_intake`, `echo_templates`, `echo_handoffs` — Echo's, deleted with him 2026-11-30.)
 - `situation_runs` · `situation_states` · `situation_nodes` · `situation_links` · `situation_dropped` · `situation_industries` ·
   `situation_forecasts` · `situation_outside` · `situation_sector_states` — the situation network, one document per record per run (`run_id`); a run is
   written whole and then marked complete (`services/situation/store.js`). `situation_watch` — the news watcher's state;

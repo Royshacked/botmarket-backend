@@ -1,5 +1,11 @@
 # Echo — the event desk (design, 2026-11-19)
 
+> **DELETED 2026-11-30** (Roy: "we don't need echo and event driven"). Echo — the event analyst, his pipeline,
+> the Forecast view's Event driven tab, his loops (echoReads, echoPipeline), `/api/forecast/echo` and Mentor's Echo
+> hand-off — was deleted, code and data (`scripts/delete-echo.mjs`); `git log` before that date has it. KEPT: the
+> Federal Register / FMP news / defense readers, moved to `services/situation/intake.js` for the situation network,
+> and `sectorEtf`, moved to `services/situation/market.js` for Prometheus's calls. This doc is history.
+
 > **2026-11-21:** the hand-off to Proteus (§1 item 4, §6) is gone — Proteus's profile queue was dropped with the old engine; a
 > profile builds in seconds when a name is opened or asked about ([proteus-v2.md](proteus-v2.md) §6). Names go on to Prometheus only.
 

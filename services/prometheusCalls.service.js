@@ -19,7 +19,7 @@ import { getTickerAggregates } from '../providers/candles.provider.js'
 import { addMonths } from './forecastClock.js'
 import { ratingBand } from './ratingBands.js'
 import { closeOn } from './houseBook.service.js'
-import { sectorEtf } from './echoReturns.service.js'
+import { sectorEtf } from './situation/market.js'
 import { agreement, bookOf } from './pythiaStance.js'
 import { logger } from './logger.service.js'
 
@@ -198,7 +198,7 @@ function _firstFrom(bars, day) {
  * reach it; one still unpriced GIVE_UP_DAYS after its day is closed `unpriced`. `done` once every mark is in.
  *
  * THE SECTOR (Roy, 2026-11-22 — Wall Street judges a rating against the stock's own sector, not the market): with the
- * call's sector fund's bars (`sectorBars`, its SPDR — echoReturns.sectorEtf), the entry keeps the fund's close
+ * call's sector fund's bars (`sectorBars`, its SPDR — situation/market.sectorEtf), the entry keeps the fund's close
  * (`entry.sector`) and each mark its return beside SPY's: `vs_sector`, `signed_sector`. A call graded before it gets
  * them on its next pass — the marks it already has are filled from the fund's closes on their own days.
  */

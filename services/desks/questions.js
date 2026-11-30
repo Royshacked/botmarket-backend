@@ -196,7 +196,7 @@ export function needsQuestions(agent, state, origin, input = null) {
     if (s.build && s.build.status !== 'failed') return false
     // Already asked in THIS build: the user talking on with the builder. A new route or the picker, with nothing on the
     // table, starts a new build (a build that ended in "no setup" left `asked` behind).
-    // A HAND-OFF (Build trade off the Hotlist, an Echo name — it carries a seed) is a new build whatever came before.
+    // A HAND-OFF (a name handed to the builder — it carries a seed) is a new build whatever came before.
     if (s.asked && origin === 'user' && !input?.seed?.ticker) return false
     if (agent === 'mentor') return !s.draft
     if (agent === 'portfolio') return !s.mandate && !s.portfolioId && !s.reviewMode && !s.adoptDraftId && !s.pendingPlan && !s.reviewUpdate

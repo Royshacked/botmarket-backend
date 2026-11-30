@@ -236,15 +236,7 @@ export const config = {
     get houseScanPerIndustry() { return _num('HOUSE_SCAN_PER_INDUSTRY', 10) },
     get houseScanWeeklyMax()   { return _num('HOUSE_SCAN_WEEKLY_MAX', 100) },
     get houseResearchMaxUsd()  { return _num('HOUSE_RESEARCH_MAX_USD', 10) },
-    // ECHO'S NAMES THROUGH THE READS (docs/design/echo-desk.md §6, Roy 2026-11-19): a forward-test event's LAGGING links go
-    // to Prometheus (swing coverage) and Proteus (the profile) once its day-5 check is frozen. ECHO_READS=false is the kill
-    // switch; the house's Echo research is capped at this many dollars over seven days (~$0.04 a name).
-    get echoReads()            { return _bool('ECHO_READS', 'false-0') },
-    get echoResearchMaxUsd()   { return _num('ECHO_RESEARCH_MAX_USD', 2) },
-    // ECHO'S PIPELINE (docs/design/echo-pipeline.md, Roy 2026-11-19: built to the simulator doc) — the loop that walks
-    // every open event through mapping, scoring and the market check. Opt-in (ECHO_PIPELINE=true) until it replaces the
-    // engine's nightly forward test; a user's event in chat runs its steps either way.
-    get echoPipeline()         { return _bool('ECHO_PIPELINE', 'opt-in') },
+    // ECHO_READS, ECHO_RESEARCH_MAX_USD and ECHO_PIPELINE went with Echo, the event analyst (deleted 2026-11-30).
     // THE SITUATION NETWORK (docs/design/situation-network.md, Roy 2026-11-23) — the weekly house job that grows the
     // current state into a network of event trees and scores industries over every path. Opt-in until its forward test
     // starts. Who may see it at all (Axl's tool, the board) is an ALLOW-LIST of user ids, not the admin role: Roy and

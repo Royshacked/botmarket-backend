@@ -1,5 +1,11 @@
 # Echo, built to the design — the plan
 
+> **DELETED 2026-11-30** (Roy: "we don't need echo and event driven"). Echo — the event analyst, his pipeline,
+> the Forecast view's Event driven tab, his loops (echoReads, echoPipeline), `/api/forecast/echo` and Mentor's Echo
+> hand-off — was deleted, code and data (`scripts/delete-echo.mjs`); `git log` before that date has it. KEPT: the
+> Federal Register / FMP news / defense readers, moved to `services/situation/intake.js` for the situation network,
+> and `sectorEtf`, moved to `services/situation/market.js` for Prometheus's calls. This doc is history.
+
 Roy, 2026-11-19: "I don't care about the test. I want Echo aligned with the design." The design is
 [`Event-Driven Supply Chain Simulator.docx`](Event-Driven%20Supply%20Chain%20Simulator.docx) (2026-11-18). This doc maps
 every step of it to what gets built, where the data comes from, and every place we depart from it — each departure

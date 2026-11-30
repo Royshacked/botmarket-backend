@@ -20,7 +20,7 @@ const LOG = '[researchQueue]'
 export const COLLECTION = 'research_queue'
 // `pythia`: the house scan on Pythia's verdicts (services/houseScan.service.js, step 7) — not Argus's pick.
 // `mentor`: a read a user's Mentor build needs (services/mentorReads.service.js, argus-rework.md step 3).
-// `echo`: an event's linked name (services/echoReads.service.js, echo-desk.md §6) — swing coverage.
+// `echo`: an event's linked name from Echo (deleted 2026-11-30) — KEPT so the rows he queued still validate.
 // 'axl': a company a user asked Axl about, with no coverage (docs/design/axl-one-voice.md §4).
 // `argus` kept for the rows he queued before his deletion (2026-11-28); a sleeve's names are `sleeve` since.
 export const SOURCES    = ['argus', 'manual', 'pythia', 'hotlist', 'mentor', 'echo', 'axl', 'network', 'sleeve']

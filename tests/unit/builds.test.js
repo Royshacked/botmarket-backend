@@ -89,7 +89,7 @@ test('a build with something in flight keeps building; a failed turn fails it', 
     assert.equal(stillWorking({ chain: { status: 'running', origin: 'mentor' } }, 'mentor'), true)
     assert.equal(stillWorking({ agentState: { mentor: { go_pending: {} } } }, 'mentor'), true)
     assert.equal(stillWorking({ waiting: { 'NVDA|coverage': { symbol: 'NVDA', kind: 'coverage' } } }, 'mentor'), true)
-    assert.equal(stillWorking({ waiting: { 'echo|ev': { kind: 'echo_map' } } }, 'mentor'), false, "the event analyst's map is not the build's")
+    assert.equal(stillWorking({ waiting: { 'echo|ev': { kind: 'echo_map' } } }, 'mentor'), false, "an old event-analyst map (Echo, deleted 2026-11-30) is not the build's")
     assert.equal(stillWorking({}, 'mentor', 2), true, 'a turn queued behind this one')
     assert.equal(stillWorking({ chain: { status: 'running', origin: 'portfolio' } }, 'mentor'), false)
 

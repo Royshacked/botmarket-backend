@@ -55,14 +55,13 @@ test('an agent’s segment is its own turns and the hand-offs addressed to it �
         msg('portfolio', 'assistant', 'mandate drafted'),
         { agent: 'portfolio', role: 'assistant', kind: 'handoff', content: 'Research semis', to: 'analyst' },
         msg('analyst', 'assistant', '8 names'),
-        { agent: 'analyst', role: 'assistant', kind: 'handoff', content: 'Trade these', to: 'echo' },
+        { agent: 'analyst', role: 'assistant', kind: 'handoff', content: 'Trade these', to: 'mentor' },
         { agent: 'mentor', role: 'assistant', kind: 'card', content: 'AMD setup filled' },
     ]
     assert.deepEqual(segmentOf(timeline, 'analyst').map(m => m.content), ['Research semis', '8 names', 'Trade these'])
     assert.deepEqual(segmentOf(timeline, 'portfolio').map(m => m.content), ['growth, mid-cap', 'mandate drafted', 'Research semis'])
-    assert.deepEqual(segmentOf(timeline, 'echo').map(m => m.content), ['Trade these'])
     // A card row left from the reverted card mirror (2026-10-18) is part of no agent's conversation.
-    assert.deepEqual(segmentOf(timeline, 'mentor'), [])
+    assert.deepEqual(segmentOf(timeline, 'mentor').map(m => m.content), ['Trade these'])
     assert.deepEqual(segmentOf(null, 'axl'), [])
 })
 
@@ -101,17 +100,17 @@ test('a reply keeps the tools it was written from — strings only, deduplicated
     assert.deepEqual(toolTrace(['get_company_view NVDA', ' get_company_view NVDA ', '', null, 7, 'get_chart NVDA']), ['get_company_view NVDA', 'get_chart NVDA'])
     assert.equal(toolTrace(Array.from({ length: 50 }, (_, i) => `t${i}`)).length, MAX_TOOL_TRACE)
     assert.deepEqual(toolTrace('get_chart'), [])
-    const reply = toTimelineMessage({ agent: 'echo', role: 'assistant', content: 'x', tools: ['get_company_view NVDA'] }, 1)
+    const reply = toTimelineMessage({ agent: 'analyst', role: 'assistant', content: 'x', tools: ['get_company_view NVDA'] }, 1)
     assert.deepEqual(reply.message.tools, ['get_company_view NVDA'])
-    assert.equal('tools' in toTimelineMessage({ agent: 'echo', role: 'assistant', content: 'x', tools: [] }, 1).message, false, 'no tools → no field')
-    assert.equal('tools' in toTimelineMessage({ agent: 'echo', role: 'user', content: 'x', tools: ['a'] }, 1).message, false)
+    assert.equal('tools' in toTimelineMessage({ agent: 'analyst', role: 'assistant', content: 'x', tools: [] }, 1).message, false, 'no tools → no field')
+    assert.equal('tools' in toTimelineMessage({ agent: 'analyst', role: 'user', content: 'x', tools: ['a'] }, 1).message, false)
 })
 
 test('"@role, …" reaches that role — full roles first, so "@event analyst" is never "@analyst"; the old names still work (one-axl.md)', async () => {
     const { parseMention } = await import('../../services/session.util.js')
     assert.deepEqual(parseMention('@trader, build NVDA'), { agent: 'mentor', text: 'build NVDA' })
     assert.deepEqual(parseMention('@Portfolio Manager: rebalance'), { agent: 'portfolio', text: 'rebalance' })
-    assert.deepEqual(parseMention('@event analyst who does it reach?'), { agent: 'echo', text: 'who does it reach?' })
+    assert.equal(parseMention('@event analyst who does it reach?'), null, 'Echo (the event analyst) was deleted on 2026-11-30 — and never the analyst')
     assert.equal(parseMention('@technical analyst how does TSLA trade?'), null, 'no technical analyst since 2026-11-21 — and never the analyst')
     assert.deepEqual(parseMention('@analyst is it cheap?'), { agent: 'analyst', text: 'is it cheap?' })
     assert.equal(parseMention('@stock picker find me one'), null, 'Argus (the stock picker) was deleted on 2026-11-28')

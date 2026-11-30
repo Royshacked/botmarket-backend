@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { coverageVerdict, formatCompanyView, makeCompanyView } from '../../services/companyView.service.js'
 
-// Axl's company view (docs/design/axl-one-voice.md §2–§4, Roy 2026-11-21): the house's coverage, technical profile and
-// events, each with a verdict code decides, and the background work a missing or invalid coverage needs.
+// Axl's company view (docs/design/axl-one-voice.md §2–§4, Roy 2026-11-21): the house's coverage and technical profile,
+// each with a verdict code decides, and the background work a missing or invalid coverage needs.
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.parse('2026-11-21T12:00:00Z')
@@ -49,7 +49,6 @@ function rig({ cov = null, claim = true, refresh = async () => ({ ok: true }), e
         startRun: async (a) => { calls.run.push(a); return { ok: true } },
         onRunSettled: (fn) => { settle = fn },
         profile: async () => ({ symbol: 'X', version: 1, scales: {}, built: { swing: ago(1) } }),
-        events: async () => [],
         say: async (a) => { calls.said.push(a) },
         now: () => NOW,
     })
@@ -103,7 +102,7 @@ test('withdrawn inside the cooldown: read, said withdrawn, NOT re-run; valid: re
 
 test('a part that cannot be read says so; a bad symbol is refused; kick:false only reads', async () => {
     const r = rig()
-    const v = await makeCompanyView({ coverageOf: async () => { throw new Error('db down') }, profile: async () => { throw new Error('DAILY_UNAVAILABLE') }, events: async () => [], now: () => NOW }).view({ symbol: 'NVDA' })
+    const v = await makeCompanyView({ coverageOf: async () => { throw new Error('db down') }, profile: async () => { throw new Error('DAILY_UNAVAILABLE') }, now: () => NOW }).view({ symbol: 'NVDA' })
     assert.match(v.coverage.error, /db down/)
     assert.equal(v.technicals.error, 'DAILY_UNAVAILABLE')
     assert.match(formatCompanyView(v), /OUR TECHNICAL PROFILE: not available \(DAILY_UNAVAILABLE\)/)

@@ -18,7 +18,7 @@
 import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb, readsElsewhere } from './sourceDb.js'
-import { echoIntakeService } from '../echoIntake.service.js'
+import { intakeService } from './intake.js'
 import { toArticle, mergeArticles, articleLines, fetchSectorNews, FMP_MAX_PAGES } from './news.js'
 import { buildFull, buildSectors } from './build.js'
 import { buildSectorStates } from './layers.js'
@@ -75,7 +75,7 @@ const _io = {
         for (const x of SECTORS) out.push(...(await fetchSectorNews(x, { days, asOf: now.toISOString().slice(0, 10), names: names.get(x.code) ?? [], web: false })).articles)
         return out
     },
-    policy: (now, days = 1) => echoIntakeService.policy(now, { days }), fmpNews: (now, days = 1) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),
+    policy: (now, days = 1) => intakeService.policy(now, { days }), fmpNews: (now, days = 1) => intakeService.news(now, { days, pages: FMP_MAX_PAGES }),
     call: (args) => callAnthropicStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },

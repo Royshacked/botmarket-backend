@@ -81,16 +81,18 @@ test('who answers: the tapped agent, else an @mention (stripped), else the floor
     assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`).sort(), ['analyst:is NVDA cheap?', 'axl:hi', 'mentor:next'])
 })
 
-test('a subagent is never answered directly — its tab, an @mention, a floor left on it: Axl answers, marked `via` (M2)', async () => {
+// The subagent case (its tab, "@event analyst", a floor left on it → Axl, marked `via`) was Echo's, the one true subagent,
+// until he was deleted (2026-11-30). What is left of him: his tab is refused, a floor left on him and "@event analyst" are Axl's.
+test('the deleted event analyst: his tab refused; a floor left on him, and "@event analyst", are Axl\'s', async () => {
     const { sessions, startTurn, ran } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await startTurn({ user, sessionId: s.sessionId, text: 'walk me through the NVDA event', agent: 'echo', turnId: 'a' })
+    assert.equal((await startTurn({ user, sessionId: s.sessionId, text: 'walk me through the NVDA event', agent: 'echo', turnId: 'a' })).reason, 'forbidden')
     await startTurn({ user, sessionId: s.sessionId, text: '@event analyst who does the recall reach?', turnId: 'b' })
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'echo' })
     await startTurn({ user, sessionId: s.sessionId, text: 'show me the hotlist', turnId: 'c' })
     await tick()
     assert.deepEqual(ran.map(r => `${r.agent}:${r.input?.via ?? '-'}:${r.text}`),
-        ['axl:echo:walk me through the NVDA event', 'axl:echo:who does the recall reach?', 'axl:echo:show me the hotlist'])
+        ['axl:-:@event analyst who does the recall reach?', 'axl:-:show me the hotlist'])
     // A builder still answers on its own floor. (This was the stock picker's until Argus was deleted, 2026-11-28.)
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio' })
     await startTurn({ user, sessionId: s.sessionId, text: 'the second one', turnId: 'd' })

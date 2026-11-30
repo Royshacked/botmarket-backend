@@ -371,31 +371,13 @@ test('every role reads ABOUT THE USER: what they told any role, the size they la
 
 // ── subagents (docs/design/modes-and-builders.md §3) ─────────────────────────
 
-test("a subagent's turn never takes the floor, and is read by whoever it answers for — the trader's hand-off by the trader, a background note by Axl (CR 2026-11-20)", async () => {
-    const { db } = memDb()
-    const sessions = makeSessionService({ getDb: async () => db })
-    const contexts = makeAgentContextService({ getDb: async () => db })
-    const replies = ['The recall reaches TSLA as a customer.', 'The map is in: AVGO 9.']
-    const echo = { agent: 'echo', run: async () => ({ reply: replies.shift() }), done: (r) => ({ reply: r.reply }) }
-    const turn = makeSessionTurn({ sessions, contexts, desks: { echo }, experience: async () => 'novice', profiles: NO_PROFILE, summarize: async () => 'S' })
-    const s = await sessions.getActive({ userId: 'u1' })
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor' })
-
-    await turn({ user, sessionId: s.sessionId, agent: 'echo', text: 'Who does the battery recall reach?', origin: 'opening' })
-    await turn({ user, sessionId: s.sessionId, agent: 'echo', text: '[App note] the map is done', origin: 'background' })
-    const rows = await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
-    assert.deepEqual(rows.map(r => `${r.agent}/${r.role}:${r.ref?.via}:${r.ref?.opening ?? '-'}`),
-        ['echo/user:mentor:true', 'echo/assistant:mentor:-', 'echo/user:axl:true', 'echo/assistant:axl:-'])
-    assert.equal((await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).floor, 'mentor', 'the user stays with the trader')
-    const mentorReads = await sessions.messagesForAgent({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', afterSeq: 0 })
-    assert.deepEqual(mentorReads.map(r => r.content), ['The recall reaches TSLA as a customer.'], "the trader reads the event analyst's answer to his hand-off")
-})
+// The subagent turn's own test (who reads its answer, the floor kept) went with Echo, the one true subagent (2026-11-30).
 
 test('a background announcement is no chain step: the after-hook leaves any chain the user has going alone (CR 2026-11-20)', async () => {
     const { makeChainRunner } = await import('../../services/chain/runner.js')
     const touched = []
     const runner = makeChainRunner({ sessions: new Proxy({}, { get: (_, k) => async () => { touched.push(k); return null } }) })
-    await runner.afterTurn({ user, sessionId: 's1', agent: 'echo', turnId: 't', origin: 'background', out: { payload: { reply: 'x' } } })
+    await runner.afterTurn({ user, sessionId: 's1', agent: 'mentor', turnId: 't', origin: 'background', out: { payload: { reply: 'x' } } })
     assert.deepEqual(touched, [], 'not even read')
 })
 

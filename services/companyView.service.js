@@ -1,14 +1,14 @@
 /**
  * A COMPANY, as Axl reads it (docs/design/axl-one-voice.md §2–§4, Roy 2026-11-21): the house's work on it — the analyst's
- * coverage, Proteus's measured profile (how the stock moves, docs/design/proteus-v2.md), the events the event analyst mapped that reach it — each with a
- * verdict CODE decides (never the model), and the background work a missing or invalid coverage needs, started here.
+ * coverage and Proteus's measured profile (how the stock moves, docs/design/proteus-v2.md) — each with a verdict CODE
+ * decides (never the model), and the background work a missing or invalid coverage needs, started here.
  *
  *   coverage    none → initiate (the research queue + run, as mentorReads.requestRead) · withdrawn / stale → re-model
  *               (the monitor's claimRemodel, then refreshCoverage) · valid → read as is. A "ready" line goes to the
  *               session that asked when the work lands.
  *   technicals  the stored profile's swing and long-term scales, or built now (code only, one daily fetch, seconds) —
  *               stockProfile.profileFor. The day scale is Mentor's (a day trade); a company question is not one.
- *   events      echoEvents.eventsFor — the house's mapped events and the user's own whose map links the name.
+ *   (`events` — the event analyst's mapped events reaching the name — went with Echo, 2026-11-30.)
  *
  * Shared mechanism, one home each: the queue, the run, the claim, the re-model and the profile are the existing services;
  * this only decides WHEN and says it. Built as a factory so the tests run it with stand-ins.
@@ -20,7 +20,6 @@ import { startRun, onRunSettled } from './researchRun.service.js'
 import { refreshCoverage } from './coverageRefresh.service.js'
 import { profileFor } from './stockProfile.service.js'
 import { profileBrief } from './stockProfile.format.js'
-import { eventsFor } from './echoEvents.service.js'
 import { sessionService } from './session.service.js'
 import { remodelDecision, VERDICT_COOLDOWN_DAYS } from '../monitoring/coverage.remodel.js'
 import { logger } from './logger.service.js'
@@ -103,12 +102,9 @@ export function formatCompanyView(v) {
     const tech = v.technicals.profile
         ? `OUR TECHNICAL PROFILE (measured from the candles, ${day(v.technicals.profile.built?.swing) ?? 'recent'}):\n${profileBrief(v.technicals.profile, { scales: TECH_SCALES })}`
         : `OUR TECHNICAL PROFILE: not available${v.technicals.error ? ` (${v.technicals.error})` : ''}.`
-    const ev = v.events.length
-        ? `EVENTS WE MAPPED THAT REACH ${v.symbol} (the event analyst's):\n${v.events.map(e => `  ${e.date ?? '?'} ${e.origin ?? ''} — ${String(e.whatChanged ?? '').slice(0, 160)} → ${v.symbol} ${e.link?.direction ?? 'reached'}${e.link?.relation ? ` as ${e.link.relation}` : ''}${e.link?.why ? `: ${String(e.link.why).slice(0, 200)}` : ''}${e.score != null ? ` · score ${e.score}` : ''}${e.flag ? ` · ${e.flag}` : ''}${e.hypothetical ? ' · the user\'s WHAT-IF (it has not happened — a scenario)' : e.kind === 'user' ? ' · the user\'s own event' : ''}`).join('\n')}`
-        : `EVENTS WE MAPPED THAT REACH ${v.symbol}: none.`
     return [
-        `THE HOUSE'S WORK ON ${v.symbol} — say each part as the house's (the analyst's / our technical read / an event we mapped), dated; your own reading (news, web, knowledge) as yours, never blurred into it.`,
-        covBlock, tech, ev,
+        `THE HOUSE'S WORK ON ${v.symbol} — say each part as the house's (the analyst's / our technical read), dated; your own reading (news, web, knowledge) as yours, never blurred into it.`,
+        covBlock, tech,
     ].join('\n\n')
 }
 
@@ -126,7 +122,6 @@ const _deps = {
     startRun: (args) => startRun(args),
     onRunSettled,
     profile: (s) => profileFor(s, { scales: TECH_SCALES }),
-    events: (s, userId) => eventsFor(s, { userId }),
     say: ({ sessionId, userId, content }) => sessionService.append({ sessionId, userId, message: { agent: 'axl', role: 'assistant', content } }),
     now: () => Date.now(),
 }
@@ -215,10 +210,9 @@ export function makeCompanyView(deps = {}) {
     async function view({ symbol, userId = null, sessionId = null, kick = true }) {
         const sym = String(symbol ?? '').trim().toUpperCase()
         if (!SYMBOL.test(sym)) return { symbol: sym, invalid: true }
-        const [covDoc, profile, events] = await Promise.all([
+        const [covDoc, profile] = await Promise.all([
             d.coverageOf(sym).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
-            Promise.resolve().then(() => d.events(sym, userId)).catch(() => []),
         ])
         const coverage = { doc: null, verdict: null, building: false, error: null }
         if (covDoc?._error) coverage.error = `could not read the coverage: ${covDoc._error}`
@@ -235,7 +229,6 @@ export function makeCompanyView(deps = {}) {
         return {
             symbol: sym, coverage,
             technicals: profile?._error ? { profile: null, error: profile._error } : { profile: profile ?? null, error: null },
-            events: Array.isArray(events) ? events : [],
         }
     }
 

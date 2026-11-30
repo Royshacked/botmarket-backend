@@ -98,7 +98,7 @@ export function makeStartTurn({
         const floor   = session.floor && deskOf(session.floor) ? session.floor : null
         const asked   = agent ?? mention?.agent ?? floor ?? 'axl'
         if (!canSpeak(asked, session, user)) return { reason: 'forbidden' }
-        // Who actually answers (modes-and-builders.md M2/M16): a subagent's turn — its tab, "@event analyst", a floor
+        // Who actually answers (modes-and-builders.md M2/M16): a subagent's turn — "@role", a floor
         // left on it by an older session — is Axl's, who asks it. (The stock picker's own rule went with him, 2026-11-28.)
         const toAxl = isSubagent(asked)
         const who   = toAxl ? 'axl' : asked

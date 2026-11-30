@@ -83,10 +83,10 @@ export const TOOLS = toolsFor({
     web_search: '',
     // ABOUT THE USER (one-axl.md step 3): a lasting fact the user states — the handler is runAgentStream's. Appended LAST.
     remember_about_user: REMEMBER_DESCRIPTION,
-    // SUBAGENTS (docs/design/modes-and-builders.md §3, 2026-11-20): the event analyst and — asked, a
-    // builder still (2026-11-21) — the analyst answer through Axl: no route, no floor. Appended last, per the rule above. Its handler is the turn's (desks/subagent.js).
-    ask_specialist: `Ask the analyst or the event analyst — its answer comes back to YOU as material (nothing of it is on screen), and you write the reply in your own voice, its findings said as the house's. research_analyst — a deeper question on a company's case the coverage in get_company_view does not answer: a margin trend, a valuation argument, the latest print against the thesis. event_analyst — who a NEW EVENT reaches through the supply chain (suppliers, customers, infrastructure, substitutes), the house's events, a map's scores and flags, a follow-up on a map. How a stock trades is not a specialist's: the measured profile in get_company_view is the house's technical read. Write the question to stand alone (the specialist sees none of this conversation, only its own earlier answers), and name every company with its ticker AND name.`,
-    // THE HOUSE'S WORK on one company — coverage, technicals, events, with verdicts; builds what is missing in the background
+    // SUBAGENTS (docs/design/modes-and-builders.md §3, 2026-11-20): the analyst — asked, a builder still (2026-11-21) —
+    // answers through Axl (the event analyst did too until Echo was deleted, 2026-11-30): no route, no floor. Appended last, per the rule above. Its handler is the turn's (desks/subagent.js).
+    ask_specialist: `Ask the analyst — his answer comes back to YOU as material (nothing of it is on screen), and you write the reply in your own voice, its findings said as the house's. research_analyst — a deeper question on a company's case the coverage in get_company_view does not answer: a margin trend, a valuation argument, the latest print against the thesis. How a stock trades is not a specialist's: the measured profile in get_company_view is the house's technical read. Write the question to stand alone (the specialist sees none of this conversation, only its own earlier answers), and name every company with its ticker AND name.`,
+    // THE HOUSE'S WORK on one company — coverage and technicals, with verdicts; builds what is missing in the background
     // (docs/design/axl-one-voice.md, Roy 2026-11-21). Appended last, per the rule above.
     get_company_view: COMPANY_VIEW_TOOL_SPEC.get_company_view,
     // THE INDUSTRY STRATEGIST'S READS (axl-one-voice.md §7, Roy 2026-11-21) — her handlers, his own descriptions. Appended last.
@@ -179,7 +179,7 @@ export function buildSurfaceSection(surface) {
 async function chatStream({ messages = [], audience = null, isAdmin = false, surface = 'chat', model: requestedModel, reasoningEffort, userId, onToken, onToolStart, onReasoning, onChart, signal,
     askSpecialist = null,   // the turn's ask_specialist handler (desks/subagent.js) — null where there is no session
     sessionId = null,       // where a background build's "ready" line goes (get_company_view) — null in a direct message
-    specialistHint = null,  // the role the user addressed (the Forecast view's Event driven tab, "@event analyst") — Axl asks it
+    specialistHint = null,  // the role the user addressed ("@analyst" on a subagent) — Axl asks it
     builds = [],            // the builds in this session, one line each (desks/builds.js buildLines) — step 5b
     _run = runAgentStream,   // the shared contract-test seam — see runAgentStream in agentIO.js
     _tradingContextHandlers = makeTradingContextHandlers,
@@ -258,7 +258,7 @@ ${audienceBlock}` : ''}` },
         // a name the user very likely holds is the one that must not be able to see that they hold it.
         ..._newsHandlers(),
         ..._experienceHandlers(userId),
-        // Bound to the user (their own events) and the session (the "ready" line).
+        // Bound to the user (the research it starts) and the session (the "ready" line).
         ..._companyViewHandlers({ userId, sessionId }),
         // Unbound: the industry strategist's MEASURED reads (news, moves, money, capex, geopolitics) — the same for every
         // reader. Her themes (list_themes / get_theme) are not offered since she sleeps (2026-11-28).

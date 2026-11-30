@@ -2,7 +2,7 @@
 AI-powered trading assistant backend (ar2trade / TRADVICE) — Express + MongoDB +
 LLM agents on Anthropic Claude (OpenAI for transcription only). Conversational desks — Axl
 (reception) · Mentor (`setup`, the trader; he finds a name from the house's lists when the user has none) · Atlas (portfolio) ·
-Prometheus (`coverage`) · Echo (who an event reaches through the supply chain — 2026-11-19; docs/design/echo-pipeline.md) — turn natural-language chat into monitored
+Prometheus (`coverage`) — turn natural-language chat into monitored
 work, which each kind's own background monitor evaluates against condition trees before
 routing to a broker (cTrader live, a paper/simulation venue, manual, or IBKR in progress)
 through one unified capability-flag adapter layer. Nothing reaches a broker while its
@@ -19,12 +19,14 @@ registry); Atlas's reads of her are off. **Argus (`scanner`) was DELETED on 2026
 (mentorPicks.service, the timing read) and the network; his old messages still render (RETIRED_BOT_IDS).
 
 **The HOTLIST was DELETED on 2026-11-29** (Roy: "all we need from there now is coverages, and event driven"): its
-Covered and Event driven tabs are the Forecast view's (`/api/forecast/book`, `/echo`); This week, the day boards, the
+Covered tab is the Forecast view's (`/api/forecast/book`); This week, the day boards, the
 boards' engines, Prometheus's catalyst / run-up read (Mentor's short term swing read too), the scorecard UI and the row
 page are gone, code and data. The nightly STATS pass stays (dailyScreener: the lists' prices, the timing read's charts).
 
-**Echo is Axl's SUBAGENT since 2026-11-20** (docs/design/modes-and-builders.md): Axl asks him (`ask_specialist`,
-services/desks/subagent.js); he answers inside Axl's turn and never holds the floor.
+**ECHO (the event analyst) and the Forecast view's Event driven tab were DELETED on 2026-11-30** (Roy: "I think now we
+don't need echo and event driven"), code and data (scripts/delete-echo.mjs; docs/design/echo-pipeline.md kept as
+history). The situation network's news readers he owned (Federal Register, FMP news) moved to services/situation/intake.js;
+his old messages still render (a retired bot).
 
 **Proteus is NOT a desk since 2026-11-21** (docs/design/proteus-v2.md): no chat, no subagent. He is a per-stock behaviour
 profile measured by code in the stock's own σ on three scales (day / swing / long term) — services/stockProfile.*, stored

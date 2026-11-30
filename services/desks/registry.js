@@ -63,15 +63,9 @@ export const DESKS = Object.freeze({
     // Proteus is no desk since 2026-11-21 (docs/design/proteus-v2.md P1): no chat, no subagent — his measured profile is
     // the house's technical read, read by Axl (get_company_view) and Mentor (his context, get_levels_for). Old chat rows
     // by `proteus` still render (the frontend's plain fallback).
-    // Echo, the event analyst (docs/design/echo-desk.md, 2026-11-19): which companies an event reaches through the supply
-    // chain — the forward test's events (the engine's) and any event the user names. APPENDED after Argus, so the
-    // routable desks' order in every prompt stays as it was; only Axl sends users here (routedFrom), so only Axl's route
-    // rule changes. Opened directly from the desks list and from the Hotlist's Echo tab too.
-    echo: Object.freeze({
-        agent: 'echo', desk: 'events', brand: 'Echo', role: 'event analyst', entityKind: null, editable: false, routable: true, routedFrom: Object.freeze([]), subagent: 'event_analyst',
-        does: 'maps an event — a launch, a guidance cut, a strike, a deal — to the companies it reaches through the supply chain',
-        scope: 'main', admin: false, maxMessages: 10,
-    }),
+    // Echo (`echo`, the event analyst — Axl's subagent) was DELETED on 2026-11-30 (docs/design/echo-desk.md; Roy: "we don't
+    // need echo and event driven"), with the Forecast view's Event driven tab. His old messages stay in Mongo; the
+    // frontend still draws them.
     // The admin desk: Pythia sets the house view. Not somewhere a desk sends a user with a name (not
     // routable — no desk agent has to know the user's role to write a correct offer); Axl still routes admins
     // to her. She keeps her own panel and session (decision 16). Aether, the event analyst, was the other

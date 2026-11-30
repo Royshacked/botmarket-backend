@@ -1,6 +1,6 @@
 // Give Prometheus's calls made before 2026-11-22 the two things the scorecard now reads on every call (Roy, 2026-11-22):
 //
-//   THE SECTOR YARDSTICK — the entry's close of the call's SPDR sector fund (echoReturns.sectorEtf) and, on every mark
+//   THE SECTOR YARDSTICK — the entry's close of the call's SPDR sector fund (situation/market.sectorEtf) and, on every mark
 //     already graded, the fund's return beside SPY's (prometheusCalls.sectorFill — no mark is added or closed here).
 //   PYTHIA'S STANCE — her verdict on the name's GICS sub-industry AS IT STOOD the day the call was made, rebuilt from her
 //     assessment's revision trail (pythiaStance.pythiaOnCall), on the book the call's horizon is graded on.
@@ -17,7 +17,7 @@ const write = process.argv.includes('--write')
 const { getDb } = await import('../providers/mongodb.provider.js')
 const { getTickerAggregates } = await import('../providers/candles.provider.js')
 const { COLLECTION, sectorFill } = await import('../services/prometheusCalls.service.js')
-const { sectorEtf } = await import('../services/echoReturns.service.js')
+const { sectorEtf } = await import('../services/situation/market.js')
 const { pythiaOnCall, agreement } = await import('../services/pythiaStance.js')
 const { readCompaniesBySymbol } = await import('../api/strategy/industryData.service.js')
 const { COLLECTION: ASSESSMENTS } = await import('../api/strategy/industryAssessment.service.js')

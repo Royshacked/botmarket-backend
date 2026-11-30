@@ -293,16 +293,16 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["question", "context"]
     },
-    // Axl's SUBAGENTS (docs/design/modes-and-builders.md §3): the event analyst and the analyst answer through
-    // Axl. `companies` is REQUIRED with the name beside the ticker — a bare "ANT" reached the event analyst as Ant Group
+    // Axl's SUBAGENTS (docs/design/modes-and-builders.md §3): the analyst answers through Axl (the event analyst did too,
+    // until Echo was deleted, 2026-11-30). `companies` is REQUIRED with the name beside the ticker — a bare "ANT" was read as Ant Group
     // (Roy, 2026-11-19), and a prompt rule alone did not hold on Luna; the schema does.
     ask_specialist: {
         "type": "object",
         "properties": {
             "specialist": {
                 "type": "string",
-                "enum": ["event_analyst", "research_analyst"],
-                "description": "Who answers: event_analyst (who an event reaches through the supply chain) or research_analyst (a company as an investment: the rating, the target and why, the case for and against)."
+                "enum": ["research_analyst"],
+                "description": "Who answers: research_analyst (a company as an investment: the rating, the target and why, the case for and against)."
             },
             "question": {
                 "type": "string",
@@ -804,51 +804,6 @@ export const TOOL_SCHEMAS = {
             "horizon": { "type": "string", "enum": ["swing", "long term"], "description": "The trade's horizon — which list to read (the house keeps only these two)." }
         },
         "required": ["horizon"]
-    },
-    // Echo, the event desk (services/tools/echo.tools.js; docs/design/echo-pipeline.md "The app").
-    get_echo_events: {
-        "type": "object",
-        "properties": {}
-    },
-    get_event_map: {
-        "type": "object",
-        "properties": {
-            "id": { "type": "string", "description": "The event's id from get_echo_events (ev_…)." }
-        },
-        "required": ["id"]
-    },
-    request_reads: {
-        "type": "object",
-        "properties": {
-            "id": { "type": "string", "description": "The user's own event id (ev_…)." },
-            "tickers": { "type": "array", "items": { "type": "string" }, "description": "The names from that map the user picked; omit for its top-scored directional links." }
-        },
-        "required": ["id"]
-    },
-    map_event: {
-        "type": "object",
-        "properties": {
-            "what_changed": { "type": "string", "description": "One sentence: the news (the guide, the rule, the launch) — never how a stock moved." },
-            "origin": { "type": "string", "description": "The company or country the event hits directly — or the demand it moves when no single listed company is the event's." },
-            "tickers": { "type": "array", "items": { "type": "string" }, "description": "The origin's US tickers; empty for a country or a demand." },
-            "effect": { "type": "string", "enum": ["up", "down", "mixed"], "description": "What the event does to demand AT THE ORIGIN." },
-            "type": { "type": "string", "enum": ["demand_shock", "supply_shock", "policy", "clinical", "geopolitical", "capacity_deal", "confirmation"], "description": "The kind of event." },
-            "durability": {
-                "type": "object",
-                "properties": {
-                    "kind": { "type": "string", "enum": ["price_spike", "policy_follow_through", "drug_class_shift", "multi_year_commitment"] },
-                    "why": { "type": "string", "description": "One sentence: why it lasts or fades." }
-                },
-                "required": ["kind", "why"],
-                "description": "The most important field: a locked-in commitment lasts, a price spike cures itself."
-            },
-            "date": { "type": "string", "description": "YYYY-MM-DD the event became public; omit for today." },
-            "timing": { "type": "string", "enum": ["before_open", "during_session", "after_close"], "description": "When it landed (US Eastern), if known." },
-            "size": { "type": "string", "description": "Guide vs consensus, budget amount, share of supply affected — a sentence, if known." },
-            "terms": { "type": "array", "items": { "type": "string" }, "description": "What other companies' filings call the origin (\"NVIDIA\", \"GLP-1\")." },
-            "hypothetical": { "type": "boolean", "description": "true for a WHAT-IF the user said yes to mapping (\"if China attacks Taiwan\") — it has not happened: the user's alone, never the house's, no day-5 market check. Omit for a real event." }
-        },
-        "required": ["what_changed", "origin", "tickers", "effect", "type", "durability"]
     },
     // Proteus v2: where the stop and the target go for a reward : risk the user asks for (services/stockProfile.service.js
     // levelsFor; docs/design/proteus-v2.md §3).

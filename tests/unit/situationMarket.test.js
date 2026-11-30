@@ -2,7 +2,7 @@
 // targets beside the industries, out of the industry test, graded against cash; a cash grade beside every relative one.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { marketTargets, withMarket, marketIndex, isMarketCode, _setDeps, MARKET } from '../../services/situation/market.js'
+import { marketTargets, withMarket, marketIndex, isMarketCode, _setDeps, MARKET, sectorEtf } from '../../services/situation/market.js'
 import { exposureLine } from '../../services/situation/exposure.js'
 import { shapeEffects, MAX_PER_BRANCH } from '../../services/situation/industries.js'
 import { callsOf, marketCallsOf, cashSides, sideSummary, companySeries } from '../../services/situation/scorecard.js'
@@ -107,4 +107,13 @@ test('marketOnlyWide: a market effect stays only on an answer that moves 4+ indu
     assert.match(s, /INDUSTRY CALLS, NEAR[^\n]*Banks wins 70%/)
     assert.doesNotMatch(s.split('\n').find(l => l.startsWith('INDUSTRY CALLS, NEAR')), /S&P/)
     assert.match(s, /THE MARKET — the chance the network's events push each index[^\n]*NOT the chance its price rises or falls[^\n]*S&P 500 \(SPY\) up 15% \/ down 61%/)
+})
+
+test("a sector name's SPDR fund (Prometheus's calls' yardstick; moved from Echo's returns, 2026-11-30)", () => {
+    assert.equal(sectorEtf('Technology'), 'XLK')
+    assert.equal(sectorEtf('Consumer Cyclical'), 'XLY')
+    assert.equal(sectorEtf(' health care '), 'XLV')
+    assert.equal(sectorEtf('Real Estate'), 'XLRE')
+    assert.equal(sectorEtf('Unknown'), null)
+    assert.equal(sectorEtf(null), null)
 })

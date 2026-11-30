@@ -1,6 +1,5 @@
 import { forecastView, forecastLists, industryStory, companyStory, writeNote, keptBook } from '../../services/situation/forecast.js'
 import { latestRun } from '../../services/situation/store.js'
-import { echoService, EVENT_ID } from '../../services/echo.service.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 
@@ -66,15 +65,4 @@ export const getBook = handle('getBook', async (req, res) => {
     res.json(await keptBook())
 })
 
-/** GET /api/forecast/echo — Echo's events (docs/design/echo-pipeline.md), the house's and the user's own: the Event driven tab. */
-export const getEcho = handle('getEcho', async (req, res) => {
-    res.json(await echoService.listEvents(req.user?._id ?? null))
-})
-
-/** GET /api/forecast/echo/:id — one event: every link with its map line, factors, market check, flag and grades. */
-export const getEchoEvent = handle('getEchoEvent', async (req, res) => {
-    if (!EVENT_ID.test(String(req.params.id))) throw httpError(400, 'not an event id')
-    const ev = await echoService.getEvent(req.params.id, req.user?._id ?? null)
-    if (!ev) throw httpError(404, 'no such event')
-    res.json(ev)
-})
+// GET /api/forecast/echo and /echo/:id (Echo's events, the Event driven tab) went with Echo, 2026-11-30.

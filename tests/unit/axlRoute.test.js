@@ -593,7 +593,7 @@ test('the prompt teaches the role line; no admin desk to mark while Pythia sleep
     assert.match(prompt, /## Who the user is/)
     assert.match(prompt, /USER ROLE/)
     assert.doesNotMatch(prompt, /<route>strategy<\/route>|industry strategist|<show>board<\/show>/)
-    // Aether's admin desk went with its board (2026-11-18). The event analyst is Echo's now (2026-11-19) — every user's.
+    // Aether's admin desk went with its board (2026-11-18); the event analyst (Echo, 2026-11-19) was deleted 2026-11-30.
     assert.doesNotMatch(prompt, /<route>aether<\/route>/)
     assert.doesNotMatch(prompt, /`<route>events<\/route>` — \*\*admin only/)
 })

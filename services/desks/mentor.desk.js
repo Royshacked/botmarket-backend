@@ -9,7 +9,6 @@ import { mentorAgentService, emptyMentorState } from '../agents/mentor.agent.ser
 import { parseClientTime } from '../../api/_shared/parse.util.js'
 import { sanitizeScanSeed } from '../scanSeed.util.js'
 import { bookSeed } from '../houseBook.service.js'
-import { echoSeed } from '../echoLevels.service.js'
 import { networkView, viewLine } from '../situation/networkView.js'
 import { mentorActions, mentorApplyEdit } from './actions/mentor.actions.js'
 import { setupReason } from '../../api/setups/setupReasons.js'
@@ -123,7 +122,7 @@ async function _proteusRead(state, emit = null) {
  * situation network's view of the name (networkView; forecast-view.md §5 — Pythia, who gave the label, is asleep). No
  * view, or a failed read, leaves it null.
  */
-async function _labelSeed(seed, userId = null) {
+async function _labelSeed(seed) {
     if (seed) seed.house = viewLine(await networkView(seed.ticker)) || null
     // A hand-off off the house's SWING / LONG TERM / Covered lists (the Forecast view's) (the house's coverage, 2026-10-24): the name's coverage is
     // read back by code — its book (the target's horizon) sets the trade's horizon; the thesis in numbers rides along.
@@ -137,18 +136,7 @@ async function _labelSeed(seed, userId = null) {
             seed.caution  ??= b.caution ?? null
         }
     }
-    // A hand-off off the Forecast view's EVENT DRIVEN tab (Echo's) (echo-pipeline.md Step 6; Roy 2026-11-19: "Mentor considers its levels but
-    // trades his regular setup"): the event, the link, its score and flag, and the simulator rule's levels — read back
-    // by code, said to Mentor as considerations.
-    if (seed?.echo) {
-        const e = await echoSeed(seed.echo, userId).catch(() => null)
-        if (e) {
-            seed.horizon     ??= e.horizon
-            seed.echo_facts    = e.echo_facts
-            seed.thesis      ??= e.thesis ?? null
-            seed.caution     ??= e.caution ?? null
-        }
-    }
+    // The Forecast view's EVENT DRIVEN hand-off (Echo's `seed.echo`) went with Echo, 2026-11-30.
     return seed
 }
 
@@ -298,12 +286,12 @@ export const mentorDesk = {
     stateFromEntity: mentorStateFromEntity,
     // Unsealed work: a setup in the making.
     hasWork: (state) => !!state?.draft,
-    parse: async (body, turn, user) => ({
+    parse: async (body, turn) => ({
         state: turn.chatState ?? emptyMentorState(),
         input: {
             // Argus hand-off: the validated name, its read, and the lens Argus recommends. Absent for a
             // user who opened Mentor on their own, which is the ordinary path.
-            seed:          await _labelSeed(sanitizeScanSeed(body.seed), user?._id ?? null),
+            seed:          await _labelSeed(sanitizeScanSeed(body.seed)),
             // The browser clock, so `active_from` / `valid_until` resolve against the user's calendar.
             clientTime:    parseClientTime(body),
             accounts:      turn.accounts,
@@ -311,7 +299,7 @@ export const mentorDesk = {
         },
     }),
     // A session turn hands its input in already parsed; the seed still needs its house label.
-    prepareInput: async (input = {}, { userId = null } = {}) => ({ ...input, seed: await _labelSeed(sanitizeScanSeed(input.seed), userId) }),
+    prepareInput: async (input = {}) => ({ ...input, seed: await _labelSeed(sanitizeScanSeed(input.seed)) }),
     nextState: mentorNextState,
     // A setup closed in the chat keeps the conversation that closed it (sessionTurn).
     sealAfterTurn: (result) => (result.closedSetup

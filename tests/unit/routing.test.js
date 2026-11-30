@@ -39,8 +39,8 @@ test('the rule never offers an admin desk, and teaches the grammar and the ask-g
         assert.match(rule, /Only when the user asked/)
         assert.match(rule, /never your own desk/)
     }
-    // `scan` went with Argus (2026-11-28).
-    assert.deepEqual(Object.keys(ROUTABLE_DESKS).sort(), ['assist', 'events', 'portfolio', 'research'])
+    // `scan` went with Argus (2026-11-28), `events` with Echo (2026-11-30).
+    assert.deepEqual(Object.keys(ROUTABLE_DESKS).sort(), ['assist', 'portfolio', 'research'])
 })
 
 test('the rule is constant per agent — the cached spine stays byte-identical across turns', () => {
@@ -68,6 +68,18 @@ test('capture: a desk routing to ITSELF is dropped, opening and all', () => {
     assert.deepEqual(cap.result(), { route: null, routeSymbol: null, opening: null, edit: null, show: null })
     // …and Axl, which stands at no desk, may route anywhere a desk is open to him.
     assert.equal(drive('research NVDA').route, 'research')
+})
+
+// Echo (the event analyst, 2026-11-19) was deleted on 2026-11-30 — nobody routes or asks there any more.
+
+test("no route reaches the deleted event analyst (`events` is no desk: Axl's route is dropped), and no prompt asks him", async () => {
+    assert.equal(ROUTABLE_DESKS.events, undefined)
+    const { routeFor } = await import('../../services/routing.util.js')
+    assert.equal(routeFor('trader', 'events'), null, 'the controller tier drops a pipeline that does not exist')
+    const { readFileSync } = await import('node:fs')
+    const prompt = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
+    assert.doesNotMatch(prompt, /event_analyst|the event analyst|<route>events/)
+    assert.match(prompt, /`\[\{"ticker": "ANT", "name": "Anthropic"\}\]`/, 'every company still named with its ticker AND name')
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
@@ -103,7 +115,7 @@ test('mayRoute: nobody routes to `technicals` any more — the desk is gone; Axl
 })
 
 test('no desk\'s rule offers the technical analyst', () => {
-    for (const agent of ['analyst', 'mentor', 'portfolio', 'strategy', 'echo']) {
+    for (const agent of ['analyst', 'mentor', 'portfolio', 'strategy']) {
         assert.doesNotMatch(buildRouteRule(agent), /`technicals`|the technical analyst/, `${agent}'s rule offers the technical analyst`)
     }
 })
@@ -114,39 +126,6 @@ test("Axl's prompt: how a stock trades is the measured profile in get_company_vi
     assert.doesNotMatch(axl, /<route>technicals|technical_analyst/)
     assert.match(axl, /\*\*How a stock trades is not a specialist's\*\*/)
     assert.match(axl, /gives you material, not a reply/)
-})
-
-// ── Echo takes Axl's (2026-11-19) ────────────────────────────────────────────
-// docs/design/echo-desk.md §5: "GTA 6 is out — who benefits?" goes from Axl to the event analyst. No other desk lists
-// him, so their cached prompts did not change.
-
-test('mayRoute: nobody sends the user to the event analyst — Axl ASKS him (modes-and-builders.md M2)', () => {
-    for (const from of [null, undefined, 'axl', 'analyst', 'mentor', 'portfolio', 'strategy', 'echo']) {
-        assert.equal(mayRoute(from, 'events'), false, `${from} must not route to the event analyst`)
-    }
-    const axl = makeRouteCapture('axl')
-    axl.captures.route('events TTWO'); axl.captures.open('GTA 6 is out — who does it reach?')
-    assert.equal(axl.result().route, null)
-})
-
-test("no desk's rule offers the event analyst, and his own offers the open desks but not the restricted ones", () => {
-    for (const agent of ['analyst', 'mentor', 'portfolio', 'strategy', 'echo']) {
-        assert.doesNotMatch(buildRouteRule(agent), /`events`/, `${agent}'s rule offers the event analyst`)
-    }
-    const echo = buildRouteRule('echo')
-    for (const key of ['research', 'assist', 'portfolio']) assert.ok(echo.includes(`(\`${key}\`)`), key)
-    for (const key of ['scan', 'technicals', 'strategy']) assert.ok(!echo.includes(`(\`${key}\`)`), key)
-})
-
-test("Axl's prompt ASKS the event analyst who an event reaches, naming every company (ANT, Roy 2026-11-19)", async () => {
-    const { readFileSync } = await import('node:fs')
-    const axl = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
-    assert.doesNotMatch(axl, /<route>events/)
-    assert.match(axl, /\*\*Who a NEW event reaches through the supply chain\*\* → `specialist: "event_analyst"`/)
-    assert.match(axl, /`\[\{"ticker": "ANT", "name": "Anthropic"\}\]`/)
-    // 2026-11-21: events already mapped that reach one company come with get_company_view.
-    assert.match(axl, /Events already\s+mapped that reach ONE company come with `get_company_view`/)
-    assert.doesNotMatch(axl, /event-exposure|what's on the event list/, 'the deleted event board is not offered')
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
@@ -269,7 +248,7 @@ test('an opening reads as plain words: a desk\'s <ticker> markup is unwrapped, t
 })
 
 test('the opening stands alone: a ticker carries its company (Roy 2026-11-19: a bare "ANT" read as Ant Group)', () => {
-    for (const key of ['axl', 'echo', 'mentor']) {
+    for (const key of ['axl', 'mentor']) {
         const rule = buildRouteRule(key)
         if (!rule) continue
         assert.match(rule, /Write it so it stands alone/, key)

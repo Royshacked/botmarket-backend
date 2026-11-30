@@ -273,12 +273,11 @@ api/
                           /outcomes (the log summarised, + `backtest`, the week replay's summary), GET /reads
                           (the catalyst reads), POST /reads (a user's "Catalyst read" on a This week row,
                           HOTLIST_MANUAL_READS a day), GET /book (the Swing / Long term lists + the chain's
-                          `picks`), GET /echo + /echo/:id (Echo's forward test, docs/design/echo-desk.md —
-                          read only, the record so far labelled, never the verdict), GET /profile/:symbol?horizon
+                          `picks`), GET /profile/:symbol?horizon
                           (an opened row's "how it trades" — hotlistBehaviour.profileRow: ROW_SCALE → the Proteus v2
                           profile's scale → stockProfile.format rowLines, built when missing; 2026-11-21). Shared — research binds to
                           no account, so no workspace scope. Shaping lives in services/hotlist.service,
-                          catalystRead.service, houseBook.service, echo.service
+                          catalystRead.service, houseBook.service
   transcribe/             raw audio → Whisper (OpenAI SDK, the only OpenAI use). Mounted BEFORE
                           express.json so the raw-body parser sees the bytes; authed — it is a paid API.
                           The language is TOLD (`en`, or a client's 2-letter `?language=`), never
@@ -314,9 +313,10 @@ services/
                               admin, maxMessages; routing.util / session.util / each agent's MAX_MESSAGES
                               derive from it. entryOf(desk): where a route lands (composite `trade` →
                               Argus preset to pick one name for Mentor). routedFrom: the only senders a desk takes
-                              (Argus: Mentor alone, since 2026-11-09; Echo `events`: nobody, since 2026-11-20 —
-                              routing.util mayRoute gates the capture + rule). `subagent` (2026-11-20): the role Axl
-                              ASKS (Echo `event_analyst`) — SUBAGENTS / isSubagent; it never holds the floor.
+                              (Argus: Mentor alone, since 2026-11-09 —
+                              routing.util mayRoute gates the capture + rule). `subagent` (2026-11-20): a role Axl
+                              ASKS — SUBAGENTS / isSubagent; it never holds the floor (Echo `event_analyst` was the one;
+                              deleted 2026-11-30, the mechanism kept; the analyst is `askable`).
                               Proteus is no desk since 2026-11-21 (proteus-v2.md P1: `proteus` / `technicals` /
                               `technical_analyst` deleted — his profile is stockProfile.service, read by code)
       modes.js                THE CHAT'S MODE (modes-and-builders.md step 3): MODES, modeOf(floor) — a builder on the floor
@@ -401,12 +401,9 @@ services/
                           act.actHeld; `carryOn` — a turn cut short by the tool budget queued again (MAX_CARRY 3, reset
                           on a user turn); a FRESH deciding read handed to Mentor at once (askRead → _readSettled); a
                           chain Mentor started on his own reads ends with no pause / decision cards
-  agents/                 the 7 LLM desks (analyst · axl · echo · mentor · portfolio · scanner · strategy;
-                          proteus.agent.service deleted 2026-11-21, proteus-v2.md §6). echo (2026-11-19, docs/design/echo-pipeline.md): the event desk — get_echo_events /
-                          get_event_map read the pipeline's events (links ranked by score, the six factors and their
-                          evidence, the flags), map_event frames the doc's Step 1 fields and runs the pipeline on a
-                          user's event (the chain + the score), news + price action, consult last; no working
-                          state, no entity; LANGUAGE + BREVITY only (no venue). A further one is archived and lives under archive/, imported by
+  agents/                 the LLM desks (analyst · axl · mentor · portfolio · strategy;
+                          proteus.agent.service deleted 2026-11-21, proteus-v2.md §6; scanner (Argus) 2026-11-28; echo
+                          (the event analyst) 2026-11-30, docs/design/echo-pipeline.md). A further one is archived and lives under archive/, imported by
                           nothing — see archive/README.md, and `npm run check:archive`, which
                           is what keeps "imported by nothing" from meaning "loads no more".
                           Five of the six append LANGUAGE_RULE + VENUE_RULE + BREVITY_RULE to their
@@ -850,9 +847,7 @@ services/
   houseIndustries.tools.js  get_house_industries (ATLAS; Argus's until 2026-11-11 — his words archived in
                             archive/services/tools/houseIndustries.argus.js) — `book` → the house's industries for it
                             (first 20 in full), `industry` → its largest companies: the candidate sleeves of a book
-  echo.tools.js             get_echo_events · get_event_map · map_event (ECHO, 2026-11-19, echo-desk.md §5) — BOUND per
-                            turn to the user (their own events are theirs). Formatters only: the record "so far",
-                            never the verdict; direction said to be the rule's, the model's own beside it.
+  echo.tools.js             (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it)
   stockProfile.tools.js     get_levels_for (MENTOR, 2026-11-21, proteus-v2.md §3 / P3) — UNBOUND: { ticker, ratio,
                             horizon, side } → stockProfile.levelsFor → levelsBrief. The user's reward : risk on THIS
                             stock: the stop at its noise, the target ratio × the stop, prices from the last close, the
@@ -1129,46 +1124,10 @@ services/
                             DUE_KEYS only (long-term reviews, expired, a watch's date) — the monitor's, once a day
                             while stale. Results carry `long_term` / `long_term_new` (houseScan bookSends: a NEW yes
                             sends to the long-term book)
-  echoReads.service.js      ECHO'S NAMES THROUGH THE READS (echo-desk.md §6, step 5, 2026-11-19): sendNames — Prometheus's
-                            SWING read via mentorReads.readFor (the Proteus profile queue dropped 2026-11-21, proteus-v2.md §6);
-                            missing → research_queue source `echo` (context: the event, the link, the rule — researchRun
-                            echoOpening) + houseResearch.researchQueued inside ECHO_RESEARCH_MAX_USD a week (the house's
-                            rows only). handOffFlagged — a house event's FLAGGED names (underreacted winners, overreacted
-                            losers; handoffShape) once its day-5 check is in, once per event (`echo_handoffs`, written only
-                            when every name settled), then Echo's waiting rows resumed (a user's first, outside the
-                            budget). request_reads (echo.tools) is the user's ask: MAX_ASK 5 at a time, MAX_USER_WEEK 10
-                            a week (userAskedThisWeek).
-  ── ECHO, BUILT TO THE SIMULATOR DESIGN (docs/design/echo-pipeline.md, 2026-11-19) — one module per step ──
-  echoEvents.service.js     Step 1's record — `echo_events` (house + user): the doc's fields, frame(), passesFilter
-                            (surprise, large, lasting), findSame, listOpen / listWatching / listGradable / listGraded.
-  echoIntake.service.js     Step 1, the intake: earnings 5%+ (timing from the gap), 8-K 1.01/2.01, Federal Register,
-                            defense awards $500M+, ClinicalTrials.gov + openFDA, FMP news → one Sonnet triage a batch
-                            (numbered items) → events; follow-ups marked (echoWatch.markFollowUp); `echo_intake` seen.
-  echoUniverse.js           the 152 companies (copied from the engine's universe).
-  echoFilings.service.js    the filing evidence: namedIn (business forms only), customerShare (shareIn: approximately /
-                            more than / respectively / never a group's figure), supplySentences (for the scorer to read).
-  echoChain.service.js      Step 2: the map — layers 1–3 both ways, losers, substitutes; resolve to active US listings;
-                            withFilings on every link (mapLimit 3); `echo_templates`. Opus 5.5 high.
-  echoScore.service.js      Step 3: six factors 0–2, high at 8; coverage counted (FMP analysts, outside the sector),
-                            exposure stated or capped at 1, bottleneck reasoned + filings; ledgerOf. Opus 5.5 high.
-  echoReturns.service.js    the return calculator (the engine's returns.py ported): Day 0, reaction / tradable, vs SPY and
-                            the SPDR sector fund, volume vs 20 days; FMP dividend-adjusted bars; no unfinished session.
-  echoCheck.service.js      Step 4: the day-5 check — signed moves vs the layer-1 yardstick, volume, analyst actions;
-                            underreacted winner / overreacted loser / fully priced. No options IV (Roy: noted for later).
-  echoWatch.service.js      Step 5: triggers (follow-ups, a watched name's earnings / filings) re-run Steps 3–4 once a
-                            day; expiry (resolved, absorbed, normalised) or the durability backstop.
-  echoValidate.service.js   Step 7: grades at 5/20/60/120 from the day-5 close vs same-sector stand-ins (seeded draw)
-                            and the unflagged; report() — distributions, each factor alone, walk-forward readiness.
-  echoLevels.service.js     Step 6, Roy's way: the simulator rules' levels for a flagged name (levelsFrom), echoSeed for
-                            Mentor's hand-off — said as considerations; Mentor trades his regular setup.
-  echoMapJobs.service.js    THE EVENT ANALYST'S MAP IN THE BACKGROUND (modes-and-builders.md step 2, 2026-11-20): start —
-                            the chat's status line (session.waiting `echo|<id>`, kind echo_map), pipeline.run (another
-                            run's claim → wait for it), the line cleared, ONE hidden opening turn for Echo (runQueued);
-                            sweep at boot — a map a restart cut off is released and restarted
-  echoPipeline.service.js   the orchestrator: run(event) framed → mapped → scored → (day 5) → watching; tick() also
-                            watches and grades. monitoring/echoPipeline.monitor (hourly; intake every 3 h; ECHO_PIPELINE).
-  echo.service.js           ECHO, READ: the pipeline's events shaped for the Hotlist and the desk — links ranked (flags,
-                            then score) with factors, evidence, check and grades; the validation report.
+  echo*.service.js, echoUniverse.js  ECHO, BUILT TO THE SIMULATOR DESIGN (echo-pipeline.md, 2026-11-19) — intake, chain,
+                            score, returns, check, watch, validate, levels, map jobs, pipeline, reads, echo.service
+                            (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it). Kept: the intake's Federal Register / FMP news / defense readers →
+                            situation/intake.js; echoReturns.sectorEtf → situation/market.js.
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──
   ── its SECTOR LAYER (docs/design/situation-network-layers.md, 2026-11-23): a macro layer and one per GICS sector under
      it, ONE network (links cross layers), caps per layer, promotion up, graded per layer; SITUATION_SECTORS=off for macro only ──
@@ -1200,11 +1159,14 @@ services/
                             (S&P from the engine window, indices/gold/BTC from FMP, breadth, every industry_index basket vs
                             the S&P: 1/3/12m, 50/200-day, Q9 stretch), money (capex leaders, 13F flows, insider clusters),
                             calendar (FOMC + high-impact releases, the index movers' earnings). A failed leg is a named gap.
-  situation/news.js         the dated feed (fetchNews → articles + gaps): Echo's intake readers (Federal Register policy
+  situation/intake.js       THE INTAKE READERS (moved from Echo's intake, 2026-11-30): policy(now, { days, terms }) —
+                            the Federal Register's rules and presidential documents; news(now, { days, pages }) — FMP
+                            general news, paged back to the window; defense(now) + awardsIn — DoD awards $500M+. _setDeps.
+  situation/news.js         the dated feed (fetchNews → articles + gaps): the intake readers (intake.js: Federal Register policy
                             with a `days` window, FMP general news over pages, capped FMP_PER_DAY; Defense awards) + GNews
                             on GNEWS_TOPICS; deduped, nothing after asOf, newest first; articleLines numbers them for citing.
                             fetchSectorNews(sector): its GNews topics (not for the watcher), its Federal Register terms
-                            (echoIntake.policy takes `terms`), FMP stock news on its largest names (≤ 4 a name).
+                            (intake.policy takes `terms`), FMP stock news on its largest names (≤ 4 a name).
   situation/state.js        buildState(asOf): data + news → ONE structured Opus 5.5 call (prompts/situation_state.md) for
                             the reading sections (regime readings, policy, money, stories, calendar) and 15–35 open
                             questions; shapeAnswer (sources from cited articles, an uncited FACT dropped, dates clamped,
@@ -1308,6 +1270,8 @@ services/
                             (marketIndex) — scorecard `market`; and `cash` beside every relative grade. THE SECTOR
                             ROWS (coverage §5, 2026-11-30): S_10…S_60 as their SPDR ETFs (withSectors, sectorIndex) —
                             mapped directly, scored, graded as a theme (scorecard `sectors`), a tile on the heat map.
+                            sectorEtf(name) — a sector's NAME (FMP / GICS) → its SPDR, off SECTOR_ROWS (Prometheus's calls'
+                            sector yardstick; moved from echoReturns, 2026-11-30).
   situation/coverage.js     THE COVERAGE CONTRACT (situation-network-coverage.md, 2026-11-30), pure: every target's four
                             places (win / lose × near / far, medium or large) — placesOf, emptyPlaces, onlyPaths (the
                             limits keep them second), coverageSummary (run stats + Roy's card), placeGroups.
@@ -1451,7 +1415,7 @@ providers/
                                 stop_details category. The model is the caller's (llmModels resolves it);
                                 there is no second default here. The non-streaming twins were deleted
                                 2026-09-16 with no caller. (OpenAI SDK is used directly, transcribe only)
-                                callAnthropicStructured (2026-11-19, Echo's map): one STREAMED beta request whose
+                                callAnthropicStructured (2026-11-19, Echo's map — deleted 2026-11-30; the situation network's since): one STREAMED beta request whose
                                 answer is JSON in a schema (output_config.format), server-side fallback on — returns
                                 { data, model SERVED, stopReason }; data null on a refusal, cut-off or bad JSON.
                                 The LANDING ROUND (2026-09-20, both loops): the last of maxContinuations
@@ -1730,8 +1694,7 @@ monitoring/
                             claim is handed back and nothing is spent)
   pythiaCalls.monitor.service.js  The grader — every 6h from boot, scores Pythia's logged calls at 3 and 12
                             months (pythiaCalls.gradeDue). Quotes only, no model; ungated
-  echoReads.monitor.service.js  Every 6h from boot: echoReads.handOffFlagged — lagging names of newly checked forward-test
-                            events to Prometheus (ECHO_READS=false: off; Proteus's queue dropped 2026-11-21).
+  echoReads.monitor.service.js, echoPipeline.monitor.service.js  (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it)
   prometheusScorecard.monitor.service.js  Every 6h from boot: Prometheus's calls due a mark
                             (prometheusCalls.gradeDue, paced 400 ms a name) + the catalyst reads' window marks. Ungated
   dailyScreener.monitor.service.js  Every 5 min: the overnight STATS pass when a trading day's is due and not done
@@ -1869,7 +1832,7 @@ scripts/                    ops one-offs — none run by `npm test`. Kinds: migr
                             one in a sibling repo. Mechanical only — it says which sentences to distrust, not whether
                             the prose is still true. Its verdict rules are pinned by
                             tests/unit/docsDrift.test.js (the cases a code review found it passing).
-prompts/                    every prompt loaded at RUNTIME (7 desks — echo_system_prompt.md 2026-11-19;
+prompts/                    every prompt loaded at RUNTIME (the desks — echo_system_prompt.md 2026-11-19, deleted 2026-11-30;
                             Proteus's prompt deleted 2026-11-21 — + Argus's
                             profile/handoff + market brief + concepts). Hot-reloaded, lazily —
                             so a bad path is an ENOENT on a live turn, not an import error.

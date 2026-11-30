@@ -47,6 +47,19 @@ export const SECTOR_ROWS = Object.freeze([
 ])
 export const isSectorRowCode = (code) => /^S_\d{2}$/.test(String(code ?? ''))
 
+// A sector's NAME (FMP's or GICS's) → its GICS code. Moved from Echo's returns (echoReturns.service) with sectorEtf when
+// Echo was deleted (2026-11-30); the fund now comes from SECTOR_ROWS, the same GICS → SPDR table.
+const SECTOR_GICS = Object.freeze({
+    energy: '10', 'basic materials': '15', materials: '15', industrials: '20', 'consumer cyclical': '25', 'consumer discretionary': '25',
+    'consumer defensive': '30', 'consumer staples': '30', healthcare: '35', 'health care': '35', 'financial services': '40', financials: '40',
+    technology: '45', 'information technology': '45', 'communication services': '50', utilities: '55', 'real estate': '60',
+})
+/** The SPDR fund for a sector name (FMP's or GICS's), or null — Prometheus's calls' sector yardstick. Pure. */
+export function sectorEtf(sector) {
+    const gics = SECTOR_GICS[String(sector ?? '').trim().toLowerCase()]
+    return gics ? SECTOR_ROWS.find(s => s.gics === gics)?.symbol ?? null : null
+}
+
 /**
  * The sectors as mapping and scoring targets (the shape of an industry's row). `sens`: `{ S_10: sensitivities }` from
  * their ETFs (exposure.buildExposures' `sector_sens`), the mapping's evidence. Pure.

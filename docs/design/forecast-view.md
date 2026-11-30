@@ -179,6 +179,15 @@ Kept: the nightly stats pass and its monitor (the lists' prices, the timing read
 their two shared helpers moved to labStats.util.js).
 Data: `scripts/delete-hotlist.mjs` (dry run by default; backs up first) — dev applied 2026-11-29; prod after the deploy.
 
+## 8d. Echo deleted — the Event driven tab gone (Roy, 2026-11-30: "we don't need echo and event driven")
+
+The view keeps FIVE tabs: Heat map · The view · Swing · Long term · Covered. Gone, code and data: the Event driven tab
+(`ForecastEcho`, `echo.utils`), `GET /api/forecast/echo` and `/echo/:id`, and everything behind them — Echo, the event
+analyst (Axl's subagent), his pipeline and loops, Mentor's Echo hand-off, the events in Axl's company view
+(docs/design/echo-pipeline.md, echo-desk.md: history). Kept for the network: the Federal Register / FMP news / defense
+readers (`services/situation/intake.js`) and `sectorEtf` (`services/situation/market.js`, Prometheus's calls). Old chat
+rows from Echo still render (the frontend keeps his name and glyph). Data: `scripts/delete-echo.mjs`.
+
 ## 9. Open, for Roy
 
 None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia

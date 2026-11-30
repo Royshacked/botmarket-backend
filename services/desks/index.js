@@ -7,7 +7,6 @@ import { mentorDesk } from './mentor.desk.js'
 import { portfolioDesk } from './portfolio.desk.js'
 import { analystDesk } from './analyst.desk.js'
 import { strategyDesk } from './strategy.desk.js'
-import { echoDesk } from './echo.desk.js'
 import { forecastDesk } from './forecast.desk.js'
 
 /**
@@ -31,5 +30,5 @@ export function framePayload(agent, payload) {
 
 export const DESK_DEFS = Object.freeze({
     axl: axlDesk, mentor: mentorDesk, portfolio: portfolioDesk,
-    analyst: analystDesk, strategy: strategyDesk, echo: echoDesk, forecast: forecastDesk,
+    analyst: analystDesk, strategy: strategyDesk, forecast: forecastDesk,
 })

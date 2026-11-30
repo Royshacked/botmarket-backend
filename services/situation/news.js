@@ -1,13 +1,13 @@
 // THE SITUATION NETWORK'S NEWS (docs/design/situation-network.md §11.7; plan step 3).
 //
 // One dated feed for the state's reading sections and the event watcher. Sources, shared, not copied:
-//   · Echo's intake readers (echoIntake.service): the Federal Register (tariffs, export controls, sanctions, subsidies,
+//   · the intake readers (situation/intake.js, Echo's until 2026-11-30): the Federal Register (tariffs, export controls, sanctions, subsidies,
 //     critical minerals), FMP's general news, the Defense Department's large awards;
 //   · web searches on the macro topics (webNews.js; GNews until 2026-11-25).
 // Every article is dated, deduped (by URL, else by title), and nothing after `asOf` is kept — the hindsight rule. The
 // articles a state is built from are stored on it (model.js checkState's `articles`), so any week can be audited.
 
-import { echoIntakeService } from '../echoIntake.service.js'
+import { intakeService } from './intake.js'
 import { fetchStockNews } from '../../providers/fmp.provider.js'
 import { searchSector, searchMacro } from './webNews.js'
 import { logger } from '../logger.service.js'
@@ -17,16 +17,16 @@ const LOG = '[situation.news]'
 export const MAX_ARTICLES = 200
 /** FMP's general news runs to hundreds a day; at most this many per day, so a week is a week and not its last day. */
 export const FMP_PER_DAY = 10
-/** FMP's pages are read until they reach back past the window (echoIntake.news stops there); this many at most. */
+/** FMP's pages are read until they reach back past the window (intake.news stops there); this many at most. */
 export const FMP_MAX_PAGES = 40
 const TEXT_MAX = 500
 
 const _io = {
-    policy: (now, days) => echoIntakeService.policy(now, { days }),
-    fmpNews: (now, days) => echoIntakeService.news(now, { days, pages: FMP_MAX_PAGES }),
-    defense: (now) => echoIntakeService.defense(now),
+    policy: (now, days) => intakeService.policy(now, { days }),
+    fmpNews: (now, days) => intakeService.news(now, { days, pages: FMP_MAX_PAGES }),
+    defense: (now) => intakeService.defense(now),
     web: (sector, o) => searchSector(sector, o), webMacro: (o) => searchMacro(o),
-    sectorPolicy: (now, days, terms) => echoIntakeService.policy(now, { days, terms }),
+    sectorPolicy: (now, days, terms) => intakeService.policy(now, { days, terms }),
     stockNews: (symbols, from, to) => fetchStockNews({ symbols, from, to, limit: 50 }),
     now: () => new Date(),
 }

@@ -179,8 +179,7 @@ export function makeSessionTurn({
         const editing  = state?.editing ?? null
         const sealed   = editing ? await contexts.load({ userId: user._id, kind: editing.kind, entityId: editing.entityId, agent }) : null
 
-        // The user rides along for a seed that names something of theirs (an Echo event of their own, echo-pipeline.md).
-        let prepared   = desk.prepareInput ? await desk.prepareInput(input, { userId: user._id }) : input
+        let prepared   = desk.prepareInput ? await desk.prepareInput(input) : input
 
         // QUESTIONS UP FRONT (modes-and-builders.md step 4): a NEW build asks everything on one card instead of in prose —
         // the builder does not run; the answers run it (asking.answer). A card left open while the user typed is set

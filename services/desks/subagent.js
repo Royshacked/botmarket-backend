@@ -1,6 +1,6 @@
 // Axl's SUBAGENTS (docs/design/modes-and-builders.md §3, Roy 2026-11-20) — the roles that answer, called as a tool.
 //
-// Before: Axl ROUTED to the event analyst, who then held the floor — "show me the hotlist" went to it too, and it saw
+// Before: Axl ROUTED to the event analyst (Echo, deleted 2026-11-30), who then held the floor — "show me the hotlist" went to it too, and it saw
 // only its own segment (a bare "ANT" read as Ant Group). Now Axl calls `ask_specialist`: the role runs its own desk —
 // its prompt, its tools, its earlier exchanges in this session — inside Axl's turn, and its reply is kept as ITS row in its
 // segment. Since 2026-11-21 (axl-one-voice.md §5) that row is Axl's hidden MATERIAL: Axl writes the answer. The floor
