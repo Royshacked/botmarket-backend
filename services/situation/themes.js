@@ -10,7 +10,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { situationDb } from './sourceDb.js'
+import { situationWriteDb } from './sourceDb.js'
 import { callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
 import { getListingProfile } from '../../providers/fmp.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
@@ -28,18 +28,154 @@ const _finderPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_
 export const THEMES = 'situation_themes'
 export const MAX_LIVE = 10
 export const THEME_STATUSES = Object.freeze(['proposed', 'live', 'dropped'])
-export const NAMED_BY = Object.freeze(['roy', 'finder', 'scan'])
+// 'user': a user's question about a group the house does not track (the Forecast mode, Roy 2026-11-30).
+export const NAMED_BY = Object.freeze(['roy', 'finder', 'scan', 'user'])
 /** The level a theme carries among the scored rows. */
 export const THEME_LEVEL = 'theme'
 
 const _deps = {
-    db: () => situationDb(), now: () => new Date(),
+    // Through the narrow write, read and write (on prod: dev's network, writable — a user's question adds a theme there; a
+    // read-only connection made the proposal pay for its search and then fail, uncounted, every time).
+    db: () => situationWriteDb(), now: () => new Date(),
     call: (args) => callAnthropicWebSearch(args), system: () => _prompt(), finderSystem: () => _finderPrompt(),
     listing: (symbol) => getListingProfile(symbol),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    // Roy's notice of a theme a user's question made live (or left proposed, and why).
+    scoreNow: async (code) => (await import('./themeNow.js')).scoreThemeNow(code),
+    tellRoy: async (content, payload) => {
+        const [{ postCard }, { houseLedgerUserId }] = await Promise.all([import('../notifyCard.js'), import('../../api/user/user.model.js')])
+        const userId = await houseLedgerUserId()
+        return userId ? postCard({ userId, botId: 'axl', type: 'situation_theme', content, payload }, { tag: 'Theme proposed from a question', log: LOG }) : null
+    },
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
+
+/** What a theme needs to go live with no one's confirm (Roy, 2026-11-30): this many listed members… */
+export const THEME_MIN_MEMBERS = 3
+/** …this many dated pieces of evidence from its search… */
+export const THEME_MIN_EVIDENCE = 2
+/** …and no more than this share of its members in one live theme (more: it is that theme again). */
+export const THEME_OVERLAP_MAX = 0.5
+
+/**
+ * Is a proposed theme REASONABLE to make live on its own (Roy, 2026-11-30: "if it's reasonable it should create the theme
+ * and that's it")? Enough listed members and dated evidence from its search, not mostly another live theme, and room under
+ * MAX_LIVE. A theme Roy DROPPED counts in the overlap too: "Nuclear energy" after "Nuclear power" was dropped is that theme
+ * again, under another name. → `{ ok, reasons: [why not] }`. Pure.
+ */
+export function themeChecks(theme, live = [], dropped = []) {
+    const reasons = [], mine = new Set((theme?.members ?? []).map(m => m.symbol))
+    if (mine.size < THEME_MIN_MEMBERS) reasons.push(`it has ${mine.size} listed companies, ${THEME_MIN_MEMBERS} are needed`)
+    if ((theme?.evidence ?? []).length < THEME_MIN_EVIDENCE) reasons.push('the search found too little dated evidence that it is a real group now')
+    for (const t of live.filter(x => x.code !== theme?.code)) {
+        const shared = (t.members ?? []).filter(m => mine.has(m.symbol)).length
+        if (mine.size && shared / mine.size > THEME_OVERLAP_MAX) reasons.push(`most of its companies are in the live theme "${t.name}" already`)
+    }
+    for (const t of dropped.filter(x => x.code !== theme?.code)) {
+        const shared = (t.members ?? []).filter(m => mine.has(m.symbol)).length
+        if (mine.size && shared / mine.size > THEME_OVERLAP_MAX) reasons.push(`most of its companies were in the theme "${t.name}", which the house dropped`)
+    }
+    if (live.filter(x => x.code !== theme?.code).length >= MAX_LIVE) reasons.push(`${MAX_LIVE} themes are live already`)
+    return { ok: !reasons.length, reasons }
+}
+
+/**
+ * A GROUP A USER ASKED ABOUT, ADDED (Roy, 2026-11-30): proposed (proposeUserTheme), and when REASONABLE (themeChecks) made
+ * live AND scored into the network at once (themeNow.scoreThemeNow), so the user's answer is the theme's own read. Roy gets
+ * ONE notice either way — made live, or left proposed and why; he can still drop it. A theme he dropped is never brought back
+ * by a question (nor its companies under another name: themeChecks); one Roy or the finder proposed waits for him. → `{ ok, theme, live, already?, scored?, reasons?, reason?, cost_usd }`. Never throws.
+ */
+export async function addUserTheme({ name, question = null } = {}) {
+    const p = await proposeUserTheme({ name, question })
+    try {
+        if (!p.ok) return { ...p, live: false, unlock: undefined }
+        const theme = p.theme, cost = p.cost_usd ?? 0
+        if (p.already === 'live') return { ok: true, theme, live: true, already: 'live', cost_usd: 0 }
+        if (p.already === 'dropped') return { ok: true, theme, live: false, already: 'dropped', reasons: ['the house dropped it before'], cost_usd: 0 }
+        // Only a USER's proposal goes live on its own: one Roy or the finder proposed waits for Roy, whoever asks.
+        if (p.already && theme.named_by !== 'user') return { ok: true, theme, live: false, already: 'waiting', reasons: ["it is proposed already and waiting for the house's decision"], cost_usd: 0 }
+        // One notice a theme (a repeated question does not post it again).
+        const notice = async (content) => {
+            if (theme.noticed_on) return
+            await Promise.resolve(_deps.tellRoy(content, { kind: 'situation_theme', code: theme.code, question: question ? text(question, 300) : null })).catch(err => logger.warn(LOG, 'the theme notice failed', { error: err.message }))
+            await (await _deps.db()).collection(THEMES).updateOne({ code: theme.code }, { $set: { noticed_on: _deps.now().toISOString().slice(0, 10) } }).catch(() => {})
+        }
+        const members = (theme.members ?? []).map(m => m.symbol)
+        const all = await listThemes().catch(() => [])
+        const checks = themeChecks(theme, all.filter(t => t.status === 'live'), all.filter(t => t.status === 'dropped'))
+        if (!checks.ok) {
+            await notice(`A user asked about "${theme.name}". It is PROPOSED as a theme, not live: ${checks.reasons.join('; ')}. Members: ${members.join(', ')}.`)
+            return { ok: true, theme, live: false, reasons: checks.reasons, ...(p.already ? { already: p.already } : {}), cost_usd: cost }
+        }
+        const c = await confirmTheme(theme.code)
+        if (!c.ok) return { ok: true, theme, live: false, reasons: [c.reason], cost_usd: cost }
+        const scored = await Promise.resolve(_deps.scoreNow(theme.code)).catch(err => ({ ok: false, reason: err.message, cost_usd: 0 }))
+        await notice(`A user asked about "${theme.name}": it is now a LIVE theme (${members.length} companies: ${members.join(', ')})${scored.ok ? ', scored into the network now' : ` — scored at the next run (${scored.reason})`}. If it should not be a theme it can be dropped (the themes API — no screen for themes yet).`)
+        return { ok: true, theme: c.theme, live: true, scored, cost_usd: cost + (scored.cost_usd ?? 0) }
+    } finally {
+        await Promise.resolve(p.unlock?.()).catch(() => {})
+    }
+}
+
+/** Themes users' questions may propose, house-wide, a day: each is a paid web search. */
+export const USER_PROPOSALS_A_DAY = 3
+
+/** Claims beside the themes: a day's user proposals (`day:<date>`, its count) and a group being added (`code:<code>`). */
+export const THEME_CLAIMS = 'situation_theme_claims'
+
+/** The theme on file for a group name — by its code or its name — or null. Pure. */
+export const themeOnFile = (all, name) => all.find(t => t.code === themeCode(name) || String(t.name).toLowerCase() === String(name).toLowerCase()) ?? null
+
+/**
+ * What a user's question about a group WOULD do, from the records alone (no paid call, nothing reserved) → `{ will:
+ * 'live' | 'dropped' | 'waiting' | 'check' | 'search' | 'capped', theme }`: on file live, dropped, waiting for Roy (proposed by
+ * him or the finder), a user proposal to check again, or a new search — unless the day's searches are used. Axl's turn says
+ * this before it starts the work in the background, never "being added" when it is not. Never throws.
+ */
+export async function planUserTheme({ name } = {}) {
+    const n = text(name, 60)
+    try {
+        const db = await _deps.db()
+        const was = themeOnFile(await db.collection(THEMES).find({}, { projection: { _id: 0 } }).toArray(), n)
+        if (was) return { will: was.status === 'live' ? 'live' : was.status === 'dropped' ? 'dropped' : was.named_by === 'user' ? 'check' : 'waiting', theme: was }
+        const day = await db.collection(THEME_CLAIMS).findOne({ _id: `day:${_deps.now().toISOString().slice(0, 10)}` })
+        return { will: (day?.n ?? 0) >= USER_PROPOSALS_A_DAY ? 'capped' : 'search', theme: null }
+    } catch (err) { return { will: 'search', theme: null, reason: err.message } }
+}
+
+/**
+ * A GROUP A USER ASKED ABOUT that the house does not track (the Forecast mode, Roy 2026-11-30: "why it didn't propose it as
+ * theme?") → proposed as a theme like any other (proposeTheme: web search, members, evidence), `named_by: 'user'`. One
+ * already on file (proposed, live or dropped, by its code or its name) is not proposed again (`already`, with its record).
+ * The day's slot is RESERVED before the paid search, atomically (`THEME_CLAIMS` `day:<date>`, at most USER_PROPOSALS_A_DAY,
+ * a failed search counting too), and the group is LOCKED while it is added (`code:<code>`), so two questions at once
+ * neither pass the limit nor add one group twice. → `{ ok, theme, already?, reason?, cost_usd, unlock }` (`unlock` frees the
+ * group's lock: the caller's, once it is done with the theme). Never throws.
+ */
+export async function proposeUserTheme({ name, question = null } = {}) {
+    const n = text(name, 60), none = async () => {}
+    if (!n || themeCode(n).length < 3) return { ok: false, reason: 'no group name to propose', unlock: none }
+    let db = null, locked = false
+    const code = themeCode(n)
+    const unlock = async () => { if (locked && db) { locked = false; await db.collection(THEME_CLAIMS).deleteOne({ _id: `code:${code}` }).catch(() => {}) } }
+    try {
+        db = await _deps.db()
+        try { await db.collection(THEME_CLAIMS).insertOne({ _id: `code:${code}`, at: _deps.now().toISOString() }); locked = true }
+        catch (err) { if (err?.code === 11000) return { ok: false, reason: 'another question is adding it right now — ask again in a minute', unlock: none }; throw err }
+        const was = themeOnFile(await db.collection(THEMES).find({}, { projection: { _id: 0 } }).toArray(), n)
+        if (was) return { ok: true, already: was.status, theme: was, cost_usd: 0, unlock }
+        const today = _deps.now().toISOString().slice(0, 10)
+        try { await db.collection(THEME_CLAIMS).updateOne({ _id: `day:${today}`, n: { $lt: USER_PROPOSALS_A_DAY } }, { $inc: { n: 1 } }, { upsert: true }) }
+        catch (err) { if (err?.code === 11000) { await unlock(); return { ok: false, reason: "today's theme searches from users' questions are used — ask again tomorrow", cost_usd: 0, unlock: none } } throw err }
+        const r = await proposeTheme({ name: n, note: question ? `A user asked: "${text(question, 300)}"` : null, named_by: 'user' })
+        return { ...r, unlock }
+    } catch (err) {
+        logger.warn(LOG, 'proposing a theme from a question failed', { name: n, error: err.message })
+        await unlock()
+        return { ok: false, reason: 'the theme could not be proposed just now', cost_usd: 0, unlock: none }
+    }
+}
 
 const text = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 /** A theme's code from its name: `T_` and a lower_snake slug, 24 characters of whole words after it. Pure. */

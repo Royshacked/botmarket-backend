@@ -26,10 +26,11 @@ const _prompts = {
     stories: makePromptLoader(join(__dirname, '../../prompts/situation_stories.md'), LOG),
     grow: makePromptLoader(join(__dirname, '../../prompts/situation_grow.md'), LOG),
     gaps: makePromptLoader(join(__dirname, '../../prompts/situation_gaps.md'), LOG),
+    contract: makePromptLoader(join(__dirname, '../../prompts/situation_contract.md'), LOG),
 }
 
 export const GROW_MODEL = 'claude-opus-5-5'
-export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium' })
+export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium', contract: 'medium' })
 export const MAX_DEPTH = 4
 /**
  * At most this many follow-ups under one answer (Roy, 2026-11-27: several, each pointing at one industry or a few — one per
@@ -66,6 +67,9 @@ const asked = () => ({
     question: str, layer: { type: 'string', enum: [MACRO, ...SECTORS.map(s => s.code)] },
     options: list(obj({ key: str, label: str, rough: int })),
     impact: { type: 'string', enum: [...LEVELS] }, uncertainty: { type: 'string', enum: [...LEVELS] }, why: str, industries: list(str), months: int,
+    // EXTENDS (Roy, 2026-11-30): the SAME event as a question already shown, over a longer window — its number and the
+    // answer this one continues ('not by January'); code hangs it there (extendsBranch). Null when it is no such question.
+    extends_question: { type: ['integer', 'null'] }, extends_option: { type: ['string', 'null'] },
 })
 export const storiesSchema = () => obj({ stories: list(obj({ ...asked(), tree: str, core: { type: 'string', enum: [...CORE_TREES, 'none'] }, from_answered: { type: ['integer', 'null'] },
     role: { type: 'string', enum: [...STORY_ROLES] }, of: { type: ['string', 'null'] } })) })
@@ -96,6 +100,19 @@ export function shapeQuestion(q, codes, { followUp = false } = {}) {
         months: Number.isFinite(Number(q.months)) && q.months !== null && q.months !== '' ? Math.max(0, Math.min(36, Math.round(Number(q.months)))) : null }
 }
 
+/**
+ * EXTENDS (Roy, 2026-11-30): a written question that asks the SAME event as a question already shown (`shown`, in the
+ * numbers the call saw) over a longer window — "10-year above 5% by May" after "by January" — hangs under that question's
+ * answer it continues ("not by January"), so the two are ONE path and their effects count once. The dev weekly of that
+ * day counted the 10-year twice against the Russell 2000. → `{ q, option }` or null (no such claim, or one naming no
+ * question or answer). Pure.
+ */
+export function extendsBranch(x, shown = []) {
+    const t = Number.isInteger(x?.extends_question) ? shown[x.extends_question - 1] : null
+    const option = t?.options.find(o => o.key === x?.extends_option)?.key ?? null
+    return t && option ? { q: t, option } : null
+}
+
 // AN INDUSTRY'S OWN PERFORMANCE (dev build 2026-11-27: "Do Semiconductors beat the S&P 500 by February?"): the network
 // forecasts it, so a question about it explains nothing. The clear cases only; the prompts say the rest.
 const PERFORMANCE = /\b(?:beat|beats|outperform\w*|underperform\w*|trail|trails|lag|lags)\b[^?]*\b(?:S&P|the market|market index|benchmark|index|Nasdaq|Dow|Russell)\b/i
@@ -104,6 +121,16 @@ export const asksPerformance = (question) => PERFORMANCE.test(String(question ??
 
 /** Is it answered inside the near window? A question with no `months` is not counted as near. Pure. */
 export const isNearQ = (q) => q.months != null && q.months <= NEAR_MONTHS
+
+/**
+ * Was this question WRITTEN FOR the theme (Roy, 2026-11-30)? A question in the network carries the themes it was written
+ * for (`themes`, kept on the node); one written this run names them in its `industries`. A question the MAPPING put an
+ * effect on the theme does not count: the broad drivers (rates, AI capex) touch every theme, and counting them left a theme
+ * made live with nothing of its own asked (dev, "Nuclear power companies": its read was AI capex and the 10-year only). Pure.
+ */
+export const ownsTheme = (q, code) => (Array.isArray(q?.themes) ? q.themes : (q?.industries ?? [])).map(String).includes(code)
+/** The live themes with no question of their OWN → `[theme]`. Pure. */
+export const themesWithoutOwn = (questions, themes = []) => themes.filter(t => !questions.some(q => ownsTheme(q, t.code)))
 
 /** The trends whose cause or rival story is missing → `[{ q, want: ['cause' | 'rival'] }]`. Pure. */
 export function lackingCompanions(questions) {
@@ -149,7 +176,7 @@ const industryLines = (inds) => inds.map(i => `${i.code} ${i.name}`).join('\n')
 async function meter() {
     let payer = null
     try { payer = await _io.payer() } catch { /* unbooked; the cost is still returned */ }
-    const m = { cost: 0, calls: { stories: 0, grow: 0, gaps: 0 } }
+    const m = { cost: 0, calls: { stories: 0, grow: 0, gaps: 0, contract: 0 } }
     m.ask = async (kind, user, schema) => {
         m.calls[kind]++
         try {
@@ -172,16 +199,22 @@ export function openOf(questions, all, maxDepth) {
  * Grow `from` level by level; changes `questions` in place. `minWorth` leaves the weaker branches ungrown. Each branch is
  * asked once. Counts into `stats`, problems into `gaps`.
  */
-async function growAll({ text, questions, from, codes, inds, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }) {
+async function growAll({ text, questions, from, codes, inds, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, base = 0, minReach = 0, ungated = new Set() }) {
     let frontier = from
     while (frontier.length) {
         const byId = new Map(questions.map(q => [q.id, q]))
         const all = openOf(frontier, questions, maxDepth).sort((a, b) => worth(b, byId) - worth(a, byId))
-        const ask = all.filter(b => worth(b, byId) >= minWorth)
-        stats.not_worth += all.length - ask.length
-        const room = Math.max(0, maxQuestions - questions.length)
+        const worthy = all.filter(b => worth(b, byId) >= minWorth)
+        stats.not_worth += all.length - worthy.length
+        // THE LIMITS' LINE (treeBuild.limitLine, Roy 2026-11-30): a branch whose chance is at or under `minReach` could only
+        // write a follow-up the limits cut — not asked. A branch of a question due soon is never held back (the limits keep it).
+        const ask = minReach > 0 ? worthy.filter(b => ungated.has(b.q.id) || pathChance(b.q, b.option, byId) > minReach) : worthy
+        stats.below_line = (stats.below_line ?? 0) + worthy.length - ask.length
+        // The stop caps what ONE RUN writes (`base`: the questions the run started with), never the network's size (dev weekly
+        // 2026-11-30: a 217-question network had room 0, and 254 branches went ungrown).
+        const room = Math.max(0, maxQuestions - (questions.length - base))
         const doing = ask.slice(0, room)
-        if (ask.length > doing.length) { stats.no_room += ask.length - doing.length; gaps.push(`${ask.length - doing.length} branches were not grown: ${maxQuestions} questions is the stop`) }
+        if (ask.length > doing.length) { stats.no_room += ask.length - doing.length; gaps.push(`${ask.length - doing.length} branches were not grown: ${maxQuestions} new questions a run is the stop`) }
         const batches = []
         for (let i = 0; i < doing.length; i += BATCH) batches.push(doing.slice(i, i + BATCH))
         // ONE BATCH AFTER ANOTHER (dev build 2026-11-27: batches run side by side each asked "the Fed in January" in a
@@ -259,7 +292,9 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
         if (!g.data) { gaps.push(`${sector.name}: its uncovered industries were not looked at (${g.reason})`); stats.coverage.push({ sector: sector.code, industries: mine.length, open: open.length, failed: true }); return [] }
         const out = []
         for (const x of (g.data.questions ?? []).slice(0, places)) {
-            const b = Number.isInteger(x.under) ? branches[x.under - 1] : null
+            const ext = extendsBranch(x, before)
+            if (ext) stats.extended = (stats.extended ?? 0) + 1
+            const b = ext ?? (Number.isInteger(x.under) ? branches[x.under - 1] : null)
             const s = shapeQuestion(x, codes, { followUp: Boolean(b) })
             if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
             out.push({ ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null })
@@ -276,7 +311,7 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
     // The sectors look side by side: a gap question that asks what the tree, or another sector's gap question, asks
     // already (strictly) is dropped, counted.
     for (let i = extra.length - 1; i >= 0; i--) {
-        const dup = [...before, ...extra.slice(0, i)].find(x => sameQuestion(x, extra[i]))
+        const dup = [...before, ...extra.slice(0, i)].find(x => x.id !== extra[i].given?.q && sameQuestion(x, extra[i]))
         if (dup) { stats.duplicates.push([extra[i].question, dup.question]); extra.splice(i, 1) }
     }
     // A gap question under an answer that had ended opens it again.
@@ -286,12 +321,139 @@ async function fillGaps({ text, questions, codes, inds: industries, m, stats, ga
     return extra
 }
 
+// ─── the coverage contract (coverage §3) ───
+export const CONTRACT_MAX = 8
+/** How many new questions one group of empty places may add: one for each three places, two at least, CONTRACT_MAX at most. Pure. */
+export const contractPlaces = (places) => Math.min(CONTRACT_MAX, Math.max(2, Math.ceil(places / 3)))
+const SIDE_WORD = Object.freeze({ win: 'WIN (go up)', lose: 'LOSE (go down)' })
+const WINDOW_WORD = Object.freeze({ near: 'NEAR (the effect starts within 6 months)', far: 'FAR (the effect starts 6–24 months out)' })
+/** What the writer says of each place: filled by its NEW question, by an EXISTING one the mapping missed, or QUIET. */
+export const PLACE_ANSWERS = Object.freeze(['new', 'existing', 'quiet'])
+export const contractSchema = () => obj({
+    places: list(obj({ code: str, side: { type: 'string', enum: ['win', 'lose'] }, window: { type: 'string', enum: ['near', 'far'] },
+        answer: { type: 'string', enum: [...PLACE_ANSWERS] }, question: { type: ['integer', 'null'] }, why: { type: ['string', 'null'] } })),
+    questions: list(obj({ ...asked(), tree: str, under: { type: ['integer', 'null'] } })),
+})
+
+/** One group's empty places, as lines for the prompt: one line an entity. Pure. */
+export function placeLines(places) {
+    const by = new Map()
+    for (const p of places) { const k = `${p.code} ${p.name}`; if (!by.has(k)) by.set(k, []); by.get(k).push(`${SIDE_WORD[p.side]}, ${WINDOW_WORD[p.window]}`) }
+    return [...by.entries()].map(([k, xs]) => `- ${k}: ${xs.join('; ')}`).join('\n')
+}
+
+/**
+ * One group's answer → `{ made, claims, quiet, unanswered }`. `made`: its new questions, shaped (the refused ones counted
+ * into `stats`); `claims`: `[{ code, side, window, id }]` — the question (a new one's id, or an existing one's) the writer
+ * says fills each place; `quiet`: `[{ code, side, window, why }]`; `unanswered`: the places it gave no usable answer for.
+ * `snapshot`: the questions the call was shown, in their numbers; `branches` likewise. Pure apart from the ids.
+ */
+export function readContractAnswer(data, g, { snapshot, branches, codes, room, nextId, stats }) {
+    const made = [], byNumber = new Map()
+    ;(data?.questions ?? []).forEach((x, i) => {
+        if (i >= room) return
+        const ext = extendsBranch(x, snapshot)
+        if (ext) stats.extended = (stats.extended ?? 0) + 1
+        const b = ext ?? (Number.isInteger(x.under) ? branches[x.under - 1] : null)
+        const s = shapeQuestion(x, codes, { followUp: Boolean(b) })
+        if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); return }
+        const q = { id: nextId(), ...s, tree: b ? b.q.tree : snake(x.tree) || 'other', given: b ? { q: b.q.id, option: b.option } : null, answered: null }
+        made.push(q)
+        byNumber.set(i + 1, q.id)
+    })
+    const asked = new Map(g.places.map(p => [`${p.code}|${p.side}|${p.window}`, p])), claims = [], quiet = [], seen = new Set()
+    for (const p of data?.places ?? []) {
+        const k = `${p.code}|${p.side}|${p.window}`
+        if (!asked.has(k) || seen.has(k)) continue
+        const id = p.answer === 'new' ? byNumber.get(p.question) : p.answer === 'existing' ? snapshot[p.question - 1]?.id : null
+        const why = String(p.why ?? '').trim()
+        if (id) { claims.push({ code: String(p.code), side: p.side, window: p.window, id }); seen.add(k) }
+        else if (p.answer === 'quiet' && why) { quiet.push({ code: String(p.code), side: p.side, window: p.window, why: why.slice(0, 300) }); seen.add(k) }
+    }
+    return { made, claims, quiet, unanswered: [...asked.keys()].filter(k => !seen.has(k)).length }
+}
+
+/**
+ * THE CONTRACT STEP's writing (coverage §3): the empty places, group by group (a sector's industries and its row; the
+ * market and the themes), each answered EXPLICITLY — a NEW question (a start, or under a branch that leads there), an
+ * EXISTING question whose answers move it (the mapping missed it: contract.js maps that pair again), or QUIET with a
+ * reason. The MARKET group writes first and every sector sees its questions (they are the economy-wide drivers: written
+ * once, never again per sector). `nodes`: the network as it stands, mapped; `groups`: coverage.placeGroups. → `{ ok,
+ * questions, added, claims, quiet, stats, gaps, cost_usd }` (`added`: the new questions, parents first, a `given.q` naming
+ * a node_id or another added question). Never throws.
+ */
+export async function writeContract({ text, nodes, groups, industries, asOf }) {
+    const gaps = [], stats = { calls: 0, asked_places: 0, questions: 0, claims: 0, quiet: 0, unanswered: 0, refused: [], duplicates: [] }
+    const m = await meter()
+    try {
+        const codes = new Set(industries.map(i => i.code))
+        const questions = nodesAsQuestions(nodes, asOf)
+        let n = 0
+        const nextId = () => `c${++n}`
+        const claims = [], quiet = [], added = []
+        // One phase: the groups side by side over the same snapshot of the network (with what earlier phases added).
+        const phase = async (gs) => {
+            const snapshot = [...questions], byId = new Map(snapshot.map(q => [q.id, q]))
+            const tree = treeText(snapshot, { months: true })
+            const branches = snapshot.flatMap(q => q.options.map(o => ({ q, option: o.key })))
+            const branchText = branches.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}`).join('\n')
+            const out = await inBatches(gs, CONCURRENCY, async (g) => {
+                const room = contractPlaces(g.places.length), sector = g.sector ? sectorByCode(g.sector) : null
+                stats.asked_places += g.places.length
+                const user = [text, '', 'THE WHOLE NETWORK (numbered: an EXISTING question is named by its number):', tree, '', 'THE BRANCHES (to hang a new question under):', branchText, '',
+                    sector ? `YOUR GROUP: the ${sector.name} sector (${sector.code}) — its industries and the sector as a whole.` : 'YOUR GROUP: the US stock market as a whole (its indexes) and the themes.',
+                    `ITS EMPTY PLACES (${g.places.length}) — no question in the network is mapped to move these by a medium or large amount, that way, in that window:`, placeLines(g.places), '',
+                    `Answer EVERY place. At most ${room} new questions.`].join('\n')
+                const r = await m.ask('contract', user, contractSchema())
+                stats.calls++
+                if (!r.data) { gaps.push(`${sector?.name ?? 'the market and themes'}: its empty places were not looked at (${r.reason})`); return { made: [], claims: [], quiet: [], unanswered: g.places.length } }
+                return readContractAnswer(r.data, g, { snapshot, branches, codes, room, nextId, stats })
+            })
+            const made = out.flatMap(x => x.made)
+            // A new question the network (or another group of this phase) already asks, strictly, is dropped, counted; a claim on
+            // it moves to the question it repeats.
+            const moved = new Map()
+            for (let i = made.length - 1; i >= 0; i--) {
+                const dup = [...questions, ...made.slice(0, i)].find(x => x.id !== made[i].given?.q && sameQuestion(x, made[i]))
+                if (dup) { stats.duplicates.push([made[i].question, dup.question]); moved.set(made[i].id, dup.id); made.splice(i, 1) }
+            }
+            const final = (id) => { let x = id; for (let k = 0; moved.has(x) && k < 10; k++) x = moved.get(x); return x }
+            claims.push(...out.flatMap(x => x.claims).map(c => ({ ...c, id: final(c.id) })))
+            quiet.push(...out.flatMap(x => x.quiet))
+            stats.unanswered += out.reduce((s, x) => s + x.unanswered, 0)
+            questions.push(...made)
+            added.push(...made)
+        }
+        const first = groups.filter(g => g.group === 'market'), rest = groups.filter(g => g.group !== 'market')
+        if (first.length) await phase(first)
+        if (rest.length) await phase(rest)
+        Object.assign(stats, { questions: added.length, claims: claims.length, quiet: quiet.length })
+        if (stats.unanswered) gaps.push(`the contract writer left ${stats.unanswered} places unanswered`)
+        logger.info(LOG, 'the contract step asked', { groups: groups.length, places: stats.asked_places, questions: added.length, claims: claims.length, quiet: quiet.length, unanswered: stats.unanswered, cost_usd: m.cost.toFixed(2) })
+        return { ok: true, questions, added, claims, quiet, stats, gaps, cost_usd: m.cost }
+    } catch (err) {
+        logger.warn(LOG, 'the contract step failed', { error: err.message })
+        return { ok: false, reason: err.message, gaps, stats, cost_usd: m.cost }
+    }
+}
+
 /**
  * The stories a call wrote, shaped and pushed onto `ctx.questions` as starting questions with their role. A cause or rival
  * naming no trend written becomes a decision; a companion gets its own tree. Changes `ctx` in place.
  */
-function takeStories(xs, { questions, codes, answered = [], stats, nextId }) {
+function takeStories(xs, { questions, codes, answered = [], stats, nextId, shown = null }) {
     for (const x of xs ?? []) {
+        // A REBUILD's new story that EXTENDS a question the network shows (`shown`) hangs under it, as a follow-up.
+        const ext = shown ? extendsBranch(x, shown) : null
+        if (ext) {
+            const f = shapeQuestion(x, codes, { followUp: true })
+            if (f.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: f.refused }); continue }
+            stats.extended = (stats.extended ?? 0) + 1
+            const o = ext.q.options.find(y => y.key === ext.option)
+            if (o) o.ends = null
+            questions.push({ id: nextId(), ...f, tree: ext.q.tree, core: null, given: { q: ext.q.id, option: ext.option }, answered: null, role: null, role_of: null })
+            continue
+        }
         const s = shapeQuestion(x, codes)
         if (s.refused) { stats.refused.push({ question: String(x?.question ?? '').slice(0, 200), reason: s.refused }); continue }
         const from = Number.isInteger(x.from_answered) ? answered[x.from_answered - 1] : null
@@ -315,8 +477,8 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
     const { questions, m, gaps } = ctx
     const lacking = () => (core ? CORE_TREES.filter(t => !questions.some(q => q.core === t)) : [])
     const trendsLacking = () => lackingCompanions(questions).filter(t => !only || only.has(t.q.id))
-    // Every live THEME is decided by at least one story naming it (layers §8.4).
-    const themesLacking = () => (ctx.themes ?? []).filter(t => !questions.some(q => q.industries.includes(t.code)))
+    // Every live THEME is decided by at least one story of its OWN (layers §8.4; ownsTheme, Roy 2026-11-30).
+    const themesLacking = () => themesWithoutOwn(questions, ctx.themes ?? [])
     if (!lacking().length && !trendsLacking().length && !themesLacking().length) return
     const want = lacking(), trends = trendsLacking(), themes = themesLacking()
     const NAMED = { cause: 'cause (why it keeps going)', rival: 'rival (what could break it: technology, demand or competition)' }
@@ -324,7 +486,7 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
         ...(want.length ? [`Write ONE story for each of these core subjects: ${want.join(', ')}. Set its \`core\`.`] : []),
         ...(trends.length ? ['These TRENDS lack a companion story. Write exactly the ones named, each with its `role` as named and `of` set to the trend\'s tree:',
             ...trends.map(t => `- tree ${t.q.tree}: "${t.q.question}" needs: ${t.want.map(r => NAMED[r]).join(' and ')}`)] : []),
-        ...(themes.length ? ['These THEMES have no story deciding them. Write ONE story for each, whose answers would move it, with its code in `industries`:',
+        ...(themes.length ? ['These THEMES have no story of their OWN. Write ONE story for each about what decides THAT group specifically — its own orders, approvals, rules, supply, prices, milestones or rivals — not the broad drivers that move it with everything else (rates, the economy, AI spending in general). Put its code in `industries`:',
             ...themes.map(t => `- ${t.code} ${t.name}`)] : []),
     ]
     const again = await m.ask('stories', [...ctx.ask, 'THE STORIES ALREADY WRITTEN:', treeText(questions), '', ...asks, 'Nothing else.'].join('\n'), storiesSchema())
@@ -397,14 +559,14 @@ export function nodesAsQuestions(nodes, asOf) {
     const asked = live.map(n => ({
         id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
         why: String(n.reasoning ?? '').slice(0, 300), months: months(n), role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
-        industries: [...new Set([...(n.themes ?? []), ...n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code)))])],
+        industries: [...new Set([...(n.themes ?? []), ...n.options.flatMap(o => (o.effects ?? []).map(e => String(e.code)))])], themes: n.themes ?? [],
         options: n.options.map(o => ({ key: o.key, label: o.label, rough: o.p, ends: o.ends ?? null })),
         given: n.given && ids.has(n.given.node_id) ? { q: n.given.node_id, option: n.given.option } : null,
     }))
     return [...asked, ...loneAnswered(nodes, asOf).map(({ n, o }) => ({
         id: n.node_id, question: n.question, tree: n.tree, layer: isLayer(n.layer) ? n.layer : MACRO, impact: n.impact ?? 'medium', uncertainty: 'medium',
         why: String(n.resolved?.evidence ?? '').slice(0, 300), months: 0, role: n.role ?? null, role_of: n.role_of ?? null, answered: null,
-        industries: [...new Set((o.effects ?? []).map(e => String(e.code)))],
+        industries: [...new Set((o.effects ?? []).map(e => String(e.code)))], themes: n.themes ?? [],
         options: [{ key: o.key, label: o.label, rough: 1, ends: null }], given: null, happened: n.resolved?.on ?? null,
     }))]
 }
@@ -426,7 +588,7 @@ export function loneAnswered(nodes, asOf) {
  * first; a `given.q` names a node_id or another added question), `ends` the existing answers whose `ends` changed (ended
  * now, or reopened by a gap question). `sectors`: the codes the gaps step looks at (those with news). Never throws.
  */
-export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false, themes = [] }) {
+export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false, themes = [], minReach = 0, ungated = new Set(), themesOnly = false }) {
     const gaps = []
     const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [], new_stories: 0 }
     const m = await meter()
@@ -436,7 +598,7 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
         const was = new Map(questions.map(q => [q.id, new Map(q.options.map(o => [o.key, o.ends]))]))
         let n = 0
         const nextId = () => `g${++n}`
-        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
+        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, base: questions.length, minReach, ungated }
         // THE REBUILD (trees §6, Roy 2026-11-26, "B"): the stories call sees the whole network and writes only what the fresh
         // description shows that it does not ask yet; a new trend gets its cause and rival. Failed → a gap; the rest goes on.
         const ctx = { questions, codes, stats, nextId, m, gaps, themes, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }
@@ -444,19 +606,26 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
             const r = await m.ask('stories', [...ctx.ask, 'THE NETWORK ALREADY ASKS (never ask these again, nor what they already cover):', treeText(questions), '',
                 'Write only the NEW stories: what this description shows that the network does not ask yet. They are added to the stories above, so a few, or none, is a good answer.'].join('\n'), storiesSchema())
             if (r.data) {
-                takeStories(r.data.stories, ctx)
+                takeStories(r.data.stories, { ...ctx, shown: [...questions] })
                 // A new story the network already asks (in other words) is dropped, counted: it would push one story twice.
                 const old = questions.filter(q => had.has(q.id))
-                const same = questions.filter(q => !had.has(q.id) && old.some(o => sameQuestion(o, q)))
+                const same = questions.filter(q => !had.has(q.id) && old.some(o => o.id !== q.given?.q && sameQuestion(o, q)))
                 if (same.length) { stats.repeated_stories = same.map(q => q.question); for (const q of same) questions.splice(questions.indexOf(q), 1) }
                 const fresh = new Set(questions.filter(q => !had.has(q.id)).map(q => q.id))
                 await askMissing(ctx, { only: fresh })
             } else gaps.push(`the rebuild wrote no new stories (${r.reason})`)
             stats.new_stories = questions.filter(q => !had.has(q.id)).length
-        } else if (themes.some(t => !questions.some(q => q.industries.includes(t.code)))) {
+        } else if (themesWithoutOwn(questions, themes).length) {
             // A WEEKLY: a live theme no question decides yet (one just confirmed) gets its story now, not at the rebuild.
             await askMissing(ctx, { only: new Set() })
             stats.new_stories = questions.filter(q => !had.has(q.id)).length
+        }
+        // THEMES ONLY (a theme made live, themeNow): its own stories and their follow-ups, nothing else grown.
+        if (themesOnly) {
+            await growAll({ ...shared, from: questions.filter(q => !had.has(q.id)) })
+            const added = questions.filter(q => !had.has(q.id))
+            const ends = questions.filter(q => had.has(q.id)).flatMap(q => q.options.filter(o => o.ends !== was.get(q.id).get(o.key)).map(o => ({ node_id: q.id, option: o.key, ends: o.ends })))
+            return { ok: true, questions, added, ends, stats: { ...stats, calls: m.calls }, gaps, cost_usd: m.cost }
         }
         await growAll({ ...shared, from: [...questions] })
         // The sectors with news, and every THIN one, news or not (thinSectors).

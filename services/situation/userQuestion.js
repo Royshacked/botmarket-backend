@@ -40,6 +40,7 @@ import { growText } from './update.js'
 import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
 import { latestRun, readRun, saveRun, getBusy } from './store.js'
+import { carriedStats } from './model.js'
 import { buildPart, scoreParts, PARTS, CNODES } from './companyParts.js'
 import { LOOK } from './companyLook.js'
 import { readHead } from './networkView.js'
@@ -314,7 +315,7 @@ export async function saveUserQuestion(draft, deps = _deps) {
             review: [{ node_id: draft.node.node_id, why: 'user_question' }],
             entries: wouldBeEntries(prev.industries ?? [], applied.industries, asOf), long: longStatus(applied.nodes, applied.links, asOf),
             // The network stays what it was built as (update.isTreeRun reads the marker), with its layers and targets.
-            ...(p.trees ? { trees: p.trees } : {}), ...(p.sectors ? { sectors: p.sectors } : {}), ...(p.mapped_targets ? { mapped_targets: p.mapped_targets } : {}),
+            ...carriedStats(p),
         }
         if ((await deps.latest())?.run_id !== head.run_id) return { ok: false, reason: 'head_moved' }
         const saved = await deps.save({ run: { kind: 'question', as_of: asOf, parent_run_id: head.run_id }, state: prev.state ?? null, sector_states: prev.sector_states ?? [],

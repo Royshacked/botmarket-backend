@@ -163,7 +163,9 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
             lag: c.lag, resolve_by: by, reasoning: [c.reasoning, c.base_rate ? `Base rate: ${c.base_rate}` : null].filter(Boolean).join(' '),
             given: parent ? { node_id: parent.node_id, option: q.given.option } : q.answered ? { node_id: q.answered.node_id, option: q.answered.option } : null,
             role: q.given ? null : q.role ?? null, role_of: q.given ? null : q.role_of ?? null,
-            themes: q.given ? [] : (q.industries ?? []).filter(c => String(c).startsWith('T_')),
+            // The themes it was WRITTEN for — a follow-up's too (grow.ownsTheme reads them next week: one dropped here made the
+            // theme ask for its own story again, every weekly).
+            themes: (q.industries ?? []).filter(c => String(c).startsWith('T_')),
         })
         if (!checked.ok) { drop(q, 'low_impact', `not usable: ${checked.reason}`); continue }
         nodes.set(q.id, checked.value)
@@ -177,7 +179,8 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
     // A follow-up's odds are conditional on its branch (a question under an ANSWERED one starts again: not conditional).
     const conditional = new Set(questions.filter(q => q.given && nodes.has(q.id)).map(q => nodes.get(q.id).node_id))
     const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: conditional.has(n.node_id) })))
-    return { nodes: kept, forecasts, dropped }
+    // `idOf`: each kept question's id → its node id (the contract step reads which node a written question became).
+    return { nodes: kept, forecasts, dropped, idOf: new Map([...nodes.entries()].map(([qid, n]) => [qid, n.node_id])) }
 }
 
 /** The trends' causes and rivals (trees §5.1) with no link to or from their trend → `[{ c, t }]`. Pure. */

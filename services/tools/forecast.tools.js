@@ -10,7 +10,7 @@
  * in test: untested, never advice. UNBOUND — no userId: the forecast is the house's broadcast. READ-ONLY.
  */
 import { makeToolHandler } from '../agentUtils.js'
-import { forecastView, forecastLists, industryStory, companyStory } from '../situation/forecast.js'
+import { forecastView, forecastLists, industryStory, companyStory, groupRead } from '../situation/forecast.js'
 import { checkQuestion, matchText } from '../situation/questionCheck.js'
 
 const LOG = '[forecast.tools]'
@@ -96,7 +96,9 @@ export function formatCompany(st, list = null) {
     ].filter(Boolean).join('\n')
 }
 
-const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q) }
+const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
+    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
+    planTheme: async (o) => (await import('../situation/themes.js')).planUserTheme(o) }
 
 /**
  * THE HOUSE'S FORECAST ON ONE NAME, as text (formatCompany with its place on the lists) — or null when the forecast says
@@ -112,16 +114,102 @@ export async function houseForecastText(symbol, deps = _deps) {
     } catch { return null }
 }
 
+const callLine = (w, t) => {
+    if (!w) return 'not scored'
+    const call = w.call ? `called to ${w.call}, ${pct(w.call === 'win' ? w.p_win : w.p_lose)}` : `no call — up ${pct(w.p_win)}, down ${pct(w.p_lose)}`
+    const big = t ? [t.down > 0 ? `large fall ${pct(t.down)}` : null, t.up > 0 ? `large rise ${pct(t.up)}` : null].filter(Boolean) : []
+    return [call, ...big].join(', ')
+}
+
+/** A lean this many points apart, up over down, is "leaning" one way; less is no clear view. */
+export const LEAN_AT = 0.15
+/** A chance of a large move at or past this is said in the short read. */
+export const BIG_AT = 0.25
+
+/** One window of a row in plain words: favourable / unfavourable (called), leaning, or no clear view; a large move when likely. Pure. */
+export function windowWords(w, t) {
+    if (!w) return 'not scored'
+    const word = w.call === 'win' ? `favourable (called, ${pct(w.p_win)})` : w.call === 'lose' ? `unfavourable (called, ${pct(w.p_lose)})`
+        : w.p_win - w.p_lose >= LEAN_AT ? 'leaning favourable' : w.p_lose - w.p_win >= LEAN_AT ? 'leaning unfavourable' : 'no clear view'
+    const big = t?.up >= BIG_AT ? `, with a ${pct(t.up)} chance of a large rise` : t?.down >= BIG_AT ? `, with a ${pct(t.down)} chance of a large fall` : ''
+    return `${word}${big}`
+}
+
+/** IN SHORT (Roy, 2026-11-30: "I didn't see the in short description"): each row, near and far, in plain words. Pure. */
+export function inShort(rows = []) {
+    if (!rows.length) return null
+    return ['IN SHORT:', ...rows.map(r => `- ${r.name}: the next 6 months ${windowWords(r.near, r.tail?.near)}; 6–24 months out ${windowWords(r.far, r.tail?.far)}.`)].join('\n')
+}
+
+/**
+ * A GROUP's read as text (Roy, 2026-11-30): IN SHORT first, then its own row — or, a group the house does not track and
+ * could not add, the nearest rows it scores — each near and far with its chance of a large move and its flags in words;
+ * and what became of the theme (`added`: themes.addUserTheme's; null: none asked). No questions. Pure.
+ */
+export function groupText({ name, tracked, read, added = null }) {
+    const head = `THE HOUSE'S READ${read?.as_of ? ` (as of ${read.as_of})` : ''} — a forecast in test, untested; not advice.`
+    const rows = read?.rows ?? []
+    const detail = rows.map(r => [`- ${r.name}: next 6 months ${callLine(r.near, r.tail?.near)}; 6–24 months ${callLine(r.far, r.tail?.far)}.`,
+        ...r.flags.filter(f => f.line).map(f => `  ${f.line}`)].join('\n'))
+    const nowLive = added?.live && !added.already
+    const theme = !added ? null
+        : added.pending ? `${name} is being added as a theme now — ask again in a few minutes for its own read.`
+        : nowLive ? `${name} is now a THEME the house tracks (${added.theme?.members?.length ?? 0} companies: ${(added.theme?.members ?? []).map(m => m.symbol).join(', ')})${added.scored?.ok ? ', scored just now — the read above is its own' : ' — its own read comes with the next run; until then, where its companies sit'}.`
+            : added.already === 'live' ? null
+                : added.live === false && added.reasons?.length ? `${name} is proposed as a theme but not added: ${added.reasons.join('; ')}.`
+                    : added.ok === false ? `${name} could not be added as a theme just now (${added.reason}).` : null
+    const intro = tracked ? null : rows.length ? `The house does not read ${name} as a group of its own yet. Where its companies sit, it reads:` : null
+    return [head, inShort(rows), '', 'IN DETAIL:', intro, ...detail, rows.length ? null : 'Nothing the house scores is close to it yet.', theme].filter(x => x !== null).join('\n')
+}
+
+/**
+ * The house's read of a GROUP the check named → `{ text, added }` (`added`: themes.addUserTheme's, or null — what became
+ * of the theme, so the Forecast mode's summary says it). A group it does not track is ADDED as a theme first when
+ * `propose` is true (made live when reasonable and scored now — the mode's lane waits for it, a few minutes);
+ * `'background'` starts it and does not wait (Axl's turn). Never throws.
+ */
+export async function houseGroupRead(check, opts = {}, deps = _deps) {
+    const g = check?.group
+    if (!g) return null
+    const { question = null, propose = false } = opts
+    let own = g.code, added = null
+    if (!own && propose === true) {
+        added = await Promise.resolve(deps.addTheme({ name: g.name, question })).catch(err => ({ ok: false, live: false, reason: err.message }))
+        if (added?.live && added.theme?.code) own = added.theme.code
+    }
+    if (!own && propose === 'background') {
+        // AXL'S TURN does not wait: what the records say comes first, and only a search or a check that will run is started
+        // and said "being added" (a dropped, waiting, capped or live one is said as it is).
+        const plan = await Promise.resolve(deps.planTheme({ name: g.name })).catch(() => ({ will: 'search' }))
+        if (plan.will === 'search' || plan.will === 'check') { Promise.resolve(deps.addTheme({ name: g.name, question })).catch(() => {}); added = { ok: true, live: false, pending: true } }
+        else if (plan.will === 'live') { added = { ok: true, live: true, already: 'live', theme: plan.theme }; own = plan.theme?.code ?? null }
+        else if (plan.will === 'dropped') added = { ok: true, live: false, already: 'dropped', reasons: ['the house dropped it before'] }
+        else if (plan.will === 'waiting') added = { ok: true, live: false, already: 'waiting', reasons: ["it is proposed already and waiting for the house's decision"] }
+        else added = { ok: false, live: false, reason: "today's theme searches from users' questions are used — ask again tomorrow" }
+    }
+    const read = await Promise.resolve(deps.group(own ? [own, ...g.related] : g.related)).catch(() => null)
+    // TRACKED only when the read holds the group's OWN row: a theme live but not scored yet is read from where its companies
+    // sit, and said so — never shown as its own read.
+    const tracked = Boolean(own && (read?.rows ?? []).some(r => r.code === own))
+    return { text: groupText({ name: g.name ?? 'this group', tracked, read, added }), added }
+}
+
+/** houseGroupRead's text alone (Axl's ask_forecast). Never throws. */
+export async function houseGroupText(check, opts = {}, deps = _deps) {
+    return (await houseGroupRead(check, opts, deps))?.text ?? null
+}
+
 /** The check's answer as the tool's text. `company` the company's text (formatCompany) when the question was one. Pure. */
-export function askText(r, company = null) {
+export function askText(r, company = null, group = null) {
     if (!r?.ok) return `Could not check the question against the house's forecast just now${r?.reason ? ` (${r.reason})` : ''}.`
     const head = `THE HOUSE'S FORECAST (as of ${r.as_of}) — a forecast in test, untested; not advice.`
     if (r.verdict === 'same') return [head, 'The house tracks this:', matchText(r.match)].join('\n')
     if (r.verdict === 'close') return [head, `The house tracks a NEAR question — ${r.differs || 'not quite the same'}:`, matchText(r.match),
         'Say how it differs from what the user asked; the house does not track their exact question.'].join('\n')
     if (r.verdict === 'company') return company ?? `${head}\nThe house's forecast says nothing on ${r.company} yet: no call on it, its industry or a theme of it.`
+    if (r.verdict === 'group') return group ?? `${head}\nThe house could not read ${r.group?.name ?? 'that group'} just now.`
     if (r.verdict === 'not_a_question') return `Not a question the forecast answers (${r.reason}). It forecasts what could happen — events, and what they would move — never whether to buy or sell.`
-    if (r.verdict === 'refused') return `Not a question the forecast asks (${r.reason}). Whether an industry beats the market is what it forecasts — get_forecast has those calls.`
+    if (r.verdict === 'refused') return `Not a question the forecast asks (${r.reason}). It forecasts what could happen and what it would move — events, industries, themes and companies.`
     return `${head}\nThe house does not track this question yet (${r.reason}). Say so plainly — never guess the odds yourself.`
 }
 
@@ -132,7 +220,9 @@ export function makeForecastHandlers(deps = _deps) {
             if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
             const r = await deps.check(String(question))
             const company = r?.ok && r.verdict === 'company' && r.company ? await houseForecastText(r.company, deps) : null
-            return askText(r, company)
+            // A group it does not track is proposed as a theme without holding Axl's turn up.
+            const group = r?.ok && r.verdict === 'group' ? await houseGroupText(r, { question, propose: 'background' }, deps) : null
+            return askText(r, company, group)
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol } = {}) => {
             if (view === 'company') {

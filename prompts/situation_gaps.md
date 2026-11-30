@@ -15,6 +15,10 @@ A NEW QUESTION
 - hangs under a branch when it only matters if that branch happens: `under` is the branch's number, and it has no answer
   saying the branch did not happen. Otherwise `under` is null and it stands alone.
 - is never one the tree already asks, and never a macro question again (the Fed, recession, oil, tariffs in general).
+- EXTENDS: if it asks the SAME event as a question already shown, over a LONGER window ("does the 10-year close above 5%
+  by May?" when the tree asks "…by January?"), say so: `extends_question` is that question's number and `extends_option`
+  the key of its answer this one continues (the "no, not by January" answer). It then hangs there, so the two are one
+  path and never counted twice. A question about a different event: both null.
 - is about INDUSTRIES, not one company, unless its answer would move the whole industry.
 - Never ask whether an industry, a sector or a group of stocks beats, trails or outperforms the market (or each other): that is what the network forecasts, so the answer would explain nothing. Ask about the thing that would make it so.
 - is answerable by what actually happens, with a date in its text, within 6 months of the as-of date.

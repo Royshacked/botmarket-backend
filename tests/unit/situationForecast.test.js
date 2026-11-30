@@ -75,7 +75,7 @@ test('forecastView: the run, the note, the flags, the market apart, industries b
     const v = await forecastView(d)
     assert.deepEqual(v.run, { run_id: 'r1', as_of: '2026-11-27' })
     assert.deepEqual(v.note, { market: 'm' })
-    assert.deepEqual(v.market, [{ code: 'M_SPY', name: 'S&P 500', symbol: 'SPY', near: { up: 0.2, down: 0.6 }, far: null }])
+    assert.deepEqual(v.market, [{ code: 'M_SPY', name: 'S&P 500', symbol: 'SPY', near: { up: 0.2, down: 0.6 }, far: null, tail: { near: null, far: null }, flags: [] }])
     assert.deepEqual(v.industries.map(i => [i.code, i.sector]), [['40101010', '40'], ['60101010', '60'], ['201010', '20']])
     assert.deepEqual(v.sectors, { 40: 'Financials', 60: 'Real Estate', 20: '20' })
     assert.deepEqual(v.themes.map(t => [t.code, t.name, t.far.call]), [['T_q', 'Quantum', 'win']])
@@ -90,6 +90,18 @@ test('forecastView: a run with no note or flags yet (a "Run now") shows the late
     store.set(`${NOTES}|r0`, { market: 'last week', as_of: '2026-11-20' })
     const v = await forecastView(d)
     assert.deepEqual([v.note.as_of, v.flags[0].line], ['2026-11-20', 'Last week.'])
+})
+
+test('forecastView + industryStory: a sector scored AS A WHOLE is its own list, never an industry tile; its story lists the sector\'s companies', async () => {
+    const run = { ...RUN, industries: [...RUN.industries, { level: 'sector', code: 'S_40', name: 'Financials (sector)', ...s(0.1, 0.65), far: null }] }
+    const asked = []
+    const { d } = deps({ read: async () => run, engineDb: async () => ({ collection: () => ({ find: (q) => { asked.push(q); return { sort: () => ({ limit: () => ({ toArray: async () => [{ symbol: 'JPM', name: 'JPMorgan', market_cap: 6e11 }] }) }) } } }) }) })
+    const v = await forecastView(d)
+    assert.deepEqual(v.sector_rows.map(x => [x.code, x.name, x.symbol, x.gics, x.near.call]), [['S_40', 'Financials', 'XLF', '40', 'lose']])
+    assert.ok(!v.industries.some(i => i.code === 'S_40'))
+    const st = await industryStory('S_40', d)
+    assert.equal(asked[0].sector_code, '40')
+    assert.deepEqual([st.row.level, st.companies.map(c => c.symbol)], ['sector', ['JPM']])
 })
 
 test('forecastView: no run yet; a failing read is `{ run: null }`', async () => {
@@ -227,4 +239,21 @@ test('keptBook: one read of the house\'s book, shared by the lists and Covered; 
     await assert.rejects(keptBook(flaky), /down/)
     assert.equal(await keptBook(flaky), book, 'the failure was not kept')
     _resetKept()
+})
+
+test('forecastView: the market and the sectors carry their chance of a LARGE move, near and far, and their crisis / upside flags with the lines — no questions', async () => {
+    const run = { ...RUN, industries: [
+        { level: 'market', code: 'M_IWM', name: 'Russell 2000 (IWM)', ...s(0.01, 0.99), tail: { p_win: 0, p_lose: 0.69 }, far: { ...s(0.12, 0.64), tail: { p_win: 0.02, p_lose: 0.32 } } },
+        { level: 'sector', code: 'S_60', name: 'Real Estate (sector)', ...s(0.27, 0.73), tail: { p_win: 0, p_lose: 0.12 }, far: { ...s(0.25, 0.7), tail: { p_win: 0.16, p_lose: 0.53 } } },
+    ] }
+    const flags = { flags: [{ kind: 'crisis', code: 'M_IWM', name: 'Russell 2000', window: 'near', p: 0.6912, line: 'A 69% chance of a large fall, carried by a Fed hike.' },
+        { kind: 'move', code: 'M_IWM', name: 'Russell 2000', line: 'moved' }, { kind: 'crisis', code: 'S_60', window: 'far', p: 0.53, line: 'Real Estate: 53%.' }] }
+    const { d } = deps({ read: async () => run, flags: async () => flags })
+    const v = await forecastView(d)
+    const iwm = v.market.find(m => m.code === 'M_IWM')
+    assert.deepEqual(iwm.tail, { near: { up: 0, down: 0.69 }, far: { up: 0.02, down: 0.32 } })
+    assert.deepEqual(iwm.flags, [{ kind: 'crisis', window: 'near', p: 0.691, line: 'A 69% chance of a large fall, carried by a Fed hike.' }])
+    const re = v.sector_rows.find(x => x.code === 'S_60')
+    assert.deepEqual([re.tail.far.down, re.flags.map(f => f.window)], [0.53, ['far']])
+    assert.equal(v.flags.find(f => f.kind === 'crisis').window, 'near')
 })

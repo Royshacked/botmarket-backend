@@ -294,10 +294,12 @@ export function checkDropped(input = {}) {
 /** An industry's score for one run (§6). Chances in [0, 1], win + lose ≤ 1 (the rest is "no clear effect"). */
 const macroOf = (m) => (m && isProb(m.p_win) && isProb(m.p_lose) ? { p_win: m.p_win, p_lose: m.p_lose } : null)
 const heldOf = (h) => (h && isProb(h.p_win) && isProb(h.p_lose) ? { p_win: h.p_win, p_lose: h.p_lose } : null)
+/** The chance of a LARGE move each way (industries.TAIL_AT; coverage §6). Null on a run from before 2026-11-30. */
+const tailOf = heldOf
 const farOf = (f) => (f && isProb(f.p_win) && isProb(f.p_lose) && f.p_win + f.p_lose <= 1 + SUM_TOLERANCE ? {
     p_win: f.p_win, p_lose: f.p_lose, bucket: BUCKETS.includes(f.bucket) ? f.bucket : null, agreement: isProb(f.agreement) ? f.agreement : null,
     expected: typeof f.expected === 'number' && Number.isFinite(f.expected) ? f.expected : null, paths: Array.isArray(f.paths) ? f.paths.slice(0, 50) : [], macro: macroOf(f.macro),
-    open: typeof f.open === 'boolean' ? f.open : null, held: heldOf(f.held),
+    open: typeof f.open === 'boolean' ? f.open : null, held: heldOf(f.held), tail: tailOf(f.tail),
 } : null)
 
 /**
@@ -306,6 +308,18 @@ const farOf = (f) => (f && isProb(f.p_win) && isProb(f.p_lose) && f.p_win + f.p_
  * that the save cut to one code — the unique index refused the user's question. Longer than any code we make.
  */
 export const CODE_MAX = 40
+
+/**
+ * WHAT A RUN CARRIES from the one before when it does not make it again (one helper for every writer: an override, a reopen,
+ * a user's question, an event update, a theme made live): the tree marker (update.isTreeRun), the sector layer, the targets
+ * mapped onto, and the coverage contract's record — its MAPPED-SMALLER places are what the next weekly holds (2026-11-30:
+ * the writers carried the first three by hand and dropped the fourth, so the weekly after one would ask ~300 places again).
+ * Pure.
+ */
+export function carriedStats(p = {}) {
+    return { ...(p?.trees ? { trees: p.trees } : {}), ...(p?.sectors ? { sectors: p.sectors } : {}), ...(p?.mapped_targets ? { mapped_targets: p.mapped_targets } : {}),
+        ...(p?.coverage ? { coverage: p.coverage } : {}) }
+}
 
 export function checkIndustry(input = {}) {
     const code = text(input.code, CODE_MAX), name = text(input.name, 120)
@@ -325,6 +339,7 @@ export function checkIndustry(input = {}) {
         open: typeof input.open === 'boolean' ? input.open : null,
         // The chances over the open questions alone (industries.callSide: a call must hold there too). Null before.
         held: heldOf(input.held),
+        tail: tailOf(input.tail),
         // The chances over the MACRO branches alone (layers §6): the macro layer's own industry score, kept beside.
         macro: macroOf(input.macro),
         // The FAR window's score (horizons §4): the top-level numbers are the near window's. Null on a run from before it.

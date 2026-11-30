@@ -28,6 +28,15 @@ which of the three it moves most (a hike: QQQ and IWM more than SPY; a credit sc
 too when there is one (a recession avoided, a hike that does not come, a deal that ends a tariff war: up). They do not
 count in the 8 places of rule 6.
 
+THE SECTORS. A code starting with `S_` is a whole GICS SECTOR as its ETF (`S_40` Financials as XLF, `S_60` Real Estate
+as XLRE…), shown with what it holds and its ETF's measured exposure (beta; rates / oil / dollar after the market). Map a
+branch to a sector when it moves THAT SECTOR AS A WHOLE — most of its industries the same way, or its largest weights:
+long rates for Real Estate and Utilities, the yield curve and credit losses for Financials, crude for Energy, Medicare
+and drug-pricing rules for Health Care, AI capex for Information Technology. Its `direction` is like an industry's:
+against the average industry. A branch that moves one of its industries only (a drug approval, one bank's failure, one
+REIT type) maps to that industry, not to the sector. Map a sector BESIDE the industries that branch moves, never instead
+of them. Sectors do not count in the 8 places of rule 6.
+
 THE RULES
 1. Only industries from the list, by their code.
 2. `direction`: `up` (helps) or `down` (hurts), relative to the average industry, not to cash (the market's `M_` codes:

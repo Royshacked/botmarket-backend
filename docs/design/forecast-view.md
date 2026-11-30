@@ -36,7 +36,14 @@ Read-only. One read from the latest run; nothing on it triggers a model.
    Written by the model once a week after the run (one Sonnet call, cached, the same for every user; ~$0.05), with
    the flags (flags.js) under it (Roy, 2026-11-28: OK).
 2. **The industry heat map.** Every industry the network scores, coloured by its call (win − lose), a Near / Far switch,
-   Near first. Themes beside it as their own row.
+   Near first. Themes beside it as their own row. Each sector LEADS with a tile "<sector> as a whole" (its ETF row,
+   situation-network-coverage §5; 2026-11-30), opened like an industry (its drivers, the sector's companies).
+
+   **The view, 2026-11-30 (Roy: "where can I see about a crisis coming, something heating up, the big indices?"):**
+   "Moving this week" puts CRISIS POSSIBLE, UPSIDE BUILDING and HEATING UP first, coloured; "The market" is a card per
+   index — next 6 months and 6–24 months, up / down and the chance of a LARGE fall or rise (its `tail`), a crisis /
+   upside badge and the flag's written line (the drivers in words, never the questions); "Sectors as a whole" below it,
+   the same card per sector, the flagged ones first, each opening its page.
 3. **Click an industry:** its description (what pushes it: the questions and branches behind its score, its flags) and
    its companies: those with a company call first, then the rest of its basket.
 4. **Click a company:** its story. The network's call on it if it is in a company part (and why), the questions that

@@ -46,4 +46,6 @@ EACH FOLLOW-UP
 - `industries`: codes from the list that its answers move beyond what the branch itself already moves. Only clear ones.
 - `months`: in about how many months from the as-of date it is answered (0 for under a month).
 
+`extends_question` and `extends_option` are null for a follow-up: it already hangs under its branch.
+
 Answer in the JSON schema given. Plain English, short sentences.

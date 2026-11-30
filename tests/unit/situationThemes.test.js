@@ -53,7 +53,7 @@ test('writing the trees: a live theme no story decides is asked for once more; i
     } })
     const r = await writeTrees({ text: 'T', industries: [{ code: 'T_grid_equipment', name: 'Grid equipment (theme)' }], sectors: [], maxDepth: 1, themes: [{ code: 'T_grid_equipment', name: 'Grid equipment' }] })
     assert.equal(r.ok, true, r.reason)
-    assert.match(asked[1], /These THEMES have no story deciding them[^\n]*\n- T_grid_equipment Grid equipment/)
+    assert.match(asked[1], /These THEMES have no story of their OWN[^\n]*not the broad drivers[^\n]*\n- T_grid_equipment Grid equipment/)
     assert.ok(r.questions.some(q => q.industries.includes('T_grid_equipment')))
     assert.deepEqual(r.gaps, [])
 })
@@ -204,4 +204,102 @@ test('themeLeads: the week\'s big events, the triage\'s passes and the themes he
     _setDeps({ listThemes: undefined, call: async (a) => { user = a.user; return { text: '', results: [] } } })
     await findThemes({ asOf: '2026-11-27', leads: themeLeads(flags) })
     assert.match(user, /LEADS FROM THE HOUSE'S COMPANY SCAN \(3[\s\S]*A lead alone is never evidence[\s\S]*- CRWD CrowdStrike: agreed to be bought/)
+})
+
+
+test('themeChecks: enough listed members and dated evidence, not mostly a live theme, room under MAX_LIVE', async () => {
+    const { themeChecks, THEME_MIN_MEMBERS } = await import('../../services/situation/themes.js')
+    const m = (...xs) => xs.map(symbol => ({ symbol }))
+    const ok = { code: 'T_n', members: m('CEG', 'VST', 'CCJ', 'GEV'), evidence: [{ text: 'a' }, { text: 'b' }] }
+    const grid = { code: 'T_grid', name: 'Grid equipment', members: m('GEV', 'ETN') }
+    assert.deepEqual(themeChecks(ok, [grid]), { ok: true, reasons: [] })
+    assert.match(themeChecks({ ...ok, members: m('CEG', 'VST') }, []).reasons.join(), new RegExp(`2 listed companies, ${THEME_MIN_MEMBERS} are needed`))
+    assert.match(themeChecks({ ...ok, evidence: [] }, []).reasons.join(), /too little dated evidence/)
+    assert.match(themeChecks({ ...ok, members: m('GEV', 'ETN', 'X') }, [grid]).reasons.join(), /in the live theme "Grid equipment"/)
+    assert.match(themeChecks(ok, Array.from({ length: 10 }, (_, i) => ({ code: `T_${i}`, name: `${i}`, members: [] }))).reasons.join(), /10 themes are live already/)
+})
+
+/** A fake situation db: themes and the claims (an atomic conditional upsert, a unique _id insert). */
+function fakeDb(themes = []) {
+    const state = { themes: [...themes], claims: new Map() }
+    const dup = () => Object.assign(new Error('E11000 duplicate key'), { code: 11000 })
+    const themesColl = {
+        find: (q = {}) => { const rows = () => state.themes.filter(d => !q.status || d.status === q.status); return { toArray: async () => rows(), sort: () => ({ toArray: async () => rows() }) } },
+        findOne: async (q) => state.themes.find(d => d.code === q.code) ?? null, countDocuments: async (q) => state.themes.filter(d => d.status === q.status).length,
+        updateOne: async (q, u) => { const i = state.themes.findIndex(d => d.code === q.code); if (i === -1) state.themes.push({ ...u.$set }); else state.themes[i] = { ...state.themes[i], ...u.$set }; return { matchedCount: 1 } },
+    }
+    const claimsColl = {
+        findOne: async (q) => state.claims.get(q._id) ?? null,
+        insertOne: async (d) => { if (state.claims.has(d._id)) throw dup(); state.claims.set(d._id, { ...d }) },
+        deleteOne: async (q) => { state.claims.delete(q._id) },
+        updateOne: async (q, u) => { const d = state.claims.get(q._id); if (d) { if (!(d.n < q.n.$lt)) throw dup(); d.n += u.$inc.n } else state.claims.set(q._id, { _id: q._id, n: u.$inc.n }) },
+    }
+    return { state, db: async () => ({ collection: (name) => (name === 'situation_theme_claims' ? claimsColl : themesColl) }) }
+}
+
+test('addUserTheme: a reasonable USER proposal goes live and is scored now, one notice; one that fails the checks stays proposed; on file is not searched again; a dropped one, or one waiting for Roy, is never made live by a question', async () => {
+    const { addUserTheme } = await import('../../services/situation/themes.js')
+    const answer = ['DESCRIPTION | Nuclear plant owners and fuel suppliers.', 'EVIDENCE | 2026-11-20 | https://example.com/a | A | NRC permit.', 'EVIDENCE | 2026-11-21 | https://example.com/b | B | Fuel deal.',
+        'MEMBER | CEG | Constellation | fleet', 'MEMBER | VST | Vistra | fleet', 'MEMBER | CCJ | Cameco | fuel'].join('\n')
+    const results = [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }]
+    const cards = [], calls = [], scored = []
+    let f = fakeDb()
+    const deps = () => ({ now: () => new Date('2026-11-30T10:00:00Z'), payer: async () => null, system: () => 'S', db: f.db,
+        call: async (a) => { calls.push(a.user); return { text: answer, results } }, listing: async (s) => ({ name: `${s} Inc`, activelyTrading: true }),
+        tellRoy: async (content) => { cards.push(content) }, scoreNow: async (code) => { scored.push(code); return { ok: true, run_id: 'run_t', cost_usd: 1.5 } } })
+    _setDeps(deps())
+    const r = await addUserTheme({ name: 'Nuclear power', question: 'Is nuclear interesting?' })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual([r.live, r.theme.status, scored, f.state.themes[0].named_by], [true, 'live', ['T_nuclear_power'], 'user'])
+    assert.match(cards[0], /it is now a LIVE theme \(3 companies: CEG, VST, CCJ\), scored into the network now/)
+    assert.equal(f.state.claims.has('code:T_nuclear_power'), false)                                     // the group's lock freed
+    assert.equal(f.state.claims.get('day:2026-11-30').n, 1)                                              // the day's slot taken
+    const again = await addUserTheme({ name: 'nuclear power' })
+    assert.deepEqual([again.live, again.already, calls.length, scored.length], [true, 'live', 1, 1])
+    // A user proposal that fails the checks: proposed, said why — and Roy hears it ONCE.
+    f = fakeDb([{ code: 'T_small_thing', name: 'Small thing', status: 'proposed', named_by: 'user', created_on: '2026-11-29', members: [{ symbol: 'A' }, { symbol: 'B' }], evidence: [] }]); _setDeps(deps())
+    const weak = await addUserTheme({ name: 'Small thing' })
+    assert.deepEqual([weak.live, weak.already], [false, 'proposed'])
+    assert.match(weak.reasons.join(), /2 listed companies/)
+    const n = cards.length
+    await addUserTheme({ name: 'Small thing' })
+    assert.equal(cards.length, n)                                                                         // one notice a theme
+    // Waiting for Roy (the finder's): never made live by a question.
+    f = fakeDb([{ code: 'T_finder_one', name: 'Finder one', status: 'proposed', named_by: 'finder', members: [{ symbol: 'A' }, { symbol: 'B' }, { symbol: 'C' }], evidence: [{}, {}] }]); _setDeps(deps())
+    const waiting = await addUserTheme({ name: 'Finder one' })
+    assert.deepEqual([waiting.live, waiting.already, scored.length], [false, 'waiting', 1])
+    // Dropped: not by its name, nor under another name with its companies.
+    f = fakeDb([{ code: 'T_nuclear_energy', name: 'Nuclear energy', status: 'dropped', members: [{ symbol: 'CEG' }, { symbol: 'VST' }, { symbol: 'CCJ' }], evidence: [] }]); _setDeps(deps())
+    assert.equal((await addUserTheme({ name: 'Nuclear energy' })).already, 'dropped')
+    const renamed = await addUserTheme({ name: 'Nuclear power' })
+    assert.equal(renamed.live, false)
+    assert.match(renamed.reasons.join(), /were in the theme "Nuclear energy", which the house dropped/)
+    // The day's searches: reserved before the search, a failed one counting; a group being added is locked.
+    f = fakeDb(); f.state.claims.set('day:2026-11-30', { _id: 'day:2026-11-30', n: 3 }); _setDeps(deps())
+    const capped = await addUserTheme({ name: 'Uranium miners' })
+    assert.deepEqual([capped.ok, capped.live], [false, false])
+    assert.match(capped.reason, /today's theme searches/)
+    f = fakeDb(); f.state.claims.set('code:T_uranium_miners', { _id: 'code:T_uranium_miners' }); _setDeps(deps())
+    assert.match((await addUserTheme({ name: 'Uranium miners' })).reason, /another question is adding it right now/)
+})
+
+test('planUserTheme: what a question would do, from the records alone — live, dropped, waiting, check, search or capped', async () => {
+    const { planUserTheme } = await import('../../services/situation/themes.js')
+    const f = fakeDb([{ code: 'T_a', name: 'A', status: 'live' }, { code: 'T_b', name: 'B', status: 'dropped' }, { code: 'T_c', name: 'C', status: 'proposed', named_by: 'finder' }, { code: 'T_d', name: 'D', status: 'proposed', named_by: 'user' }])
+    _setDeps({ db: f.db, now: () => new Date('2026-11-30T10:00:00Z') })
+    assert.deepEqual(await Promise.all(['A', 'B', 'C', 'D', 'E'].map(async x => (await planUserTheme({ name: x })).will)), ['live', 'dropped', 'waiting', 'check', 'search'])
+    f.state.claims.set('day:2026-11-30', { _id: 'day:2026-11-30', n: 3 })
+    assert.equal((await planUserTheme({ name: 'E' })).will, 'capped')
+})
+
+
+test('toNodes: a follow-up written for a theme keeps it (grow.ownsTheme reads it next week — dropped, the theme asked for its story again every weekly)', async () => {
+    const { toNodes } = await import('../../services/situation/odds.js')
+    const { ownsTheme, nodesAsQuestions } = await import('../../services/situation/grow.js')
+    const c = { p: [0.5, 0.5], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2027-03-01', signposts: { a: 's', b: 's' } }
+    const q = (id, given = null) => ({ id, question: `${id}?`, tree: 't', layer: 'macro', impact: 'high', uncertainty: 'high', why: 'w', industries: id === 'f' ? ['T_nuke', '45301020'] : [], given, answered: null, options: [{ key: 'a', label: 'A', rough: 0.5, ends: null }, { key: 'b', label: 'B', rough: 0.5, ends: null }] })
+    const made = toNodes([q('p'), q('f', { q: 'p', option: 'a' })], new Map([['p', c], ['f', c]]), '2026-11-30')
+    const f = made.nodes.find(n => n.question === 'f?')
+    assert.deepEqual(f.themes, ['T_nuke'])
+    assert.equal(ownsTheme(nodesAsQuestions(made.nodes, '2026-11-30').find(x => x.question === 'f?'), 'T_nuke'), true)
 })

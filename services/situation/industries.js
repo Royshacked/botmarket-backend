@@ -32,6 +32,11 @@ export const MAX_PER_BRANCH = 8
 export const BUCKET_WEIGHT = Object.freeze({ small: 1, medium: 2, large: 3 })
 export const SAMPLES = 5000
 export const SEED = 20261123
+/**
+ * THE TAILS (coverage §6, Roy 2026-11-30): a sample's net at or past this weight is a LARGE move — one large effect, or
+ * smaller ones adding up to it. The chance of it is the row's `tail`; the crisis and upside flags read it.
+ */
+export const TAIL_AT = 3
 
 const _io = {
     call: (args) => callAnthropicStructured(args),
@@ -97,11 +102,11 @@ export function shapeEffects(data, branches, codes) {
         const br = branches[b.branch - 1]
         if (!br) continue
         const effects = []
-        let held = 0   // the industries' and themes' places; the market's three (M_) are on top of them
+        let held = 0   // the industries' and themes' places; the market (M_) and the sectors (S_) are on top of them
         for (const e of b.effects ?? []) {
             if (!codes.has(String(e.code)) || !['up', 'down'].includes(e.direction) || !BUCKETS.includes(e.bucket)) { dropped++; continue }
             if (effects.some(x => x.code === String(e.code))) continue
-            const market = /^M_[A-Z]+$/.test(String(e.code))
+            const market = /^(?:M_[A-Z]+|S_\d{2})$/.test(String(e.code))
             if (!market && held >= MAX_PER_BRANCH) continue
             effects.push({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: String(e.why ?? '').slice(0, 300),
                 ...(STARTS.includes(e.starts) ? { starts: e.starts } : {}), ...(LASTS.includes(e.lasts) ? { lasts: e.lasts } : {}) })
@@ -178,6 +183,13 @@ export function fillDegrees(nodes) {
         return options === n.options ? n : { ...n, options }
     })
     return { nodes: out, filled }
+}
+
+/** New effects (`node|option` → [effect]) added to the nodes' own, one per code: a code already mapped keeps its effect. Pure. */
+export function addEffects(nodes, effects) {
+    return nodes.map(n => (n.options.some(o => effects.get(`${n.node_id}|${o.key}`)?.length)
+        ? { ...n, options: n.options.map(o => { const add = effects.get(`${n.node_id}|${o.key}`) ?? [], had = o.effects ?? []; return { ...o, effects: [...had, ...add.filter(e => !had.some(x => x.code === e.code))] } }) }
+        : n))
 }
 
 /** A market effect (M_) is kept only on an answer that also moves this many industries or themes (layers §8.7). */
@@ -282,6 +294,7 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
     const codes = [...new Set(WINDOWS.flatMap(w => [...inWindow[w].values()].flat().map(e => e.code)))]
     const tally = () => ({ win: new Map(codes.map(c => [c, 0])), lose: new Map(codes.map(c => [c, 0])), sumNet: new Map(codes.map(c => [c, 0])),
         heldWin: new Map(codes.map(c => [c, 0])), heldLose: new Map(codes.map(c => [c, 0])),   // over the OPEN questions alone
+        bigWin: new Map(codes.map(c => [c, 0])), bigLose: new Map(codes.map(c => [c, 0])),     // a LARGE net move (TAIL_AT)
         contrib: new Map(codes.map(c => [c, new Map()])) })   // contrib: code → "node|option" → signed weight × count
     const sums = { near: tally(), far: tally() }
     const rand = rng(seed)
@@ -303,7 +316,7 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             drawn.set(n.node_id, pick)
         }
         for (const w of WINDOWS) {
-            const { win, lose, sumNet, contrib, heldWin, heldLose } = sums[w]
+            const { win, lose, sumNet, contrib, heldWin, heldLose, bigWin, bigLose } = sums[w]
             const net = new Map(), held = new Map()
             for (const [id, opt] of drawn) {
                 const isOpen = map.get(id)?.status === 'live'
@@ -318,13 +331,15 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             for (const [code, v] of net) {
                 if (v > 0) win.set(code, win.get(code) + 1)
                 else if (v < 0) lose.set(code, lose.get(code) + 1)
+                if (v >= TAIL_AT) bigWin.set(code, bigWin.get(code) + 1)
+                else if (v <= -TAIL_AT) bigLose.set(code, bigLose.get(code) + 1)
                 sumNet.set(code, sumNet.get(code) + v)
             }
             for (const [code, v] of held) { if (v > 0) heldWin.set(code, heldWin.get(code) + 1); else if (v < 0) heldLose.set(code, heldLose.get(code) + 1) }
         }
     }
     const scoreIn = (w, code) => {
-        const { win, lose, sumNet, contrib, heldWin, heldLose } = sums[w]
+        const { win, lose, sumNet, contrib, heldWin, heldLose, bigWin, bigLose } = sums[w]
         const pw = win.get(code) / samples, pl = lose.get(code) / samples
         const mean = sumNet.get(code) / samples
         const moving = pw + pl
@@ -336,7 +351,9 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
         return { p_win: pw, p_lose: pl, bucket: Math.abs(mean) >= 2.5 ? 'large' : Math.abs(mean) >= 1 ? 'medium' : 'small',
             agreement: moving > 0 ? Math.max(pw, pl) / moving : null, expected: mean, paths, open: open[w].has(code),
             // The chances over what is still UNDECIDED (the open questions alone): a call must hold here too (callSide).
-            held: { p_win: heldWin.get(code) / samples, p_lose: heldLose.get(code) / samples } }
+            held: { p_win: heldWin.get(code) / samples, p_lose: heldLose.get(code) / samples },
+            // The chance of a LARGE move (TAIL_AT) either way: what the crisis and upside flags read.
+            tail: { p_win: bigWin.get(code) / samples, p_lose: bigLose.get(code) / samples } }
     }
     const rows = codes.map(code => ({ level: levels.get(code) ?? 'sub_industry', code, name: names.get(code) ?? code, ...scoreIn('near', code), far: asOf ? scoreIn('far', code) : null }))
     return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))

@@ -38,6 +38,8 @@ const _io = {
         const rows = await getFmpCandles('^GSPC', { timeSpan: 'day', from, to })
         return (rows ?? []).map(r => ({ date: new Date((r.timestamp > 1e12 ? r.timestamp : r.timestamp * 1000)).toISOString().slice(0, 10), close: r.close })).filter(r => r.close > 0)
     },
+    // The sector ETFs' lines (market.sectorIndex): a sector row's evidence (coverage §5).
+    sectorLines: async (from) => (await import('./market.js')).sectorIndex(from),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -128,19 +130,22 @@ export function dailyReactions(docs, events = DAILY_EVENTS) {
 const pct = (v, d = 1) => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%` : 'n/a')
 const fac = (f, unit) => (f && Math.abs(f.t) >= T_MATERIAL ? `${f.slope >= 0 ? '+' : ''}${f.slope.toFixed(2)}% per ${unit} (t ${f.t.toFixed(1)})` : null)
 
+/** A basket's (or a sector ETF's) sensitivities in words: beta, then rates / oil / dollar after the market. Pure. */
+function sensText(s) {
+    if (!s) return 'sensitivities: too little history'
+    const f = [fac(s.rates, '+1pt 10y'), fac(s.oil, '+1% Brent'), fac(s.dollar, '+1% dollar')].filter(Boolean)
+    return `beta ${s.beta.toFixed(2)}. ${f.length ? `after the market: ${f.join(', ')}` : 'no material rate / oil / dollar sensitivity'}`
+}
+
 /** One industry's evidence as a line for the mapping prompt. Pure. */
 export function exposureLine(ind) {
     // A THEME (themes.js): no price history of its own yet; what it is and who is in it is its evidence.
     if (ind.level === 'theme') return `${ind.code} ${ind.name}: a THEME, a group of listed companies across industries — ${ind.theme?.description ?? ''} Members: ${(ind.theme?.members ?? []).join(', ')}.`
     // THE MARKET (market.js): an index as a whole; its direction is its own, not against the industries.
     if (ind.level === 'market') return `${ind.code} ${ind.name}: the MARKET, an index as a whole — ${ind.market?.what ?? ''}`
-    const s = ind.sens
-    const parts = []
-    if (s) {
-        parts.push(`beta ${s.beta.toFixed(2)}`)
-        const f = [fac(s.rates, '+1pt 10y'), fac(s.oil, '+1% Brent'), fac(s.dollar, '+1% dollar')].filter(Boolean)
-        parts.push(f.length ? `after the market: ${f.join(', ')}` : 'no material rate / oil / dollar sensitivity')
-    } else parts.push('sensitivities: too little history')
+    // A SECTOR as a whole (market.js, coverage §5): only what moves the sector broadly, not one of its industries.
+    if (ind.level === 'sector') return `${ind.code} ${ind.name}: a whole SECTOR, as its ETF ${ind.sector?.symbol ?? ''} — ${ind.sector?.what ?? ''} ${sensText(ind.sens)}.`
+    const parts = [sensText(ind.sens)]
     const big = (ind.reactions ?? []).filter(r => Math.abs(r.v) >= 0.02).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 5)
     if (big.length) parts.push(`reactions vs all industries: ${big.map(r => `${r.label} ${pct(r.v)}`).join('; ')}`)
     return `${ind.code} ${ind.name}: ${parts.join('. ')}`
@@ -173,6 +178,11 @@ export async function buildExposures(names = new Map()) {
     ])
     const spxW = weekly(spx.map(r => ({ date: r.date, value: r.close })))
     const factorsW = { rates: weekly(dgs10), oil: weekly(brent), dollar: weekly(usd) }
+    // THE SECTOR ROWS' EVIDENCE (coverage §5, 2026-11-30): each sector ETF's beta and its rate / oil / dollar sensitivity,
+    // as an industry's — so the mapping judges a sector row on data, not on its name alone. Unreadable → a gap, none.
+    const sl = await guard('sector ETFs', () => _io.sectorLines(from), { lines: [], gaps: [] })
+    gaps.push(...(sl.gaps ?? []).map(g => `sector ETFs: ${g}`))
+    const sector_sens = Object.fromEntries((sl.lines ?? []).map(l => [String(l._id).split(':')[1], sensitivities(weekly((l.dates ?? []).map((date, i) => ({ date, value: l.levels[i] }))), spxW, factorsW)]))
     const daily = dailyReactions(docs)
     const monthly = await guard('industry_reactions', () => db.collection('industry_reactions').find({}).toArray(), [])
     // Every basket's name from the engine's latest timing rows, under the names passed in: the passed names come from the
@@ -189,5 +199,5 @@ export async function buildExposures(names = new Map()) {
         const passed = names.get(d._id)
         return { basket: d._id, level, code, name: (passed && passed !== code ? passed : null) ?? known.get(d._id) ?? code, sens, reactions }
     })
-    return { industries, events: [...daily.map(e => ({ id: e.id, label: e.label, date: e.date })), ...monthly.map(e => ({ id: e._id, label: e.label, month: e.month }))], gaps }
+    return { industries, events: [...daily.map(e => ({ id: e.id, label: e.label, date: e.date })), ...monthly.map(e => ({ id: e._id, label: e.label, month: e.month }))], gaps, sector_sens }
 }

@@ -266,7 +266,7 @@ export async function addForecasts(rows, run_id, deps = _deps) {
 /** The complete runs, newest first, headers only (the board's history). */
 export async function listRuns({ limit = 60 } = {}, deps = _deps) {
     const db = await deps.db()
-    return db.collection(COLLECTIONS.runs).find({ complete: true }, { projection: { _id: 0, run_id: 1, kind: 1, as_of: 1, trigger: 1, finished_at: 1, 'stats.cost_usd': 1 } }).sort({ as_of: -1, finished_at: -1 }).limit(limit).toArray()
+    return db.collection(COLLECTIONS.runs).find({ complete: true }, { projection: { _id: 0, run_id: 1, kind: 1, as_of: 1, trigger: 1, finished_at: 1, parent_run_id: 1, 'stats.cost_usd': 1 } }).sort({ as_of: -1, finished_at: -1 }).limit(limit).toArray()
 }
 
 /** One node's numbers run by run, oldest first → `[{ run_id, as_of, kind, status, options: [{ key, p }] }]`. */

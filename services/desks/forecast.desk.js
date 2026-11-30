@@ -29,6 +29,8 @@ const _deps = {
     },
     // The house's forecast on the name as text — one helper, shared with ask_forecast and the analyst's turns.
     company: async (sym) => (await import('../tools/forecast.tools.js')).houseForecastText(sym),
+    // A GROUP's read (Roy, 2026-11-30); one the house does not track is proposed as a theme first — this lane waits for it.
+    group: async (check, question) => (await import('../tools/forecast.tools.js')).houseGroupRead(check, { question, propose: true }),
     matchText: async (m) => (await import('../situation/questionCheck.js')).matchText(m),
     canAsk: (userId) => canAsk(userId), record: (row) => recordQuestion(row),
     build: (args) => buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),
@@ -56,13 +58,21 @@ export function weekUsedLine(next) {
 // The house's answer, for the user (matchText's note to a model said as a plain fact).
 const plain = (t) => String(t ?? '').replace(/: these odds hold on that branch alone — say so, never as plain odds\./, ': these odds hold only on that branch.')
 
-/** The ANSWER summary — what the house already says, and that nothing was built. `body` the house's text. Pure. */
-export function answerSummary(check, body = null) {
+/**
+ * The ANSWER summary — what the house already says, and that nothing was built. `body` the house's text; `added` (a group's)
+ * what became of its theme: one ADDED now is said in the header, not "nothing was built" (Roy, 2026-11-30). Pure.
+ */
+export function answerSummary(check, body = null, { added = null } = {}) {
     const kept = 'Nothing was built — your weekly question is kept.'
     if (check.verdict === 'same') return [`**The house already tracks this.** ${kept}`, '', plain(body)].join('\n')
     if (check.verdict === 'close') return [`**The house tracks a near question** — ${check.differs || 'not quite yours'}. ${kept}`, '', plain(body), '',
         `To put your exact question in, ask it again and choose "${BUILD_MINE}".`].join('\n')
     if (check.verdict === 'company') return [`**The house already reads ${check.company} on its own.** ${kept}`, '', body ?? ''].join('\n').trim()
+    if (check.verdict === 'group') {
+        const name = check.group?.name ?? 'this group', nowLive = added?.live && !added.already
+        const head = nowLive ? `**${name} — added as a theme the house now tracks${added.scored?.ok ? ', and read just now' : ''}.** Your weekly question is kept.` : `**The house's read on ${name}.** ${kept}`
+        return [head, '', body ?? 'The house could not read it just now.'].join('\n').trim()
+    }
     if (check.verdict === 'not_a_question') return `**Not a question the forecast can decide** — ${check.reason || 'it asks for a view or advice'}. ${kept}\n\nAsk it as an event, decided by a date — e.g. "Does the Fed cut its rate by June 30, 2027?"`
     return `**Not a question the forecast asks** — ${check.reason || 'it cannot be decided by a date'}. ${kept}`
 }
@@ -85,8 +95,11 @@ async function run({ state, common }, deps = _deps) {
     // 2. Answered from what the house tracks.
     if (path === 'answer') {
         const body = check.verdict === 'company' ? await deps.company(check.company).catch(() => null)
+            : check.verdict === 'group' ? await deps.group(check, q.text).catch(() => null)
             : check.match ? await deps.matchText(check.match) : null
-        return { reply: answerSummary(check, body), draft: { kind: 'answer', verdict: check.verdict }, question: asked }
+        // A group's read comes with what became of its theme; the rest are text.
+        const text = body && typeof body === 'object' ? body.text : body
+        return { reply: answerSummary(check, text, { added: body && typeof body === 'object' ? body.added : null }), draft: { kind: 'answer', verdict: check.verdict }, question: asked }
     }
     // 3. Built: the week's question first.
     const allowed = await Promise.resolve(deps.canAsk(userId)).catch(() => ({ ok: true }))

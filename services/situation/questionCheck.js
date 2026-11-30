@@ -23,7 +23,11 @@ const LOG = '[situation.questionCheck]'
 export const CHECK_MODEL = 'claude-sonnet-5-5', CHECK_EFFORT = 'low'
 /** The candidates the judge reads. */
 export const CANDIDATES = 25
-export const VERDICTS = Object.freeze(['same', 'close', 'new', 'company', 'not_a_question', 'refused'])
+// 'group' (Roy, 2026-11-30): how an industry, a sector, a theme or a group of companies will do — what the network forecasts,
+// so it is ANSWERED from its rows; a group it does not track is proposed as a theme (themes.proposeUserTheme).
+export const VERDICTS = Object.freeze(['same', 'close', 'new', 'company', 'group', 'not_a_question', 'refused'])
+/** The nearest scored groups named for a group the house does not track. */
+export const RELATED_MAX = 4
 
 const TOKEN = /[a-z]{3,}|\d+(?:\.\d+)?/g
 const STOP = new Set(['the', 'and', 'any', 'its', 'for', 'does', 'did', 'will', 'what', 'how', 'who', 'are', 'was', 'with', 'from', 'than',
@@ -70,12 +74,20 @@ export function rankCandidates(text, list, k = CANDIDATES) {
     return scored.sort((a, b) => b.own - a.own || b.ctx - a.ctx || Number(Boolean(a.q.given)) - Number(Boolean(b.q.given)) || a.i - b.i).slice(0, k).map(x => x.q)
 }
 
+/** The groups the house scores, for the judge: every row but the market → `[{ code, name, level }]`. Pure. */
+export function scoredGroups(run) {
+    return (run?.industries ?? []).filter(r => r.level !== 'market').map(r => ({ code: String(r.code), name: String(r.name), level: r.level ?? 'sub_industry' }))
+}
+
 export function checkSchema() {
-    return { type: 'object', additionalProperties: false, required: ['verdict', 'match', 'differs', 'company', 'reason'], properties: {
+    return { type: 'object', additionalProperties: false, required: ['verdict', 'match', 'differs', 'company', 'group', 'group_code', 'related', 'reason'], properties: {
         verdict: { type: 'string', enum: [...VERDICTS] },
         match: { type: ['integer', 'null'], description: 'the candidate number for same / close; else null' },
         differs: { type: 'string', description: 'close: how the house\'s question differs from the user\'s, in one line; else ""' },
         company: { type: ['string', 'null'], description: 'company: its ticker; else null' },
+        group: { type: ['string', 'null'], description: 'group: the group of companies asked about, in a few words ("Nuclear power"); else null' },
+        group_code: { type: ['string', 'null'], description: 'group: the code from THE GROUPS when one IS that group; else null' },
+        related: { type: 'array', items: { type: 'string' }, description: 'group: up to 4 codes from THE GROUPS nearest it (where its companies sit); else []' },
         reason: { type: 'string', description: 'one line on why this verdict' },
     } }
 }
@@ -85,13 +97,15 @@ export const CHECK_SYSTEM = `You check a user's question against the open questi
 - "close": a candidate asks a near thing (the same event at another date or threshold, or a narrower / wider version) — give its number and say in "differs" how it differs.
 - "new": no candidate covers it, and it is a real question about something that will be decided by a date and could move markets, industries or companies.
 - "company": it asks how ONE company will do, or whether it is a good investment ("is QUBT good for investment", "what could move NVDA this year") — give the ticker. A question about one company's specific event ("does Apple raise its dividend in 2027?") is an event: "same", "close" or "new".
+- "group": how an INDUSTRY, a SECTOR, a THEME or a GROUP of companies will do, or whether it is interesting or worth watching ("will nuclear power companies be interesting over time?", "how will banks do next year?", "do semiconductors beat the market?") — that is what the network forecasts. Name the group in "group"; "group_code": the code of THE GROUPS entry that IS that group, if one is; "related": up to 4 codes of THE GROUPS nearest it (where its companies sit).
 - "not_a_question": advice or opinion, nothing to forecast ("should I buy?", "what do you think of the market?").
-- "refused": whether an industry or a group beats the market (that is what the network forecasts, never a question of it), or nothing that could ever be decided.
+- "refused": nothing that could ever be decided, and no group or company to read.
 Only what is given. One verdict.`
 
 /** The judge's user turn. Pure. */
-export function checkPrompt(text, candidates) {
+export function checkPrompt(text, candidates, groups = []) {
     return [`THE USER'S QUESTION: ${String(text).trim()}`, '',
+        ...(groups.length ? [`THE GROUPS THE HOUSE SCORES (${groups.length}: code, name):`, ...groups.map(g => `${g.code} ${g.name}`), ''] : []),
         `THE CANDIDATES (${candidates.length} of the network's open questions, nearest first):`,
         ...candidates.map((c, i) => `${i + 1}. ${c.given ? `[only if "${c.given.question}" → ${c.given.answer}] ` : ''}${c.question}${c.resolve_by ? ` (decided by ${c.resolve_by})` : ''}${c.part ? ` [company part: ${c.part}]` : ''} — ${c.options.map(o => o.label).join(' / ')}`),
     ].join('\n')
@@ -130,7 +144,8 @@ export async function checkQuestion(text, deps = _deps) {
         let payer = null
         try { payer = await deps.payer() } catch { /* unbooked */ }
         let cost = 0
-        const res = await deps.call({ model: testModel() ?? CHECK_MODEL, effort: CHECK_EFFORT, systemPrompt: CHECK_SYSTEM, user: checkPrompt(q, candidates), schema: checkSchema(),
+        const groups = scoredGroups(run), known = new Set(groups.map(g => g.code))
+        const res = await deps.call({ model: testModel() ?? CHECK_MODEL, effort: CHECK_EFFORT, systemPrompt: CHECK_SYSTEM, user: checkPrompt(q, candidates, groups), schema: checkSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) deps.record(payer, m, usage).catch(() => {}) } })
         const d = res?.data ?? {}
         let verdict = VERDICTS.includes(d.verdict) ? d.verdict : 'new'
@@ -139,8 +154,15 @@ export async function checkQuestion(text, deps = _deps) {
         if ((verdict === 'same' || verdict === 'close') && !match) verdict = 'new'
         const company = verdict === 'company' ? String(d.company ?? '').toUpperCase().replace(/[^A-Z0-9.-]/g, '').slice(0, 12) || null : null
         if (verdict === 'company' && !company) verdict = 'new'
+        // A GROUP: its name, the row that IS it (only a code the house scores), the nearest rows. With no name and no row there
+        // is nothing to read: the question is the house's to judge as new.
+        const gname = String(d.group ?? '').replace(/\s+/g, ' ').trim().slice(0, 60)
+        const gcode = known.has(String(d.group_code ?? '')) ? String(d.group_code) : null
+        if (verdict === 'group' && !gname && !gcode) verdict = 'new'
+        const group = verdict === 'group' ? { name: gname || groups.find(g => g.code === gcode)?.name || null, code: gcode,
+            related: [...new Set((Array.isArray(d.related) ? d.related : []).map(String).filter(c => known.has(c) && c !== gcode))].slice(0, RELATED_MAX) } : null
         return { ok: true, verdict, match: verdict === 'same' || verdict === 'close' ? match : null, differs: verdict === 'close' ? String(d.differs ?? '').slice(0, 300) : '',
-            company, reason: String(d.reason ?? '').slice(0, 300), as_of: run?.run?.as_of ?? head.as_of ?? null, cost_usd: cost }
+            company, group, reason: String(d.reason ?? '').slice(0, 300), as_of: run?.run?.as_of ?? head.as_of ?? null, cost_usd: cost }
     } catch (err) {
         logger.warn(LOG, 'the check failed', err.message)
         return { ok: false, reason: err.message }

@@ -25,7 +25,7 @@ import { logger } from '../logger.service.js'
 import { testModel } from './testModel.js'
 import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
-import { MARKET_LEVEL, MARKET } from './market.js'
+import { MARKET_LEVEL, MARKET, SECTOR_LEVEL, SECTOR_ROWS } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
@@ -147,8 +147,22 @@ export function tableQuestions(nodes, n = QUESTIONS_SHOWN) {
 
 /** The flags as the view lists them (the kind, what, the line). Pure. */
 export function flagLines(doc) {
-    return (doc?.flags ?? []).map(f => ({ kind: f.kind, code: f.code ?? f.basket ?? null, name: f.name ?? f.question ?? null, line: f.line ?? null, toward: f.toward ?? null }))
+    return (doc?.flags ?? []).map(f => ({ kind: f.kind, code: f.code ?? f.basket ?? null, name: f.name ?? f.question ?? null, line: f.line ?? null, toward: f.toward ?? null,
+        // A crisis / upside flag's window and chance (flags.tailFlags, coverage §6).
+        ...(f.window ? { window: f.window } : {}), ...(typeof f.p === 'number' ? { p: r3(f.p) } : {}) }))
 }
+
+/**
+ * A market or sector row's chance of a LARGE move (its `tail`, coverage §6), near and far → `{ near: { up, down } | null,
+ * far: … }`; a row from before the tails has none. Pure.
+ */
+export function tailView(r) {
+    const of = (t) => (t && typeof t.p_win === 'number' ? { up: r3(t.p_win), down: r3(t.p_lose) } : null)
+    return { near: of(r?.tail), far: of(r?.far?.tail) }
+}
+
+/** The crisis / upside flags of one row (by its code), for the market and sector lists. Pure. */
+export const tailFlagsOf = (flags, code) => flags.filter(f => (f.kind === 'crisis' || f.kind === 'upside') && String(f.code) === String(code)).map(f => ({ kind: f.kind, window: f.window ?? null, p: f.p ?? null, line: f.line ?? null }))
 
 /** A list row as the view shows it. Pure. */
 const listRow = (r) => ({ symbol: r.symbol, forecast: r.forecast ?? null, name: r.name ?? null, industry: r.industry ?? null, rating: r.rating ?? null, price: r.price ?? null, target: r.target ?? null,
@@ -170,17 +184,22 @@ export async function forecastView(deps = _deps) {
             Promise.resolve(deps.flags(latest.run_id)).then(f => f ?? deps.flags(null)).catch(() => null),
         ])
         if (!run) return { run: null }
-        const rows = run.industries ?? []
+        const rows = run.industries ?? [], fl = flagLines(flags)
+        // THE MARKET (coverage §7, Roy 2026-11-30): each index near and far, its chance of a LARGE move, and its crisis /
+        // upside flags with their lines — the drivers in words, never the questions.
         const market = rows.filter(r => r.level === MARKET_LEVEL).map(r => ({ code: r.code, name: r.name, symbol: MARKET.find(m => m.code === r.code)?.symbol ?? null,
-            near: { up: r3(r.p_win), down: r3(r.p_lose) }, far: r.far ? { up: r3(r.far.p_win), down: r3(r.far.p_lose) } : null }))
-        const industries = rows.filter(r => r.level !== MARKET_LEVEL && r.level !== THEME_LEVEL).map(r => ({
+            near: { up: r3(r.p_win), down: r3(r.p_lose) }, far: r.far ? { up: r3(r.far.p_win), down: r3(r.far.p_lose) } : null, tail: tailView(r), flags: tailFlagsOf(fl, r.code) }))
+        // THE SECTORS as rows (coverage §5): their own list, as the market's.
+        const sectorRows = rows.filter(r => r.level === SECTOR_LEVEL).map(r => ({ code: r.code, name: String(r.name).replace(/ \(sector\)$/, ''), symbol: SECTOR_ROWS.find(s => s.code === r.code)?.symbol ?? null,
+            gics: SECTOR_ROWS.find(s => s.code === r.code)?.gics ?? null, near: windowView(r), far: windowView(r.far), tail: tailView(r), flags: tailFlagsOf(fl, r.code) }))
+        const industries = rows.filter(r => r.level !== MARKET_LEVEL && r.level !== THEME_LEVEL && r.level !== SECTOR_LEVEL).map(r => ({
             code: String(r.code), level: r.level, name: r.name, sector: sectorOf(r.code), near: windowView(r), far: windowView(r.far),
         }))
         const sectors = Object.fromEntries([...new Set(industries.map(i => i.sector).filter(Boolean))].map(s => [s, names.get(`sector:${s}`) ?? s]))
         const themes = rows.filter(r => r.level === THEME_LEVEL).map(r => ({ code: String(r.code), name: String(r.name).replace(/ \(theme\)$/, ''), near: windowView(r), far: windowView(r.far) }))
         return {
             // No questions (Roy, 2026-11-28: users do not see how the network works) — tableQuestions stays for the note's writer.
-            run: { run_id: latest.run_id, as_of: run.run.as_of }, note, flags: flagLines(flags), market, industries, sectors, themes,
+            run: { run_id: latest.run_id, as_of: run.run.as_of }, note, flags: fl, market, sector_rows: sectorRows, industries, sectors, themes,
             asked: askedByUsers(run, await Promise.resolve(deps.userParts?.()).catch(() => []) ?? []),
         }
     } catch (err) {
@@ -203,6 +222,29 @@ export function askedByUsers(run, userParts = [], limit = 10) {
         return { kind: 'company', symbol: p.symbol, name: p.name ?? null, on: p.asked_by?.on ?? null, near: row ? windowView(row) : null }
     })
     return [...events, ...companies].sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? ''))).slice(0, limit)
+}
+
+/**
+ * A GROUP'S READ (the Forecast mode's "group", Roy 2026-11-30): the rows with these codes, in order, from the latest run →
+ * `{ as_of, rows: [{ code, name, level, near, far, tail, flags }] }` (a code the run does not score is left out), or null
+ * before the first run. No questions. Never throws.
+ */
+export async function groupRead(codes = [], deps = _deps) {
+    try {
+        const latest = await deps.latest()
+        if (!latest) return null
+        const [run, flags] = await Promise.all([deps.read(latest.run_id), Promise.resolve(deps.flags(latest.run_id)).then(f => f ?? deps.flags(null)).catch(() => null)])
+        const fl = flagLines(flags), by = new Map((run?.industries ?? []).map(r => [String(r.code), r]))
+        const rows = codes.map(String).filter(c => by.has(c)).map(c => {
+            const r = by.get(c)
+            return { code: c, name: String(r.name), level: r.level ?? 'sub_industry', near: windowView(r), far: windowView(r.far), tail: tailView(r),
+                flags: fl.filter(f => String(f.code) === c || String(f.code) === `${r.level}:${c}`).map(f => ({ kind: f.kind, window: f.window ?? null, line: f.line ?? null })) }
+        })
+        return { as_of: run?.run?.as_of ?? null, rows }
+    } catch (err) {
+        logger.warn(LOG, 'the group was not read', { codes, error: err.message })
+        return null
+    }
 }
 
 /**
@@ -248,7 +290,9 @@ export async function industryStory(code, deps = _deps) {
             cos = (t?.members ?? []).map(m => ({ symbol: String(m.symbol ?? m).toUpperCase(), name: m.name ?? null, market_cap: null }))
         } else if (FIELD[r.level]) {
             const edb = await deps.engineDb()
-            cos = await edb.collection('gics_companies').find({ [FIELD[r.level]]: String(r.code), stale: { $ne: true }, duplicate_of: null },
+            // A SECTOR row (coverage §5) is coded S_ + its GICS two digits; its companies are the sector's.
+            const key = r.level === SECTOR_LEVEL ? String(r.code).replace(/^S_/, '') : String(r.code)
+            cos = await edb.collection('gics_companies').find({ [FIELD[r.level]]: key, stale: { $ne: true }, duplicate_of: null },
                 { projection: { _id: 0, symbol: 1, name: 1, market_cap: 1 } }).sort({ market_cap: -1 }).limit(COMPANIES_SHOWN).toArray()
         }
         const cov = new Set([...(covered ?? [])].map(s => String(s).toUpperCase()))
@@ -257,7 +301,7 @@ export async function industryStory(code, deps = _deps) {
             return { symbol: c.symbol, name: c.name ?? null, market_cap: c.market_cap ?? null, covered: cov.has(c.symbol),
                 call: own ? { near: windowView(own), far: windowView(own.far), part: own.part } : null }
         }).sort((a, b) => (b.call ? 1 : 0) - (a.call ? 1 : 0))
-        const name = isTheme ? String(r.name).replace(/ \(theme\)$/, '') : r.name
+        const name = isTheme ? String(r.name).replace(/ \(theme\)$/, '') : String(r.name).replace(/ \(sector\)$/, ' as a whole')
         return {
             run: { run_id: latest.run_id, as_of: run.run.as_of },
             row: { code: String(r.code), level: r.level, name, near: windowView(r), far: windowView(r.far) },

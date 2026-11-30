@@ -27,6 +27,43 @@ export function withMarket(targets = []) {
     return [...targets, ...marketTargets().filter(t => !have.has(t.code))]
 }
 
+// THE SECTORS AS ROWS (situation-network-coverage.md §5, Roy 2026-11-30). The 11 GICS sectors, as their SPDR ETFs,
+// scored like the market: mapped DIRECTLY by the mapping step (a sector-wide effect — "rates up hurts Real Estate as a
+// whole"), never summed from their industries (a sum of odds is not odds). Graded like a theme: its own series against
+// the industries' average, and against cash beside. A sector call opens no company part (its industries' do).
+export const SECTOR_LEVEL = 'sector'
+export const SECTOR_ROWS = Object.freeze([
+    { code: 'S_10', gics: '10', symbol: 'XLE', name: 'Energy (sector)', what: 'oil and gas producers, refiners, pipelines and services: crude and gas prices, OPEC+, drilling budgets.' },
+    { code: 'S_15', gics: '15', symbol: 'XLB', name: 'Materials (sector)', what: 'chemicals, metals and mining, construction materials, packaging: global industrial demand, China, the dollar, input costs.' },
+    { code: 'S_20', gics: '20', symbol: 'XLI', name: 'Industrials (sector)', what: 'aerospace and defense, machinery, transport, building products, services: capex, defense budgets, freight, the cycle.' },
+    { code: 'S_25', gics: '25', symbol: 'XLY', name: 'Consumer Discretionary (sector)', what: 'retail, autos, homebuilders, hotels and leisure; heavy in Amazon and Tesla: consumer spending, jobs, rates, tariffs.' },
+    { code: 'S_30', gics: '30', symbol: 'XLP', name: 'Consumer Staples (sector)', what: 'food, beverages, household goods, tobacco, grocers: defensive, input costs and pricing power, GLP-1 demand.' },
+    { code: 'S_35', gics: '35', symbol: 'XLV', name: 'Health Care (sector)', what: 'pharma, biotech, devices, insurers, providers: drug pricing, Medicare and Medicaid policy, approvals.' },
+    { code: 'S_40', gics: '40', symbol: 'XLF', name: 'Financials (sector)', what: 'banks, insurers, asset managers, exchanges, payments: the yield curve, credit losses, capital rules, deal flow.' },
+    { code: 'S_45', gics: '45', symbol: 'XLK', name: 'Information Technology (sector)', what: 'semiconductors, software, hardware; heavy in a few mega-caps: AI spending, chip export rules, rates.' },
+    { code: 'S_50', gics: '50', symbol: 'XLC', name: 'Communication Services (sector)', what: 'Alphabet and Meta, telecoms, media and games: advertising, AI spending, regulation and antitrust.' },
+    { code: 'S_55', gics: '55', symbol: 'XLU', name: 'Utilities (sector)', what: 'electric, gas and water utilities, power producers: rates, power demand from data centres, regulation.' },
+    { code: 'S_60', gics: '60', symbol: 'XLRE', name: 'Real Estate (sector)', what: 'REITs and real-estate services: long rates, occupancy and rents, credit for property.' },
+])
+export const isSectorRowCode = (code) => /^S_\d{2}$/.test(String(code ?? ''))
+
+/**
+ * The sectors as mapping and scoring targets (the shape of an industry's row). `sens`: `{ S_10: sensitivities }` from
+ * their ETFs (exposure.buildExposures' `sector_sens`), the mapping's evidence. Pure.
+ */
+export function sectorTargets(sens = {}) {
+    return SECTOR_ROWS.map(s => ({ basket: `${SECTOR_LEVEL}:${s.code}`, level: SECTOR_LEVEL, code: s.code, name: s.name, sens: sens?.[s.code] ?? null, reactions: [], sector: { gics: s.gics, symbol: s.symbol, what: s.what } }))
+}
+
+/** The targets with the sectors added (each once), with their ETFs' sensitivities when given. Pure. */
+export function withSectors(targets = [], sens = {}) {
+    const have = new Set(targets.map(t => t.code))
+    return [...targets, ...sectorTargets(sens).filter(t => !have.has(t.code))]
+}
+
+/** A level that is an INDEX row (the market, a sector) rather than an industry basket. */
+export const isIndexLevel = (level) => level === MARKET_LEVEL || level === SECTOR_LEVEL
+
 const _deps = {
     bars: async (symbol, fromMs, toMs) => {
         const { getTickerAggregates } = await import('../../providers/candles.provider.js')
@@ -42,12 +79,21 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * industry_index, for scorecard.sides). A symbol without bars is a named gap. Never throws.
  */
 export async function marketIndex(fromDay, now = new Date()) {
+    return etfLines(MARKET, MARKET_LEVEL, fromDay, now)
+}
+
+/** The sectors' lines (their ETFs), ids `sector:S_10`… — the shape of marketIndex. Never throws. */
+export async function sectorIndex(fromDay, now = new Date()) {
+    return etfLines(SECTOR_ROWS, SECTOR_LEVEL, fromDay, now)
+}
+
+async function etfLines(list, level, fromDay, now) {
     const lines = [], gaps = []
-    for (const m of MARKET) {
+    for (const m of list) {
         try {
             const bars = (await _deps.bars(m.symbol, Date.parse(`${fromDay}T00:00:00Z`), now.getTime())).filter(b => b.close > 0).sort((a, b) => a.date.localeCompare(b.date))
             if (bars.length < 2) { gaps.push(`${m.symbol}: no bars`); continue }
-            lines.push({ _id: `${MARKET_LEVEL}:${m.code}`, dates: bars.map(b => b.date), levels: bars.map(b => b.close) })
+            lines.push({ _id: `${level}:${m.code}`, dates: bars.map(b => b.date), levels: bars.map(b => b.close) })
         } catch (err) { gaps.push(`${m.symbol}: ${err.message}`) }
     }
     return { lines, gaps }

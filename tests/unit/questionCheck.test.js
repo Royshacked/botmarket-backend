@@ -82,3 +82,57 @@ test('ask_forecast: the house\'s answer from a match, a near one with what diffe
     assert.match(await h.ask_forecast({ question: 'Is QUBT good for investment?' }), /^QUBT — the house's forecast as of 2026-11-28[\s\S]*called to WIN \(70%\) — on the company itself/)
     assert.match(await h.ask_forecast({}), /Pass `question`/)
 })
+
+test('the check: a GROUP — its name, the row that IS it (a code the house scores only), the nearest rows; nothing to read is new; the groups are in the prompt', async () => {
+    const seen = []
+    const call = (data) => async (a) => { seen.push(a.user); return { data } }
+    const base = { verdict: 'group', match: null, differs: '', company: null, reason: 'a group' }
+    const tracked = await checkQuestion('How will banks do next year?', deps(null, { call: call({ ...base, group: 'Banks', group_code: '40101010', related: ['60101010', 'NOPE', '40101010'] }) }))
+    assert.deepEqual(tracked.group, { name: 'Banks', code: '40101010', related: ['60101010'] })
+    assert.match(seen[0], /THE GROUPS THE HOUSE SCORES \(2: code, name\):\n40101010 Diversified Banks\n60101010 Mortgage REITs/)
+    const untracked = await checkQuestion('Will nuclear power companies be interesting over time?', deps(null, { call: call({ ...base, group: 'Nuclear power', group_code: 'T_nuclear', related: ['60101010'] }) }))
+    assert.deepEqual(untracked.group, { name: 'Nuclear power', code: null, related: ['60101010'] })
+    const nothing = await checkQuestion('Will something be interesting?', deps(null, { call: call({ ...base, group: '', group_code: null, related: [] }) }))
+    assert.deepEqual([nothing.verdict, nothing.group], ['new', null])
+    assert.ok(VERDICTS.includes('group'))
+})
+
+
+test('a group text: IN SHORT first in plain words, then the detail; a theme just added and scored leads with its own read; tracked only when the read holds its own row; Axl says the real state before "being added"', async () => {
+    const { groupText, houseGroupText, windowWords, inShort } = await import('../../services/tools/forecast.tools.js')
+    const ipp = { code: '55105010', name: 'Independent Power Producers', near: { p_win: 0.76, p_lose: 0.14, call: 'win' }, far: { p_win: 0.16, p_lose: 0.31, call: null },
+        tail: { near: { up: 0.54, down: 0.04 }, far: null }, flags: [{ kind: 'move', line: 'Power demand from data centres.' }] }
+    assert.equal(windowWords(ipp.near, ipp.tail.near), 'favourable (called, 76%), with a 54% chance of a large rise')
+    assert.equal(windowWords(ipp.far, null), 'leaning unfavourable')
+    assert.equal(windowWords({ p_win: 0.3, p_lose: 0.25, call: null }, null), 'no clear view')
+    assert.equal(inShort([]), null)
+    const t = groupText({ name: 'Nuclear power', tracked: false, read: { as_of: '2026-11-30', rows: [ipp] }, added: { ok: true, live: false, reasons: ['the search found too little dated evidence that it is a real group now'] } })
+    assert.match(t, /IN SHORT:\n- Independent Power Producers: the next 6 months favourable \(called, 76%\), with a 54% chance of a large rise; 6–24 months out leaning unfavourable\.\n\nIN DETAIL:\nThe house does not read Nuclear power as a group of its own yet\. Where its companies sit, it reads:\n- Independent Power Producers: next 6 months called to win, 76%, large fall 4%, large rise 54%; 6–24 months no call — up 16%, down 31%\.\n {2}Power demand from data centres\./)
+    assert.match(t, /Nuclear power is proposed as a theme but not added: the search found too little/)
+    const theme = { code: 'T_nuclear_power', name: 'Nuclear power (theme)', near: { p_win: 0.6, p_lose: 0.2, call: 'win' }, far: { p_win: 0.5, p_lose: 0.2, call: null }, tail: { near: null, far: null }, flags: [] }
+    const adds = [], plans = []
+    let unscored = false
+    const d = { group: async (codes) => ({ as_of: 'd', rows: codes.filter(c => !(unscored && c === theme.code)).map(c => (c === theme.code ? theme : { ...ipp, code: c })) }),
+        addTheme: async (o) => { adds.push(o); return { ok: true, live: true, theme: { code: theme.code, members: [{ symbol: 'CEG' }, { symbol: 'VST' }, { symbol: 'CCJ' }] }, scored: { ok: true } } },
+        planTheme: async (o) => { plans.push(o); return { will: o.name === 'Gone' ? 'dropped' : o.name === 'Busy' ? 'capped' : o.name === 'Old' ? 'live' : 'search', theme: o.name === 'Old' ? { code: theme.code } : null } } }
+    const now = await houseGroupText({ group: { name: 'Nuclear power', code: null, related: ['55105010'] } }, { question: 'Q?', propose: true }, d)
+    assert.deepEqual(adds, [{ name: 'Nuclear power', question: 'Q?' }])
+    assert.match(now, /IN SHORT:\n- Nuclear power \(theme\): the next 6 months favourable \(called, 60%\); 6–24 months out leaning favourable\.\n- Independent Power Producers/)
+    assert.doesNotMatch(now, /does not read/)
+    assert.match(now, /Nuclear power is now a THEME the house tracks \(3 companies: CEG, VST, CCJ\), scored just now — the read above is its own\./)
+    // Live but not in the read yet: said as where its companies sit, never as its own read.
+    unscored = true
+    const notYet = await houseGroupText({ group: { name: 'Old', code: null, related: ['55105010'] } }, { propose: 'background' }, d)
+    assert.match(notYet, /The house does not read Old as a group of its own yet\. Where its companies sit/)
+    unscored = false
+    assert.match(await houseGroupText({ group: { name: 'Uranium', code: null, related: [] } }, { propose: 'background' }, d), /Uranium is being added as a theme now — ask again in a few minutes for its own read\./)
+    assert.match(await houseGroupText({ group: { name: 'Gone', code: null, related: [] } }, { propose: 'background' }, d), /Gone is proposed as a theme but not added: the house dropped it before\./)
+    assert.match(await houseGroupText({ group: { name: 'Busy', code: null, related: [] } }, { propose: 'background' }, d), /could not be added as a theme just now \(today's theme searches/)
+    assert.equal(adds.length, 2)                                                                             // only "Uranium" started work in the background
+    const own = await houseGroupText({ group: { name: 'Banks', code: '40101010', related: [] } }, { propose: true }, d)
+    assert.equal(adds.length, 2)
+    assert.match(own, /^THE HOUSE'S READ \(as of d\)[\s\S]*IN SHORT:/)
+    assert.equal(askText({ ok: true, verdict: 'group', group: { name: 'Banks' } }, null, 'TEXT'), 'TEXT')
+    assert.match(askText({ ok: true, verdict: 'refused', reason: 'r' }), /It forecasts what could happen and what it would move/)
+})
+

@@ -56,6 +56,18 @@ test('scenarioRead: kept per head run and branch — the second read is free; th
     assert.match(c.gap, /not written/)
 })
 
+test('weekBefore: within the SAME network — the line back to its build; a young network compares with its build; a build with nothing (dev 2026-11-30: 62 moves across a build)', () => {
+    const runs = [
+        { run_id: 'w2', kind: 'weekly', as_of: '2026-12-14', parent_run_id: 'w1' }, { run_id: 'w1', kind: 'weekly', as_of: '2026-12-07', parent_run_id: 'b2' },
+        { run_id: 'b2', kind: 'build', as_of: '2026-11-30', parent_run_id: 'old' }, { run_id: 'old', kind: 'weekly', as_of: '2026-11-23', parent_run_id: 'b1' },
+        { run_id: 'b1', kind: 'build', as_of: '2026-11-16', parent_run_id: null },
+    ]
+    assert.equal(weekBefore(runs, { run_id: 'w3', kind: 'weekly', as_of: '2026-12-21', parent_run_id: 'w2' }).run_id, 'w2')
+    assert.equal(weekBefore(runs, { run_id: 'w1x', kind: 'weekly', as_of: '2026-11-30', parent_run_id: 'b2' }).run_id, 'b2')       // younger than a week: its build
+    assert.equal(weekBefore(runs, { run_id: 'b3', kind: 'build', as_of: '2026-12-21', parent_run_id: 'w2' }), null)
+    assert.equal(weekBefore(runs, { run_id: 'e', kind: 'event', as_of: '2026-12-09', parent_run_id: 'w1' }).run_id, 'b2')           // w1 is 2 days old: back to the build, never 'old'
+})
+
 test('flags: the week before; a move of 15+ points with what moved it, called or not; jumps that reach wide; woken signposts; from below', () => {
     assert.equal(weekBefore([{ run_id: 'a', as_of: '2026-11-25' }, { run_id: 'b', as_of: '2026-11-20' }, { run_id: 'c', as_of: '2026-11-13' }], { run_id: 'x', as_of: '2026-11-27' }).run_id, 'b')
     const prevNodes = [{ node_id: 'n1', options: [{ key: 'hike', p: 0.1 }] }], nodes = [{ node_id: 'n1', status: 'live', question: 'Q', options: [{ key: 'hike', p: 0.3, effects: [{ code: 'A' }, { code: 'B' }, { code: 'M_SPY' }] }] }]

@@ -95,8 +95,8 @@ const slug = (key) => clean(key, 40).replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase(
  */
 export function openers({ industries = [], flags = null, themes = [] }) {
     const out = []
-    // Industries only: a theme opens its own part, the market (M_) none.
-    const calls = industries.filter(r => !String(r.code).startsWith('T_') && r.level !== 'market' && isCall(r))
+    // Industries only: a theme opens its own part, the market (M_) and a sector (S_, coverage §5) none.
+    const calls = industries.filter(r => !String(r.code).startsWith('T_') && r.level !== 'market' && r.level !== 'sector' && isCall(r))
         .map(r => ({ key: `ind:${r.level}:${r.code}`, kind: 'ind', basket: `${r.level}:${r.code}`, name: r.name, source: 'call', side: callSide(r), strength: Math.max(r.p_win, r.p_lose), paths: r.paths ?? [] }))
         .sort((a, b) => b.strength - a.strength)
     out.push(...calls)

@@ -22,14 +22,14 @@ const article = { url: 'u1', title: 'Chips', source: 'AP', published_at: '2025-0
 const INDS = [{ code: '45301020', name: 'Semis', level: 'industry', p_win: 0.2, p_lose: 0.1 }]
 
 /** An update over `nodes` on a network built as trees (or not). `grow` answers the weekly Grow. → { r, saved, seen }. */
-async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null, themes = [] }) {
+async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null, themes = [], contract = null, prevCoverage = null }) {
     const ns = nodes.map(n => ({ ...n, anchor: anchorFor(nodes, [], n.node_id, asOf) }))
-    const seen = { grow: 0, odds: [], links: [], review: 0 }
+    const seen = { grow: 0, odds: [], links: [], review: 0, contract: [] }
     let saved = null
     _setIO({
         sectorsOn: () => true, names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0, themes: async () => themes,
         latest: async () => ({ run_id: 'run_1', as_of: asOf }),
-        read: async () => ({ run: { run_id: 'run_1', stats: trees ? { trees: { stories: 2 } } : {} }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
+        read: async () => ({ run: { run_id: 'run_1', stats: trees ? { trees: { stories: 2 }, ...(prevCoverage ? { coverage: prevCoverage } : {}) } : {} }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
             nodes: ns, links: [], dropped: { considered: ns.length, open: ns.length, settled: 0, dropped: [] }, industries: INDS }),
         news: async () => ({ articles: [article], gaps: [] }), sectorNews: async () => ({ articles: [article], gaps: [] }),
         call: async () => ({ data: { events: [], signposts_fired: [], due: [] } }),
@@ -38,12 +38,14 @@ async function update({ nodes, trees = true, kind = 'weekly', grow = null, links
         data: async () => ({ sections: null, gaps: [] }),
         rewriteSector: async (x) => ({ ok: true, state: { ...sstate(x.code), as_of: on }, cost_usd: 0 }),
         exposures: async () => ({ industries: INDS, gaps: [] }),
-        grow: async (o) => { seen.grow++; seen.growText = o.text; seen.growSectors = o.sectors; seen.newStories = o.newStories; return grow ? grow(o) : { ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0.5 } },
+        grow: async (o) => { seen.grow++; seen.growArgs = o; seen.growText = o.text; seen.growSectors = o.sectors; seen.newStories = o.newStories; return grow ? grow(o) : { ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0.5 } },
         odds: async (o) => { seen.odds.push([...o.only]); if (odds) return odds(o); return { ok: true, odds: new Map([...o.only].map(id => [id, { p: [0.7, 0.3], spread: 0, confidence: 'high', reasoning: 'r', base_rate: null, lag: null, resolve_by: '2025-02-28', signposts: { a: 's', b: 's' } }])), gaps: [], cost_usd: 0.2 } },
         mapTrees: async (made) => ({ ok: true, effects: new Map(made.map(n => [`${n.node_id}|a`, [{ code: '45301020', direction: 'up', bucket: 'small', starts: 'now', lasts: 'quarters' }]])), cost_usd: 0.1 }),
         map: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }),
         links: async (all, ids) => { seen.links.push(ids); return { ok: true, links: links.map(f => f(all, ids)), cost_usd: 0.05 } },
         save: async (b) => { saved = b; const c = checkBundle(b); return c.ok ? { ok: true, run_id: 'run_2' } : c },
+        // The contract step (coverage §3): adds nothing unless the test says so — never the real model.
+        contract: async (o) => { seen.contract.push(o); return contract ? contract(o) : { ok: true, nodes: o.nodes, added: [], links: [], forecasts: [], dropped: [], quiet: [], gaps: [], stats: { rounds: [] }, cost_usd: 0 } },
     })
     const r = await runUpdate({ kind, trigger: kind === 'event' ? 'x' : null, asOf: on, layers: kind === 'event' ? ['macro'] : null, fresh })
     return { r, saved, seen }
@@ -73,6 +75,47 @@ test('weekly on a tree network: the follow-up hangs under its branch with odds, 
     assert.equal(r.stats.trees.built_as, 'trees')
     assert.equal(r.stats.trees.weekly.added, 1)
     assert.equal(r.stats.trees.checks.follow_ups, 1)
+    assert.deepEqual([seen.growArgs.minReach, seen.growArgs.ungated instanceof Set], [0, true])   // two questions: the news room has room, no line
+})
+
+test('weekly on a tree network: the contract step runs on every target (sectors and market too); its question is linked, logged, on the card, and the coverage is in the stats', async () => {
+    const added = (o) => {
+        const n = node('ct', { question: 'Do high-yield spreads pass 500bp by June 2025?', options: [
+            { key: 'yes', label: 'Yes', p: 0.2, signpost: 's', dormant: false, ends: null, effects: [{ code: 'M_SPY', direction: 'down', bucket: 'large', starts: 'now', lasts: 'quarters' }, { code: '45301020', direction: 'down', bucket: 'medium', starts: 'now', lasts: 'quarters' }] },
+            { key: 'no', label: 'No', p: 0.8, signpost: 's', dormant: false, ends: null, effects: [{ code: '45301020', direction: 'up', bucket: 'medium', starts: 'now', lasts: 'quarters' }] }] })
+        return { ok: true, nodes: [...o.nodes, n], added: ['ct'], links: [], forecasts: [], dropped: [], quiet: [{ code: 'S_55', side: 'win', window: 'far', why: 'nothing' }], gaps: ['a contract gap'], stats: { rounds: [{ empty: 9, questions: 1 }] }, cost_usd: 0.3 }
+    }
+    const { r, saved, seen } = await update({ nodes: [node('m')], contract: added })
+    assert.equal(r.ok, true, r.reason)
+    const targets = seen.contract[0].targets.map(t => t.code)
+    assert.ok(['45301020', 'M_SPY', 'S_45', 'S_10'].every(c => targets.includes(c)))
+    assert.equal(seen.contract[0].link, false)
+    assert.ok(seen.links.some(ids => ids.includes('ct')))                           // linked with the week's other new questions
+    assert.ok(saved.forecasts.some(f => f.node_id === 'ct'))                        // logged: its numbers were set this update
+    assert.ok(r.stats.review.some(x => x.why === 'contract' && x.node_id === 'ct'))
+    assert.ok(r.stats.gaps.includes('a contract gap'))
+    assert.equal(r.stats.coverage.added, 1)
+    assert.ok(!r.stats.coverage.empty_list.some(p => p.code === '45301020' && p.window === 'near'))   // both near places filled
+    assert.ok(r.stats.coverage.quiet_list.some(p => p.code === 'S_55'))
+    // Every row carries its tails; the market effect went (one industry moved: industries.marketOnlyWide).
+    assert.ok(saved.industries.every(x => x.tail && typeof x.tail.p_lose === 'number'))
+    assert.ok(r.stats.cost_by_stage.links > 0)                                          // measured, for the next weekly's contract budget
+    assert.ok(!saved.industries.some(x => x.code === 'M_SPY'))
+})
+
+test('weekly: the mapped-smaller places of last week are carried into the contract step while their question is live and mapped the same', async () => {
+    const held = { code: '45301020', side: 'win', window: 'far', node_id: 'm', question: 'Q m?', sig: 'none' }, gone = { ...held, node_id: 'nope' }, changed = { ...held, side: 'lose', sig: 'yes:up:large:now' }
+    const { r, seen } = await update({ nodes: [node('m')], prevCoverage: { smaller_list: [held, gone, changed] } })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(seen.contract[0].smaller, [held])
+})
+
+test('events never run the contract step; a layered network never does', async () => {
+    const ev = await update({ nodes: [node('m')], kind: 'event' })
+    assert.equal(ev.r.ok, true, ev.r.reason)
+    const lay = await update({ nodes: [node('m')], trees: false })
+    assert.equal(lay.r.ok, true, lay.r.reason)
+    assert.deepEqual([ev.seen.contract.length, lay.seen.contract.length], [0, 0])
 })
 
 test('events never grow; a layered network never grows and keeps its old rules', async () => {

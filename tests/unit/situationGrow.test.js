@@ -1,7 +1,7 @@
 // Writing the trees (services/situation/grow.js; docs/design/situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, isNearQ, lackingCompanions, NEAR_MONTHS, nodesAsQuestions, growNetwork, _setIO } from '../../services/situation/grow.js'
+import { shapeQuestion, writeTrees, pathChance, levelOf, treeText, chainText, gapPlaces, openOf, storiesSchema, growSchema, gapsSchema, isNearQ, lackingCompanions, NEAR_MONTHS, nodesAsQuestions, growNetwork, extendsBranch, contractSchema, ownsTheme, themesWithoutOwn, _setIO } from '../../services/situation/grow.js'
 
 const INDS = [{ code: '35101010', name: 'Devices' }, { code: '35202010', name: 'Pharma' }, { code: '45301020', name: 'Semis' }]
 const CODES = new Set(INDS.map(i => i.code))
@@ -67,7 +67,7 @@ test('writeTrees: a branch not worth it, a full tree, a failed or partial grow c
     model({ stories: [raw('A?'), raw('B?')] })
     const full = await write({ maxQuestions: 3 })
     assert.deepEqual([full.stats.asked, full.stats.no_room], [1, 3])
-    assert.match(full.gaps.join(), /not grown: 3 questions is the stop/)
+    assert.match(full.gaps.join(), /not grown: 3 new questions a run is the stop/)
     model({ stories: [raw('A?')], grow: () => new Error('down') })
     const down = await write()
     assert.equal(down.ok, true)
@@ -312,4 +312,74 @@ test('the weekly Grow asks a lone answered question what comes next; its follow-
     model({ grow: () => [{ branch: 1, follow_ups: [], ends: 'Nothing further would change who gains.' }] })
     const closed = await growNetwork({ text: 'T', nodes: [answeredNode('deere')], industries: INDS, asOf: '2025-01-07', maxDepth: 2 })
     assert.deepEqual(closed.ends, [{ node_id: 'deere', option: 'yes', ends: 'Nothing further would change who gains.' }])
+})
+
+test('growNetwork: the stop caps what ONE RUN writes, not the network (dev weekly 2026-11-30: 217 questions left room 0)', async () => {
+    const big = Array.from({ length: 6 }, (_, i) => liveNode(`n${i}`, { tree: `t${i}` }))
+    model({ grow: (n) => Array.from({ length: n }, (_, i) => ({ branch: i + 1, follow_ups: [raw(`Does follow-up number ${i} happen?`, { options: [opt('up'), opt('down')] })], ends: null })) })
+    const r = await growNetwork({ text: 'T', nodes: big, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [], maxQuestions: 4 })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.added.length, 4)                                                  // 6 questions already there: still room for 4
+    assert.match(r.gaps.join(), /4 new questions a run is the stop/)
+})
+
+test('extendsBranch: the same event over a longer window hangs under the answer it continues; a bad number or answer is no claim', () => {
+    const shown = [{ id: 'q1', options: [{ key: 'yes' }, { key: 'not_yet' }] }]
+    assert.deepEqual(extendsBranch({ extends_question: 1, extends_option: 'not_yet' }, shown), { q: shown[0], option: 'not_yet' })
+    assert.equal(extendsBranch({ extends_question: 2, extends_option: 'not_yet' }, shown), null)
+    assert.equal(extendsBranch({ extends_question: 1, extends_option: 'nope' }, shown), null)
+    assert.equal(extendsBranch({ extends_question: null, extends_option: null }, shown), null)
+    const walk = (s) => { if (s?.type === 'object') { assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort()); Object.values(s.properties).forEach(walk) } if (s?.items) walk(s.items) }
+    for (const s of [storiesSchema(), growSchema(), gapsSchema(), contractSchema()]) walk(s)
+    assert.ok(gapsSchema().properties.questions.items.properties.extends_question)
+})
+
+test('the gaps step and a rebuild\'s new story: a question that EXTENDS a shown one hangs under its continuing answer, reopening it', async () => {
+    const jan = liveNode('jan', { question: 'Does the 10-year close above 5% by January 31?', options: [{ key: 'yes', label: 'Y', p: 0.4, ends: null, effects: [] }, { key: 'not_yet', label: 'Not by January', p: 0.6, ends: 'nothing further', effects: [] }] })
+    model({
+        stories: [raw('Does the 10-year close above 5% by May 31?', { tree: 'x', extends_question: 1, extends_option: 'not_yet', options: [opt('above'), opt('stays_below')] })],
+        gaps: (user) => /\(45\)/.test(user) ? ({ industries: [], questions: [{ ...raw('Does the 10-year close above 5% by June 30?', { layer: '45', tree: 'y', options: [opt('above'), opt('stays_below')] }), extends_question: 1, extends_option: 'not_yet', under: null }] }) : ({ industries: [], questions: [] }),
+    })
+    const r = await growNetwork({ text: 'T', nodes: [jan], industries: INDS, asOf: '2025-01-07', maxDepth: 3, sectors: ['45'], newStories: true })
+    assert.equal(r.ok, true, r.reason)
+    const may = r.added.find(q => /May/.test(q.question)), june = r.added.find(q => /June/.test(q.question))
+    assert.deepEqual([may.given, may.role, may.tree], [{ q: 'jan', option: 'not_yet' }, null, 't'])
+    assert.deepEqual(june.given, { q: 'jan', option: 'not_yet' })
+    assert.ok(r.ends.some(e => e.node_id === 'jan' && e.option === 'not_yet' && e.ends === null))   // reopened
+    assert.equal(r.stats.extended, 2)
+})
+
+test('growNetwork: with the news room full, a branch too unlikely to clear the limits\' line is not grown; one under a question due soon is', async () => {
+    const nodes = [liveNode('likely', { tree: 'a', options: [{ key: 'up', label: 'UP', p: 0.9, ends: null, effects: [] }, { key: 'down', label: 'DOWN', p: 0.1, ends: 'x', effects: [] }] }),
+        liveNode('soon', { tree: 'b', options: [{ key: 'up', label: 'UP', p: 0.05, ends: null, effects: [] }, { key: 'down', label: 'DOWN', p: 0.95, ends: 'x', effects: [] }] })]
+    let handled = []
+    model({ grow: (n, user) => { handled = user.split('\n').filter(l => /^\d+\. "/.test(l)); return Array.from({ length: n }, (_, i) => END(i + 1)) } })
+    const r = await growNetwork({ text: 'T', nodes, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [], minReach: 0.2, ungated: new Set(['soon']) })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(handled.length, 2)                                                          // likely.up (0.9 > 0.2) and soon.up (ungated)
+    const r2 = await growNetwork({ text: 'T', nodes, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [], minReach: 0.2 })
+    assert.equal(r2.stats.below_line, 1)                                                     // soon.up (5%) held back without the due-soon pass
+})
+
+test('ownsTheme: a question WRITTEN for the theme owns it; one the mapping merely touched it with does not (dev: nuclear got only AI capex and rates)', () => {
+    const written = liveNode('w', { themes: ['T_nuke'] })
+    const touched = liveNode('t', { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: null, effects: [{ code: 'T_nuke', direction: 'up', bucket: 'large' }] }, { key: 'no', label: 'N', p: 0.5, ends: null, effects: [] }] })
+    const qs = nodesAsQuestions([written, touched], '2025-01-07')
+    assert.deepEqual(qs.map(q => ownsTheme(q, 'T_nuke')), [true, false])
+    assert.ok(qs[1].industries.includes('T_nuke'))                                      // still moved by it — just not its own
+    assert.equal(ownsTheme({ industries: ['T_nuke'] }, 'T_nuke'), true)                 // a question written this run names it
+    assert.deepEqual(themesWithoutOwn(qs.slice(1), [{ code: 'T_nuke' }]).map(t => t.code), ['T_nuke'])
+})
+
+test('growNetwork themesOnly: the theme with no question of its own gets its story and that story\'s follow-ups — nothing else grown, no gaps step', async () => {
+    const touched = liveNode('t', { options: [{ key: 'yes', label: 'Y', p: 0.5, ends: null, effects: [{ code: 'T_nuke', direction: 'up', bucket: 'large' }] }, { key: 'no', label: 'N', p: 0.5, ends: null, effects: [] }] })
+    let grownUser = ''
+    const seen = model({ core: (user) => (/These THEMES have no story of their OWN[\s\S]*- T_nuke Nuclear/.test(user) ? [raw('Does the NRC approve a new reactor design by June 2027?', { tree: 'nrc', industries: ['T_nuke'], options: [opt('approves'), opt('delays')] })] : []),
+        grow: (n, user) => { grownUser = user; return Array.from({ length: n }, (_, i) => END(i + 1)) } })
+    const r = await growNetwork({ text: 'T', nodes: [touched], industries: [...INDS, { code: 'T_nuke', name: 'Nuclear' }], asOf: '2025-01-07', maxDepth: 2, sectors: ['35'], themes: [{ code: 'T_nuke', name: 'Nuclear' }], themesOnly: true })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.added.map(q => q.question), ['Does the NRC approve a new reactor design by June 2027?'])
+    assert.equal(seen.filter(a => a.systemPrompt === 'gaps').length, 0)
+    assert.match(grownUser, /NRC approve/)
+    assert.doesNotMatch(grownUser, /"t\?"/)                                               // the old question's branches were not grown
 })

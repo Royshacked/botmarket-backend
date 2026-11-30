@@ -44,8 +44,18 @@ At the card's answer, before the build (the analyst's "already covered" check is
      choice **"build mine anyway"** (that spends the week's question).
    - `new` — on to the build.
    - `not_a_question` — opinion or advice ("should I buy?"): said plainly; a company is handed to §3's company read.
-   - `refused` — the network's own refusals (grow.js `shapeQuestion`): "does an industry beat the market" (that is what
-     the network forecasts), no 2–4 answers, nothing it could move.
+   - `group` (Roy, 2026-11-30) — how an INDUSTRY, a SECTOR, a THEME or a GROUP of companies will do, or whether it is
+     interesting ("will nuclear power companies be interesting over time?", "does an industry beat the market"): that is
+     what the network forecasts, so it is ANSWERED, never built, the week's question kept. The judge is given every row
+     the house scores and names the one that IS the group (`group_code`, only a code the house scores) and up to 4 nearest
+     (`related`). The answer (`forecast.tools.houseGroupRead`) starts IN SHORT, in plain words (favourable / unfavourable
+     when called, leaning, or no clear view; a large move when its chance is 25%+), then IN DETAIL: near and far, the
+     chance of a large move, the crisis / upside / move flags' written lines — no questions. A group the house does NOT
+     track is ADDED as a theme first (`themes.addUserTheme`, layers §8.4 "From a user's question"): live and scored at
+     once when it passes the checks, and the header says so ("added as a theme the house now tracks, and read just now").
+     Axl's `ask_forecast` starts the same in the background and says to ask again in a few minutes.
+   - `refused` — nothing that could ever be decided, and no group or company to read. (Until 2026-11-30 "does an industry
+     beat the market" was refused here; the dev Forecast mode refused "will nuclear power companies be interesting".)
 3. A **company** question with no live question about the company goes to §3 — it is a company build, not an event one.
 
 ## 3. A company question — the company layer on demand

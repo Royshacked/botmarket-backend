@@ -14,7 +14,7 @@ import { effectsFromNodes } from './build.js'
 import { withMacroScores } from './layers.js'
 import { layerOf, originOf, layerName } from './sectors.js'
 import { canSeeSituation } from './access.js'
-import { isFollowUp, withKind } from './model.js'
+import { isFollowUp, withKind, carriedStats } from './model.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.review]'
@@ -42,7 +42,7 @@ export function cardLines(run) {
         for (const n of run.nodes.filter(x => x.kind === 'open' && x.status === 'live' && (!sectorsOnly || layerOf(x) !== 'macro'))) lines.push(`• ${where(n)}${n.question} — ${opts(n)}`)
         return { title: sectorsOnly ? `The sector layer is built (${run.run.as_of}): ${lines.length} open sector questions to review` : `The situation network is built (${run.run.as_of}): ${lines.length} open questions to review`, lines }
     }
-    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', promoted: 'moved up to the macro layer', reworded: 'reworded by the outcomes review', user_question: "a user's question — drop it if it is not one the house should ask" }
+    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', promoted: 'moved up to the macro layer', reworded: 'reworded by the outcomes review', contract: "asked to fill an entity's empty place", user_question: "a user's question — drop it if it is not one the house should ask" }
     const unforeseen = new Set(run.run.stats?.unforeseen ?? [])
     for (const it of run.run.stats?.review ?? []) {
         const n = nodes.get(it.node_id)
@@ -59,6 +59,41 @@ export function cardLines(run) {
     return { title: `${kind} (${run.run.as_of}): ${lines.length ? `${lines.length} to review` : 'nothing past your review line'}`, lines }
 }
 
+/** How many entities a coverage line names before "…and N more". */
+export const COVERAGE_SHOWN = 12
+const SIDE = { win: 'up', lose: 'down' }
+
+/**
+ * THE CONTRACT on Roy's card (coverage §7): how many places are empty or quiet, which entities, and the market's danger
+ * and good paths (the S&P 500's top paths each way). Nothing for a run without coverage stats (before 2026-11-30). Pure.
+ */
+export function coverageLines(run) {
+    const c = run.run.stats?.coverage
+    if (!c) return []
+    const by = (xs) => {
+        const m = new Map()
+        for (const p of xs) { if (!m.has(p.code)) m.set(p.code, { name: p.name, places: [] }); m.get(p.code).places.push(`${SIDE[p.side]} ${p.window}`) }
+        return [...m.values()]
+    }
+    const named = (xs) => `${xs.slice(0, COVERAGE_SHOWN).map(e => `${e.name} (${e.places.join(', ')})`).join('; ')}${xs.length > COVERAGE_SHOWN ? ` …and ${xs.length - COVERAGE_SHOWN} more` : ''}`
+    const lines = [`Coverage: ${c.filled} of ${c.places} places filled across ${c.entities} entities; ${c.empty} empty, ${c.quiet} quiet, ${c.smaller ?? 0} asked but mapped smaller${c.added ? ` (${c.added} questions added for them)` : ''}.`]
+    // NARROW (why: 'narrow'): the market question asked moves too few industries for the market-breadth rule — said apart.
+    const empty = by(c.empty_list ?? []), quiet = by(c.quiet_list ?? []), smaller = by((c.smaller_list ?? []).filter(p => p.why !== 'narrow')), narrow = by((c.smaller_list ?? []).filter(p => p.why === 'narrow'))
+    if (empty.length) lines.push(`Empty: ${named(empty)}`)
+    if (quiet.length) lines.push(`Quiet (no driver now; asked again next week): ${named(quiet)}`)
+    if (narrow.length) lines.push(`Asked, too narrow to move the market (the question moves too few industries for a market effect): ${named(narrow)}`)
+    if (smaller.length) lines.push(`Asked, mapped smaller (a question exists; its effect is judged under medium; asked again when it resolves or is mapped otherwise): ${named(smaller)}`)
+    const spy = (run.industries ?? []).find(r => r.code === 'M_SPY')
+    if (spy) {
+        const paths = [...(spy.paths ?? []), ...(spy.far?.paths ?? [])]
+        const side = (s) => paths.filter(p => Math.sign(p.weight) === s).sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight)).slice(0, 3).map(p => `${p.question} → ${p.label}`)
+        const danger = side(-1), good = side(1)
+        if (danger.length) lines.push(`Market danger paths: ${danger.join('; ')}`)
+        if (good.length) lines.push(`Market good paths: ${good.join('; ')}`)
+    }
+    return lines
+}
+
 /** Post the run's card to Roy. Nothing to review → no card. Never throws. */
 export async function postReviewCard(run_id) {
     try {
@@ -72,6 +107,7 @@ export async function postReviewCard(run_id) {
             .map(r => `${r.name} ${r.p_win >= 0.6 ? `wins ${pct(r.p_win)}` : `loses ${pct(r.p_lose)}`}`)
         const content = [title, '', ...lines.slice(0, 30), lines.length > 30 ? `…and ${lines.length - 30} more on the board.` : null,
             top.length ? `\nIndustry calls (≥ 60%): ${top.join(' · ')}` : null,
+            ...(coverageLines(run).length ? ['', ...coverageLines(run)] : []),
             '\nSilence accepts these numbers. To change one, open the board or tell me the number.'].filter(x => x !== null).join('\n')
         return _io.post({ userId, botId: 'axl', type: 'situation_review', content, payload: { kind: 'situation_review', run_id, items: run.run.stats?.review ?? [] } }, { tag: 'Situation review card', log: LOG })
     } catch (err) {
@@ -115,9 +151,9 @@ export async function overrideNode(node_id, p, userId) {
         state: prev.state ? { ...prev.state, as_of: asOf } : null, sector_states: prev.sector_states ?? [], nodes: spread.nodes, links: prev.links, dropped: prev.dropped, industries, forecasts,
         stats: { cost_usd: 0, override: { node_id, by: String(userId), llm: Object.fromEntries(n.options.map(o => [o.key, o.p])) }, changes: spread.changes, rounds: spread.rounds,
             review: [], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null,
-            // A tree network stays one: the next update reads this marker (update.isTreeRun). Without it, one override
-            // turned a tree network's next weekly into a layered one.
-            ...(prev.run?.stats?.trees ? { trees: prev.run.stats.trees } : {}) },
+            // A tree network stays one (update.isTreeRun; without it one override turned the next weekly layered), with its
+            // targets and its coverage record (model.carriedStats).
+            ...carriedStats(prev.run?.stats) },
     })
     return saved.ok ? { ok: true, run_id: saved.run_id, changes: spread.changes.length } : saved
 }
@@ -162,7 +198,7 @@ export async function reopenNode(node_id, reason, userId) {
         state: prev.state ? { ...prev.state, as_of: asOf } : null, sector_states: prev.sector_states ?? [], nodes: spread.nodes, links: prev.links, dropped: prev.dropped, industries, forecasts,
         stats: { cost_usd: 0, reopened: { node_id, was: n.resolved?.option ?? null, answered_on: n.resolved?.on ?? null, reason: why, by: String(userId), odds_from: sum > 0 ? 'last set' : 'equal' },
             changes: spread.changes, rounds: spread.rounds, review: [{ node_id, why: 'reopened' }], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null,
-            ...(prev.run?.stats?.trees ? { trees: prev.run.stats.trees } : {}) },
+            ...carriedStats(prev.run?.stats) },
     })
     if (!saved.ok) return saved
     // Only once the reopened network is SAVED: the wrong answer's grading is undone.

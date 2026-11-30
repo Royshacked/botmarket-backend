@@ -182,3 +182,21 @@ test('the card answered: it leaves nothing, the floor is Axl\'s, and the forecas
     assert.deepEqual(turns.map(t => [t.agent, t.text, t.origin]), [['forecast', 'Will the US go into recession in 2027?', 'opening']], 'the build\'s first turn — never Axl\'s')
     assert.equal((await answered(A('short'))).out.reason, 'no_question')
 })
+
+test('the turn: a GROUP is answered from the house rows (a new theme proposed by the read) — nothing built, nothing recorded, the week kept', async () => {
+    const { d, log } = deskDeps({ ok: true, verdict: 'group', group: { name: 'Nuclear power', code: null, related: ['55105010'] } }, { group: async (c, q) => `READ of ${c.group.name} for ${q}` })
+    assert.equal(forecastPath({ ok: true, verdict: 'group' }), 'answer')
+    const r = await turn(d, { text: 'Will nuclear power companies be interesting over time?', near: SHOW_HOUSE })
+    assert.deepEqual(r.draft, { kind: 'answer', verdict: 'group' })
+    assert.match(r.reply, /^\*\*The house's read on Nuclear power\.\*\* Nothing was built — your weekly question is kept\.\n\nREAD of Nuclear power for Will nuclear power companies/)
+    assert.deepEqual([log.records, log.builds], [[], []])
+})
+
+test('the turn: a group ADDED as a theme says so in the header — not "nothing was built"; one not added keeps the plain header', async () => {
+    const check = { ok: true, verdict: 'group', group: { name: 'Nuclear power', code: null, related: [] } }
+    const live = await turn(deskDeps(check, { group: async () => ({ text: 'IN SHORT: x', added: { ok: true, live: true, scored: { ok: true } } }) }).d, { text: 'Is nuclear interesting?', near: SHOW_HOUSE })
+    assert.match(live.reply, /^\*\*Nuclear power — added as a theme the house now tracks, and read just now\.\*\* Your weekly question is kept\.\n\nIN SHORT: x/)
+    const not = await turn(deskDeps(check, { group: async () => ({ text: 'IN SHORT: y', added: { ok: true, live: false, reasons: ['r'] } }) }).d, { text: 'Is nuclear interesting?', near: SHOW_HOUSE })
+    assert.match(not.reply, /^\*\*The house's read on Nuclear power\.\*\* Nothing was built/)
+    assert.match(answerSummary(check, 'B', { added: { live: true, already: 'live' } }), /^\*\*The house's read on Nuclear power\.\*\*/)
+})

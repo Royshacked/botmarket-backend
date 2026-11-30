@@ -48,4 +48,9 @@ EACH STORY
 - `months`: in about how many months from the as-of date the question is answered (0 for under a month).
 - `role`: `decision`, `trend`, `cause` or `rival` (rule 8). `of`: for a cause or a rival, the `tree` of its trend; else null.
 
+EXTENDS. When the network is shown to you (numbered) and a new story asks the SAME event as one of its questions over a
+LONGER window ("…by May?" when it asks "…by January?"), set `extends_question` to that number and `extends_option` to the
+key of the answer it continues (the "not by January" one): it then hangs there, one path, never counted twice. Otherwise
+both are null — always null when no network is shown.
+
 Answer in the JSON schema given. Plain English, short sentences.

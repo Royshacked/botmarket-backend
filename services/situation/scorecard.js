@@ -21,7 +21,7 @@ import { realDate } from './model.js'
 
 import { CALL_AT, callSide } from './industries.js'
 import { themeIndex } from './themes.js'
-import { marketIndex } from './market.js'
+import { marketIndex, sectorIndex } from './market.js'
 export { CALL_AT }
 export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 /** The far window's grades, `{ from, to }` in trading days after the call: month 6 to 12, and month 6 to 24. */
@@ -36,12 +36,18 @@ export const COMPANY_CALLS = 'situation_company_calls'
 /** The triage's hit (layers §8.6 7): a part it opened with a question that moved this much, or was answered. */
 export const TRIAGE_HIT_MOVE = 0.15
 
-const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex(), marketIndex: (from) => marketIndex(from) }
-export function _setIO(io) { Object.assign(_io, io); _index = null; _themes = null; _market = null }
+const _io = { start: () => process.env.SITUATION_TEST_START ?? null, db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(), themeIndex: () => themeIndex(), marketIndex: (from) => marketIndex(from), sectorIndex: (from) => sectorIndex(from) }
+export function _setIO(io) { Object.assign(_io, io); _index = null; _themes = null; _market = null; _sectors = null }
 
 /** 63 trading days is about 90 calendar days: before that no call has a 3-month result. */
 export const MIN_DAYS_TO_GRADE = 88
 export const INDEX_TTL_MS = 6 * 60 * 60 * 1000
+let _sectors = null  // { at, from, lines, gaps }
+async function _sectorLines(from) {
+    if (_sectors && _sectors.from <= from && Date.now() - _sectors.at < INDEX_TTL_MS) return _sectors
+    _sectors = { at: Date.now(), from, ...(await _io.sectorIndex(from)) }
+    return _sectors
+}
 let _index = null   // { at, lines }
 let _themes = null  // { at, lines, gaps }
 async function _themeLines() {
@@ -195,8 +201,8 @@ export function testScope(runs, control, start) {
 export function callsOf(rows, as_of, pick = (r) => r) {
     // A call needs it to hold on what is still undecided (industries.callSide); a score from before the marks is as it was.
     // THEMES are their own series (layers §8.4): never in the industry baskets the pass rule grades.
-    // ...and neither is the MARKET (layers §8.7 1): its own series, against cash.
-    const side = (k) => rows.filter(r => r.level !== 'theme' && r.level !== 'market' && callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
+    // ...and neither is the MARKET (layers §8.7 1): its own series, against cash; nor a SECTOR (coverage §5): its own series.
+    const side = (k) => rows.filter(r => r.level !== 'theme' && r.level !== 'market' && r.level !== 'sector' && callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
     return { as_of, long: side('win'), short: side('lose') }
 }
 
@@ -222,6 +228,12 @@ export function cashSides(calls, lines, h, from = 0) {
         out.push({ as_of: c.as_of, long: L, short: S == null ? null : -S })
     }
     return out
+}
+
+/** One run's SECTOR rows → its long and short sectors at CALL_AT, as `sector:<code>` (market.sectorIndex's ids). Pure. */
+export function sectorCallsOf(rows, as_of) {
+    const side = (k) => rows.filter(r => r.level === 'sector' && callSide(r, CALL_AT) === k).map(r => `sector:${r.code}`)
+    return { as_of, long: side('win'), short: side('lose') }
 }
 
 /** One run's THEME rows → its long and short themes at CALL_AT, as `theme:<code>` (themes.themeIndex's ids). Pure. */
@@ -366,14 +378,23 @@ export async function buildScorecard() {
         try { ({ lines: marketLines, gaps: marketGaps } = await _marketLines(addDays(oldest, -7))) } catch (err) { marketGaps = [`the market lines could not be read: ${err.message}`] }
     }
     const market = { m3: sideSummary(cashSides(marketCalls, marketLines, HORIZONS.m3)), m6: sideSummary(cashSides(marketCalls, marketLines, HORIZONS.m6)), gaps: marketGaps }
+    // THE SECTORS (coverage §5): their ETFs' calls, each side against the industries' average as a theme's — their own
+    // series beside the verdict; their lines read only when there is something to grade.
+    const sectorCalls = weekly.map(r => sectorCallsOf(byRun.get(r.run_id) ?? [], r.as_of))
+    let sectorLines = [], sectorGaps = []
+    if (gradable && sectorCalls.some(c => c.long.length || c.short.length)) {
+        try { ({ lines: sectorLines, gaps: sectorGaps } = await _sectorLines(addDays(oldest, -7))) } catch (err) { sectorGaps = [`the sector lines could not be read: ${err.message}`] }
+    }
+    const sectors = { m3: sideSummary(sides(sectorCalls, index, HORIZONS.m3, 0, sectorLines)), m6: sideSummary(sides(sectorCalls, index, HORIZONS.m6, 0, sectorLines)), gaps: sectorGaps }
     // THE CASH GRADE beside every relative one (Roy, 2026-11-28): the calls' own returns — "did following them make
     // money?". The relative grades stay the test.
     const cash = {
         industries: { m3: sideSummary(cashSides(calls, index, HORIZONS.m3)), m6: sideSummary(cashSides(calls, index, HORIZONS.m6)) },
         themes: { m3: sideSummary(cashSides(themeCalls, themeLines, HORIZONS.m3)), m6: sideSummary(cashSides(themeCalls, themeLines, HORIZONS.m6)) },
+        sectors: { m3: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m3)), m6: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m6)) },
     }
     const companies = await companiesCard(db, startedOn)
-    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, cash, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, sectors, cash, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
 }
 
 /**

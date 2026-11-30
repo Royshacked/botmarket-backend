@@ -59,6 +59,8 @@ function wire(over = {}) {
         odds: mark('odds', { ok: true, odds: new Map([['a', c], ['b', c]]), gaps: [], cost_usd: 4 }),
         links: mark('links', { ok: true, links: [], inside: 1, cost_usd: 0.5 }),
         map: async (nodes) => { seen.calls.push('map'); return { ok: true, effects: new Map(nodes.map(n => [`${n.node_id}|no`, [{ code: '45301020', direction: 'down', bucket: 'large', starts: 'now', lasts: 'quarters' }]])), cost_usd: 5, dropped: 0, disagreed: 0 } },
+        // The contract step (coverage §3): nothing to add unless a test says so.
+        contract: async (o) => { seen.calls.push('contract'); seen.contract = o; return { ok: true, nodes: o.nodes, added: [], links: [], forecasts: [], dropped: [], quiet: [], gaps: [], stats: { rounds: [] }, cost_usd: 0 } },
         latest: async () => ({ run_id: 'r0' }), read: async () => ({ nodes: [was], industries: [] }), themes: async () => [],
         save: async (b) => { seen.saved = b; const k = checkBundle(b); return k.ok ? { ok: true, run_id: 'new' } : k }, ...over,
     })
@@ -69,7 +71,7 @@ test('buildTrees: every stage in order, a valid run, its tree hanging under the 
     const seen = wire()
     const r = await buildTrees({ asOf })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(seen.calls, ['state', 'sectors', 'exposures', 'write', 'odds', 'links', 'map'])
+    assert.deepEqual(seen.calls, ['state', 'sectors', 'exposures', 'write', 'odds', 'links', 'map', 'contract'])
     assert.equal(r.run_id, 'new')
     assert.equal(r.stats.cost_usd, 15.5)
     assert.deepEqual(seen.saved.nodes.map(n => n.given?.option ?? null), ['yes', 'yes', null])
@@ -94,7 +96,7 @@ test('buildTrees: dry saves nothing; a cache resumes after the stage that failed
     const seen = wire()
     const r = await buildTrees({ asOf, save: false, cache, limits: null })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(seen.calls, ['exposures', 'map'])
+    assert.deepEqual(seen.calls, ['exposures', 'map', 'contract'])
     assert.equal(seen.saved, undefined)
     assert.deepEqual(r.bundle.nodes.slice(0, 2).map(n => n.node_id), ids)
     assert.equal(r.stats.cost_usd, 15.5)
@@ -114,7 +116,7 @@ test('buildTrees: each stage failing says which; a failed links call or unreadab
     assert.equal(r.ok, true, r.reason)
     assert.match(r.stats.gaps.join(), /not linked/)
     assert.match(r.stats.gaps.join(), /not carried over/)
-    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.depth, LIMITS.perStory], [130, 35, 2, 12])
+    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.longStarts, LIMITS.depth, LIMITS.perStory], [130, 35, 8, 2, 12])
 })
 
 test('limitOut: the starts and total limits; a trend\'s cause and rival rank with their trend, ahead of filler', () => {

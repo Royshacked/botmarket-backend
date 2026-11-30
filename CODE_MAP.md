@@ -1261,6 +1261,10 @@ services/
                             and largest names; the triage names the LAYERS the news touches (eventLayers).
   situation/themes.js       THEMES (layers §8.4): T_ rows beside the industries, proposed by web search, live on Roy's
                             confirm (≤10), an equal-weight member line, their own scorecard series; the finder at a rebuild.
+                            From a user's question (2026-11-30): addUserTheme — proposed (≤3 a day), live with no confirm
+                            when themeChecks pass, scored at once (themeNow.js), a notice card to Roy.
+  situation/themeNow.js     A THEME MADE LIVE, SCORED NOW: the questions mapped onto it, its own story (growWeekly
+                            themesOnly), its coverage places, links, every target scored → a new run (kind event).
   situation/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
                             code only — price vs its basket (z), EPS surprise (dated), guidance from the release, 5 years of
                             8-K items, insiders (FMP feed) → situation_company_look; in pieces (lookPiece), FMP paced 450 ms.
@@ -1301,12 +1305,21 @@ services/
                             points or answered, triage passes vs big events).
   situation/market.js       THE MARKET (layers §8.7 1): M_SPY / M_QQQ / M_IWM as targets beside industries and themes
                             (withMarket; out of the industry test), graded against cash over the router's daily bars
-                            (marketIndex) — scorecard `market`; and `cash` beside every relative grade.
+                            (marketIndex) — scorecard `market`; and `cash` beside every relative grade. THE SECTOR
+                            ROWS (coverage §5, 2026-11-30): S_10…S_60 as their SPDR ETFs (withSectors, sectorIndex) —
+                            mapped directly, scored, graded as a theme (scorecard `sectors`), a tile on the heat map.
+  situation/coverage.js     THE COVERAGE CONTRACT (situation-network-coverage.md, 2026-11-30), pure: every target's four
+                            places (win / lose × near / far, medium or large) — placesOf, emptyPlaces, onlyPaths (the
+                            limits keep them second), coverageSummary (run stats + Roy's card), placeGroups.
+  situation/contract.js     THE CONTRACT STEP: fillContract after the mapping (build and weekly) — the empty places asked
+                            by group (grow.writeContract, prompts/situation_contract.md), odds, nodes, mapping, one more
+                            round; quiet places kept with their reason.
   situation/scenario.js     THE SCENARIO READ (§8.7 2): a branch fixed as happened, everything scored again (targets and
                             the parts' companies), the chain in plain words (one Sonnet call), kept per run and branch —
                             POST /api/situation/scenario; the board's "What if it happens?".
   situation/flags.js        THE NETWORK'S OWN FLAGS (§8.7): weekly after a scheduled run — move (≥15 pts, called or not),
-                            jump, woken, heat, below — a line each (one Sonnet call) → situation_network_flags;
+                            jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
+                            its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
   situation/companyGrades.js the company calls FROZEN weekly (callRecords → situation_company_calls, one a company a week)
                             and graded against the company's own basket at 63 / 126 bars on the company tick, stored

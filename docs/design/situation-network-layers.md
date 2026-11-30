@@ -319,6 +319,36 @@ FINDER (`findThemes`, prompts/situation_theme_finder.md) runs at every tree REBU
 proposed for Roy (`finderRecord`: proposed / confirmed / dropped / waiting). First five live on dev 2026-11-27: Grid
 equipment, Optics in data centres, GLP-1 pills, Satellite broadband, Quantum computing.
 
+**From a user's question (Roy, 2026-11-30: "if it's reasonable it should create the theme and that's it — a bad experience
+to be thrown to another place and then confirm and at the end not getting any information").** A group the Forecast mode's
+check names and the house does not track (forecast-questions §2 `group`) is proposed by the same web search,
+`named_by: 'user'` (`themes.proposeUserTheme`: never one on file again, by code or name; at most 3 a day house-wide, each a
+paid search), and goes LIVE with no confirm when REASONABLE (`themes.themeChecks`): at least 3 listed members, at least 2
+dated pieces of evidence from its search, at most half its members in one live theme, room under the 10. It is then
+SCORED AT ONCE (`themeNow.scoreThemeNow`, a new run, kind `event`): the network's questions mapped onto it, its OWN story
+written (below), its four coverage places asked where empty, the new questions linked, every target scored again — so the
+user's answer is the theme's own read. Roy gets a NOTICE (made live, or left proposed and why), not a request; a theme he
+dropped is never brought back by a question. There is no screen for themes: they are listed, confirmed and dropped through
+the admin routes. Dev 2026-11-30: "Nuclear power companies", 11 members, live and scored in about 3 minutes ($0.48), then
+its own story ($1.27).
+
+**A theme's OWN questions (Roy, 2026-11-30).** "Every live theme is decided by at least one story" counts only a question
+WRITTEN for the theme (`grow.ownsTheme`: the node's `themes`; this run's question naming it), never one the MAPPING put an
+effect on it with — the broad drivers (rates, AI capex) touch every theme, and counting them left nuclear with nothing of its
+own asked. A theme without one gets a story about what decides THAT group (its orders, approvals, rules, supply,
+milestones, rivals) at the next build, rebuild or weekly, and at once when it goes live from a question.
+
+**Themes from users' questions — the review (2026-11-30, Roy: "only core fixes").** Theme records read and write through the
+narrow write (`sourceDb.situationWriteDb`; on prod, dev's network — a read-only connection paid for the search, then
+failed, uncounted). The day's three searches are RESERVED atomically before the paid search (`situation_theme_claims`
+`day:<date>`, a failed search counting) and the group is LOCKED while it is added (`code:<code>`), so simultaneous
+questions neither pass the limit nor add one group twice. Only a USER's proposal goes live on its own (one Roy or the
+finder proposed waits for Roy); Roy gets ONE notice a theme (`noticed_on`); a dropped theme's companies under another name
+fail the checks (overlap with dropped themes). The scoring step holds the BUSY flag the scheduler respects (a weekly
+starting meanwhile would have thrown its paid run away at its save). Axl's `ask_forecast` reads the state first
+(`themes.planUserTheme`) and says "being added" only when it is; a group is TRACKED in the answer only when the read holds
+its own row.
+
 **A theme is a level of its own, beside the industries:** a named group of companies that may cross industries (Grid
 equipment, Quantum, GLP-1 pills). It is **sensitive to what is above**, like an industry, and **has its own company
 layer**, like a flagged industry. (Replaces the first idea of a theme as only a company part that reaches the industries
