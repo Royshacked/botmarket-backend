@@ -1,0 +1,252 @@
+# Atlas on the network: building a book from the house's forecast (Roy, 2026-12-01; DESIGN agreed — not built)
+
+Atlas lost his house view when Pythia went to sleep (forecast-view.md §5a: `get_house_industries` returns none, the
+hype brake and the Avoid flag are off, the industry cap stays). This plan rebuilds him on the SITUATION NETWORK: he uses
+its view to choose the names, diversify, manage the book's risk and monitor it. Discussed layer by layer; each section
+records what Roy decided.
+
+## 1. The order of the build (Roy, 2026-12-01)
+
+Top down, each layer narrowing what the next may choose:
+
+| # | Layer | Reads | Hands down |
+|---|---|---|---|
+| 1 | Mandate | the question card (objective, horizon, the most it may fall, capital, constraints, benchmark) + PREFERENCES (§4) | the window (near / far), the limits, the user's bets and exclusions |
+| 2 | School | selection + allocation, inferred, sticky (investorSchools.js) | the bar a name must clear; how risk is spread |
+| 3 | Regime | where we are (the macro numbers) + where we are expected to be (the network's market read) (§2) | the strategic weights, the equity share inside the mandate, the style lean |
+| 4 | Sectors / industries / themes | the Forecast view (heat map, sector rows, themes, flags) | the sleeves and their rough weight — _to discuss_ |
+| 5 | Names | the Swing / Long term lists (houseBook), coverage | the holdings — _to discuss_ |
+| 6 | Allocation | all of the above | the weights — _to discuss_ |
+
+The regime moves weights inside the school, never the school (investorSchools.js:184).
+
+## 2. The regime (layer 3)
+
+1. **Regime = where we are AND where we are expected to be** (Roy): one read with two parts: now (the curve, CPI, GDP,
+   unemployment, Fed funds, sentiment: `get_macro_snapshot`) and expected (the network's market targets SPY / QQQ /
+   IWM, near and far, their `tail` and the crisis / upside flags).
+2. **It may move** the equity share inside the mandate's range and the style lean (SPY vs QQQ vs IWM reads large vs
+   growth vs small); **never** the mandate's limits, the school or the benchmark.
+3. **A crisis (or upside) flag: STATE it, RECOMMEND one action with its cost, the USER CONFIRMS** (Roy). Nothing moves on
+   a flag alone, at the build or in a review.
+4. **When "now" and "expected" disagree**, the expected leads the tilt; the disagreement is said, never averaged away.
+
+## 3. Horizon decides who leads: a strategic core and a tactical part
+
+The network sees 0–24 months. A book's horizon may be ten years. As professionals do (strategic + tactical asset
+allocation), the long horizon is not built from a short-range forecaster; the forecaster tilts it, inside a frame built
+for the long run.
+
+- **The strategic core.** From the mandate, the school and LONG-RUN EXPECTED RETURNS per asset class (over ten years
+  the starting price matters most: stocks' earnings yield / CAPE plus growth; bonds' yield today ≈ their 10-year
+  return). Broad ETFs and durable businesses fitting the school; long-run themes held for their own case. Reviewed
+  yearly.
+- **The tactical part.** Bounded tilts around the core from the network's calls. **Its size follows the network's
+  record** (active value ≈ skill × √ bets: before the skill is measured, the tilts stay small): the scorecard's grades
+  set how many points the network may move the book; it grows with good grades, shrinks with poor ones.
+- **What the network does in a long book**: the tilts; ENTRY PACING (a 10-year book goes in over months, faster when the
+  near window is fair — Mentor's timing read and the market's near odds); REBALANCING (for a long book a crisis flag is
+  usually a reason to keep cash ready to buy the fall, not to sell the core); and AVOIDANCE (an industry called to lose
+  on both windows gets no new money — a filter, not a sale).
+
+| Horizon | Strategic core | Network-led part | The network |
+|---|---|---|---|
+| Swing (< 1 year) | small | most of the book | picks the industries and names, near window |
+| 1–3 years | about half | about half | the far window leads the tilts |
+| 10 years | 70–80% | 20–30% | tilts, entry pacing, rebalancing prompts, avoidance |
+
+To build: **long-run expected returns by code** (SPY's earnings yield, the 10-year and TIPS yields, credit spreads —
+ours, repeatable), the published ones (J.P. Morgan, Vanguard, BlackRock, via web search) as a cross-check Atlas cites;
+**a tactical budget read from the scorecard**; **the core / tactical split from the mandate's horizon**.
+
+## 4. The user's preferences (Roy, 2026-12-01: OK to all)
+
+- **P1. On the mandate card**, one more field: "Anything you want in the book, or kept out?" (free text) or the choice
+  **"Let's discuss it first"**. Stored in `<portfolio_mandate>` as `preferences: { want: [{ kind, what }], avoid: [...] }`
+  (`kind`: theme / name / industry). Sticky like the school: they change only when the user changes them.
+- **Each preference is placed with the network's view, said ONCE**: it agrees (calls it to win on the book's window) /
+  it is silent ("your bet") / it disagrees: the reason, one recommendation (smaller, or phased in), the user confirms.
+- **Where it sits**: a long-run conviction → the core; a timing bet → the tactical part. Its size is the user's when
+  given, else Atlas proposes one from the allocation school and the network's view, and says so. The industry cap stands.
+- **P2. An uncovered NAME goes to Prometheus automatically**, then a Resume card (today Atlas sends the user to the
+  analyst's desk).
+- **P3. A THEME the network does not have**: Atlas offers to put it in the house's forecast through the Forecast mode's
+  route (situation/userQuestion.js); the user confirms; the build goes on meanwhile with it as the user's bet.
+- **An industry** is always scored (every GICS industry). **An avoid** is taken out, its cost said once, never rebuilt
+  through a proxy (the prompt's rule today).
+- **"Let's discuss it first"**: the build does NOT start in the background. Atlas opens with the frame (the regime now and
+  expected, what the network calls to win on this horizon, the flags); the user reacts; preferences are written as they
+  firm up and read back; "build" starts the background build. A new builder state — talk before building.
+- **P4. In a review, when the network turns against a user's preference**, Atlas raises it once per change of call, with
+  a recommendation; the user confirms; he never trims it on his own.
+
+## 5. Sectors, industries and themes (layer 4; Roy, 2026-12-01: all agreed)
+
+The network scores every GICS industry at four levels (sub-industry → industry → group → sector), each a chance to win /
+lose against the average industry, near and far, called at 60% (and only if it holds on the open questions alone); the
+sectors as a whole (their ETF rows); the live themes; the weekly flags; the BRANCHES behind each call; and each
+industry's sensitivities (exposure.js: the market, the 10-year, Brent, the dollar).
+
+- **4a. A sleeve is the level the network calls** — mostly an industry or a theme. Sectors are the check against the
+  benchmark (as today). The cap of a third of the book per sub-industry stands.
+- **4b. Where sleeves come from.** The CORE: the benchmark's sector weights (neutral) plus the user's long-run
+  preferences; the network only filters (no new money into an industry called to lose on both windows). The TACTICAL
+  part: industries and themes the network calls to WIN on the book's window, the strongest call first.
+- **4c. Called to lose → underweight** against the benchmark, long only, never a short.
+- **4d. Diversify by STORY, not only by sector.** The network knows which branches push each call: two sleeves in
+  different sectors on one story are one bet. Atlas shows the book's stories ("40% of the tactical part rests on X and
+  Y") and its sensitivities ("a bet on rates falling"). One check: no single story carries more than about a THIRD of
+  the tactical part — stated, recommended, confirmed by the user; never forced.
+- **4e. A theme counts toward the cap through its members' industries**, so a theme sleeve and an industry sleeve cannot
+  stack past a third in one industry.
+- **4f. A flag on a sector or industry**: as §2.3 — state, recommend, the user confirms.
+
+## 6. Names (layer 5; Roy, 2026-12-01: all agreed)
+
+The hard rule stays: every name placed came out of coverage.
+
+- **5a. Where each part's names come from.** TACTICAL: the window's list (Swing near / Long term far), inside the chosen
+  sleeves, `on` (the network still calls it). CORE: Long term list names and long-term coverage, judged by the SCHOOL
+  more than the price target (in ten years, "is it still a good business" outranks a 12-month upside). A name the network
+  no longer calls enters the core only when the user asks or Atlas says why — the core is not a network bet.
+- **5b. Ranking inside a sleeve.** (1) gate: passes the selection school, not `thesis_broken` / `retired`; (2) the
+  network: the company's own call when it has one, else its industry's or theme's — **a name the network calls to LOSE
+  is skipped even when its industry wins**; (3) order: Prometheus's upside to our target, then conviction; (4) the timing
+  read only paces the entry (layer 6), never selects.
+- **5c. A name or an ETF.** A sleeve takes an ETF (sector, industry or theme: URA for nuclear) when fewer than ~3 names
+  pass, the allocation school is passive, or it is a core sector weight. **The longer the horizon, the more ETFs**
+  (Roy): a 10-year book leans on them — its core mostly ETFs, names where the school finds durable businesses. The ETF
+  must be in coverage (the passive route's rule today).
+- **5d. 2–5 names a sleeve**: one is a single-company bet, more than five dilutes the best ideas. A small book takes
+  fewer names and more ETFs (positions too small otherwise).
+- **5e. Each name must carry its sleeve's story** — one line a name on how (from its company call's branches or
+  Prometheus's thesis); if neither shows it, it does not qualify for that sleeve.
+- **5f. Too few names**: a `<screen_request>` from the network's called basket for that industry or theme (feed.js's
+  order) → Prometheus → the Resume card; meanwhile the sleeve's ETF, or cash, holds the place, said.
+
+## 7. Allocation (layer 6; Roy, 2026-12-01: all agreed)
+
+Today's Phase 5 (prompts/portfolio_system_prompt.md): weights by the allocation school (conviction ÷ σ by default),
+correlation > 0.7 flagged, the mandate's hard limits, a bear case against the most it may fall. It does not see the
+core / tactical split, the network's calls or the stories, and a book's holdings all fire AT MARKET on activation.
+
+- **6a. Assets, then parts, then sleeves, then names.** (1) asset classes from the long-run expected returns and the
+  most it may fall, then the regime's shift (layer 3) inside the tactical budget; (2) core vs tactical by horizon (§3),
+  the tactical part sized by the network's record; (3) sleeves — core at the benchmark's weights, tactical by the
+  STRENGTH of the call (75% weighs more than 61%), underweights where called to lose, then the caps (a third of the book
+  per industry, a third of the tactical part per story); (4) names inside a sleeve by the allocation school, as today.
+- **6b. "Conviction" in the formula is measured, not guessed**: Prometheus's conviction for the name, and in the
+  tactical part the network's chance to win too — replacing the model's own 0–1 estimate.
+- **6c. The bear case against two stresses**: a historical fall (2020, 2022) through each holding's real beta, and the
+  network's crisis path (when a flag is up: its branches → each industry, through exposure.js). Either past the most it
+  may fall → resize before proposing, naming the stress that bound.
+- **6d. ENTRY IN TRANCHES (new build).** Atlas proposes a schedule in the plan (a 10-year book in thirds over ~3 months;
+  a swing book at once), paced by the market's near odds and Mentor's timing read per name ("now" → the first tranche,
+  "wait for $X" → later). The user confirms the schedule. **When a tranche's time comes, the USER CONFIRMS ITS ENTRIES**
+  (Roy) — nothing goes in on the schedule alone. A crisis flag pauses the next tranche and asks (§2.3). One
+  scheduled-entry mechanism under the `idea` kind, every workspace (on manual the user also confirms the fill).
+- **6e. A crisis reserve.** In a long book under a crisis flag Atlas may recommend holding X% back to buy the fall
+  (through the cash floor); the user confirms. It is spent only when the fall comes, or released when the flag clears.
+- **6f. Minimum position ~2% of the book.** Smaller does nothing to the result and adds monitoring; a sleeve that
+  would go below it takes its ETF.
+
+## 8. Risk management of a live book (Roy, 2026-12-01: all agreed)
+
+Today (portfolioReview.util.js `computeReviewTriggers`): conviction fell, our PT ≤ entry or cut ≥ 15%, book down 8pt
+since the last look, drift ≥ 10pt, trailing the benchmark by 3pt, earnings within 7 days; each holding's stop conditions
+fire through its monitor. Two triggers (`industry_view`, `industry_verdict`) still read Pythia, asleep. Nothing measures
+the book's fall from its peak against the mandate's "most it may fall" after the build.
+
+- **R1. The fall from the peak, live.** The book keeps a high-water mark. At about **⅔ of the most it may fall**: state
+  it, recommend one action. **At the limit**: recommend de-risking — the **tactical part first, the core last**. The user
+  confirms (§2.3); nothing is sold on the limit alone. Replaces "down 8pt since the last look", which forgets every
+  loss once a review resets the fingerprint.
+- **R2. Stops by part.** A TACTICAL name keeps a price stop, in the stock's own σ on the book's window scale (Proteus v2),
+  and it fires like any monitored stop — the user confirmed it with the plan. A CORE name or ETF has **no price stop**:
+  a ten-year business that fell is cheaper, not wrong. It leaves on the THESIS (coverage `thesis_broken`, our PT ≤ entry)
+  → a review prompt with a recommendation, the user confirms.
+- **R3. The build's limits, re-checked weekly on the live book**: a third of the book per industry, a third of the
+  tactical part per story, the two stresses of 6c. Drift past one → stated, a trim recommended, the user confirms.
+  REBALANCING: the core back to target on a band (about ±5pt, or 25% of its weight); the tactical part is NOT rebalanced
+  to target — a winner runs while the network still calls it, trimmed only by the caps.
+- **R4. Defence is cash and the core's bonds only.** Under a crisis flag: no puts, no inverse ETFs, no shorts (4c, long
+  only). The tools are the crisis reserve (6e), pausing the next tranche, a smaller tactical part.
+- **R5. The tactical part answers for itself.** Trailing the core over a full review cycle by more than its budget, or
+  the scorecard's grades falling → its budget shrinks at the next review (§3's "size follows the record", live).
+
+## 9. Monitoring — the review (Roy, 2026-12-01: all agreed)
+
+Today: Themis (monitoring/themis.monitor.service.js) is a DOORBELL, LLM-free — once per book at end of day and on the
+review cadence it reads the cheap trigger panel and posts ONE card; Atlas, opened in review mode, decides what. That
+model stays; what rings it changes.
+
+- **M1. The network's calls, gated to what the book HOLDS.**
+
+  | Change | Tactical part | Core |
+  |---|---|---|
+  | A held industry / theme: win → no call | no doorbell; no new money, said at the next review | — |
+  | A held industry / theme: called to LOSE | **doorbell**: recommend exiting the sleeve | **doorbell**: recommend an underweight, not a sale |
+  | A held company: called to LOSE | **doorbell**: recommend the exit (5b's mirror) | next review, flagged |
+  | A name leaves the Swing / Long term list | next review | ignored (the core is not a network bet) |
+  | A crisis / upside flag on the market or a held sector | **doorbell** (§2.3); the next tranche pauses | **doorbell** |
+  | The network turns against a user's preference (P4) | **doorbell**, once per change of call | same |
+
+- **M2. A ratchet.** The fingerprint stores each held sleeve's and name's call; the bell rings once per CHANGE, never
+  daily while it holds. One card a day per book, its triggers bundled; a quiet week says nothing.
+- **M3. Two clocks.** The TACTICAL part on the book's cadence (weekly for a swing book, monthly for longer) plus the
+  doorbells. The CORE yearly: long-run expected returns re-read, the core's weights and band reset, the tactical budget
+  re-read from the scorecard (R5). Between yearly reviews the core rings only on a thesis break, R1, a crisis flag, a
+  band breach (R3).
+- **M4. Triggers replaced / kept.** Pythia's `industry_view` and `industry_verdict` → M1. "Down 8pt since the last
+  look" → R1. `inversionFlip` → **"the regime read changed"** (now, or the network's SPY / QQQ / IWM call moved) — it
+  drives the tactical equity share. Kept: conviction fell, the PT checks, the benchmark lag, earnings within 7 days.
+- **M5. A tranche that is due (6d) rings the same doorbell** — one card for the user to confirm, beside any review
+  triggers; no second notification path.
+- **M6. A review touches only what changed.** It opens with the list of what turned and since when, one recommendation
+  each, the user accepts per action on the existing Accept card. Outside the yearly core review it never rebuilds the
+  book.
+
+## 10. The build plan (Roy, 2026-12-01: agreed — order A → B → C)
+
+What it builds on: networkView.js (a stock's view and lead call, `basketView` for an industry or theme), forecast.js (the
+view, flags, stories), exposure.js (sensitivities), scorecard.js (the grades), Axl's and the analyst's `get_forecast`;
+the mandate card (desks/questions.js), the background builds (desks/builds.js), Themis, the Accept card. Tranches do not
+exist — nothing in the `idea` kind schedules an entry.
+
+**Milestone A — a new book built on the network** (useful on its own)
+
+1. **A network read shaped for a book**: a `book` view on the existing `get_forecast` (one pipe, not a new tool) — given
+   the window: the market read (SPY / QQQ / IWM near and far, the tail, the flags), each industry and theme (call,
+   chance, branches = its story, sensitivities), the company calls for the candidates.
+2. **Long-run expected returns by code**: a small service + tool (SPY's earnings yield, the 10-year and TIPS yields,
+   credit spreads); the published ones via web search as a cross-check Atlas cites.
+3. **The core / tactical split and the tactical budget by code**: the split from the mandate's horizon (§3's table), the
+   budget from the scorecard's verdict; handed to Atlas as numbers in the prompt, never his to set.
+4. **The mandate card**: the preferences field and "Let's discuss it first"; `preferences` stored in the mandate; the
+   talk-first builder state.
+5. **The prompt rewrite**: the six layers, P1–P3, §5–§7, 5f's screen request; Prometheus's automatic hop (today
+   review-only) extended to the build; the Pythia sections out.
+6. **The allocation checks by code** on `<portfolio_plan>`: the industry cap (a theme through its members), the story
+   limit, the 2% minimum, the two stresses. The HARD limits go back to the model to fix; the never-forced ones (the
+   story limit, 4d) are stated to the user. Each holding records its PART, SLEEVE, STORY and the network's CALL AT ENTRY
+   (M2's ratchet and R2's stops need them).
+
+**Milestone B — going in and staying safe**
+
+7. **Tranches**: a holding carries an entry schedule, every workspace; a due tranche rings Themis (M5), the user confirms
+   its entries; a crisis flag pauses the next one.
+8. **Live risk**: R1 (high-water mark, the two lines), R2 (tactical σ stops, none for the core), R3 (weekly re-check,
+   the core's band).
+
+**Milestone C — the review**
+
+9. **Themis's new triggers**: M1–M4, the ratchet in the fingerprint, the yearly core review, P4.
+10. **Cleanup**: Atlas's side of the Pythia reads deleted (the hype brake, the Avoid flag in the review and the update's
+    checks); Pythia's own code stays — she is asleep.
+
+**What stays of today's Atlas**: the mandate card and the schools (investorSchools.js), `<portfolio_plan>` /
+`<portfolio_update>` and the Accept card, the coverage-only rule, the correlation flag, `consult`, adopting a book,
+rebalanceNotify, Themis's loop and the review fingerprint.
+
+**Books built before this ships**: at their first review after it, Atlas labels each holding (part, sleeve, story) and
+the user confirms; nothing is rebuilt.
