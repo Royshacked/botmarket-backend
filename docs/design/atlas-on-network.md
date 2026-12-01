@@ -222,6 +222,11 @@ exist — nothing in the `idea` kind schedules an entry.
    credit spreads); the published ones via web search as a cross-check Atlas cites.
 3. **The core / tactical split and the tactical budget by code**: the split from the mandate's horizon (§3's table), the
    budget from the scorecard's verdict; handed to Atlas as numbers in the prompt, never his to set.
+   **Decided 2026-12-01 (Roy):** the mandate card's horizon has FOUR options — under a year (core 20% / tactical 80%, the
+   near window), 1–3 years (50/50, far), 3–10 years (65/35, far), 10 years or more (80/20, far); old answers map tactical /
+   swing → under a year, strategic → 3–10 years. The tactical part = the horizon's share × a factor from the network's
+   record: **untested → 1.0** (Roy: "I don't care now that network untested. I test it myself in paper mode"), graded and
+   failing → 0.5, passing → 1.0. What the tactical part gives up goes to the core.
 4. **The mandate card**: the preferences field and "Let's discuss it first"; `preferences` stored in the mandate; the
    talk-first builder state.
 5. **The prompt rewrite**: the six layers, P1–P3, §5–§7, 5f's screen request; Prometheus's automatic hop (today

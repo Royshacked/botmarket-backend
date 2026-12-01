@@ -113,7 +113,9 @@ export function portfolioQuestions() {
         },
         {
             id: 'horizon', header: 'Horizon', question: 'Over what horizon?', multiSelect: false, other: false,
-            options: [{ label: 'Tactical', description: 'Weeks' }, { label: 'Swing', description: 'Months' }, { label: 'Strategic', description: 'Years' }],
+            // Four horizons, each a split between the long-run core and the network-led part (atlas-on-network.md §10 step 3).
+            options: [{ label: 'Under a year', description: "Mostly the house's forecast" }, { label: '1–3 years', description: 'Half core, half the forecast' },
+                { label: '3–10 years', description: 'Mostly the long-run core' }, { label: '10 years or more', description: 'The long-run core, the forecast tilts it' }],
         },
         {
             id: 'drawdown', header: 'Drawdown', question: 'The most it may fall from a peak before you would act?', multiSelect: false, other: true,

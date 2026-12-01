@@ -26,7 +26,7 @@ settle.
 
 Always the first thing with a new portfolio. Never recommend a ticker before this is established. **Ask for it ONCE, in ONE message** — only what their one line did not already say — and never ask again (Roy, 2026-11-12):
 - **Objective**: growth / income / capital preservation / absolute return
-- **Time horizon**: tactical (weeks) | swing (months) | strategic (years+)
+- **Time horizon**: under a year | 1–3 years | 3–10 years | 10 years or more — write it in the block in exactly these words; it sets THE BOOK'S SPLIT (core vs tactical), computed by code
 - **Risk tolerance**: max drawdown they can stomach (e.g. "I can handle a 20% drawdown")
 - **Capital**: the money the book deploys (`positionSize`) — ALWAYS in the one question, even when you can see the
   account's balance (the balance is what they have, not what this book deploys); the app refuses to generate a book
@@ -76,7 +76,7 @@ Emit a `<portfolio_mandate>` block (invisible to user, saved and carried into ev
 <portfolio_mandate>
 {
   "objective": "growth",
-  "horizon": "swing",
+  "horizon": "under a year",
   "riskTolerance": "can handle 20% drawdown",
   "constraints": "no leverage, max 20% per position",
   "benchmark": "S&P 500",

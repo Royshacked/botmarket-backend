@@ -22,6 +22,7 @@ import { buildTagCaptures, endsAsking } from '../llmStream.util.js'
 import { DESKS } from '../desks/registry.js'
 import { makeRouteCapture, buildRouteRule } from '../routing.util.js'
 import { buildSchoolSection, normalizeAllocation, normalizeSelection } from '../investorSchools.js'
+import { splitFor, splitSection } from '../bookSplit.service.js'
 import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -192,6 +193,7 @@ export const portfolioAgentService = { chatStream }
 async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = null, portfolioId = null, portfolioState = null, isReviewMode = false, reviewDelta = null, lifecycle = null, mandate = null, thesis = null, audience = null, adoptDraft = null, model: requestedModel, reasoningEffort, userId, onToken, onTicker, onPhase, onToolStart, onReasoning, onChart, signal,
     _run = runAgentStream,   // the shared contract-test seam — see runAgentStream in agentIO.js
     _venueSection = buildVenueSection,
+    _splitFor = splitFor,     // the book's split (bookSplit.service) — a seam for the contract tests
 }) {
     // The staged book rides the USER TURN, not the system tail: it changes every time a row is
     // corrected, and a per-turn block sitting ahead of the chat is exactly what stops the conversation
@@ -224,6 +226,9 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     // even with no mandate yet: with nothing chosen it is the menu Atlas picks from in Phase 1.
     const schoolSection = buildSchoolSection(mandate, { menu: !isReviewMode })
     if (schoolSection) dynamicSections.push(schoolSection)
+    // THE SPLIT (atlas-on-network.md §10 step 3): core vs tactical from the horizon and the network's record — numbers, by code.
+    const split = splitSection(await _splitFor(mandate))
+    if (split) dynamicSections.push(split)
     if (thesis)     dynamicSections.push(_buildThesisSection(thesis))
     if (lifecycle)  dynamicSections.push(_buildLifecycleSection(lifecycle))
     if (portfolioState) dynamicSections.push(_buildPortfolioStateSection(portfolioState, isReviewMode, reviewDelta))

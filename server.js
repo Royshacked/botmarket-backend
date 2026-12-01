@@ -116,6 +116,7 @@ import { apiLimiter, authLimiter, agentLimiter } from './middleware/rateLimit.mi
 import { startLoop, stopLoops, markDraining } from './services/lifecycle.service.js'
 import { createInstanceLock, LOCK_COLLECTION } from './services/instanceLock.service.js'
 import { setLoopLeader } from './services/loopLeader.js'
+import { networkRecord } from './services/bookSplit.service.js'
 import os from 'os'
 
 const app = express()
@@ -349,6 +350,9 @@ server.on('error', (err) => {
 
 server.listen(port, () => {
     logger.info('Server is running on port: ' + port)
+    // Every process that serves Atlas warms the network's record (bookSplit.service): its first read is the scorecard's,
+    // ~20 s cold, and a turn waits only 3 s for it. Fire and forget — it never throws.
+    networkRecord({ waitMs: 0 }).catch(() => {})
 })
 
 // ─── Shutdown ─────────────────────────────────────────────────────────────────
