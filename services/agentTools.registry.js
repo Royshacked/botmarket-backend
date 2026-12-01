@@ -776,9 +776,12 @@ export const TOOL_SCHEMAS = {
     get_forecast: {
         "type": "object",
         "properties": {
-            "view":   { "type": "string", "enum": ["summary", "industry", "company"], "description": "summary (default), one industry or theme, or one company" },
+            "view":   { "type": "string", "enum": ["summary", "industry", "company", "book"], "description": "summary (default), one industry or theme, one company, or book (a portfolio's read: one window)" },
             "name":   { "type": "string", "description": "the industry's or theme's name (view industry)" },
-            "symbol": { "type": "string", "description": "one ticker (view company)" }
+            "symbol": { "type": "string", "description": "one ticker (view company)" },
+            // Atlas's book view (atlas-on-network.md §10 step 1).
+            "window":  { "type": "string", "enum": ["near", "far"], "description": "view book: near (0–6 months, a swing book) or far (6–24 months, default)" },
+            "symbols": { "type": "array", "items": { "type": "string" }, "description": "view book: candidates or holdings to read on that window (up to 40)" }
         }
     },
     // A user's question to the forecast, checked against what the house tracks (services/tools/forecast.tools.js; 2026-11-29).

@@ -24,12 +24,11 @@ const IND = {
 const CO = { symbol: 'JPM', run: { as_of: '2026-11-27' }, lead: { near: { on: 'industry', name: 'Diversified Banks', call: 'win', p: 0.7 }, far: null },
     paths: { on: 'industry', name: 'Diversified Banks', near: IND.paths.near, far: [] } }
 
-test('the tool is Axl\'s and Prometheus\'s, not Atlas\'s; Pythia\'s tools are gone from all three', () => {
-    for (const tools of [AXL_TOOLS, ANALYST_TOOLS]) assert.ok(tools.some(t => t.name === 'get_forecast'))
+test('the tool is Axl\'s, Prometheus\'s and (since atlas-on-network.md §10 step 1) Atlas\'s; Pythia\'s tools are gone from all three', () => {
+    for (const tools of [AXL_TOOLS, ANALYST_TOOLS, PORTFOLIO_TOOLS]) assert.ok(tools.some(t => t.name === 'get_forecast'))
     for (const tools of [AXL_TOOLS, ANALYST_TOOLS, PORTFOLIO_TOOLS]) {
         for (const gone of ['get_industry_views', 'get_industry_case', 'get_house_industries', 'list_themes', 'get_theme']) assert.ok(!tools.some(t => t.name === gone), gone)
     }
-    assert.ok(!PORTFOLIO_TOOLS.some(t => t.name === 'get_forecast'), 'Atlas is rebuilt separately')
     assert.match(FORECAST_TOOL_SPEC.get_forecast, /forecast in TEST, untested/)
     assert.match(FORECAST_TOOL_SPEC.get_forecast, /never turn a call into advice/)
 })

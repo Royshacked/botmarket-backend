@@ -11,6 +11,7 @@
 import { fetchSeries } from '../../providers/fred.provider.js'
 import { getFmpCandles } from '../../providers/fmp.price.provider.js'
 import { getEngineDb } from '../engineDb.js'
+import { situationDb } from './sourceDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.exposure]'
@@ -29,6 +30,9 @@ export const DAILY_EVENTS = Object.freeze([
 /** A sensitivity counts as material at |t| ≥ this. */
 export const T_MATERIAL = 2
 export const MIN_WEEKS = 40
+/** The last exposures read, one document (`_id` LATEST): what a book reads (atlas-on-network.md §10 step 1). */
+export const EXPOSURES = 'situation_exposures'
+const LATEST = 'latest'
 
 const _io = {
     engineDb: () => getEngineDb(),
@@ -40,6 +44,10 @@ const _io = {
     },
     // The sector ETFs' lines (market.sectorIndex): a sector row's evidence (coverage §5).
     sectorLines: async (from) => (await import('./market.js')).sectorIndex(from),
+    // The last read, KEPT (atlas-on-network.md §10 step 1): a book reads each industry's sensitivities without re-fetching.
+    save: async (doc) => (await situationDb()).collection(EXPOSURES).replaceOne({ _id: LATEST }, doc, { upsert: true }),
+    load: async () => (await situationDb()).collection(EXPOSURES).findOne({ _id: LATEST }),
+    now: () => new Date().toISOString(),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -131,7 +139,7 @@ const pct = (v, d = 1) => (typeof v === 'number' ? `${v >= 0 ? '+' : ''}${(v * 1
 const fac = (f, unit) => (f && Math.abs(f.t) >= T_MATERIAL ? `${f.slope >= 0 ? '+' : ''}${f.slope.toFixed(2)}% per ${unit} (t ${f.t.toFixed(1)})` : null)
 
 /** A basket's (or a sector ETF's) sensitivities in words: beta, then rates / oil / dollar after the market. Pure. */
-function sensText(s) {
+export function sensText(s) {
     if (!s) return 'sensitivities: too little history'
     const f = [fac(s.rates, '+1pt 10y'), fac(s.oil, '+1% Brent'), fac(s.dollar, '+1% dollar')].filter(Boolean)
     return `beta ${s.beta.toFixed(2)}. ${f.length ? `after the market: ${f.join(', ')}` : 'no material rate / oil / dollar sensitivity'}`
@@ -199,5 +207,39 @@ export async function buildExposures(names = new Map()) {
         const passed = names.get(d._id)
         return { basket: d._id, level, code, name: (passed && passed !== code ? passed : null) ?? known.get(d._id) ?? code, sens, reactions }
     })
-    return { industries, events: [...daily.map(e => ({ id: e.id, label: e.label, date: e.date })), ...monthly.map(e => ({ id: e._id, label: e.label, month: e.month }))], gaps, sector_sens }
+    const out = { industries, events: [...daily.map(e => ({ id: e.id, label: e.label, date: e.date })), ...monthly.map(e => ({ id: e._id, label: e.label, month: e.month }))], gaps, sector_sens }
+    // Kept for the books; a failed save (a reader process, a write refused) is a log line — the run does not depend on it.
+    // Nothing measured is nothing kept: the last good read stands.
+    const doc = exposureDoc(out, _io.now())
+    if (Object.keys(doc.rows).length) await Promise.resolve().then(() => _io.save(doc)).catch(err => logger.warn(LOG, 'exposures not kept', { error: err.message }))
+    return out
+}
+
+// ─── the kept read (a book's) ────────────────────────────────────────────────
+
+const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
+const slim = (f) => (f && Number.isFinite(f.slope) ? { slope: r3(f.slope), t: r3(f.t) } : null)
+/** A sensitivities object, slimmed to what a reader uses. Pure. */
+export const slimSens = (s) => (s && Number.isFinite(s.beta) ? { beta: r3(s.beta), rates: slim(s.rates), oil: slim(s.oil), dollar: slim(s.dollar) } : null)
+
+/**
+ * buildExposures' result as the kept document → `{ _id, at, rows: { [code]: sens } }`: every industry basket by its GICS code
+ * and every sector row (S_10…) by its code; a basket with too little history is left out. Pure.
+ */
+export function exposureDoc(exp, at) {
+    const rows = {}
+    for (const i of exp?.industries ?? []) { const s = slimSens(i.sens); if (s && i.code) rows[String(i.code)] = s }
+    for (const [code, sens] of Object.entries(exp?.sector_sens ?? {})) { const s = slimSens(sens); if (s) rows[code] = s }
+    return { _id: LATEST, at, rows }
+}
+
+/** The kept sensitivities → `{ at, rows: { [code]: sens } }`, or null (none kept yet, or the read failed). Never throws. */
+export async function readExposures() {
+    try {
+        const d = await _io.load()
+        return d ? { at: d.at ?? null, rows: d.rows ?? {} } : null
+    } catch (err) {
+        logger.warn(LOG, 'kept exposures not read', { error: err.message })
+        return null
+    }
 }

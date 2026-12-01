@@ -63,6 +63,7 @@ const _deps = {
     rowLines: async () => (await import('../stockProfile.format.js')).rowLines,
     covered: async () => (await import('../../api/strategy/industryData.service.js')).coveredSymbols(),
     coverage: async (s) => (await import('../../api/analyst/coverage.service.js')).coverageService.getCoverageBySymbol(s),
+    exposures: async () => (await import('./exposure.js')).readExposures(),
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -347,6 +348,81 @@ export async function companyStory(symbol, deps = _deps) {
     } catch (err) {
         logger.warn(LOG, 'the company was not read', { symbol: sym, error: err.message })
         return null
+    }
+}
+
+// ─── a BOOK's read (docs/design/atlas-on-network.md §10 step 1; Roy, 2026-12-01) ───
+
+/** The branches of a called row that make its STORY (its strongest, pathsOf's order). */
+export const STORY_PATHS = 3
+
+/**
+ * THE STORIES the called rows rest on (atlas-on-network.md 4d: diversify by story, not only by sector): each question among
+ * a row's STORY_PATHS strongest branches is a story; a story carried by two or more rows is ONE bet across them →
+ * `[{ node_id, question, rows: [{ code, name, call, helps }] }]`, the most carried first. `rows`: `{ code, name, call, paths }`.
+ * Pure.
+ */
+export function storiesOf(rows = []) {
+    const by = new Map()
+    for (const r of rows) {
+        const seen = new Set()
+        for (const p of (r.paths ?? []).slice(0, STORY_PATHS)) {
+            if (!p?.node_id || seen.has(p.node_id)) continue
+            seen.add(p.node_id)
+            if (!by.has(p.node_id)) by.set(p.node_id, { node_id: p.node_id, question: p.question, rows: [] })
+            by.get(p.node_id).rows.push({ code: r.code, name: r.name, call: r.call, helps: p.helps })
+        }
+    }
+    return [...by.values()].filter(s => s.rows.length >= 2).sort((a, b) => b.rows.length - a.rows.length)
+}
+
+/**
+ * THE HOUSE'S FORECAST AS A BOOK READS IT, on ONE window (near: 0–6 months · far: 6–24) → `{ run, window, market, sectors,
+ * win, lose, stories, exposures_at }`, or `{ run: null }`:
+ *   market   SPY / QQQ / IWM — pushed up / down, the chance of a large move, the crisis / upside flags
+ *   sectors  the sector rows (their ETFs): the benchmark check — the call, the large move, flags, sensitivities
+ *   win/lose every industry and theme CALLED on the window, strongest first: its chance, its sector, the branches behind
+ *            it (its story), its flags, its sensitivities (exposure.js, the last kept read; null for a theme)
+ *   stories  storiesOf(win + lose)
+ * One run read; no model. Never throws.
+ */
+export async function bookRead({ window = 'far' } = {}, deps = _deps) {
+    const w = window === 'near' ? 'near' : 'far'
+    try {
+        const latest = await deps.latest()
+        if (!latest) return { run: null }
+        const [run, flags, exp] = await Promise.all([
+            deps.read(latest.run_id),
+            Promise.resolve(deps.flags(latest.run_id)).then(f => f ?? deps.flags(null)).catch(() => null),
+            Promise.resolve(deps.exposures?.()).catch(() => null),
+        ])
+        if (!run) return { run: null }
+        const fl = flagLines(flags), sens = exp?.rows ?? {}
+        const of = (r) => (w === 'near' ? r : r?.far)
+        // A flag ON THIS WINDOW: a `move` is the near scores' week (flags.js), so a far read showed "win 66% → 42%, no call"
+        // under "called to WIN 80%" (the live read of 2026-12-01); a crisis / upside flag carries its own window; the
+        // company flags (beats, filings) have none and speak to both.
+        const onWindow = (f) => (f.kind === 'move' ? w === 'near' : f.window ? f.window === w : true)
+        const flagsOf = (r) => fl.filter(f => (String(f.code) === String(r.code) || String(f.code) === `${r.level}:${r.code}`) && onWindow(f))
+            .map(f => ({ kind: f.kind, window: f.window ?? null, line: f.line ?? null }))
+        const rows = run.industries ?? []
+        const market = rows.filter(r => r.level === MARKET_LEVEL).map(r => ({ code: r.code, name: r.name, symbol: MARKET.find(m => m.code === r.code)?.symbol ?? null,
+            up: r3(of(r)?.p_win), down: r3(of(r)?.p_lose), tail: tailView(r)[w], flags: tailFlagsOf(fl, r.code) }))
+        const sectors = rows.filter(r => r.level === SECTOR_LEVEL).map(r => ({ code: r.code, name: String(r.name).replace(/ \(sector\)$/, ''),
+            symbol: SECTOR_ROWS.find(s => s.code === r.code)?.symbol ?? null, view: windowView(of(r)), tail: tailView(r)[w], flags: flagsOf(r), sens: sens[r.code] ?? null }))
+        const called = rows.filter(r => r.level !== MARKET_LEVEL && r.level !== SECTOR_LEVEL).map(r => {
+            const v = windowView(of(r))
+            if (!v?.call) return null
+            const theme = r.level === THEME_LEVEL
+            return { code: String(r.code), level: r.level, name: theme ? String(r.name).replace(/ \(theme\)$/, '') : r.name, sector: theme ? null : sectorOf(r.code),
+                call: v.call, p: v.call === 'win' ? v.p_win : v.p_lose, tail: tailView(r)[w],
+                paths: pathsOf(of(r)?.paths, run.nodes, r.code), flags: flagsOf(r), sens: theme ? null : sens[String(r.code)] ?? null }
+        }).filter(Boolean).sort((a, b) => b.p - a.p)
+        const win = called.filter(r => r.call === 'win'), lose = called.filter(r => r.call === 'lose')
+        return { run: { run_id: latest.run_id, as_of: run.run.as_of }, window: w, market, sectors, win, lose, stories: storiesOf(called), exposures_at: exp?.at ?? null }
+    } catch (err) {
+        logger.warn(LOG, 'the book read failed', { window: w, error: err.message })
+        return { run: null, error: 'not read' }
     }
 }
 

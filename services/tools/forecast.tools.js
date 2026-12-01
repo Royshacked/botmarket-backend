@@ -10,7 +10,9 @@
  * in test: untested, never advice. UNBOUND — no userId: the forecast is the house's broadcast. READ-ONLY.
  */
 import { makeToolHandler } from '../agentUtils.js'
-import { forecastView, forecastLists, industryStory, companyStory, groupRead } from '../situation/forecast.js'
+import { forecastView, forecastLists, industryStory, companyStory, groupRead, bookRead } from '../situation/forecast.js'
+import { networkViews, leadCall, forecastOf } from '../situation/networkView.js'
+import { sensText } from '../situation/exposure.js'
 import { checkQuestion, matchText } from '../situation/questionCheck.js'
 
 const LOG = '[forecast.tools]'
@@ -19,6 +21,8 @@ export const FORECAST_TOOL_SPEC = {
     // A user's QUESTION to the forecast (docs/design/forecast-questions.md §2; Roy, 2026-11-29): checked against what the
     // house already tracks — answered from it, or said plainly that the house does not track it.
     ask_forecast: `A user's QUESTION about what could happen — "will the Fed cut in March?", "what happens to airlines if Iran closes Hormuz?", "is QUBT good for investment?" — checked against the questions the house's forecast already tracks. Pass the user's question in \`question\`, in their words, standing alone. It says whether the house tracks it (its answers with the house's odds, what each would move, when it is decided), a NEAR one (and how it differs), a company (its read), or not at all. Report it as the house's forecast, with the date; the network's questions are never listed as such — say what the house expects. A forecast in test, never advice.`,
+    // ATLAS's read (atlas-on-network.md §10 step 1): the same tool, the `book` view first — one window, what a book is built from.
+    get_forecast_book: `The house's FORECAST, read for a BOOK. \`view\`: "book" with \`window\` — "far" (6–24 months: a book of a year or more, and the core's filter) or "near" (0–6 months: a swing book) — and optionally \`symbols\` (candidates or holdings: each name's call on that window and its place on the house's lists). It gives: the MARKET (SPY / QQQ / IWM, the chance of a large move, crisis / upside flags); the SECTORS as rows with their ETFs (the check against the benchmark, with their sensitivities); every industry and theme CALLED to win or to lose on the window, strongest first, with what drives each call, its flags and its sensitivities (beta; rates, oil, the dollar after the market); and the SHARED STORIES — one question carrying several calls is ONE bet across those sleeves. "industry" with \`name\` and "company" with \`symbol\` read one row in full. A call is 60% or more to win or lose. A forecast in TEST, untested: give its numbers as the house's with the date; never present a call as certain.`,
     get_forecast: `The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. \`view\`: "summary" (default: the week's note, the calls, what is moving), "industry" with \`name\` (an industry or theme: its calls, what drives them, its companies), "company" with \`symbol\` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
 }
 
@@ -96,7 +100,7 @@ export function formatCompany(st, list = null) {
     ].filter(Boolean).join('\n')
 }
 
-const _deps = { view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
+const _deps = { book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
     group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
     planTheme: async (o) => (await import('../situation/themes.js')).planUserTheme(o) }
 
@@ -199,6 +203,101 @@ export async function houseGroupText(check, opts = {}, deps = _deps) {
     return (await houseGroupRead(check, opts, deps))?.text ?? null
 }
 
+const winWords = (r) => `${r.call === 'win' ? 'WIN' : 'LOSE'} ${pct(r.p)}`
+const bigWords = (t) => (t ? [t.down >= BIG_AT ? `large fall ${pct(t.down)}` : null, t.up >= BIG_AT ? `large rise ${pct(t.up)}` : null].filter(Boolean).join(', ') : '')
+const SECTOR_NAMES = Object.freeze({ 10: 'Energy', 15: 'Materials', 20: 'Industrials', 25: 'Consumer Discretionary', 30: 'Consumer Staples', 35: 'Health Care',
+    40: 'Financials', 45: 'Information Technology', 50: 'Communication Services', 55: 'Utilities', 60: 'Real Estate' })
+
+/** The drivers a called-to-win row shows: its strongest DISTINCT questions (both answers of one question are one driver). */
+export const BOOK_DRIVERS = 2
+/** A question is cut at this length in the book view (the industry view gives it whole). */
+export const BOOK_QUESTION_MAX = 140
+const shortQ = (q) => { const t = String(q ?? '').replace(/\?$/, ''); return t.length > BOOK_QUESTION_MAX ? `${t.slice(0, BOOK_QUESTION_MAX - 1)}…` : t }
+
+/**
+ * One called row of a book read (2026-12-01: the first live read was 49k characters — trimmed to what a build uses). A call
+ * to WIN — a sleeve candidate: where it sits, its strongest distinct drivers (no why: `view: "industry"` has it), its
+ * flags, its sensitivities. A call to LOSE — an avoid / underweight: one line. Pure.
+ */
+export function bookRow(r) {
+    const where = r.level === 'theme' ? 'theme' : `${String(r.level ?? '').replace('_', ' ')}${r.sector ? `, ${SECTOR_NAMES[r.sector] ?? `sector ${r.sector}`}` : ''}`
+    const big = bigWords(r.tail)
+    const head = `- ${r.name} [${r.code}] (${where}) — called to ${winWords(r)}${big ? `; ${big}` : ''}`
+    if (r.call !== 'win') return head
+    const seen = new Set(), drivers = []
+    for (const p of r.paths ?? []) {
+        if (drivers.length >= BOOK_DRIVERS || seen.has(p.node_id ?? p.question)) continue
+        seen.add(p.node_id ?? p.question)
+        drivers.push(`  if "${shortQ(p.question)}" → ${p.label}: ${p.helps ? 'helps' : 'hurts'}${p.resolve_by ? ` (by ${p.resolve_by})` : ''}`)
+    }
+    return [head, ...drivers,
+        ...(r.flags ?? []).filter(f => f.line).map(f => `  flag: ${f.line}`),
+        r.sens ? `  sensitivities: ${sensText(r.sens)}` : null,
+    ].filter(Boolean).join('\n')
+}
+
+/** The stories a book view shows: those behind at least one call to WIN (4d's limit is on the tactical part, which holds wins). Pure. */
+export const bookStories = (stories = []) => stories.filter(s => s.rows.some(r => r.call === 'win'))
+
+/** One name of a book read: its lead call (else its odds) on the window, and its place on the house's lists. Pure. */
+function bookName(n) {
+    const l = n.lead, o = n.odds
+    const call = l ? `called to ${l.call.toUpperCase()} ${pct(l.p)} (${l.on === 'company' ? 'its own call' : `its ${l.on}, ${l.name}`})`
+        : o ? `no call — win ${pct(o.p_win)}, lose ${pct(o.p_lose)} (${o.on === 'company' ? 'its own' : `its ${o.on}, ${o.name}`})` : 'nothing scored on it, its industry or a theme of it'
+    const t = n.list ? timingWords(n.list.timing) : null
+    const list = n.list ? `; on the house's ${n.list.book === 'swing' ? 'Swing' : 'Long term'} list${t ? ` (timing: ${t.replace(/[.\s]+$/, '')})` : ''}` : ''
+    return `- ${n.symbol}: ${call}${list}`
+}
+
+/** A sector row of a book read. Pure. */
+function bookSector(s) {
+    const v = s.view
+    const call = v?.call ? `called to ${v.call.toUpperCase()} ${pct(v.call === 'win' ? v.p_win : v.p_lose)}` : v ? `no call (win ${pct(v.p_win)}, lose ${pct(v.p_lose)})` : 'not scored'
+    const big = bigWords(s.tail)
+    return `- ${s.name}${s.symbol ? ` (${s.symbol})` : ''}: ${call}${big ? `; ${big}` : ''}${(s.flags ?? []).filter(f => f.line).map(f => ` — flag: ${f.line}`).join('')}${s.sens ? ` · ${sensText(s.sens)}` : ''}`
+}
+
+/**
+ * The BOOK view as text (Atlas, atlas-on-network.md §10 step 1): the market, the sectors, the calls to win and to lose with
+ * what drives each, the SHARED STORIES (4d), and — when asked — the names. `b`: forecast.bookRead's; `names`:
+ * `[{ symbol, lead, odds, list }]`. Pure.
+ */
+export function formatBook(b, names = []) {
+    if (!b?.run) return 'The house has no forecast yet — build from the mandate, the school and coverage alone, and say so.'
+    const span = b.window === 'near' ? 'NEAR window, 0–6 months' : 'FAR window, 6–24 months'
+    const market = (m) => `- ${m.symbol ?? m.code}: up ${pct(m.up)} / down ${pct(m.down)}${bigWords(m.tail) ? `; ${bigWords(m.tail)}` : ''}${(m.flags ?? []).filter(f => f.line).map(f => ` — ${String(f.kind).toUpperCase()} FLAG: ${f.line}`).join('')}`
+    // Each member's CALL, not helps / hurts: a question's two answers can both sit among a row's drivers, and the first one
+    // found said "Office REITs (lose, helps)" on the live read.
+    const story = (s) => `- "${shortQ(s.question)}?" carries ${s.rows.map(r => `${r.name} (${r.call})`).join(', ')}`
+    const stories = bookStories(b.stories)
+    return [
+        `THE HOUSE'S FORECAST FOR A BOOK — the ${span}, as of ${b.run.as_of}. A forecast in test, untested; not advice.`,
+        b.market?.length ? `THE MARKET (the chance the events ahead push each index up or down on balance — NOT a price forecast; it weighs shocks, not the usual drift, so it leans down):\n${b.market.map(market).join('\n')}` : null,
+        b.sectors?.length ? `THE SECTORS (the check against the benchmark):\n${b.sectors.map(bookSector).join('\n')}` : null,
+        `CALLED TO WIN (strongest first):\n${b.win.map(bookRow).join('\n') || '- none'}`,
+        `CALLED TO LOSE (no new money; an underweight against the benchmark — long only, never a short; \`view: "industry"\` for what drives one):\n${b.lose.map(bookRow).join('\n') || '- none'}`,
+        stories.length ? `SHARED STORIES (one question behind several calls is ONE bet across those sleeves; the ones behind a call to win):\n${stories.map(story).join('\n')}` : 'SHARED STORIES: none — no question carries a call to win and another call.',
+        names.length ? `THE NAMES:\n${names.map(bookName).join('\n')}` : null,
+        b.exposures_at ? null : 'Sensitivities: not kept yet (the next run of the network keeps them).',
+    ].filter(Boolean).join('\n')
+}
+
+/** At most this many names in one book read. */
+export const BOOK_NAMES = 40
+
+/** The book view's names: each symbol's lead call and odds on the window, its place on the house's lists. Never throws. */
+export async function bookNames(symbols, window, deps = _deps) {
+    const list = Array.isArray(symbols) ? symbols : String(symbols ?? '').split(/[\s,]+/)
+    const syms = [...new Set(list.map(x => String(x).toUpperCase().trim()).filter(Boolean))].slice(0, BOOK_NAMES)
+    if (!syms.length) return []
+    const [views, lists] = await Promise.all([Promise.resolve(deps.views(syms)).catch(() => ({})), Promise.resolve(deps.lists()).catch(() => null)])
+    return syms.map(sym => {
+        const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === sym) })).find(x => x.r)
+        const v = views?.[sym] ?? null
+        return { symbol: sym, lead: leadCall(v, window), odds: forecastOf(v, window), list: row ? { book: row.book, timing: row.r.timing ?? null } : null }
+    })
+}
+
 /** The check's answer as the tool's text. `company` the company's text (formatCompany) when the question was one. Pure. */
 export function askText(r, company = null, group = null) {
     if (!r?.ok) return `Could not check the question against the house's forecast just now${r?.reason ? ` (${r.reason})` : ''}.`
@@ -224,7 +323,12 @@ export function makeForecastHandlers(deps = _deps) {
             const group = r?.ok && r.verdict === 'group' ? await houseGroupText(r, { question, propose: 'background' }, deps) : null
             return askText(r, company, group)
         }, (err) => `Could not check the question: ${err.message}`, LOG),
-        get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol } = {}) => {
+        get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol, window, symbols } = {}) => {
+            if (view === 'book') {
+                const wnd = window === 'near' ? 'near' : 'far'
+                const [b, names] = await Promise.all([deps.book({ window: wnd }), bookNames(symbols, wnd, deps)])
+                return formatBook(b, names)
+            }
             if (view === 'company') {
                 const sym = String(symbol ?? name ?? '').toUpperCase().trim()
                 if (!sym) return 'Pass `symbol`, one ticker.'
