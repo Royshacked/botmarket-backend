@@ -14,6 +14,7 @@ import { COMMON_TOOL_HANDLERS, normalizeMessages, makePromptLoader, buildAccount
 import { makeTradingContextHandlers, buildVenueSection } from '../tools/tradingContext.tools.js'
 import { makeMarketHoursHandlers, MARKET_HOURS_TOOL_SPEC } from '../tools/marketHours.tools.js'
 import { makeForecastHandlers, FORECAST_TOOL_SPEC } from '../tools/forecast.tools.js'
+import { makeLongRunHandlers, LONG_RUN_TOOL_SPEC } from '../tools/longRunReturns.tools.js'
 import { makeChartHandler } from '../tools/marketData.tools.js'
 import { coverageService } from '../../api/analyst/coverage.service.js'
 import { readCompaniesBySymbol, readSubIndustry } from '../../api/strategy/industryData.service.js'
@@ -61,6 +62,8 @@ export const TOOLS = toolsFor({
     // THE HOUSE'S FORECAST for a book (atlas-on-network.md §10 step 1) — the situation network in Pythia's place. Appended
     // before `consult`, which stays last (the reasoning sidecar's rule).
     get_forecast: FORECAST_TOOL_SPEC.get_forecast_book,
+    // The long-run expected returns the strategic core is built from (atlas-on-network.md §10 step 2). Before `consult` too.
+    get_long_run_returns: LONG_RUN_TOOL_SPEC.get_long_run_returns,
     consult: consultDescription(`Reach for it in exactly three situations: **the final weights on a real-money book** (live or manual — the capital is at risk, and a weight is the one number here that cannot be walked back cheaply); **two names you cannot tell apart as ONE bet or two** — the correlation number is high but not decisive and the concentration call rests on your read of it; and **a rebalance where cutting the winner and adding to the laggard are both defensible** against the mandate, and you have to pick one.`),
 })
 
@@ -98,6 +101,7 @@ const TOOL_HANDLERS = {
     ...makeMarketHoursHandlers(),
     // Unbound too: the house's forecast is a broadcast (forecast.tools.js).
     get_forecast: makeForecastHandlers().get_forecast,
+    ...makeLongRunHandlers(),
 }
 
 // Coverage with no industry and no sector. Its own bucket, always last: such a name is not a sleeve, and quietly

@@ -568,6 +568,11 @@ export const TOOL_SCHEMAS = {
         "type": "object",
         "properties": {}
     },
+    // Atlas's long-run expected returns by asset class (services/tools/longRunReturns.tools.js; atlas-on-network.md §10 step 2).
+    get_long_run_returns: {
+        "type": "object",
+        "properties": {}
+    },
     check_broker_symbol: {
         "type": "object",
         "properties": {
