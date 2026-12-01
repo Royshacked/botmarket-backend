@@ -200,6 +200,20 @@ async function _house(sector, deps) {
     } catch (err) { logger.warn(LOG, 'house industries unreadable — the sleeve screens without them', err.message); return none }
 }
 
+/** At most this many names in a NAMED request. */
+export const NAMED_MAX = SLEEVE_HITS
+
+/** A named request's symbols → valid US tickers, upper-case, unique, at most NAMED_MAX. Pure. */
+export function namedSymbols(list) {
+    const out = []
+    for (const x of Array.isArray(list) ? list : []) {
+        const s = String(x ?? '').toUpperCase().trim()
+        if (/^[A-Z][A-Z0-9.-]{0,9}$/.test(s) && !out.includes(s)) out.push(s)
+        if (out.length >= NAMED_MAX) break
+    }
+    return out
+}
+
 /**
  * Source one sleeve: screen → queue → run → (later) card. Never throws; the caller is a stream
  * handler that has already answered the user.
@@ -216,12 +230,18 @@ export async function sourceSleeve(req, deps = _io) {
     const { userId, threadId = null, sessionId = null, portfolioId = null, portfolioName = null, industryCode = null, note = null } = req ?? {}
     let { sector = null, industry = null } = req ?? {}
     const school = normalizeSelection(req?.school)
+    // NAMED names (atlas-on-network.md §4 P2, §6 5f): a name the user asked for that the house does not cover, or a theme's
+    // members — researched as they are, no screen. The same queue, run and card as a sleeve.
+    const named = namedSymbols(req?.symbols)
     if (!userId)               return { ok: false, reason: 'user_required' }
-    if (school === 'passive')  return { ok: false, reason: 'passive' }
-    if (!sector && !industryCode) return { ok: false, reason: 'sector_required' }
+    if (school === 'passive' && !named.length) return { ok: false, reason: 'passive' }
+    if (!sector && !industryCode && !named.length) return { ok: false, reason: 'sector_required' }
 
     let symbols = [], fromHouse = [], code = null
-    if (industryCode) {
+    if (named.length) {
+        symbols = named
+        industry = industry ?? note ?? null
+    } else if (industryCode) {
         // A GICS sub-industry sleeve: the house's own table, the companies it names first (see _industrySleeve).
         const picked = await _industrySleeve(industryCode, school, deps)
         if (picked.reason) return { ok: false, reason: picked.reason }
@@ -259,6 +279,8 @@ export async function sourceSleeve(req, deps = _io) {
         sessionId: sessionId ? String(sessionId) : null,
         screened:  symbols.length,
         sector, school, industry,
+        // Named names (P2, 5f): no screen behind them — the card says "named", and needs no sector.
+        named:     named.length > 0,
         // Set for an industry sleeve — its GICS code; the card names the industry and counts the house's named companies.
         industryCode: code,
         symbols:     fresh,
@@ -415,30 +437,32 @@ export function sleeveOutcome(sleeve) {
  * screened, two covered" reads as a failure unless the reader knows ten were judged and declined.
  */
 export function buildSleeveSourced(sleeve) {
-    if (!sleeve?.userId || !sleeve?.sector) return null
+    // A NAMED request has no sector (a name the user asked for, a theme's members) — its card still goes out (P2).
+    if (!sleeve?.userId || (!sleeve?.sector && !sleeve?.named)) return null
     // `skipped` names read as covered to the build; the payload keeps them apart (sleeveOutcome).
     const { written, skipped, covered, passed, failed, unresolved } = sleeveOutcome(sleeve)
     const inBook     = covered.length + (sleeve.alreadyCovered ?? 0)
     const school     = sleeve.school ? ` (${sleeve.school})` : ''
     const house      = (sleeve.house ?? []).filter(s => sleeve.symbols.includes(s))
     // An industry sleeve is named by its industry, and its house names are the ones the house's assessment names.
-    const label      = sleeve.industryCode && sleeve.industry ? sleeve.industry : sleeve.sector
+    const label      = sleeve.named ? (sleeve.industry ?? 'The names you asked for') : sleeve.industryCode && sleeve.industry ? sleeve.industry : sleeve.sector
+    const found      = sleeve.named ? 'named' : 'screened'
     const houseLine  = !house.length ? ''
         : sleeve.industryCode ? ` ${house.length} of the ${sleeve.symbols.length} are named in the house's assessment of the industry.`
         : ` ${house.length} of the ${sleeve.symbols.length} came from the house's long-term industries.`
 
     let content
     if (!sleeve.symbols.length) {
-        content = `${label} sleeve${school}: every name the screen found is already in coverage (${sleeve.alreadyCovered}). Resume the build — the portfolio manager allocates from what is there.`
+        content = `${label} sleeve${school}: every name ${sleeve.named ? 'asked for' : 'the screen found'} is already in coverage (${sleeve.alreadyCovered}). Resume the build — the portfolio manager allocates from what is there.`
     } else if (covered.length) {
         const tail = [
             passed.length     ? `${passed.length} passed on (no edge)` : null,
             failed.length     ? `${failed.length} failed to save`       : null,
             unresolved.length ? `${unresolved.length} left the queue unresearched` : null,
         ].filter(Boolean).join(', ')
-        content = `${label} sleeve sourced${school}: ${covered.length} of ${sleeve.symbols.length} screened names now in coverage — ${covered.join(', ')}${tail ? `; ${tail}` : ''}. Resume the build and the portfolio manager allocates from coverage.${houseLine}`
+        content = `${label} sleeve sourced${school}: ${covered.length} of ${sleeve.symbols.length} ${found} names now in coverage — ${covered.join(', ')}${tail ? `; ${tail}` : ''}. Resume the build and the portfolio manager allocates from coverage.${houseLine}`
     } else {
-        content = `${label} sleeve${school}: the analyst researched ${sleeve.symbols.length} screened names and put none into coverage`
+        content = `${label} sleeve${school}: the analyst researched ${sleeve.symbols.length} ${found} names and put none into coverage`
             + (passed.length ? ` (${passed.length} no edge${failed.length ? `, ${failed.length} failed to save` : ''})` : '')
             + `. Resume the build — the portfolio manager will say what the pool holds, or broaden the filter.${houseLine}`
     }

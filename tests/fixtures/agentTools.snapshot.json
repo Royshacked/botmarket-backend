@@ -668,6 +668,22 @@
             }
         },
         {
+            "name": "ask_forecast",
+            "description": "Put a THEME the user wants in the book into the house's forecast, when the forecast does not track it (get_forecast view \"industry\" found nothing for it). ASK THE USER FIRST, in one line (\"The house does not forecast nuclear SMRs yet — shall I ask for it to be added? Meanwhile it goes in as your bet.\"); call this only on their yes. Pass their theme as a `question` in their words (\"is nuclear SMRs a good theme to invest in?\"). It says whether the house tracks it, a near one, or adds it (a few minutes, or the next run) — say what it said, and build on meanwhile with the theme as the user's bet, sized as one. Never for a name (a name goes to coverage: <screen_request> with symbols) and never to ask the forecast's odds of an event in a build.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "the user's question, in their words, standing alone"
+                    }
+                },
+                "required": [
+                    "question"
+                ]
+            }
+        },
+        {
             "name": "consult",
             "description": "Put ONE decision to a more capable desk head and get a straight answer back. It cannot see this conversation and cannot fetch anything — you hand it the question and every number it needs, and it thinks harder than you can in-line.\n\nReach for it in exactly three situations: **the final weights on a real-money book** (live or manual — the capital is at risk, and a weight is the one number here that cannot be walked back cheaply); **two names you cannot tell apart as ONE bet or two** — the correlation number is high but not decisive and the concentration call rests on your read of it; and **a rebalance where cutting the winner and adding to the laggard are both defensible** against the mandate, and you have to pick one.\n\nDo NOT reach for it to look something up, to double-check work you are already confident in, to summarize, or because a question feels big. A consult costs a full model call and adds seconds to the turn: if you already know the answer, or a tool call would settle it, that is the cheaper and better move. Most turns should end without it.",
             "input_schema": {

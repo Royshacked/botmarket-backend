@@ -389,3 +389,37 @@ test('a profile that cannot be read is not taken — unless NONE can be (the pro
     down.deps.listingFacts = async () => { throw new Error('fmp down') }
     assert.deepEqual((await sourceSleeve({ userId: 'u1', industryCode: SEMIS.code }, down.deps)).sleeve.symbols, ['AAA', 'BBB', 'CCC', 'DDD'])
 })
+
+// ── NAMED names (atlas-on-network.md §4 P2, §6 5f): a name the user asked for, a theme's members ──
+
+test('named names: researched as they are — no screen, the covered ones left out, even under passive', async () => {
+    const { namedSymbols, NAMED_MAX } = await import('../../services/sleeveSource.service.js')
+    let screened = 0
+    const h = harness({ covered: ['CCJ'] })
+    h.deps.screen = async () => { screened++; return ['ZZZ'] }
+    const r = await sourceSleeve({ userId: 'u1', symbols: ['oklo', 'CCJ', 'smr', 'OKLO'], note: 'nuclear power theme', school: 'passive' }, h.deps)
+    assert.equal(r.ok, true)
+    assert.equal(screened, 0, 'never screened')
+    assert.deepEqual(h.enqueued.map(e => e.symbol), ['OKLO', 'SMR'])
+    assert.equal(r.sleeve.alreadyCovered, 1)
+    assert.equal(r.sleeve.industry, 'nuclear power theme', 'the note names it on the card')
+    assert.deepEqual(namedSymbols(['brk.b', 'BF-B', '1bad', '', 'x'.repeat(12), null]), ['BRK.B', 'BF-B'])
+    assert.equal(namedSymbols(Array.from({ length: NAMED_MAX + 5 }, (_, i) => `S${i}`)).length, NAMED_MAX)
+    assert.deepEqual(namedSymbols('NVDA'), [], 'a list only')
+})
+
+test('named names already covered: nothing queued, the card at once', async () => {
+    const h = harness({ covered: ['NVDA'] })
+    const r = await sourceSleeve({ userId: 'u1', symbols: ['NVDA'] }, h.deps)
+    assert.equal(r.reason, 'all_covered')
+    assert.equal(h.enqueued.length, 0)
+})
+
+test('a named request gets its card too — no sector needed, named by its note, "named" not "screened"', () => {
+    const base = { userId: 'u1', named: true, sector: null, industry: 'nuclear power theme', symbols: ['OKLO', 'SMR'], alreadyCovered: 0, outcomes: { OKLO: 'covered', SMR: 'passed' } }
+    const card = buildSleeveSourced(base)
+    assert.ok(card, 'the card goes out')
+    assert.match(card.content, /^nuclear power theme sleeve sourced: 1 of 2 named names now in coverage — OKLO; 1 passed on/)
+    assert.match(buildSleeveSourced({ ...base, industry: null }).content, /^The names you asked for sleeve/)
+    assert.equal(buildSleeveSourced({ ...base, named: false }), null, 'an unnamed sleeve still needs its sector')
+})

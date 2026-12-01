@@ -23,6 +23,7 @@ import { DESKS } from '../desks/registry.js'
 import { makeRouteCapture, buildRouteRule } from '../routing.util.js'
 import { buildSchoolSection, normalizeAllocation, normalizeSelection } from '../investorSchools.js'
 import { splitFor, splitSection } from '../bookSplit.service.js'
+import { namedSymbols } from '../sleeveSource.service.js'
 import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -65,6 +66,8 @@ export const TOOLS = toolsFor({
     get_forecast: FORECAST_TOOL_SPEC.get_forecast_book,
     // The long-run expected returns the strategic core is built from (atlas-on-network.md §10 step 2). Before `consult` too.
     get_long_run_returns: LONG_RUN_TOOL_SPEC.get_long_run_returns,
+    // P3 (atlas-on-network.md §4): a theme the forecast does not track, put to it on the user's yes. Before `consult` too.
+    ask_forecast: FORECAST_TOOL_SPEC.ask_forecast_atlas,
     consult: consultDescription(`Reach for it in exactly three situations: **the final weights on a real-money book** (live or manual — the capital is at risk, and a weight is the one number here that cannot be walked back cheaply); **two names you cannot tell apart as ONE bet or two** — the correlation number is high but not decisive and the concentration call rests on your read of it; and **a rebalance where cutting the winner and adding to the laggard are both defensible** against the mandate, and you have to pick one.`),
 })
 
@@ -102,6 +105,7 @@ const TOOL_HANDLERS = {
     ...makeMarketHoursHandlers(),
     // Unbound too: the house's forecast is a broadcast (forecast.tools.js).
     get_forecast: makeForecastHandlers().get_forecast,
+    ask_forecast: makeForecastHandlers().ask_forecast,
     ...makeLongRunHandlers(),
 }
 
@@ -127,14 +131,16 @@ export function _formatCoverage(rows, { subs = null, industry = null } = {}) {
     if (!list.length) {
         const which = industry ? ` in ${industry.name} (${industry.code})` : ''
         const code  = industry ? `"industry_code": "${industry.code}"` : '"industry_code" = the sleeve\'s GICS sub-industry code'
-        return `No house coverage yet${which} for these filters — nothing researched to build from. Emit a <screen_request> for this sleeve (${code}, lens = the mandate's selection school): its companies are screened and the analyst researches them on the server, and the user gets a card to resume the build when the sleeve is decided. Say that, then end the turn. A specific uncovered name the user asked for by ticker: say it is not covered — they can ask the analyst at his desk.`
+        return `No house coverage yet${which} for these filters — nothing researched to build from. Emit a <screen_request> for this sleeve (${code}, lens = the mandate's selection school): its companies are screened and the analyst researches them on the server, and the user gets a card to resume the build when the sleeve is decided. Say that, and finish the rest of the book meanwhile with the sleeve's ETF — or cash — holding its place (the book is generated when the research is back). A specific uncovered name the user asked for: <screen_request> with "symbols": [the ticker] — the analyst researches it and the user gets a card to resume.`
     }
     const line = (c) => {
         const pt      = c.price_target?.value
         const gap     = Number.isFinite(c.gap?.pct) ? ` (${c.gap.pct >= 0 ? '+' : ''}${c.gap.pct}% vs Street${Number.isFinite(c.gap?.consensus_pt) ? ` ${c.gap.consensus_pt}` : ''})` : ''
         const th      = typeof c.thesis === 'string' && c.thesis ? ` — ${c.thesis.length > 160 ? c.thesis.slice(0, 157) + '…' : c.thesis}` : ''
         const schools = Array.isArray(c.schools) && c.schools.length ? ` [schools: ${c.schools.join(', ')}]` : ''
-        return `- ${c.symbol} [${c.rating ?? 'unrated'}]${pt != null ? ` our PT ${pt}${gap}` : ''} · ${c.status ?? 'active'}${schools}${th}`
+        // The analyst's conviction — MEASURED, the weight formula's input (atlas-on-network.md 6b), never Atlas's own guess.
+        const cv = Number.isFinite(c.conviction?.score) ? ` · conviction ${c.conviction.score}${c.conviction.level ? ` (${c.conviction.level})` : ''}` : ''
+        return `- ${c.symbol} [${c.rating ?? 'unrated'}]${pt != null ? ` our PT ${pt}${gap}` : ''}${cv} · ${c.status ?? 'active'}${schools}${th}`
     }
 
     // GROUPED, not a flat list: "which names do I have for this sleeve" is the question Atlas actually asks here, and
@@ -382,7 +388,9 @@ export function _cleanScreenRequest(obj) {
     // A sleeve is a GICS sub-industry (atlas-industry-sleeves.md): its 8-digit code is the whole request — the names come
     // from the house's own GICS table. Anything else in the field is no code, and the request falls back to its sector.
     const code = /^\d{8}$/.test(String(obj?.industry_code ?? '').trim()) ? String(obj.industry_code).trim() : null
-    if (!sector && !style && !code) return null   // a screen needs an industry, a sector or a style to constrain
+    // NAMED names (atlas-on-network.md P2, 5f): researched as they are, no screen — the same validation the service applies.
+    const symbols = namedSymbols(obj?.symbols)
+    if (!sector && !style && !code && !symbols.length) return null   // a screen needs an industry, a sector, a style — or the names
     // `lens` is the mandate's SELECTION school riding the hop — the only half of the school Argus has
     // any use for (a screener has nothing to do with how risk is spread). Validated against the same
     // vocabulary both ends read, so a hallucinated school reaches the screen as "no lens" (the neutral
@@ -391,7 +399,7 @@ export function _cleanScreenRequest(obj) {
     // view ("semis, not software"). Absent, Argus narrows the sector itself — that is screening
     // mechanics and its job. Present, it is a judgment and therefore has to travel as a field: buried
     // in free-text constraints it is a hint Argus may or may not treat as binding.
-    return { sector, industry: s('industry'), industry_code: code, style, cap_band: s('cap_band'), lens: normalizeSelection(s('lens')), constraints: s('constraints'), note: s('note') }
+    return { sector, industry: s('industry'), industry_code: code, style, cap_band: s('cap_band'), lens: normalizeSelection(s('lens')), constraints: s('constraints'), note: s('note'), ...(symbols.length ? { symbols } : {}) }
 }
 
 /**

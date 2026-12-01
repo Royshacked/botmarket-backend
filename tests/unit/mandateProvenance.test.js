@@ -133,13 +133,14 @@ test('never negative — an over-committed account reports nothing to deploy', (
 // hundreds of lines earlier in the system prompt. It must not offer a route the prompt forbids.
 import { _formatCoverage } from '../../services/agents/portfolio.agent.service.js'
 
-test('empty coverage tells the portfolio manager to hand off — emit screen_request (sleeve); a named uncovered ticker is for the analyst to cover; never screen itself', () => {
+test('empty coverage tells the portfolio manager to hand off — emit screen_request (sleeve, or the named ticker); the book goes on meanwhile; never screen itself', () => {
     const out = _formatCoverage([])
     assert.ok(!/screen directly/i.test(out), 'this phrase is what caused the portfolio manager to self-source')
     assert.match(out, /No house coverage yet/)
     assert.match(out, /<screen_request>/)
     assert.doesNotMatch(out, /<coverage_request>/, 'the one-name research queue is gone (2026-10-31)')
-    assert.match(out, /they can ask the analyst at his desk/)
+    assert.match(out, /<screen_request> with "symbols": \[the ticker\]/, 'a named uncovered name goes to the analyst automatically (P2)')
+    assert.match(out, /finish the rest of the book meanwhile/)
 })
 
 test('coverage that exists is offered as the thing to build from', () => {
@@ -178,4 +179,15 @@ test('the prompt does not offer a benchmark the code cannot resolve', () => {
     for (const name of ['S&P 500', '60/40', 'Russell 2000', 'Nasdaq 100', 'MSCI World']) {
         if (prompt.includes(name)) assert.ok(benchmarkTicker(name), `prompt offers ${name} but it resolves to null`)
     }
+})
+
+test('a screen request may NAME its symbols (P2, 5f); the analyst\'s conviction rides each coverage line (6b)', async () => {
+    const { _cleanScreenRequest, _parseScreenRequests } = await import('../../services/agents/portfolio.agent.service.js')
+    assert.deepEqual(_cleanScreenRequest({ symbols: ['oklo', 'smr'], note: 'nuclear' }).symbols, ['OKLO', 'SMR'])
+    assert.equal(_cleanScreenRequest({ symbols: ['1bad'] }), null, 'nothing valid named, nothing to constrain')
+    assert.equal(_cleanScreenRequest({ industry_code: '45301020' }).symbols, undefined)
+    assert.equal(_parseScreenRequests('<screen_request>{"symbols":["XYZ"]}</screen_request>').length, 1)
+    const out = _formatCoverage([{ symbol: 'AA', rating: 'buy', status: 'active', price_target: { value: 59.85 }, conviction: { level: 'low', score: 0.35 } }])
+    assert.match(out, /AA \[buy\] our PT 59\.85 · conviction 0\.35 \(low\) · active/)
+    assert.doesNotMatch(_formatCoverage([{ symbol: 'BB', rating: 'buy', status: 'active' }]), /conviction/)
 })
