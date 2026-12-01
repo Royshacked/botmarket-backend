@@ -29,7 +29,10 @@ import { keepMarkers } from './markers.js'
 import { sealing as defaultSealing } from './seal.js'
 import { asking as defaultAsking } from './asking.js'
 import { needsQuestions } from './questions.js'
-import { buildLines, builds as defaultBuilds } from './builds.js'
+import { buildLines, buildTitle, builds as defaultBuilds } from './builds.js'
+
+// The build's first turn when a talk-first conversation ends in "build" (atlas-on-network.md §4).
+export const TALK_BUILD = 'Build it now, from the mandate and the preferences we settled in our talk. Ask me only for a choice they do not settle.'
 
 const LOG = '[sessionTurn]'
 
@@ -216,10 +219,14 @@ export function makeSessionTurn({
             if (!started.run) return { payload: { reply: '', queued: true }, reply: null }
             state = { ...(state ?? {}), build: started.build }
         }
-        const building = state?.build?.status === 'building' ? state.build.id : null
+        let building = state?.build?.status === 'building' ? state.build.id : null
         // A build's turn binds to the account(s) picked on its card, whatever turn it is (a chain step carries none).
         if (state?.build?.accounts?.length && !prepared?.accounts?.length) {
             prepared = { ...(prepared ?? {}), accounts: state.build.accounts, mainAccountId: state.build.mainAccountId ?? null }
+        }
+        // Talking first (atlas-on-network.md §4): the account(s) picked on the card bind each turn of the talk.
+        if (state?.talkFirst?.accounts?.length && !prepared?.accounts?.length) {
+            prepared = { ...(prepared ?? {}), accounts: state.talkFirst.accounts, mainAccountId: state.talkFirst.mainAccountId ?? null }
         }
         const common   = deskCommon({
             messages: buildConversation({ messages: messages ?? [], agent, summary, sealed }),
@@ -311,8 +318,17 @@ export function makeSessionTurn({
         const next = desk.nextState ? desk.nextState(state, result, prepared) : state
         // The markers the desk's own fold knows nothing about survive it: what it is editing, and which chain
         // it is working for (the busy rule reads that).
-        const kept = keepMarkers(next, state)
+        let kept = keepMarkers(next, state)
         await sessions.setAgentState({ sessionId, userId: user._id, agent, state: kept })
+        // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — the work goes to the background on the builder's
+        // own lane, from the mandate and the preferences settled in the talk, with the card's accounts.
+        if (result.build === true && kept?.talkFirst && !kept.build) {
+            const { talkFirst: talk, ...rest } = kept
+            const begun = await buildsSvc.begin({ user, sessionId, agent, state: rest, title: buildTitle(agent, {}, rest), text: TALK_BUILD,
+                input: { accounts: talk.accounts ?? [], mainAccountId: talk.mainAccountId ?? null, answered: true } })
+            kept = { ...rest, build: begun.build }
+            building = begun.build.id
+        }
 
         // The reply stays on screen; the rest as sealFinished says.
         const finished = desk.sealAfterTurn?.(result)

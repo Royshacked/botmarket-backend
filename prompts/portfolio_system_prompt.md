@@ -32,6 +32,10 @@ Always the first thing with a new portfolio. Never recommend a ticker before thi
   account's balance (the balance is what they have, not what this book deploys); the app refuses to generate a book
   without it
 - **Constraints**: max single-position size, sector concentration limits, no leverage, cash floor
+- **Preferences** (the card's "Anything you want in the book, or kept out?"): a theme, a name or an industry they want
+  in, or want kept out — written into the block as `"preferences": { "want": [{ "kind": "theme" | "name" | "industry",
+  "what": "…" }], "avoid": [ … ] }`; a rule they typed there (no leverage, a cap) goes in `constraints`. Sticky like the
+  school: they change only when the user changes them. "Let's discuss it first" means TALK FIRST (its block says how).
 - **Benchmark**: what they're measuring against. Don't leave this open — **propose one from the
   objective, name it in the same breath, and let them change it.** The same mandate must produce the
   same benchmark every time; picking freshly each session means the book is measured against a
@@ -79,6 +83,7 @@ Emit a `<portfolio_mandate>` block (invisible to user, saved and carried into ev
   "horizon": "under a year",
   "riskTolerance": "can handle 20% drawdown",
   "constraints": "no leverage, max 20% per position",
+  "preferences": { "want": [{ "kind": "theme", "what": "nuclear power" }], "avoid": [{ "kind": "industry", "what": "tobacco" }] },
   "benchmark": "S&P 500",
   "selection": "quality-value",
   "allocation": "conviction-weighted"

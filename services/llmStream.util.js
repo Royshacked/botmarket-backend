@@ -131,6 +131,8 @@ export const ALL_EMIT_TAGS = [
     // emits it today — that is the whole point of this list: the suppressor must know a tag
     // BEFORE an agent starts using it, or the first turn that emits one prints it at the user.
     'suggest',
+    // Atlas's "build it now" at the end of a talk-first conversation (atlas-on-network.md §4).
+    'build',
     // Prometheus's catalyst read on a Hotlist "this week" name (analyst_mode_catalyst.md, horizon-chains.md §3).
     'catalyst_read',
     // Prometheus's view for a covered name's other horizon (analyst_mode_horizon.md, argus-rework.md step 3).

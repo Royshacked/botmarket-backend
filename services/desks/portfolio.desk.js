@@ -121,6 +121,7 @@ export const portfolioDesk = {
             mandate,
             thesis: storedThesis,
             adoptDraft,
+            talkFirst:   !!state?.talkFirst,
             onTicker:    (symbol) => emit('ticker', { symbol }),
             onPhase:     (phase)  => emit('phase', { phase }),
         })

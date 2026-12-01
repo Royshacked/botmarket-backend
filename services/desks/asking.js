@@ -12,7 +12,7 @@
 import { sessionService } from '../session.service.js'
 import { userProfileService } from '../userProfile.service.js'
 import { withSessionLock } from './turnLock.js'
-import { questionsFor, checkAnswers, answersText, nameOf, SYMBOL_RE, UPDATE_IT, BY_HOUSE } from './questions.js'
+import { questionsFor, checkAnswers, answersText, nameOf, SYMBOL_RE, UPDATE_IT, BY_HOUSE, isDiscussFirst } from './questions.js'
 import { builds as defaultBuilds, buildTitle } from './builds.js'
 import { candidates as defaultCandidates, pickQuestion, FIND_ONE } from './candidates.js'
 import { coverageService } from '../../api/analyst/coverage.service.js'
@@ -198,6 +198,13 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             const kept = { ...(asking?.input ?? {}) }
             if (agent === 'mentor' && kept.seed?.ticker && !sameName(kept.seed.ticker, checked.answers.name)) delete kept.seed
             const input = { ...kept, accounts: chosen, mainAccountId: main, answered: true, ...(clientTime ? { clientTime } : {}) }
+            // TALK FIRST (atlas-on-network.md §4): nothing goes to the background — Atlas keeps the floor and opens with the
+            // frame; the accounts picked here wait on his state until the user says build.
+            if (agent === 'portfolio' && isDiscussFirst(checked.answers)) {
+                await sessions.setAgentState({ sessionId, userId: user._id, agent, state: { ...rest, asked: true, talkFirst: { accounts: chosen, mainAccountId: main } } })
+                await sessions.setFloor({ sessionId, userId: user._id, agent })
+                return { agent, text, input, talk: true }
+            }
             // THE BUILD GOES TO THE BACKGROUND (step 5b): the chat is back with Axl, and the builder works — or waits its
             // turn behind the build already running (M10).
             const started = await builds.start({ user, sessionId, agent, state: { ...rest, asked: true }, title: buildTitle(agent, checked.answers, state), text, input })
@@ -214,6 +221,12 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         if (ready.mid) return { agent: ready.agent, resumed: true }
         if (ready.none) return { agent: ready.agent, none: true }
         if (ready.began) return { agent: ready.agent, build: ready.build?.id ?? null, revision: true }
+        if (ready.talk) {
+            const turnId = `answers_${sessionId}_${Date.now()}`
+            runTurn({ user, sessionId, agent: ready.agent, text: ready.text, input: ready.input, origin: 'opening', turnId })
+                .catch(err => logger.warn(LOG, 'the talk-first turn failed', err.message))
+            return { turnId, agent: ready.agent, talk: true }
+        }
         if (!ready.run) return { agent: ready.agent, queued: true, build: ready.build.id }
         if (ready.picking) {
             pickJob({ user, sessionId, agent: ready.agent }).catch(() => {})

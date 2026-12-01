@@ -15,5 +15,8 @@ export function keepMarkers(next, prev) {
         ...(prev?.asked ? { asked: prev.asked } : {}),
         // The build in the background (desks/builds.js) — its status is the builds' to move, never a desk's fold.
         ...(prev?.build ? { build: prev.build } : {}),
+        // Talk first (atlas-on-network.md §4): the portfolio card's "Let's discuss it first" — the accounts picked on it,
+        // until the user says build (sessionTurn moves the work to the background then).
+        ...(prev?.talkFirst ? { talkFirst: prev.talkFirst } : {}),
     }
 }

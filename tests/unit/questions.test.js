@@ -30,7 +30,7 @@ test("the trader's card: the name (the one they came with first), the account, t
 })
 
 test("the portfolio manager's card: the mandate, the account(s) — several allowed — and the policy", () => {
-    assert.deepEqual(portfolioQuestions().map(x => x.id), ['objective', 'horizon', 'drawdown', 'capital', 'constraints', 'account', 'surprises'])
+    assert.deepEqual(portfolioQuestions().map(x => x.id), ['objective', 'horizon', 'drawdown', 'capital', 'preferences', 'account', 'surprises'])
     assert.equal(portfolioQuestions().find(x => x.id === 'account').multiSelect, true)
     assert.equal(questionsFor('axl'), null)
 })

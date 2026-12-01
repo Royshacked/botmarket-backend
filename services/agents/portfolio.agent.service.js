@@ -194,6 +194,7 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     _run = runAgentStream,   // the shared contract-test seam — see runAgentStream in agentIO.js
     _venueSection = buildVenueSection,
     _splitFor = splitFor,     // the book's split (bookSplit.service) — a seam for the contract tests
+    talkFirst = false,        // the card's "Let's discuss it first" (atlas-on-network.md §4)
 }) {
     // The staged book rides the USER TURN, not the system tail: it changes every time a row is
     // corrected, and a per-turn block sitting ahead of the chat is exactly what stops the conversation
@@ -229,6 +230,7 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     // THE SPLIT (atlas-on-network.md §10 step 3): core vs tactical from the horizon and the network's record — numbers, by code.
     const split = splitSection(await _splitFor(mandate))
     if (split) dynamicSections.push(split)
+    if (talkFirst && !portfolioId) dynamicSections.push(TALK_FIRST_SECTION)
     if (thesis)     dynamicSections.push(_buildThesisSection(thesis))
     if (lifecycle)  dynamicSections.push(_buildLifecycleSection(lifecycle))
     if (portfolioState) dynamicSections.push(_buildPortfolioStateSection(portfolioState, isReviewMode, reviewDelta))
@@ -314,13 +316,15 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     // decides whether it may (the chain runner's go step: the plan sized, the AVOID check).
     // A book they ALREADY HOLD: the pane opens the adopt grid (portfolio.desk nextState). Not while a saved book is open.
     const adopt = !portfolioId && /<adopt>[\s\S]*?<\/adopt>/.test(raw)
+    // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — only while talking first, never on a saved book.
+    const build = talkFirst && !portfolioId && /<build>[\s\S]*?<\/build>/.test(raw)
 
     if (capturedPlan) capturedPlan = await _sizePlan(capturedPlan, { mandate: capturedMandate ?? mandate })
     if (capturedUpdate) capturedUpdate = await _markAvoidAdds(capturedUpdate)
     const go = _atlasGo({ raw, portfolioId, cutShort, plan: capturedPlan, adopt, reply, pending: screenRequests.length > 0 || !!route.result().route })
 
     logger.info(LOG, 'chatStream done', { go, cutShort, replyLength: reply.length, hasPlan: !!capturedPlan, hasUpdate: !!capturedUpdate, hasMandate: !!capturedMandate, hasThesis: !!capturedThesis, screenRequests: screenRequests.length, coverageRefresh: !!coverageRefresh, phase: phase.get() })
-    return { reply, plan: capturedPlan, update: capturedUpdate, mandate: capturedMandate, thesis: capturedThesis, phase: phase.get(), ...(go ? { go: true } : {}), ...(adopt ? { adopt: true } : {}), ...(cutShort && !go && !endsAsking(reply) ? { cutShort: true } : {}), ...(screenRequests.length ? { screenRequests } : {}), ...(coverageRefresh ? { coverageRefresh } : {}), ...route.result() }
+    return { reply, plan: capturedPlan, update: capturedUpdate, mandate: capturedMandate, thesis: capturedThesis, phase: phase.get(), ...(go ? { go: true } : {}), ...(adopt ? { adopt: true } : {}), ...(build ? { build: true } : {}), ...(cutShort && !go && !endsAsking(reply) ? { cutShort: true } : {}), ...(screenRequests.length ? { screenRequests } : {}), ...(coverageRefresh ? { coverageRefresh } : {}), ...route.result() }
 }
 
 // ─── Coverage-refresh extraction (pure) ─────────────────────────────────────────
@@ -658,12 +662,34 @@ export function _buildStagedBook(draft) {
     return out.join('\n')
 }
 
+/**
+ * The mandate's preferences (atlas-on-network.md §4 P1: `{ want: [{ kind, what }], avoid: [...] }`, kind theme / name /
+ * industry) as lines; anything malformed is left out. Pure.
+ */
+export function preferencesLines(p) {
+    const one = (x) => (x && typeof x.what === 'string' && x.what.trim() ? `${x.what.trim()}${x.kind ? ` (${String(x.kind).trim()})` : ''}` : null)
+    const list = (xs) => (Array.isArray(xs) ? xs.map(one).filter(Boolean) : [])
+    const want = list(p?.want), avoid = list(p?.avoid)
+    return [want.length ? `  Want in: ${want.join('; ')}` : null, avoid.length ? `  Keep out: ${avoid.join('; ')}` : null].filter(Boolean)
+}
+
+/** TALK FIRST (atlas-on-network.md §4): the card's "Let's discuss it first" — the build waits for the user's word. */
+export const TALK_FIRST_SECTION = [
+    'TALK FIRST — the user chose "Let\'s discuss it first" on the card. Nothing is built until they say build.',
+    'Open with the FRAME: the regime now (get_macro_snapshot) and where the house\'s forecast expects it (get_forecast, view "book", on the window THE BOOK\'S SPLIT names), what the forecast calls to win and to lose, any crisis or upside flag — then ask what they want in the book or kept out.',
+    'As their preferences firm up, write them into <portfolio_mandate> as "preferences": { "want": [{ "kind": "theme" | "name" | "industry", "what": "…" }], "avoid": [ … ] } and read them back in one line.',
+    'Place each preference with the house\'s view ONCE: the forecast agrees / is silent ("your bet") / disagrees (the reason, one recommendation — smaller, or phased in).',
+    'When the user says build (or "go", "do it"), say in one line that the book is being built and emit <build>{}</build> — never before they say so, and no plan or <go> in the talk.',
+].join('\n')
+
 export function _buildMandateSection(mandate) {
     const lines = ['INVESTMENT MANDATE (already established — do not re-ask for any field listed here):']
     if (mandate.objective)     lines.push(`Objective: ${mandate.objective}`)
     if (mandate.horizon)       lines.push(`Time horizon: ${mandate.horizon}`)
     if (mandate.riskTolerance) lines.push(`Risk tolerance: ${mandate.riskTolerance}`)
     if (mandate.constraints)   lines.push(`Constraints: ${mandate.constraints}`)
+    const prefs = preferencesLines(mandate.preferences)
+    if (prefs.length) lines.push('Preferences (the user\'s — sticky; they change only when the user changes them):', ...prefs)
     if (mandate.benchmark)     lines.push(`Benchmark: ${mandate.benchmark}`)
     // The two school axes are mandate fields like any other — named here so they are covered by the
     // do-not-re-ask rule (a school that re-derives itself every turn from a slightly different

@@ -104,6 +104,14 @@ export function traderQuestions({ symbol = null, size = null } = {}) {
     ]
 }
 
+/** The portfolio card's talk-first answer (atlas-on-network.md §4): no build until the user says build. */
+export const DISCUSS_FIRST = "Let's discuss it first"
+/** Did the card ask to talk first? Typed text is a preference, not the choice. Pure. */
+export const isDiscussFirst = (answers) => answers?.preferences?.choice === DISCUSS_FIRST && !String(answers?.preferences?.other ?? '').trim()
+
+/** The opening's tail when the user chose to talk first. */
+export const DISCUSS_TAIL = "Let's discuss it first — do NOT build yet. Open with the frame: the regime now and where the house's forecast expects it, what the forecast calls to win and to lose on this book's window, any crisis or upside flag. Then ask what I want in the book or kept out. Write my preferences into the mandate as they firm up and read them back to me. When I say build, emit <build>{}</build>."
+
 /** The portfolio manager's card — the mandate (portfolio prompt §1), the account(s), the policy. */
 export function portfolioQuestions() {
     return [
@@ -122,9 +130,12 @@ export function portfolioQuestions() {
             options: [{ label: '10%' }, { label: '20%' }, { label: '30%' }],
         },
         { id: 'capital', header: 'Capital', question: 'How much capital goes in?', multiSelect: false, other: true, options: [] },
+        // P1 (atlas-on-network.md §4): what the user wants in the book or kept out — a theme, a name, an industry, a rule —
+        // or "Let's discuss it first": no build in the background until the user says build (talk first).
         {
-            id: 'constraints', header: 'Constraints', question: 'Anything it must or must not hold?', multiSelect: false, other: true,
-            options: [{ label: 'No constraints' }],
+            id: 'preferences', header: 'Preferences', question: 'Anything you want in the book, or kept out?', multiSelect: false, other: true,
+            options: [{ label: DISCUSS_FIRST, description: "Talk it through with the house's view before anything is built" },
+                { label: 'No preferences', description: "Build it from the mandate and the house's view" }],
         },
         ACCOUNT(true),
         SURPRISES,
@@ -250,7 +261,8 @@ function words(q, a) {
 export function answersText(agent, questions, answers, opening = null) {
     const lines = questions.filter(q => isShown(q, answers)).map(q => `- ${q.question} ${words(q, answers[q.id] ?? {})}`)
     const decide = answers.surprises?.choice === 'Decide for me'
-    const tail = agent === 'mentor'
+    const tail = agent === 'portfolio' && isDiscussFirst(answers) ? DISCUSS_TAIL
+        : agent === 'mentor'
         ? `${decide ? 'Take it all the way: build it and generate it, telling me what you chose.' : 'Build it, and ask me before any choice these answers do not settle.'} If there is no trade to build, say so in one line that starts with "No trade:" and why.`
         : (decide ? 'Build it all the way and tell me what you chose.' : 'Build it, and ask me before any choice these answers do not settle.')
     return [
