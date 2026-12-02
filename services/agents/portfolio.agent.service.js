@@ -25,6 +25,7 @@ import { buildSchoolSection, normalizeAllocation, normalizeSelection } from '../
 import { splitFor, splitSection } from '../bookSplit.service.js'
 import { namedSymbols } from '../sleeveSource.service.js'
 import { runChecks } from '../allocationChecks.service.js'
+import { planSchedule, scheduleLine } from '../entrySchedule.service.js'
 import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -485,7 +486,7 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks }
     const positionSize = Number(plan.positionSize)
     if (!Number.isFinite(positionSize) || positionSize <= 0) {
         logger.info(LOG, 'sizePlan: no positionSize, quantities left as provided')
-        return plan
+        return _withSchedule(plan, mandate)
     }
 
     // Fetch live prices in parallel with vols+correlation (single candle fetch per ticker).
@@ -526,6 +527,17 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks }
     }
 
     logger.info(LOG, 'sizePlan: quantities computed', { positionSize, ideas: ideas.length, portfolioVol: plan.portfolioVol ?? null })
+    return _withSchedule(plan, mandate)
+}
+
+/**
+ * ENTRY IN TRANCHES (atlas-on-network.md 6d, step 7): how the book goes in — Atlas's own `schedule` when well formed,
+ * else the horizon's default (entrySchedule) — with each holding's shares per tranche, and one line under the plan.
+ */
+function _withSchedule(plan, mandate) {
+    plan.schedule = planSchedule(plan.ideas, { horizon: mandate?.horizon ?? null, schedule: plan.schedule ?? null })
+    if (plan.limits?.notes) plan.limits.notes.push(scheduleLine(plan.schedule))
+    else plan.limits = { ...(plan.limits ?? {}), notes: [scheduleLine(plan.schedule)] }
     return plan
 }
 

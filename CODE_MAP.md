@@ -973,6 +973,14 @@ services/
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
+  entrySchedule.service.js  ENTRY IN TRANCHES (atlas-on-network.md §7 6d, step 7; Roy 2026-12-02), pure: TRANCHE_PLANS by
+                            horizon (at once / halves 30d / thirds 30-60d / thirds 45-90d), Atlas's own schedule when well
+                            formed (ownTranches), planSchedule (every holding its share; the first tranche takes the rest),
+                            bookSchedule (kept on the book's record as `entrySchedule`, tranche `state` planned → rung →
+                            done | waiting), dueTranche, trancheChanges (→ add_to_item on the live holdings). _sizePlan
+                            puts plan.schedule + its line; createBook saves each holding at its first tranche;
+                            portfolioCommit.tranche (POST /portfolio/:id/tranche {n, action: confirm|wait}) places a due
+                            one through applyRebalance, claimed atomically (portfolioChat.moveTranche)
   allocationChecks.service.js A BOOK'S ALLOCATION CHECKS by code (atlas-on-network.md §10 step 6), run in _sizePlan on every
                             <portfolio_plan> → plan.checks. HARD (the go step refuses — runner GO `checks` — and carries the
                             build back): every holding's part (core / tactical), the parts vs bookSplit within 5pt, no
@@ -1710,7 +1718,11 @@ monitoring/
                             included. executeDeferredClose replays a queued close through the very same
                             closer, so an overnight stop and an in-hours stop place identical orders
   themis.monitor.service.js (was portfolio.monitor) due-review NOTIFY-only; runs the non-LLM
-                            pre-check computeReviewSignals → enriches the bubble + payload with triggers[]
+                            pre-check computeReviewSignals → enriches the bubble + payload with triggers[]. TRANCHES
+                            (atlas-on-network.md 6d, M5): the first check in position starts the book's entrySchedule
+                            clock; a due tranche (entrySchedule.dueTranche) rings ONCE as its own `portfolio_tranche`
+                            card (Confirm / Wait a week), paused and said when the market has a crisis flag on the
+                            book's window (readNetworkFlags, no model)
   marketBrief.notify.js     the daily market-brief OFFER: one card per user per weekday (12:00 UTC,
                             MARKET_BRIEF_OFFER_HOUR_UTC; MARKET_BRIEF_OFFER=off disables). Posts the
                             OFFER, never the brief — the confirm builds it, so the fan-out costs no

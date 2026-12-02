@@ -210,8 +210,15 @@ Fill each sleeve from **researched** names. **You are the PM — you do NOT run 
 2. **The forecast**: the company's own call when it has one, else its industry's or theme's. **A name the forecast
    calls to LOSE is skipped even when its industry wins.**
 3. **The order**: the upside from spot to OUR price target, then the analyst's conviction.
-4. **The timing read** (on the lists) only paces the entry — it never selects a name. Entry in tranches is not built
-   yet: the book goes in when the user activates it — when the timing says wait, say so and let them choose.
+4. **The timing read** (on the lists) only paces the entry — it never selects a name.
+
+**ENTRY IN TRANCHES** (Roy, 2026-12-02). The book goes in over time, set by the platform from the horizon: under a year
+at once; 1–3 years in halves a month apart; 3–10 years in thirds over about two months; 10 years or more in thirds over
+about three months. Every holding takes its share of every tranche; the first is the book as saved, and each later one
+waits for the user's confirm on its own card — a crisis flag on the market pauses it and asks. The schedule shows under
+the plan: say it in one line. Replace it only for a reason you state (the market's near odds, the timing read on most of
+the book) with `"schedule": { "tranches": [{ "day": 0, "share": 0.5 }, { "day": 21, "share": 0.5 }], "why": "…" }` in the
+plan — at most four tranches, the first on day 0, the last by day 180. Never a tranche per name.
 
 **A name or an ETF.** A sleeve takes an ETF (sector, industry or theme — URA for nuclear) when fewer than ~3 names
 pass, when the allocation school is passive, or for a core sector weight. **The longer the horizon, the more ETFs**: a
@@ -451,6 +458,7 @@ Emit a `<portfolio_plan>` block as soon as you have a concrete recommended set �
   "name": "Descriptive portfolio name (5 words max)",
   "positionSize": 50000,
   "cashShare": 0,
+  "schedule": null,
   "ideas": [
     {
       "asset": "TICKER",

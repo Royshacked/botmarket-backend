@@ -161,6 +161,12 @@ core / tactical split, the network's calls or the stories, and a book's holdings
   "wait for $X" → later). The user confirms the schedule. **When a tranche's time comes, the USER CONFIRMS ITS ENTRIES**
   (Roy) — nothing goes in on the schedule alone. A crisis flag pauses the next tranche and asks (§2.3). One
   scheduled-entry mechanism under the `idea` kind, every workspace (on manual the user also confirms the fill).
+  *Built (step 7, Roy 2026-12-02):* the default schedule is CODE's, graded by horizon — under a year at once; 1–3 years
+  halves a month apart; 3–10 years thirds over ~2 months; 10 years or more thirds over ~3 months — Atlas may replace it
+  for a stated reason. PROPORTIONAL: every holding takes its share of every tranche (per-name timing later). The save is
+  the first tranche; the rest ride on the book's record (`entrySchedule`), counted from the first day Themis sees the
+  book in position. A due tranche is a CODE card (no model turn): Confirm → the review's add step (add_to_item), Wait →
+  a week. The pause reads the MARKET's crisis flags for the book's window; a held sector's flag (M1) is not read yet.
 - **6e. A crisis reserve.** In a long book under a crisis flag Atlas may recommend holding X% back to buy the fall
   (through the cash floor); the user confirms. It is spent only when the fall comes, or released when the flag clears.
 - **6f. Minimum position ~2% of the book.** Smaller does nothing to the result and adds monitoring; a sleeve that

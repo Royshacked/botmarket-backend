@@ -19,6 +19,7 @@ import { portfolioChatService } from './portfolioChat.service.js'
 import { applyRebalance, snapshotConvictions } from './portfolioRebalance.service.js'
 import { resolvePortfolioReviewCard } from '../chat/chat.service.js'
 import { parseStringList as _ids } from '../_shared/parse.util.js'
+import { planSchedule, bookSchedule, trancheChanges, WAIT_DAYS, DAY_MS } from '../../services/entrySchedule.service.js'
 
 // A leg with a broker position cannot be deleted, so a book holding one cannot be re-planned in place.
 const LIVE = ['long', 'short']
@@ -44,9 +45,24 @@ export function makePortfolioCommit({
         if (names.length && !avoidOkCovers(names, avoidOk)) return { ok: false, reason: 'avoid_needs_ok', avoid: names }
         // Construction stays LENIENT about a failed leg (`failed`): the book is a proposal the user is about to
         // review, where a missing line is visible and fixable. Adoption reads the same field and refuses.
-        const out = await ideas.saveBatchIdeas(plan, userId, { accounts: _ids(accounts), mainAccountId, portfolioId })
+        // ENTRY IN TRANCHES (atlas-on-network.md 6d, step 7): each holding is saved at its FIRST tranche's count; the
+        // later tranches ride on the book's record for Themis to ring. Recomputed here from the plan's quantities —
+        // the plan's schedule gives only the days and shares (a client's tranche counts are never trusted).
+        const schedule = planSchedule(plan.ideas, { schedule: plan.schedule?.tranches ? {
+            tranches: plan.schedule.tranches.map(t => ({ day: t.day, share: t.share })), why: plan.schedule.why ?? null,
+        } : null })
+        const first = new Map(schedule.tranches[0]?.items.map(i => [i.asset, i.quantity]) ?? [])
+        const toSave = first.size > 0 && schedule.tranches.length > 1
+            ? { ...plan, ideas: plan.ideas.map(i => (first.has(i.asset) ? { ...i, quantity: first.get(i.asset) } : i)) }
+            : plan
+        const out = await ideas.saveBatchIdeas(toSave, userId, { accounts: _ids(accounts), mainAccountId, portfolioId })
         if (!out.ok) return { ok: false, reason: 'save_failed' }
-        return { ok: true, ideas: out.ideas, failed: out.failed ?? [], portfolioId: out.portfolioId }
+        // The record first (its lifecycle defaults are written only when it is created), then the schedule — null for a
+        // book that goes in at once, so a re-plan never keeps the old book's tranches.
+        const kept = bookSchedule({ ...schedule, by: plan.schedule?.by ?? schedule.by })
+        await Promise.resolve(chat.recordBook?.(out.portfolioId, userId)).catch(() => null)
+        await Promise.resolve(chat.setPortfolioLifecycle?.(out.portfolioId, userId, { entrySchedule: kept })).catch(() => null)
+        return { ok: true, ideas: out.ideas, failed: out.failed ?? [], portfolioId: out.portfolioId, schedule: kept }
     }
 
     /**
@@ -109,6 +125,35 @@ export function makePortfolioCommit({
     }
 
     /**
+     * A due tranche's card answered (atlas-on-network.md 6d, M5). `wait`: put off WAIT_DAYS, then it rings again.
+     * `confirm`: its entries go in as the review's adds (applyRebalance → add_to_item: the market gate, the industry cap,
+     * a Fill card on manual), outside a review — a due review stays due. The tranche is claimed first (rung|waiting →
+     * placing, atomically), so a second Confirm is refused; a confirm that placed nothing goes back to `rung`.
+     * @returns {Promise<{ ok:false, reason:string } | { ok:true, waitUntil?:number, results?:object[], skipped?:string[] }>}
+     */
+    async function tranche(portfolioId, userId, { n, action } = {}, now = Date.now()) {
+        if (!['confirm', 'wait'].includes(action)) return { ok: false, reason: 'invalid_action' }
+        if (!(Number(n) >= 2)) return { ok: false, reason: 'tranche_not_due' }
+        if (action === 'wait') {
+            const waitUntil = now + WAIT_DAYS * DAY_MS
+            const t = await chat.moveTranche(portfolioId, userId, n, ['rung', 'waiting'], { state: 'waiting', waitUntil })
+            return t ? { ok: true, waitUntil } : { ok: false, reason: 'tranche_not_due' }
+        }
+        const t = await chat.moveTranche(portfolioId, userId, n, ['rung', 'waiting'], { state: 'placing', placingAt: now })
+        if (!t) return { ok: false, reason: 'tranche_not_due' }
+        const { changes, skipped } = trancheChanges(t, await items(portfolioId, userId).catch(() => []))
+        const result = changes.length ? await rebalance(portfolioId, userId, { changes }, { closeReview: false }) : { ok: true, results: [] }
+        if (!result.ok && changes.length) {
+            await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'rung' })
+            return { ok: false, reason: result.reason ?? 'nothing_applied', results: result.results ?? null, skipped }
+        }
+        const placed = (result.results ?? []).filter(r => r.ok !== false).map(r => r.asset).filter(Boolean)
+        await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'done', doneAt: now, placed, skipped })
+        invalidate(portfolioId, userId)
+        return { ok: true, results: result.results ?? [], skipped }
+    }
+
+    /**
      * Changes applied (routed by mode/position in the rebalance service). In a review (`closeReview`, the default —
      * the route's) the review closes and its card says "Updated"; outside one the moves apply and a due review stays due.
      */
@@ -119,7 +164,7 @@ export function makePortfolioCommit({
         return result
     }
 
-    return { createBook, recordConstruction, replacePlan, rebindAccounts, closeReview, acceptRebalance }
+    return { createBook, recordConstruction, replacePlan, rebindAccounts, closeReview, acceptRebalance, tranche }
 }
 
 export const portfolioCommit = makePortfolioCommit()

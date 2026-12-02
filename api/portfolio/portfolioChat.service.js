@@ -59,6 +59,7 @@ export const portfolioChatService = {
     deleteChatState,
     getPortfolioLifecycle,
     setPortfolioLifecycle,
+    moveTranche,
     getPendingReviews,
     getMandate,
     setMandate,
@@ -286,6 +287,28 @@ async function setPortfolioLifecycle(portfolioId, userId, patch) {
     }
 }
 
+/**
+ * Move one tranche of the book's entry schedule (entrySchedule.service) from one of `from` to the fields in `set` —
+ * ATOMICALLY: the filter names the status it leaves, so two Confirms cannot both place it. → the tranche as it now
+ * stands, or null when it was not in one of `from` (already placed, put off, never rung).
+ */
+async function moveTranche(portfolioId, userId, n, from, set) {
+    try {
+        const db = await getDb()
+        const $set = Object.fromEntries(Object.entries(set).map(([k, v]) => [`entrySchedule.tranches.$.${k}`, v]))
+        const doc = await db.collection(COLLECTION).findOneAndUpdate(
+            { portfolioId, userId, 'entrySchedule.tranches': { $elemMatch: { n: Number(n), state: { $in: from } } } },
+            { $set },
+            { returnDocument: 'after', projection: { entrySchedule: 1 } },
+        )
+        const row = doc?.value !== undefined ? doc.value : doc
+        return row?.entrySchedule?.tranches?.find(x => x.n === Number(n)) ?? null
+    } catch (err) {
+        logger.error(LOG, 'Failed to move a tranche', err)
+        return null
+    }
+}
+
 // `addReviewHistoryEntry` lived here and had no caller anywhere — backend, tests or frontend. The
 // per-book narrative it would have written was superseded by the FINGERPRINT (`lastFingerprint` +
 // computeReviewDelta): a review now diffs the book against a compact "then" snapshot rather than
@@ -435,7 +458,7 @@ async function getPendingThemisChecks(now = Date.now()) {
                 { 'themis.next_check_at': { $exists: false } },
                 { 'themis.next_check_at': { $lte: now } },
             ] })
-            .project({ portfolioId: 1, userId: 1, reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, notifiedAt: 1, themis: 1 })
+            .project({ portfolioId: 1, userId: 1, reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, notifiedAt: 1, themis: 1, entrySchedule: 1, 'mandate.horizon': 1 })
             .toArray()
 
         if (!docs.length) return []
@@ -448,7 +471,7 @@ async function getPendingThemisChecks(now = Date.now()) {
             if ((meta.liveCount ?? 0) < 1) return null   // not in position → invisible to Themis
             // The Themis sub-state rides ON TOP of the shared row rather than inside it: the
             // scheduled-review reader has no use for it, and its clock is a different clock.
-            return { ..._bookRow(d, meta, nameByAccount), themis: d.themis ?? null }
+            return { ..._bookRow(d, meta, nameByAccount), themis: d.themis ?? null, entrySchedule: d.entrySchedule ?? null, mandate: d.mandate?.horizon ? { horizon: d.mandate.horizon } : null }
         }).filter(Boolean)
     } catch (err) {
         logger.error(LOG, 'Failed to get pending Themis checks', err)

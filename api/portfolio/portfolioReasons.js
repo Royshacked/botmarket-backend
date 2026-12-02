@@ -18,3 +18,10 @@ export const BOOK_REASONS = {
     no_ideas:       [400, 'The plan has no holdings'],
     save_failed:    [500, 'Could not save the book — nothing was saved'],
 }
+
+// A tranche card's answer (portfolioCommit.tranche; atlas-on-network.md 6d).
+export const TRANCHE_REASONS = {
+    invalid_action:  [400, 'The answer must be confirm or wait'],
+    tranche_not_due: [409, 'This tranche is not waiting on you — it was placed, put off, or is not due yet'],
+    nothing_applied: [409, "None of the tranche's entries could be placed"],
+}

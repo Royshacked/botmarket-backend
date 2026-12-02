@@ -3,7 +3,7 @@ import { portfolioChatService }  from './portfolioChat.service.js'
 import { listPortfolioItems, listPortfolios } from '../../services/portfolioState.service.js'
 import { adoptBookService }  from './adoptBook.service.js'
 import { portfolioCommit }   from './portfolioCommit.service.js'
-import { REBALANCE_REASONS } from './portfolioReasons.js'
+import { REBALANCE_REASONS, TRANCHE_REASONS } from './portfolioReasons.js'
 import { sendReason }        from '../_shared/reason.util.js'
 import { makeHandle }        from '../_shared/handle.util.js'
 import { httpError }         from '../../services/httpError.util.js'
@@ -197,6 +197,21 @@ export const applyPortfolioRebalance = handle('applyPortfolioRebalance', async (
             overrides: REBALANCE_REASONS,
             fallbackMessage: 'Could not apply the changes',
             extra: { results: result.results ?? null, failed: result.failed ?? null },
+        })
+    }
+    res.json(result)
+})
+
+// A due tranche's card answered — Confirm places its entries, Wait puts it off a week (atlas-on-network.md 6d, M5).
+export const answerTranche = handle('answerTranche', async (req, res) => {
+    const { portfolioId } = req.params
+    const { n, action } = req.body ?? {}
+    const result = await portfolioCommit.tranche(portfolioId, req.user._id, { n: Number(n), action })
+    if (!result.ok) {
+        return sendReason(res, result.reason, {
+            overrides: TRANCHE_REASONS,
+            fallbackMessage: 'Could not answer the tranche',
+            extra: { results: result.results ?? null, skipped: result.skipped ?? null },
         })
     }
     res.json(result)

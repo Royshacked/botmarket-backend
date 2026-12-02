@@ -29,6 +29,8 @@ import { postCard } from '../services/notifyCard.js'
 import { createPollLoop } from './pollLoop.js'
 import { withTimeout } from '../services/timeout.util.js'
 import { logger } from '../services/logger.service.js'
+import { dueTranche } from '../services/entrySchedule.service.js'
+import { HORIZONS, normalizeHorizon } from '../services/bookSplit.service.js'
 
 const LOG = '[themis.monitor]'
 
@@ -81,6 +83,22 @@ export async function _checkBook(book, nowMs, deps = _deps) {
         'themis.checks':        (book.themis?.checks ?? 0) + 1,
     }
 
+    // ENTRY IN TRANCHES (atlas-on-network.md 6d, M5): the book's days count from the first check that sees it in position;
+    // a later tranche whose day has come rings its OWN card (the user confirms its entries) — once, then it waits on them.
+    const schedule = book.entrySchedule ?? null
+    if (schedule && !schedule.startedAt) patch['entrySchedule.startedAt'] = nowMs
+    const due = schedule?.startedAt ? dueTranche(schedule, nowMs) : null
+    if (due) {
+        const crisis = await Promise.resolve(deps.marketCrisis(_windowOf(book))).catch(() => [])
+        try {
+            await deps.notifyTranche(book, due, { of: schedule.tranches.length, crisis })
+            const k = schedule.tranches.findIndex(x => x.n === due.n)
+            patch[`entrySchedule.tranches.${k}.state`] = 'rung'
+            patch[`entrySchedule.tranches.${k}.rungAt`] = nowMs
+            patch[`entrySchedule.tranches.${k}.paused`] = crisis.length > 0
+        } catch (err) { logger.warn(LOG, `tranche card failed for ${book.portfolioId}:`, err.message) }
+    }
+
     if (reason) {
         let notified = false
         try { await deps.notify(book, { reason, triggers }); notified = true }
@@ -96,8 +114,22 @@ export async function _checkBook(book, nowMs, deps = _deps) {
     }
 
     await deps.setLifecycle(book.portfolioId, book.userId, patch)
-    logger.info(LOG, `checked ${book.portfolioId} ("${book.portfolioName}") — reason=${reason ?? 'quiet'}, triggers=${triggers.length}`)
-    return { reason, triggers: triggers.length }
+    logger.info(LOG, `checked ${book.portfolioId} ("${book.portfolioName}") — reason=${reason ?? 'quiet'}, triggers=${triggers.length}${due ? `, tranche ${due.n} due` : ''}`)
+    return { reason, triggers: triggers.length, tranche: due?.n ?? null }
+}
+
+/** The forecast window a book is judged on — its horizon's (bookSplit.HORIZONS): near under a year, else far. Pure. */
+export function _windowOf(book) {
+    return HORIZONS[normalizeHorizon(book?.mandate?.horizon ?? null)]?.window ?? 'far'
+}
+
+/** A tranche card's words. A crisis flag on the market PAUSES it: said first, and the user decides. Pure. */
+export function _trancheContent(book, tranche, { of, crisis = [] }) {
+    const entries = tranche.items.map(i => `${i.asset} ×${i.quantity}`).join(', ')
+    const head = `Tranche ${tranche.n} of ${of} for "${book.portfolioName}" is due: ${entries}.`
+    return crisis.length
+        ? `${head} PAUSED — the house flags a possible large fall: ${crisis.map(c => c.line ?? c.name).join('; ')}. Confirm to buy it anyway, or wait a week.`
+        : `${head} Confirm to place these entries, or wait a week.`
 }
 
 // ─── Pure decision helpers (unit-tested) ──────────────────────────────────────────
@@ -149,7 +181,40 @@ const _deps = {
     computeSignals: (portfolioId, userId) => portfolioChatService.computeReviewSignals(portfolioId, userId),
     setLifecycle:   (portfolioId, userId, patch) => portfolioChatService.setPortfolioLifecycle(portfolioId, userId, patch),
     notify:         _defaultNotify,
+    notifyTranche:  _defaultNotifyTranche,
+    marketCrisis:   _marketCrisis,
     post:           postCard,
+}
+
+// The network's crisis flags on the MARKET for a window — one Mongo read, no model (situation/flags.js).
+async function _marketCrisis(window) {
+    const { readNetworkFlags } = await import('../services/situation/flags.js')
+    const doc = await readNetworkFlags(null)
+    return (doc?.flags ?? []).filter(f => f.kind === 'crisis' && f.level === 'market' && f.window === window)
+        .map(f => ({ code: f.code, name: f.name ?? null, p: f.p ?? null, line: `${f.name ?? f.code} ${Math.round((f.p ?? 0) * 100)}%` }))
+}
+
+// The tranche card (M5): its own type, beside any review card — Confirm places the entries (POST
+// /portfolio/:id/tranche), Wait puts it off a week. Through postCard like every card.
+export async function _defaultNotifyTranche(book, tranche, { of, crisis }) {
+    logger.info(LOG, 'TRANCHE CARD', { portfolioId: book.portfolioId, n: tranche.n, of, paused: crisis.length > 0 })
+    await _deps.post({
+        userId:  book.userId,
+        content: _trancheContent(book, tranche, { of, crisis }),
+        type:    'portfolio_tranche',
+        payload: {
+            portfolioId:   book.portfolioId,
+            portfolioName: book.portfolioName,
+            mode:          book.mode    ?? null,
+            account:       book.account ?? null,
+            n:             tranche.n,
+            of,
+            entries:       tranche.items,
+            paused:        crisis.length ? crisis : null,
+        },
+        botId:   'portfolio',
+        actions: cardActions('Confirm entries'),
+    }, { tag: 'Tranche card', log: LOG })
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 

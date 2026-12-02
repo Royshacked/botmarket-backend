@@ -1,13 +1,16 @@
 import express         from 'express'
 import { log }         from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import {
+import {
+
+
     deletePortfolioChatState,
     getPendingReviews,
     getPortfolios,
     getPortfolioItems,
     completeReview,
     applyPortfolioRebalance,
+    answerTranche,
     createAdoptionDraft,
     refreshAdoptionDraft,
     commitAdoptionDraft,
@@ -27,6 +30,7 @@ router.delete('/chat-state/:portfolioId',     log, deletePortfolioChatState)
 router.get('/:portfolioId/items',             log, getPortfolioItems)   // the book's holdings — the portfolio's GET /:id
 router.post('/:portfolioId/complete-review',  log, completeReview)
 router.post('/:portfolioId/rebalance',        log, applyPortfolioRebalance)
+router.post('/:portfolioId/tranche',          log, answerTranche)     // a due tranche: confirm | wait
 
 // Adopting a book that already exists at a bank (docs/design/adopted-book.md). The draft is staged
 // and confirmed before anything is real; the repair pair exists because the numbers come from a

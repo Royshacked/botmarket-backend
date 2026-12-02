@@ -428,7 +428,15 @@ call at entry).
   generated only when the user opens the review (user-initiated via the bubble, the portfolio-row review
   action, the *Activate all* gate, or simply reopening a book that holds a position — see the next
   bullet). Nothing auto-executes — changes stay Accept-gated. Endpoints:
-  `GET /pending-reviews`, `POST /:portfolioId/rebalance`, `POST /:portfolioId/complete-review`.
+  `GET /pending-reviews`, `POST /:portfolioId/rebalance`, `POST /:portfolioId/complete-review`,
+  `POST /:portfolioId/tranche`.
+- **A new book goes in by TRANCHES** (atlas-on-network.md 6d, Roy 2026-12-02): the schedule is set by code from the
+  horizon — under a year at once, 1–3 years in halves a month apart, 3–10 years in thirds over ~2 months, 10 years or
+  more in thirds over ~3 months (Atlas may replace it, saying why) — and shown under the plan. Every holding takes its
+  share of every tranche; the save is the first. A later tranche rings Themis's doorbell as its own `portfolio_tranche`
+  card once its day comes (counted from the book going in): Confirm places its entries through the review's add step
+  (the market gate, the industry cap, a Fill card on manual), Wait puts it off a week. A crisis flag on the market
+  pauses it — said on the card; the user decides. Nothing goes in on the schedule alone.
 - **Edit or review is the BOOK's call, never the caller's.** Every path that reopens a book — the
   three pencils (cards / table / Floor) and Axl's `<edit>portfolio` hand-off — goes through one
   client-side gate (`handleEditPortfolio` → `isPortfolioReview`, FE `tradeIdea.utils.js`):
