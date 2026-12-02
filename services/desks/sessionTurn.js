@@ -34,7 +34,7 @@ import { buildLines, buildTitle, builds as defaultBuilds } from './builds.js'
 // The build's first turn when a talk-first conversation ends in "build" (atlas-on-network.md §4).
 export const TALK_BUILD = 'Build it now, from the mandate and the preferences we settled in our talk. Ask me only for a choice they do not settle.'
 /** …and under the card's "Decide for me": all the way, no questions. */
-export const TALK_BUILD_DECIDE = 'Build it now, all the way, from the mandate and the preferences we settled in our talk — decide anything they do not settle and tell me what you chose.'
+export const TALK_BUILD_DECIDE = 'Build it now, all the way, from the mandate and the preferences we settled in our talk — decide anything they do not settle (a school you chose yourself included) and tell me what you chose.'
 
 const LOG = '[sessionTurn]'
 

@@ -197,3 +197,11 @@ test('Atlas: the TALK FIRST block only while talking first on a new book; <build
     assert.match(TALK_FIRST_SECTION, /"preferences": \{ "want"/)
     assert.match(TALK_FIRST_SECTION, /never before they say so/)
 })
+
+test('"Decide for me": a school Atlas inferred is his to change; one the user named stays theirs (2026-12-02 drive)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const prompt = readFileSync(new URL('../../prompts/portfolio_system_prompt.md', import.meta.url), 'utf8')
+    assert.match(prompt, /The one exception — "Decide for me"/)
+    assert.match(prompt, /A school the user NAMED stays theirs/)
+    assert.match(TALK_BUILD_DECIDE, /a school you chose yourself included/)
+})
