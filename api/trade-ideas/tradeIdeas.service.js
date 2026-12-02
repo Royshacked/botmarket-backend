@@ -763,6 +763,8 @@ async function saveBatchIdeas(plan, userId, opts = {}) {
             allocationRatio: idea.allocationRatio,
             // The holding's place in the book (atlas-on-network.md §10 step 6): part, sleeve, story, the call at entry.
             book:            idea.book,
+            // A TACTICAL holding's stop (liveRisk R2, step 8) — a bare price, expanded into its stop leg by applyPriceLevels.
+            ...(Number(idea.stop_price) > 0 && idea.book?.part === 'tactical' ? { stop_price: Number(idea.stop_price) } : {}),
             portfolioId:     pid,
             portfolioName:   plan.name,
             accounts,

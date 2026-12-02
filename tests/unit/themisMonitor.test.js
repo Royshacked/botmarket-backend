@@ -133,14 +133,12 @@ test('computeReviewTriggers: held-name coverage flips → high (broken) / medium
     assert.equal(hit.severity, 'medium')
 })
 
-test('computeReviewTriggers: sharp adverse book move since fingerprint → drawdown (high)', () => {
+test('computeReviewTriggers: "down 8pt since the last look" is gone — the fall from the PEAK replaced it (liveRisk R1, 2026-12-02)', () => {
     const trg = computeReviewTriggers({
         state:       { ideas: [], totalPnlPct: -6 },
-        fingerprint: { totalPnlPct: 4 },   // 4 → -6 = -10pt, past the 8pt default
+        fingerprint: { totalPnlPct: 4 },   // 4 → -6 = -10pt: the old gate rang here, and forgot it at the next review
     })
-    const dd = trg.find(t => t.kind === 'drawdown')
-    assert.ok(dd)
-    assert.equal(dd.severity, 'high')
+    assert.equal(trg.find(t => t.kind === 'drawdown'), undefined)
 })
 
 test('computeReviewTriggers: a mild dip does NOT trip the drawdown gate', () => {

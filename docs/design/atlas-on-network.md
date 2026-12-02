@@ -191,6 +191,11 @@ the book's fall from its peak against the mandate's "most it may fall" after the
   tactical part per story, the two stresses of 6c. Drift past one → stated, a trim recommended, the user confirms.
   REBALANCING: the core back to target on a band (about ±5pt, or 25% of its weight); the tactical part is NOT rebalanced
   to target — a winner runs while the network still calls it, trimmed only by the caps.
+  *Built (step 8, Roy 2026-12-02):* R1 on a RETURN INDEX stepped by the review's daily read (a tranche's money is a flow),
+  its high-water mark on the book's record; the old "down 8pt" trigger removed. R2: the house's quarterly-scale σ stop
+  (Proteus v2), √2 wider on a far-window book, FIXED at entry (not trailed), set at the plan and shown under it. R3 weekly
+  on the live weights with its own time budget; the core's band is 5/25 (the tighter of ±5pt and a quarter of its
+  target); the THEME CAP through members (deferred from step 6) is a hard limit on a build and a weekly trigger live.
 - **R4. Defence is cash and the core's bonds only.** Under a crisis flag: no puts, no inverse ETFs, no shorts (4c, long
   only). The tools are the crisis reserve (6e), pausing the next tranche, a smaller tactical part.
 - **R5. The tactical part answers for itself.** Trailing the core over a full review cycle by more than its budget, or

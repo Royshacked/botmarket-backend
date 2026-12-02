@@ -437,6 +437,14 @@ call at entry).
   card once its day comes (counted from the book going in): Confirm places its entries through the review's add step
   (the market gate, the industry cap, a Fill card on manual), Wait puts it off a week. A crisis flag on the market
   pauses it — said on the card; the user decides. Nothing goes in on the schedule alone.
+- **Live risk** (atlas-on-network.md §8, Roy 2026-12-02): the review measures the book's FALL FROM ITS PEAK on a return
+  index (money added is not a gain) against the mandate's limit — past two-thirds it rings to say so and recommend one
+  action, at the limit it recommends de-risking, the tactical part first; the user confirms. A TACTICAL holding keeps a
+  price stop in its own swing (the house's quarterly σ stop, √2 wider on a far-window book, fixed at entry, shown under
+  the plan); a CORE holding has none and leaves on its thesis. Weekly the build's limits are re-checked on the live
+  weights — the stresses, a third of the book per industry or theme (a theme through its member names and ETF, also a
+  hard limit on a new build), a third of the tactical part per story, and the core's 5/25 band — a breach rings with a
+  trim recommended; the tactical part is never rebalanced to target.
 - **Edit or review is the BOOK's call, never the caller's.** Every path that reopens a book — the
   three pencils (cards / table / Floor) and Axl's `<edit>portfolio` hand-off — goes through one
   client-side gate (`handleEditPortfolio` → `isPortfolioReview`, FE `tradeIdea.utils.js`):

@@ -169,7 +169,7 @@ export async function listPortfolioItems(portfolioId, userId, { projection = nul
 // EXPORTED so a test can assert it covers every field the mappers below read. That coverage is the
 // invariant this bug broke, and an invariant no check enforces is a comment: a projection that
 // silently omits a field does not fail, it just reads null forever.
-export const STATE_PROJECTION = { id: 1, asset: 1, direction: 1, allocationRatio: 1, quantity: 1, conviction: 1, conviction_history: 1, rebalance_history: 1, notes: 1, status: 1, type: 1, activatedAt: 1, entry_conditions: 1, stop_conditions: 1, brokerOrders: 1, portfolioName: 1, broker: 1, mainAccountId: 1, accounts: 1, research_basis: 1 }
+export const STATE_PROJECTION = { id: 1, asset: 1, direction: 1, allocationRatio: 1, quantity: 1, conviction: 1, conviction_history: 1, rebalance_history: 1, notes: 1, status: 1, type: 1, activatedAt: 1, entry_conditions: 1, stop_conditions: 1, brokerOrders: 1, portfolioName: 1, broker: 1, mainAccountId: 1, accounts: 1, research_basis: 1, book: 1 }
 
 /**
  * Compute the live state of a portfolio: actual weights, drift vs target,
@@ -288,6 +288,8 @@ export async function computePortfolioState(portfolioId, userId) {
             entryPrice:      avgEntry,
             // The research frozen at entry (coverageId + the PT we bought on), or null.
             researchBasis:   idea.research_basis ?? null,
+            // The holding's place in the book (part, sleeve, story, the call at entry) — live risk's R3 reads it.
+            book:            idea.book ?? null,
             thesisAgeDays:   idea.activatedAt ? Math.floor((Date.now() - idea.activatedAt) / 86400000) : null,
             conviction:      idea.conviction ?? null,
             convictionPrev:  _lastConviction(idea),

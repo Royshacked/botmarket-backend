@@ -7,7 +7,13 @@ import { buildFingerprint, benchmarkTicker, computeReviewDelta, computeReviewTri
 import { getMacroRaw } from '../../providers/fmp.provider.js'
 import { getFmpQuote } from '../../providers/fmp.price.provider.js'
 import { coverageService } from '../analyst/coverage.service.js'
-import { industryClassification } from '../../services/industryLimits.service.js'
+import { industryClassification, capFor } from '../../services/industryLimits.service.js'
+import { stepTrack, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
+import { runChecks, maxFallOf } from '../../services/allocationChecks.service.js'
+import { withTimeout } from '../../services/timeout.util.js'
+
+/** The weekly re-check's own budget inside Themis's 60s per book: a first read of the histories can be slow. */
+export const WEEKLY_CHECK_MS = 30_000
 // Mode/account helpers live in a shared util (portfolioState needs them too, and importing
 // them from here would be circular).
 import { _firstAccountId, _deriveMode, _accountLabel, _virtualAccountNames } from '../../services/portfolioMode.util.js'
@@ -110,6 +116,40 @@ async function loadStreamContext({ userId, portfolioId, isReviewMode, bodyMandat
 }
 
 /**
+ * LIVE RISK (atlas-on-network.md §8, step 8) — R1 every read: the book's return index stepped forward and its high-water
+ * mark kept on the record (`risk.track`), the fall from it against the mandate's limit. R3 once a WEEK (`risk.weeklyAt`):
+ * the build's checks re-run on the live weights (the stresses, the stories, the core's band) and the industry / theme
+ * caps. Only holdings IN POSITION count. → the triggers; the record is written as a side effect, best-effort.
+ */
+async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now = Date.now()) {
+    const value = Number(state?.totalNotional), cost = value - Number(state?.totalPnl ?? 0)
+    if (!(value > 0)) return []
+    const mandate = await getMandate(portfolioId, userId).catch(() => null)
+    const maxFall = maxFallOf(mandate)
+    const risk = lifecycle?.risk ?? {}
+    const track = stepTrack(risk.track ?? null, { value, cost }, now)
+    const patch = { 'risk.track': track }
+    const out = fallTriggers(track, maxFall)
+    if (!risk.weeklyAt || now - risk.weeklyAt >= WEEKLY_MS) {
+        const rows = liveRows(state)
+        // Its OWN budget: a slow first read must not push the whole book's check past Themis's limit (the check would
+        // fail every hour and its clock never advance). Out of time → skipped, tried again on the next daily read.
+        const checks = rows.length ? await withTimeout(runChecks({ ideas: rows, cashShare: 0 }, { mandate }), WEEKLY_CHECK_MS, 'weekly limits').catch(err => {
+            logger.warn(LOG, 'the weekly limits check ran out — next read', { portfolioId, error: err.message })
+            return undefined
+        }) : null
+        if (checks !== undefined) {
+            const shares = rows.map(r => ({ asset: r.asset, weight: r.allocationRatio }))
+            const { cap } = capFor(mandate, shares, industries ?? {})
+            out.push(...weeklyTriggers({ checks, capped: Number.isFinite(cap) ? industryOver(shares, industries ?? {}, cap) : [], maxFall }))
+            patch['risk.weeklyAt'] = now
+        }
+    }
+    await setPortfolioLifecycle(portfolioId, userId, patch).catch(() => null)
+    return out
+}
+
+/**
  * Cheap pre-check for the scheduled-review nudge (S3, "pre-check only" model): compute the
  * review triggers for a due portfolio without running the LLM. Used by the monitor to enrich the
  * notification. Best-effort — returns empty triggers on any failure.
@@ -154,7 +194,12 @@ async function computeReviewSignals(portfolioId, userId) {
         // grades and verdicts no longer travel, so the industry_view / industry_verdict triggers stay quiet. Best-effort:
         // an unreachable read means one fewer trigger, never a failed review.
         const industries = holdings.size ? await industryClassification([...holdings.keys()]).catch(() => null) : null
-        return { triggers: computeReviewTriggers({ state, fingerprint, delta, coverage, industries }) }
+        const triggers = computeReviewTriggers({ state, fingerprint, delta, coverage, industries })
+        triggers.push(...await _liveRisk(portfolioId, userId, state, lifecycle, industries).catch(err => {
+            logger.warn(LOG, 'live risk not read', err.message)
+            return []
+        }))
+        return { triggers }
     } catch (err) {
         logger.warn(LOG, 'computeReviewSignals failed', err.message)
         return { triggers: [] }
@@ -256,7 +301,7 @@ async function getPortfolioLifecycle(portfolioId, userId) {
         const db  = await getDb()
         const doc = await db.collection(COLLECTION).findOne(
             { portfolioId, userId },
-            { projection: { reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, reviewHistory: 1, lastFingerprint: 1 } }
+            { projection: { reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, reviewHistory: 1, lastFingerprint: 1, entrySchedule: 1, risk: 1 } }
         )
         if (!doc) return null
         return {
@@ -265,6 +310,9 @@ async function getPortfolioLifecycle(portfolioId, userId) {
             lastReviewAt:    doc.lastReviewAt  ?? null,
             reviewHistory:   doc.reviewHistory ?? [],
             lastFingerprint: doc.lastFingerprint ?? null,
+            // Step 7 / 8 (atlas-on-network.md 6d, §8): the tranches still to come and the live risk read — the review sees both.
+            entrySchedule:   doc.entrySchedule ?? null,
+            risk:            doc.risk ?? null,
         }
     } catch (err) {
         logger.error(LOG, 'Failed to get portfolio lifecycle', err)

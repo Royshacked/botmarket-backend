@@ -25,6 +25,8 @@ export const PARTS = Object.freeze(['core', 'tactical'])
 export const SPLIT_TOLERANCE = 0.05
 export const MIN_POSITION = 0.02
 export const STORY_SHARE = 1 / 3
+/** A THEME may hold a third of the book through its members (its names and its ETF) — the industry cap's twin (6a). */
+export const THEME_SHARE = 1 / 3
 /** The historical falls the book is stressed against: the S&P 500's peak and trough closes, and its fall between them. */
 export const STRESSES = Object.freeze([
     { id: '2020', label: 'the 2020 crash', from: '2020-02-19', to: '2020-03-23', fall: 0.34 },
@@ -112,6 +114,25 @@ export function stressMoves(rows, spy, stresses = STRESSES) {
 }
 
 /**
+ * The THEMES that hold more than a third of the book (a theme through its members: every holding whose sleeve is the
+ * theme's, its ETF included). `rows` carry `{ asset, weight, sleeve }` — weight a share of the book. Pure.
+ */
+export function themeOver(rows, share = THEME_SHARE) {
+    const by = new Map()
+    for (const r of rows) {
+        if (!/^T_/.test(String(r.sleeve ?? ''))) continue
+        const cur = by.get(r.sleeve) ?? { sleeve: r.sleeve, weight: 0, assets: [] }
+        cur.weight += r.weight > 0 ? r.weight : 0
+        cur.assets.push(r.asset)
+        by.set(r.sleeve, cur)
+    }
+    return [...by.values()].filter(t => t.weight > share + 1e-9).sort((a, b) => b.weight - a.weight)
+}
+
+/** A theme's sleeve code as words ("T_nuclear_power_companies" → "nuclear power companies"). Pure. */
+export const themeName = (code) => String(code ?? '').replace(/^T_/, '').replace(/_/g, ' ')
+
+/**
  * The checks on a sized plan → `{ blocking: [string], notes: [string], parts, stress, stories }`.
  * `ideas`: `[{ asset, weight, part, sleeve }]` (weights the book's final shares); `split`: bookSplit's or null;
  * `moves`: `{ ASSET: stressMoves(…) }` (a holding missing is stressed as the market); `storiesBySleeve`: `{ SLEEVE: [{ node_id, question }] }` (the tactical sleeves' drivers);
@@ -138,6 +159,11 @@ export function checkPlan({ ideas = [], split = null, moves = {}, storiesBySleev
     else if (split && Math.abs(parts.core - split.core) > SPLIT_TOLERANCE) {
         blocking.push(`Of the money in holdings, the core is ${pct(parts.core)} and the tactical part ${pct(parts.tactical)}; THE BOOK'S SPLIT is core ${pct(split.core)} / tactical ${pct(split.tactical)} (cash sits outside it) — resize the parts to it.`)
     }
+
+    // A THEME THROUGH ITS MEMBERS — a third of the book at most (6a; deferred from step 6 to Milestone B, Roy 2026-12-02): its
+    // names and its ETF, wherever their industries are (the industry cap reads sub-industries, and a theme crosses them).
+    const themes = themeOver(ideas.map(i => ({ asset: i.asset, weight: w(i), sleeve: i.sleeve })))
+    for (const t of themes) blocking.push(`The ${themeName(t.sleeve)} theme holds ${pct(t.weight)} of the book through its members (${t.assets.join(', ')}) — past the third a theme may hold: resize it, the rest to the other sleeves or cash.`)
 
     // THE MINIMUM POSITION — of the whole book.
     const small = ideas.filter(i => w(i) > 0 && w(i) < MIN_POSITION)
@@ -191,7 +217,7 @@ export function checkPlan({ ideas = [], split = null, moves = {}, storiesBySleev
     // A CRISIS FLAG on the market — said with the plan.
     for (const line of crisis) notes.push(`Crisis flag: ${clip(line, 200)} — a crisis reserve or a smaller tactical part is worth weighing; the choice is yours.`)
 
-    return { blocking, notes, parts: { core: Math.round(parts.core * 1000) / 1000, tactical: Math.round(parts.tactical * 1000) / 1000 }, stress, stories }
+    return { blocking, notes, parts: { core: Math.round(parts.core * 1000) / 1000, tactical: Math.round(parts.tactical * 1000) / 1000 }, stress, stories, themes }
 }
 
 // ─── the reads ──────────────────────────────────────────────────────────────

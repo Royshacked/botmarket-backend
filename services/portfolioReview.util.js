@@ -58,13 +58,12 @@ const _n = toNum
  *
  * `coverage` = the held names whose Prometheus coverage has flipped terminal (thesis_broken /
  * target_hit), resolved by the caller (a DB read — kept out of this pure fn). Each is a "look now"
- * signal in its own right. `adverseMoveThreshold` (pts) is the "nuclear war" proxy: rather than a
- * news classifier, the market's own reaction — a sharp drop in book P&L% since the fingerprint —
- * is what earns a look.
+ * signal in its own right. The book's fall is NOT here: it is measured from its peak against the
+ * mandate's limit (liveRisk R1, added by computeReviewSignals).
  *
  * @returns {Array<{kind:string, severity:'high'|'medium', label:string}>}
  */
-export function computeReviewTriggers({ state = null, fingerprint = null, delta = null, coverage = [], industries = null, now = Date.now(), driftThreshold = 0.10, benchmarkLagThreshold = 3, adverseMoveThreshold = 8 } = {}) {
+export function computeReviewTriggers({ state = null, fingerprint = null, delta = null, coverage = [], industries = null, now = Date.now(), driftThreshold = 0.10, benchmarkLagThreshold = 3 } = {}) {
     const triggers = []
     const ideas = Array.isArray(state?.ideas) ? state.ideas : []
 
@@ -100,13 +99,9 @@ export function computeReviewTriggers({ state = null, fingerprint = null, delta 
         }
     }
 
-    // "Nuclear war" proxy — a sharp adverse move in book P&L% since the fingerprint. The market's
-    // reaction is the signal; no news feed needed. Two-point (then→now) like the benchmark leg.
-    const nowPnl = state?.totalPnlPct, thenPnl = fingerprint?.totalPnlPct
-    if (Number.isFinite(nowPnl) && Number.isFinite(thenPnl)) {
-        const move = nowPnl - thenPnl
-        if (move <= -adverseMoveThreshold) triggers.push({ kind: 'drawdown', severity: 'high', label: `book down ${move.toFixed(1)}pt since last look` })
-    }
+    // "Book down 8pt since the last look" lived here until 2026-12-02. It forgot every loss once a review reset the
+    // fingerprint; the fall from the PEAK replaces it (liveRisk R1, atlas-on-network.md §8 / M4), measured against the
+    // mandate's own limit and kept on the book's record.
 
     // Regime shift since the book was last reviewed.
     //

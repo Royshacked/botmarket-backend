@@ -973,6 +973,14 @@ services/
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
+  liveRisk.service.js       LIVE RISK of a book (atlas-on-network.md §8, step 8; Roy 2026-12-02). R1 stepTrack (a return
+                            index, a tranche's money a flow not a gain; high-water mark on the record `risk.track`) +
+                            fallTriggers (⅔ of the mandate's limit → say it; the limit → de-risk, tactical first; stable
+                            labels for the ratchet). R2 stopFor: a TACTICAL holding's stop = the house's quarterly-scale
+                            stop (levelsFor 'long term'), √2 on a far window, fixed at entry — _sizePlan sets stop_price,
+                            the core none. R3 weekly (`risk.weeklyAt`, own 30s budget): runChecks on liveRows, industryOver,
+                            the theme cap (allocationChecks.themeOver), coreBand 5/25 → weeklyTriggers. Wired in
+                            portfolioChat.computeReviewSignals (_liveRisk); "down 8pt since the last look" removed
   entrySchedule.service.js  ENTRY IN TRANCHES (atlas-on-network.md §7 6d, step 7; Roy 2026-12-02), pure: TRANCHE_PLANS by
                             horizon (at once / halves 30d / thirds 30-60d / thirds 45-90d), Atlas's own schedule when well
                             formed (ownTranches), planSchedule (every holding its share; the first tranche takes the rest),

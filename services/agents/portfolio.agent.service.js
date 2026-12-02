@@ -26,6 +26,7 @@ import { splitFor, splitSection } from '../bookSplit.service.js'
 import { namedSymbols } from '../sleeveSource.service.js'
 import { runChecks } from '../allocationChecks.service.js'
 import { planSchedule, scheduleLine } from '../entrySchedule.service.js'
+import { stopFor } from '../liveRisk.service.js'
 import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -441,7 +442,7 @@ export async function _markAvoidAdds(update, deps = { avoid: (symbols) => avoidN
  *  - with no positionSize, any explicit per-asset quantity the user gave is
  *    preserved as-is
  */
-export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks } = {}) {
+export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks, _stopFor = stopFor } = {}) {
     const ideas = Array.isArray(plan?.ideas) ? plan.ideas : []
     if (!ideas.length) return plan
 
@@ -524,6 +525,22 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks }
             }
         }
         plan.portfolioVol = Number(Math.sqrt(portfolioVar).toFixed(4))  // annualized, e.g. 0.18 = 18%
+    }
+
+    // STOPS BY PART (atlas-on-network.md §8 R2, step 8; Roy 2026-12-02): a TACTICAL name keeps a price stop in its own σ —
+    // the house's quarterly-scale stop, √2 wider on a far-window book, fixed at entry; a CORE name or ETF has none (it
+    // leaves on its thesis). The plan shows each, so the user confirms them with the book.
+    const window = plan.checks?.split?.window ?? 'far'
+    const stops = await Promise.all(ideas.map((idea, i) => (idea.book?.part === 'tactical' && prices[i] > 0
+        ? Promise.resolve(_stopFor(idea.asset, prices[i], { window })).catch(() => null) : null)))
+    const set = [], none = []
+    ideas.forEach((idea, i) => {
+        delete idea.stop_price
+        if (idea.book?.part !== 'tactical') return
+        if (stops[i]) { idea.stop_price = stops[i].price; set.push(`${idea.asset} ${stops[i].price} (−${Math.round(stops[i].pct * 100)}%)`) } else none.push(idea.asset)
+    })
+    if (set.length || none.length) {
+        plan.limits.notes.push(`Stops: ${set.length ? `the tactical names keep a price stop in their own swing — ${set.join(', ')}` : ''}${set.length && none.length ? '; ' : ''}${none.length ? `no stop could be measured for ${none.join(', ')} (too little history)` : ''}. The core has none: it leaves on its thesis.`)
     }
 
     logger.info(LOG, 'sizePlan: quantities computed', { positionSize, ideas: ideas.length, portfolioVol: plan.portfolioVol ?? null })
@@ -764,6 +781,17 @@ function _buildLifecycleSection(lifecycle) {
         `Last review: ${lastReview}`,
         nextDue ? `Next review due: ${nextDue}${overdue ? ' (OVERDUE)' : ''}` : null,
     ].filter(Boolean)
+
+    // ENTRY IN TRANCHES (step 7): what is still to come is NOT a gap to fill — a holding under its weight because its
+    // next tranche has not gone in is on schedule.
+    const pending = (lifecycle.entrySchedule?.tranches ?? []).filter(x => !['bought', 'done'].includes(x.state))
+    if (pending.length) {
+        const start = lifecycle.entrySchedule.startedAt
+        lines.push(`ENTRY IN TRANCHES — still to come (the user confirms each on its own card): ${pending.map(x => `tranche ${x.n} (${Math.round(x.share * 100)}%${start ? `, due ${fmtDate(start + x.day * 86400000)}` : `, day ${x.day}`}${x.state === 'waiting' ? ', put off by the user' : x.state === 'rung' ? ', its card is out' : ''})`).join('; ')}. Holdings under their weight for this are on schedule — never propose adds that duplicate a tranche.`)
+    }
+    // LIVE RISK (step 8, R1): the fall from the book's peak.
+    const track = lifecycle.risk?.track
+    if (track?.peak > 0) lines.push(`Fall from the book's peak: ${Math.round(Math.max(0, 1 - track.index / track.peak) * 100)}% (its return index, money added by tranches and adds not counted as gains).`)
 
     const history = Array.isArray(lifecycle.reviewHistory) ? lifecycle.reviewHistory.slice(-3) : []
     if (history.length > 0) {

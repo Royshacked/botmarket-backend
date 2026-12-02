@@ -37,6 +37,7 @@ const READ_BY_THE_MAPPER = {
     broker:             '_deriveWorkspace → mode + brokerLabel',
     mainAccountId:      '_deriveWorkspace → the primary account',
     accounts:           '_deriveWorkspace → the account union',
+    book:               'liveStates → book (part, sleeve) — live risk R3 re-runs the build checks on the live weights',
 }
 
 test('STATE_PROJECTION covers every field computePortfolioState reads', () => {
