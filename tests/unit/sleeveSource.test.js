@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
     sourceSleeve, buildSleeveSourced, screenFiltersFor, pendingSleeves, _resetSleeves, SCHOOL_SCREEN, SLEEVE_HITS,
-    onSleeveSettled, sleeveOutcome, industryPick,
+    onSleeveSettled, sleeveOutcome, industryPick, STALE_CLAIM_MS,
 } from '../../services/sleeveSource.service.js'
 import { researchOpening } from '../../services/researchRun.service.js'
 
@@ -172,6 +172,45 @@ test('names that left the queue outside any run are closed as unresolved rather 
     assert.equal(h.posted.length, 1)
     assert.deepEqual(h.posted[0].payload.unresolved, ['AAA', 'BBB'])
     assert.match(h.posted[0].content, /put none into coverage/)
+    assert.equal(pendingSleeves().length, 0)
+})
+
+test('before its run starts, a sleeve frees its names\' dead claims (a run that died with its process left them in_research)', async () => {
+    const h = harness({ screened: ['AAA', 'BBB'] })
+    const freed = []
+    h.deps.requeueStale = async (o) => { freed.push(o); return { ok: true, requeued: 1 } }
+    await sourceSleeve(req(), h.deps)
+    assert.equal(freed.length, 1)
+    assert.deepEqual(freed[0].symbols, ['AAA', 'BBB'])
+    assert.equal(freed[0].olderThanMs, STALE_CLAIM_MS)
+    assert.equal(h.starts.length, 1)
+})
+
+test('a claim too young to call dead: the sleeve waits, and looks again once — freed then, its run starts', async () => {
+    // LEU stranded in_research by a restart six minutes ago: nothing queued, no run, no reason on the claim.
+    let rows = [{ symbol: 'AAA', status: 'in_research', reason: null }]
+    let starts = 0
+    const h = harness({ screened: ['AAA'], startRun: () => (++starts === 1 ? { ok: false, reason: 'nothing_queued' } : { ok: true, run: { id: 'run_2' } }) })
+    h.deps.listQueue = async () => rows
+    const timers = []
+    h.deps.later = (fn, ms) => { timers.push({ fn, ms }) }
+    await sourceSleeve(req(), h.deps)
+    assert.equal(pendingSleeves().length, 1, 'held, not settled as unresolved')
+    assert.equal(h.posted.length, 0)
+    assert.equal(timers.length, 1)
+    assert.ok(timers[0].ms > STALE_CLAIM_MS)
+    rows = [{ symbol: 'AAA', status: 'queued', reason: null }]   // requeueStale freed it in the meantime
+    await timers[0].fn()
+    await new Promise(r => setImmediate(r))
+    assert.equal(starts, 2, 'the recheck started the run')
+})
+
+test('a claim with a reason (a failed save, a stopped run) is the admin\'s — the sleeve closes it as unresolved', async () => {
+    const h = harness({ screened: ['AAA'], startRun: () => ({ ok: false, reason: 'nothing_queued' }), queueRows: [{ symbol: 'AAA', status: 'in_research', reason: 'failed' }] })
+    h.deps.later = () => assert.fail('no recheck for a decided claim')
+    await sourceSleeve(req(), h.deps)
+    assert.equal(h.posted.length, 1)
+    assert.deepEqual(h.posted[0].payload.unresolved, ['AAA'])
     assert.equal(pendingSleeves().length, 0)
 })
 

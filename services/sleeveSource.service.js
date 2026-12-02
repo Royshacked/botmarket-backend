@@ -331,8 +331,20 @@ export async function sourceSleeve(req, deps = _io) {
     return { ok: true, sleeve: _pub(sleeve) }
 }
 
-/** Start the run for a sleeve, or note that one is already going and will settle it. */
+/**
+ * A research claim untouched this long belongs to a process that died mid-turn (a restart, a deploy): a name takes
+ * minutes. The house's research uses the same limit for the same queue (houseResearch.STALE_CLAIM_MS).
+ */
+export const STALE_CLAIM_MS = 30 * 60 * 1000
+
+/**
+ * Start the run for a sleeve, or note that one is already going and will settle it. First, its names'
+ * dead claims go back to the line (researchQueue.requeueStale, the one mechanism house research uses too):
+ * a run that died with its process left them `in_research`, and no run would ever pick them up
+ * (2026-12-02: LEU, stranded by a restart, held a talk-first build's sleeve for good).
+ */
 async function _kick(sleeve, deps) {
+    await Promise.resolve(deps.requeueStale?.({ symbols: _remaining(sleeve), olderThanMs: STALE_CLAIM_MS })).catch(() => null)
     const res = await deps.startRun(sleeve.run)
     if (res.ok) { logger.info(LOG, 'research run started for sleeve', { sleeve: sleeve.id, run: res.run?.id }); return }
     if (res.reason === 'already_running') { logger.info(LOG, 'a run is already going — the sleeve waits for it', { sleeve: sleeve.id }); return }
@@ -379,9 +391,20 @@ const _remaining = sleeve => sleeve.symbols.filter(s => !sleeve.outcomes[s])
 async function _reconcile(sleeve, deps) {
     const rows = await deps.listQueue({ status: ['queued', 'in_research'] })
     if (rows === null) { logger.warn(LOG, 'queue unreadable — sleeve waits', { sleeve: sleeve.id }); return }
-    const held = new Set(rows.map(r => _sym(r.symbol)))
+    // A claim WITH a reason was decided (a failed save, a stopped run) and is the admin's to reopen — no run is
+    // coming for it, so it closes like a name that left the queue. One without is a claim too young to call dead.
+    const held = new Set(rows.filter(r => !(r.status === 'in_research' && r.reason)).map(r => _sym(r.symbol)))
     for (const s of _remaining(sleeve)) if (!held.has(s)) sleeve.outcomes[s] = 'unresolved'
-    if (_remaining(sleeve).length === 0) await _settle(sleeve, deps)
+    if (_remaining(sleeve).length === 0) { await _settle(sleeve, deps); return }
+    // Nothing queued, no run going, and still names held by a claim: look again once such a claim counts as dead,
+    // rather than wait on a run that will never come. Once per sleeve — the next run's settle kicks it anyway.
+    logger.info(LOG, 'sleeve waits on research claims no run holds — checking again when they count as dead', { sleeve: sleeve.id, names: _remaining(sleeve) })
+    if (sleeve.recheck) return
+    sleeve.recheck = true
+    ;(deps.later ?? _io.later)(() => {
+        sleeve.recheck = false
+        if (state.sleeves.includes(sleeve)) _kick(sleeve, deps).catch(err => logger.warn(LOG, 'sleeve recheck failed', err.message))
+    }, STALE_CLAIM_MS + 60_000)
 }
 
 // ─── Settling into a session (unified-chat plan phase 5d) ───────────────────────
@@ -532,6 +555,8 @@ const _io = {
     },
     enqueue:      (args) => researchQueueService.enqueue(args),
     listQueue:    (q)    => researchQueueService.listQueue(q),
+    requeueStale: (o)    => researchQueueService.requeueStale(o),
+    later:        (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
     startRun:     (args) => researchRunService.startRun(args),
     onRunSettled: (fn)   => onRunSettled(fn),
     post:         (card, ctx) => postCard(card, ctx),
