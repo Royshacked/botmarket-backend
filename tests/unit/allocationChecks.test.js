@@ -121,7 +121,7 @@ test('the cash held back does not fall: the plan\'s cashShare scales the stress;
     assert.match(half.notes[0], /inside the 30% the mandate allows \(with 50% of the book in cash\)\.$/)
     const tight = checkPlan({ ideas: [idea('TSLA', 1, 'tactical')], moves, maxFall: 0.2, cashShare: 0.5 })
     assert.match(tight.blocking[0], /about 25% \(with 50% of the book in cash\) — past the 20%/)
-    assert.match(tight.blocking[0], /keeping THE BOOK'S SPLIT: inside each part, less in what fell most .* or hold more of the book in cash \(`cashShare` — outside the split\)/)
+    assert.match(tight.blocking[0], /Resize the holdings first, keeping THE BOOK'S SPLIT: inside each part, less in what fell most .* Only when resizing cannot bring it inside, hold more of the book in cash \(`cashShare` — outside the split\), and say why/)
     for (const bad of ['lots', 1, -0.1, null, undefined, NaN]) assert.equal(cashShareOf(bad), 0, String(bad))
     assert.equal(cashShareOf('0.1'), 0.1)
 })

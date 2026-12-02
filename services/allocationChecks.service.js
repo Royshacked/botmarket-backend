@@ -180,7 +180,7 @@ export function checkPlan({ ideas = [], split = null, moves = {}, storiesBySleev
     const worst = stress.reduce((a, b) => (b.fall > a.fall ? b : a), stress[0])
     const fallWord = (f) => (f >= 0 ? `−${pct(f)}` : `+${pct(-f)}`)
     if (maxFall !== null && worst.fall > maxFall) {
-        blocking.push(`${worst.label[0].toUpperCase()}${worst.label.slice(1)}, replayed on each holding's own prices, takes the book down about ${pct(worst.fall)}${cashWords} — past the ${pct(maxFall)} the mandate allows (most of it: ${worst.worst.join(', ')}). Resize before proposing, keeping THE BOOK'S SPLIT: inside each part, less in what fell most and more in what held (the core's short bonds; the tactical part's steadier calls); or hold more of the book in cash (\`cashShare\` — outside the split), said to the user.`)
+        blocking.push(`${worst.label[0].toUpperCase()}${worst.label.slice(1)}, replayed on each holding's own prices, takes the book down about ${pct(worst.fall)}${cashWords} — past the ${pct(maxFall)} the mandate allows (most of it: ${worst.worst.join(', ')}). Resize the holdings first, keeping THE BOOK'S SPLIT: inside each part, less in what fell most and more in what held (the core's short bonds; the tactical part's steadier calls). Only when resizing cannot bring it inside, hold more of the book in cash (\`cashShare\` — outside the split), and say why.`)
     } else {
         notes.push(`Stressed on each holding's own prices: ${stress.map(x => `${x.label} ${fallWord(x.fall)}`).join(', ')}${maxFall !== null ? `, inside the ${pct(maxFall)} the mandate allows` : ' — the mandate names no limit to check it against'}${cashWords}.`)
     }

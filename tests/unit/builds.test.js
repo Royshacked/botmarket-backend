@@ -340,7 +340,12 @@ test('a new book that breaks its HARD limits is not ready — it goes back to At
     for (let i = 0; i < MAX_CARRIES; i++) assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'carried')
     assert.match(turns.at(-1).text, /breaks the book's HARD limits/)
     assert.ok(turns.at(-1).text.includes(limit), 'each limit, as the checks wrote it')
-    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'ready', 'past the carries: the user\'s, and its Confirm says why')
+    assert.match(turns.at(-1).text, /by RESIZING the holdings first; hold more cash only when resizing cannot/)
+    // Past the carries it is the user's — never as READY (a Confirm that cannot work — Roy 2026-12-03): it needs a change.
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'declined')
+    const b = (await st(sessions, s)).portfolio.build
+    assert.equal(b.status, 'declined')
+    assert.equal(b.reason, 'it still breaks the book\'s limits — The 2022 bear market, replayed on each holding\'s own prices, takes the book down about 23% — past the 20% the mandate allows')
     // A plan within its limits is ready at once.
     const r2 = rig()
     const s2 = await r2.sessions.getActive({ userId: 'u1' })

@@ -77,9 +77,19 @@ export function generatable(state, agent = 'mentor') {
     return !!state?.draft && state?.view?.readiness?.ready === true
 }
 
-/** The app's note that sends a book breaking its hard limits back to Atlas — each limit as the checks wrote it. Pure. */
+/**
+ * The app's note that sends a book breaking its hard limits back to Atlas — each limit as the checks wrote it. RESIZE
+ * the holdings first; more cash only when resizing cannot bring it inside (Roy 2026-12-03 — a drive answered a stress
+ * limit with half the book in cash). Pure.
+ */
 export function limitsNote(blocking) {
-    return `[App note, not the user's words: the plan breaks the book's HARD limits, so it is not ready. Fix each one in the plan — keeping THE BOOK'S SPLIT — and emit the corrected <portfolio_plan> with go:]\n${(blocking ?? []).map(b => `- ${b}`).join('\n')}`
+    return `[App note, not the user's words: the plan breaks the book's HARD limits, so it is not ready. Fix each one in the plan — keeping THE BOOK'S SPLIT — by RESIZING the holdings first; hold more cash only when resizing cannot bring it inside, and say why. Then emit the corrected <portfolio_plan> with go:]\n${(blocking ?? []).map(b => `- ${b}`).join('\n')}`
+}
+
+/** A book that still breaks its limits past the carries — the reason its bar shows (Change or Dismiss). Pure. */
+export function limitsReason(blocking) {
+    const first = (b) => String(b).split(/(?<=[.;])\s/)[0].replace(/[.;]$/, '')
+    return `it still breaks the book's limits — ${(blocking ?? []).map(first).join('; ')}`.slice(0, 600)
 }
 
 /**
@@ -259,9 +269,17 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // one place every "ready" passes (settle, and the chain runner on a build's go): back to Atlas with each limit, as
         // the chain's own go does. Marked ready, its Confirm was refused `limits_broken` and nothing saved (the talk-first
         // drives, 2026-12-02 — the 2022 replay 23% against a 20% limit; the parts 71/29 against 50/50). Past the carries it
-        // is the user's: ready, and the Confirm says why.
+        // is the user's — NOT as ready (a Confirm that cannot work, Roy 2026-12-03): it ends needing a change, the limits
+        // named, with Change and Dismiss.
         const blocking = agent === 'portfolio' && !state.reviewMode ? (state.pendingPlan?.checks?.blocking ?? []) : []
-        if (blocking.length && await carry({ user, sessionId, agent, buildId, note: limitsNote(blocking) })) return 'carried'
+        if (blocking.length) {
+            if (await carry({ user, sessionId, agent, buildId, note: limitsNote(blocking) })) return 'carried'
+            const fresh = (await sessions.get({ sessionId, userId: user._id }))?.agentState?.[agent] ?? state
+            await write(user, sessionId, agent, { ...fresh, build: { ...fresh.build, status: 'declined', reason: limitsReason(blocking) } })
+            logger.info(LOG, 'build needs a change — it still breaks the book\'s limits', { sessionId, agent, limits: blocking.length })
+            await startNext({ user, sessionId })
+            return 'declined'
+        }
         // Coverage is named once the analyst has drafted it ("MSFT coverage").
         const title = agent === 'analyst' && state.draft?.symbol ? `${String(state.draft.symbol).toUpperCase()} coverage` : state.build.title
         await write(user, sessionId, agent, { ...state, build: { ...state.build, title, status: 'ready', readyAt: now() } })
@@ -321,8 +339,12 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // Could it be confirmed now → the build is DONE, go or no go — even when it ends asking "shall I apply it?", which IS
         // the Confirm (after a Change the trader said "press Update" instead of going — the drive, 2026-11-20; a review ends
         // asking to accept). Otherwise: stopped on a statement → carry it on (a few times); on a question → the card.
-        // ready() sends a book that breaks its hard limits back to Atlas instead (→ 'carried').
-        if (generatable(state, agent)) return (await ready({ user, sessionId, agent })) === 'carried' ? 'carried' : 'ready'
+        // ready() sends a book that breaks its hard limits back to Atlas instead (→ 'carried'), or past the carries ends it
+        // needing a change (→ 'declined').
+        if (generatable(state, agent)) {
+            const r = await ready({ user, sessionId, agent })
+            return r === 'carried' || r === 'declined' ? r : 'ready'
+        }
         if (!asksTheUser(last?.content) && await carry({ user, sessionId, agent })) return 'carried'
         // "DECIDE FOR ME" (the card): a question is the builder's to answer, not the user's — told so twice in its prompt, it
         // still asked (the talk-first drives, 2026-12-02). The build answers for the user and carries on; past the carries,

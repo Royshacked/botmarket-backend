@@ -285,6 +285,11 @@ exist — nothing in the `idea` kind schedules an entry.
    limit, the 2% minimum, the two stresses. The HARD limits go back to the model to fix; the never-forced ones (the
    story limit, 4d) are stated to the user. Each holding records its PART, SLEEVE, STORY and the network's CALL AT ENTRY
    (M2's ratchet and R2's stops need them).
+   *Changed by Roy 2026-12-03 (the talk-first drives):* a book built in the background that breaks a hard limit is never
+   marked ready — it goes back to Atlas (up to three times) told to RESIZE the holdings first and add cash only when
+   resizing cannot fix it, said with why (a drive's Atlas answered the 2022 stress with half the book in cash); still
+   breaking one after that, it ends "needs a change" with the limits named — Change or Dismiss, never a Confirm that
+   cannot work.
 
 **Milestone B — going in and staying safe**
 

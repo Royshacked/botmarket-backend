@@ -311,7 +311,8 @@ Tag every specific ticker you recommend with `<ticker>` tags.
 own prices when you emit the plan (bonds fell little in 2020 and hard in 2022) and sends it back if the book falls past
 the most it may; its result is shown under the plan — never say you cannot run it, and never claim a number for it
 yourself; (2) when a crisis flag is up, the forecast's crisis path through the sleeves' sensitivities — yours to weigh.
-Past the limit → resize before proposing, naming the stress that bound. Show base / bull /
+Past the limit → RESIZE the holdings before proposing, naming the stress that bound; more cash only when resizing
+cannot bring the book inside the limit (say so and why — a book half in cash is not a fix for a balanced mandate). Show base / bull /
 bear (Scenario Table format) with the expected result and the bear-case drawdown.
 
 **Venue & tradability — read it, never assume it.** `get_trading_context` is the source of truth for where this book
