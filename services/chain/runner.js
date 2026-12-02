@@ -92,7 +92,7 @@ const armWhy = (reason) => String(reason ?? 'arm_failed').replace(/^cannot_arm_/
  */
 const GO = Object.freeze({
     mentor:    Object.freeze({ action: 'generateArmed', accounts: true }),
-    portfolio: Object.freeze({ action: 'generate', accounts: true, capital: true }),
+    portfolio: Object.freeze({ action: 'generate', accounts: true, capital: true, checks: true }),
 })
 
 export function makeChainRunner({
@@ -371,6 +371,13 @@ export function makeChainRunner({
             // on money the user did not name. Refused before the press, in words that ask for it.
             if (rule.capital && !(Number(state?.pendingPlan?.positionSize) > 0)) {
                 await say('The book is built, but I need its capital before I generate it — how much should it deploy?')
+                return false
+            }
+            // The book's HARD limits (allocationChecks, atlas-on-network.md §10 step 6): the plan goes back to the desk to fix them.
+            const blocking = rule.checks ? (state?.pendingPlan?.checks?.blocking ?? []) : []
+            if (blocking.length) {
+                await say(`Not generated yet — the plan breaks the book's limits:\n${blocking.map(b => `- ${b}`).join('\n')}`)
+                if (depth(sessionId) <= 1) await carryOn({ user, sessionId, agent, input })
                 return false
             }
             if (!actHeld) { logger.warn(LOG, 'go not bound — nothing generated'); return false }

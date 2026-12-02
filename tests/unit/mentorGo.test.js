@@ -256,3 +256,18 @@ test("Atlas's go REFUSES without the book's capital — one line asking for it, 
     await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'portfolio', origin: 'user', out: { payload: { reply: 'Built.', go: true } }, input: { accounts } })
     assert.equal(r.pressed.length, 1, 'with the capital, it goes')
 })
+
+test("Atlas's go REFUSES a plan that breaks the book's hard limits — each said, nothing pressed, the build carried back (atlas-on-network.md step 6)", async () => {
+    const r = atlasRig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    const plan = (blocking) => ({ pendingPlan: { ideas: [{ asset: 'MA', quantity: 10 }], positionSize: 50000, checks: { blocking } } })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: plan(['The core is 60% of the book…', 'X 1.5% — under the 2% minimum…']) })
+    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'portfolio', origin: 'user', out: { payload: { reply: 'Built.', go: true } }, input: { accounts } })
+    assert.equal(r.pressed.length, 0)
+    const said = (await rows(r.sessions, s)).map(m => m.content)
+    assert.equal(said[0], "Not generated yet — the plan breaks the book's limits:\n- The core is 60% of the book…\n- X 1.5% — under the 2% minimum…")
+    assert.ok(said.includes('Carry on the build from where the last turn stopped.'), 'the build goes back to Atlas')
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: plan([]) })
+    await r.runner.afterTurn({ user, sessionId: s.sessionId, agent: 'portfolio', origin: 'user', out: { payload: { reply: 'Built.', go: true } }, input: { accounts } })
+    assert.equal(r.pressed.length, 1, 'fixed, it goes')
+})

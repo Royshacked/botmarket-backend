@@ -288,6 +288,8 @@ async function buildIdeaChildren(rawIdea, userId, { born = 'proposed' } = {}) {
         portfolioName:   tradeIdea.portfolioName   ?? undefined,
         allocationRatio: tradeIdea.allocationRatio ?? undefined,
         conviction:      cleanConviction(tradeIdea.conviction),
+        // A book holding's place (atlas-on-network.md §10 step 6) — the review's ratchet and stops-by-part read it.
+        book:            bookOfIdea(tradeIdea.book),
         // We RECORDED this position but never DECIDED it — the entry was made at a bank before we saw
         // the name. Orthogonal to `born` (a future broker-read import is born live and NOT adopted),
         // and it rides to the ledger's origin block so the track record can't claim the entry.
@@ -705,6 +707,23 @@ async function updateIdea(id, body, userId) {
 }
 
 /**
+ * A book holding's place, cleaned (atlas-on-network.md §10 step 6): `{ part, sleeve, story, call_at_entry }` — part core /
+ * tactical, the call at entry `{ on, name, call, p, window, as_of }` as the house's forecast said it. Undefined without a
+ * part or a sleeve (a holding from before, an adopted one). Pure; exported for tests.
+ */
+export function bookOfIdea(b) {
+    if (!b || typeof b !== 'object') return undefined
+    const part = ['core', 'tactical'].includes(b.part) ? b.part : null
+    const sleeve = typeof b.sleeve === 'string' && b.sleeve.trim() ? b.sleeve.trim().slice(0, 40) : null
+    if (!part && !sleeve) return undefined
+    const c = b.call_at_entry
+    const call = c && ['win', 'lose'].includes(c.call) && Number.isFinite(c.p)
+        ? { on: String(c.on ?? ''), name: String(c.name ?? '').slice(0, 120), call: c.call, p: c.p, window: c.window === 'near' ? 'near' : 'far', as_of: c.as_of ?? null }
+        : null
+    return { part, sleeve, story: typeof b.story === 'string' ? b.story.slice(0, 240) : null, call_at_entry: call }
+}
+
+/**
  * Write a whole book: one entity per leg, under one portfolioId. The ONE writer for a portfolio,
  * whoever assembled it.
  *
@@ -740,6 +759,8 @@ async function saveBatchIdeas(plan, userId, opts = {}) {
             quantity:        idea.quantity,
             notes:           idea.notes,
             allocationRatio: idea.allocationRatio,
+            // The holding's place in the book (atlas-on-network.md §10 step 6): part, sleeve, story, the call at entry.
+            book:            idea.book,
             portfolioId:     pid,
             portfolioName:   plan.name,
             accounts,

@@ -16,10 +16,15 @@
 import { after } from 'node:test'
 import { closeDb } from '../providers/mongodb.provider.js'
 import { _setCorporateActionsIO } from '../services/corporateActions.service.js'
+import { _setDeps as _setAllocationDeps } from '../services/allocationChecks.service.js'
 
 // No test reads FMP's split calendar for real (2026-11-22): every edit path asks it first (splitSweep ensureRestated),
 // so a test saving a setup would otherwise make a network call. A test that needs splits sets its own.
 _setCorporateActionsIO({ calendar: async () => [] })
+
+// No test reads the allocation checks' inputs for real (2026-12-01): every sized plan runs them (portfolio agent
+// _sizePlan) — the split (the scorecard), each name's prices since 2020 (FMP), the house's forecast. A test that needs them sets its own.
+_setAllocationDeps({ split: async () => null, history: async () => null, views: async () => ({}), book: async () => null })
 
 after(async () => {
     // Never fail a green suite on teardown. A close that throws is worth seeing, but it is not a

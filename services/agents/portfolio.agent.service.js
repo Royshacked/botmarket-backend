@@ -24,6 +24,7 @@ import { makeRouteCapture, buildRouteRule } from '../routing.util.js'
 import { buildSchoolSection, normalizeAllocation, normalizeSelection } from '../investorSchools.js'
 import { splitFor, splitSection } from '../bookSplit.service.js'
 import { namedSymbols } from '../sleeveSource.service.js'
+import { runChecks } from '../allocationChecks.service.js'
 import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -439,7 +440,7 @@ export async function _markAvoidAdds(update, deps = { avoid: (symbols) => avoidN
  *  - with no positionSize, any explicit per-asset quantity the user gave is
  *    preserved as-is
  */
-export async function _sizePlan(plan, { mandate = null } = {}) {
+export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks } = {}) {
     const ideas = Array.isArray(plan?.ideas) ? plan.ideas : []
     if (!ideas.length) return plan
 
@@ -471,6 +472,14 @@ export async function _sizePlan(plan, { mandate = null } = {}) {
     if (own.some(Boolean)) notes.unshift(`Your own share counts are kept (${ideas.filter((_, k) => own[k]).map(i => i.asset).join(', ')}) — the brake and the cap apply to the sizes the platform computes.`)
     if (capNote) notes.unshift(capNote)
     plan.limits = { notes, avoid, braked: lim.braked, capped: lim.capped, cash: Number(lim.cash.toFixed(4)), single_industry: cap === Infinity }
+    // THE ALLOCATION CHECKS (atlas-on-network.md §10 step 6): the split, the 2% floor, the historical stress — HARD, the go
+    // step sends them back to Atlas; the story limit and a crisis flag — STATED, under the plan. Each holding's part,
+    // sleeve, story and call at entry ride on it as `book`.
+    const checks = await _runChecks(plan, { mandate })
+    if (checks) {
+        plan.checks = { blocking: checks.blocking, parts: checks.parts, stress: checks.stress, stories: checks.stories.slice(0, 5), split: checks.split }
+        plan.limits.notes.push(...checks.notes)
+    }
     const weights = ideas.map(i => i.allocationRatio)
 
     const positionSize = Number(plan.positionSize)

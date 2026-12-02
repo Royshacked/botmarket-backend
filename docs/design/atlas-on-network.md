@@ -140,6 +140,10 @@ core / tactical split, the network's calls or the stories, and a book's holdings
 - **6c. The bear case against two stresses**: a historical fall (2020, 2022) through each holding's real beta, and the
   network's crisis path (when a flag is up: its branches → each industry, through exposure.js). Either past the most it
   may fall → resize before proposing, naming the stress that bound.
+  *Built (step 6, Roy 2026-12-02):* the historical fall is REPLAYED on each holding's own prices over the S&P's peak and
+  trough (2020-02-19 → 03-23, 2022-01-03 → 10-12), not through a beta: FMP's betas were unusable (BND 0.99, TLT 2.4).
+  A holding that did not trade then takes our own beta (weekly vs SPY, two years) × the market's fall, else the market's.
+  The crisis path is not yet a number in the code check: a crisis flag is SAID under the plan, and Atlas weighs it.
 - **6d. ENTRY IN TRANCHES (new build).** Atlas proposes a schedule in the plan (a 10-year book in thirds over ~3 months;
   a swing book at once), paced by the market's near odds and Mentor's timing read per name ("now" → the first tranche,
   "wait for $X" → later). The user confirms the schedule. **When a tranche's time comes, the USER CONFIRMS ITS ENTRIES**
