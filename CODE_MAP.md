@@ -984,7 +984,7 @@ services/
                             TIPS / IG / HY from FRED yields (less expected losses); US large caps by building blocks — the
                             house's cash yield (aether market_yields 'house_yields') + real growth + the 10-year breakeven
                             + half the way back to Shiller's median CAPE (aether market_valuation 'shiller'); kept 6h (10 min
-                            when something was not read). CORE_ETFS: the ETF per asset class — the core's only exemption
+                            when something was not read). CORE_ETFS: the ETF per asset class — exempt (with a sleeve's sector / theme ETF)
                             from the coverage rule.
   dailyScreener.service.js  the overnight STATS pass (daily-names.md §6) — kept when the Hotlist was deleted (2026-11-29):
                             the house's lists price from daily_screener_stats and the timing read charts from it.

@@ -579,7 +579,10 @@ export function makeChainRunner({
             kind: KIND.COVERAGE_SET, from: { agent: 'analyst', label: 'Research' },
             items:   outcome.covered.map(ticker => ({ ticker, sector: label })),
             // A sleeve whose names were all covered already is READY, not unfilled: Atlas builds it from get_coverage.
-            context: { unfilled: outcome.covered.length || already ? [] : [label], declined, ready: !outcome.covered.length && already ? [label] : [] },
+            // Unfilled = nothing came back at all; names passed on are DECLINED (the brief says so), not "nothing screened".
+            context: { unfilled: outcome.covered.length || already || declined.length ? [] : [label], declined, ready: !outcome.covered.length && already ? [label] : [],
+                // The card's "Decide for me", carried on the build: the brief tells Atlas to choose, not to ask.
+                decide: session.agentState?.portfolio?.build?.decide === true },
         })
         const chain = session.chain && session.chain.status !== 'done' ? session.chain : newChain('portfolio')
         await hop({ user, session, chain: { ...chain, origin: 'portfolio' }, art, from: 'analyst' })

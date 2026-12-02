@@ -215,7 +215,21 @@ test('an INDUSTRY sleeve settles under its industry and code — Atlas places by
     await r.runner.sleeveSettled(sleeve, { covered: [], passed: ['TINY'], failed: [], unresolved: [], screened: 4 })
     const [line, hand] = await rows(r.sessions, s)
     assert.equal(line.content, 'Screened 4 for the Semiconductors (45301020) sleeve (quality-value) → none came into coverage (1 passed on (no edge)).')
-    assert.match(hand.content, /These sleeves came back with NOTHING screened: Semiconductors \(45301020\)\./)
+    // A name passed on is DECLINED, not "nothing screened" (the talk-first drive, 2026-12-02).
+    assert.doesNotMatch(hand.content, /NOTHING screened/)
+    assert.match(hand.content, /Screened but NOT researched \(no coverage initiated\): TINY \(Semiconductors \(45301020\)\)\./)
+    assert.match(hand.content, /give me the choice/)
+})
+
+test('"Decide for me" rides the build into the hand-back: Atlas chooses — the ETF or reallocation — and does not ask (2026-12-02)', async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { build: { id: 'b1', status: 'building', decide: true } } })
+    await r.runner.sleeveSettled({ userId: 'u1', sessionId: s.sessionId, sector: null, industry: 'nuclear power theme', school: 'quality-value' },
+        { covered: [], passed: ['PLUG'], failed: [], unresolved: [], screened: 3 })
+    const [, hand] = await rows(r.sessions, s)
+    assert.match(hand.content, /The user said "Decide for me": choose yourself/)
+    assert.doesNotMatch(hand.content, /give me the choice/)
 })
 
 test('a NAMED sleeve whose names were all covered already: named by its note, READY — never "the null sleeve", never unfilled (Milestone A drive)', async () => {
@@ -225,7 +239,7 @@ test('a NAMED sleeve whose names were all covered already: named by its note, RE
         { covered: [], passed: [], failed: [], unresolved: [], screened: 8, alreadyCovered: 8 })
     const [line, hand] = await rows(r.sessions, s)
     assert.equal(line.content, 'Screened 8 for the nuclear power theme sleeve (quality-value) → all 8 already in coverage — nothing new to research.')
-    assert.match(hand.content, /^Every name screened for nuclear power theme was ALREADY in coverage — nothing new was researched\. Build those sleeves from get_coverage now\.$/)
+    assert.match(hand.content, /^Every name screened for nuclear power theme was ALREADY in coverage — nothing new was researched\. Build those sleeves from get_coverage now; where fewer than about three pass the mandate's school, the sleeve takes its ETF \(A NAME OR AN ETF\) — do not screen it again\.$/)
     const r2 = rig()
     const s2 = await r2.sessions.getActive({ userId: 'u1' })
     await r2.runner.sleeveSettled({ userId: 'u1', sessionId: s2.sessionId, sector: null }, { covered: [], passed: [], failed: [], unresolved: [], screened: 0 })

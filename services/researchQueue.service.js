@@ -112,6 +112,28 @@ async function listQueue({ status, symbols = null, since = null, source = null, 
     }
 }
 
+// ─── A pass is an answer ──────────────────────────────────────────────────────
+// The reasons that mean "researched, and passed" — and how long such a pass answers for the name before it is worth
+// researching again. ONE rule for every caller: Mentor's reads (mentorReads) and Atlas's sleeves (sleeveSource; the
+// Milestone A drive researched PLUG three times in twenty minutes, each pass forgotten by the next screen).
+export const PASS_REASONS = Object.freeze(new Set(['no_edge', 'no_read', 'horizon_off_book']))
+export const PASS_FRESH_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Is this row a pass still fresh at `now`? Pure. */
+export function isFreshPass(row, now = Date.now(), days = PASS_FRESH_DAYS) {
+    if (row?.status !== 'rejected' || !PASS_REASONS.has(row.reason)) return false
+    return Date.parse(row.updated_at ?? row.created_at) >= now - days * DAY_MS
+}
+
+/** Which of these symbols the analyst passed on within `days` → Set, or null when the queue is unreadable. */
+async function recentPasses({ symbols = [], now = Date.now(), days = PASS_FRESH_DAYS } = {}) {
+    if (!symbols.length) return new Set()
+    const rows = await listQueue({ symbols, status: 'rejected', updatedSince: new Date(now - days * DAY_MS).toISOString(), limit: 1000 })
+    if (rows === null) return null
+    return new Set(rows.filter(r => isFreshPass(r, now, days)).map(r => String(r.symbol).toUpperCase()))
+}
+
 /**
  * Advance a queued entry to in_research.
  * Only moves from queued → in_research (a name already in research is not touched).
@@ -209,4 +231,4 @@ async function _transition(id, to, from, extra = {}) {
     }
 }
 
-export const researchQueueService = { enqueue, listQueue, startResearch, markDone, reject, requeue, requeueStale, annotate }
+export const researchQueueService = { enqueue, listQueue, startResearch, markDone, reject, requeue, requeueStale, recentPasses, annotate }

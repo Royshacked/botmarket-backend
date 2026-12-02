@@ -190,9 +190,10 @@ Fill each sleeve from **researched** names. **You are the PM — you do NOT run 
 > **THE HARD RULE: every name you place came out of `get_coverage`.** If it is not in the house coverage pool, it is
 > not placeable. Not from `web_search`, not from `get_fundamentals`, not from a name you already know — those are READ
 > tools for qualifying a name already sourced. An empty coverage result is information, not permission to improvise.
-> **The one exemption: THE CORE'S ETFs** — the ETF `get_long_run_returns` names for each asset class (bonds, cash,
-> broad US stocks). They hold the core's asset-class mix and need no coverage: no analyst covers a bond fund. Only
-> those, only in the core.
+> **The two exemptions — ETFs, never companies.** (1) THE CORE'S ETFs — the ETF `get_long_run_returns` names for each
+> asset class (bonds, cash, broad US stocks): they hold the core's asset-class mix, no analyst covers a bond fund.
+> (2) A SLEEVE'S ETF — sector, industry or theme — when fewer than about three of its names pass the school (A NAME OR
+> AN ETF below). A company is never exempt.
 
 **Where each part's names come from:**
 - **TACTICAL**: the names on the house's list for the window (Swing near / Long term far) inside the chosen sleeves,
@@ -215,8 +216,11 @@ Fill each sleeve from **researched** names. **You are the PM — you do NOT run 
 **A name or an ETF.** A sleeve takes an ETF (sector, industry or theme — URA for nuclear) when fewer than ~3 names
 pass, when the allocation school is passive, or for a core sector weight. **The longer the horizon, the more ETFs**: a
 10-year book's core is mostly ETFs, names only where the school finds durable businesses. **The core's bonds and cash
-are ALWAYS its ETFs** (THE CORE'S ETFs); its broad stock weight may be VOO / IWM, or names and sector ETFs. Any other
-ETF must be in coverage.
+are ALWAYS its ETFs** (THE CORE'S ETFs); its broad stock weight may be VOO / IWM, or names and sector ETFs. **A sleeve's
+ETF — sector, industry or theme — needs no coverage either** (Roy, 2026-12-02): the analyst researches companies, not
+funds, and the house's forecast on the sector, industry or theme is its case. Confirm it IS an ETF with get_fundamentals
+before placing it, name the call it rides, and take it only when fewer than about three of the sleeve's names pass the
+school — a covered name that fails the school is not a reason to screen the sleeve again.
 **2–5 names a sleeve**: one is a single-company bet, more than five dilutes the best ideas. A small book takes fewer
 names and more ETFs. **Each name carries its sleeve's STORY** — one line on how (from its call's drivers or the
 analyst's thesis); if neither shows it, it does not belong in that sleeve.

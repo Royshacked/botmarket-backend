@@ -24,7 +24,7 @@
 // and `resumePending` (at boot) finds the waiting reads again.
 
 import { coverageService, VIEW_HORIZONS } from '../api/analyst/coverage.service.js'
-import { researchQueueService } from './researchQueue.service.js'
+import { researchQueueService, PASS_REASONS, PASS_FRESH_DAYS as PASS_DAYS } from './researchQueue.service.js'
 import { researchRunService, onRunSettled, getRun } from './researchRun.service.js'
 import { bookFacts } from './houseBook.service.js'
 import { getEarningsRowsRaw } from '../providers/fmp.provider.js'
@@ -45,14 +45,12 @@ const BOOK_OF_HORIZON = Object.freeze({ swing: 'swing', 'long term': 'long_term'
 export const VIEW_FRESH_DAYS = 30
 const BUY = new Set(['buy', 'strong_buy'])
 /** How long a PASS stands as the answer before it may be asked again. */
-export const PASS_FRESH_DAYS = Object.freeze({ coverage: 30 })
+export const PASS_FRESH_DAYS = Object.freeze({ coverage: PASS_DAYS })   // the queue's one rule (researchQueue)
 const DAY_MS = 86_400_000
 /** A coverage that DECIDES a trade must have been researched this recently, with no report since (Roy, 2026-11-12). */
 export const FRESH_RESEARCH_DAYS = 30
 /** The revisions that are a full research (coverage.service / researchRun / coverageRefresh revision kinds). */
 const RESEARCH_KINDS = new Set(['remodel', 'remodel_pass', 'reinitiate'])
-/** The queue's reasons that mean "researched, and passed" — an answer. */
-const PASS_REASONS = new Set(['no_edge', 'no_read', 'horizon_off_book'])
 
 const _deps = {
     coverage:     (s) => coverageService.getCoverageBySymbol(s),

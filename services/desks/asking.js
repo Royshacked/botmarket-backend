@@ -197,13 +197,13 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             // the card builds without them.
             const kept = { ...(asking?.input ?? {}) }
             if (agent === 'mentor' && kept.seed?.ticker && !sameName(kept.seed.ticker, checked.answers.name)) delete kept.seed
-            const input = { ...kept, accounts: chosen, mainAccountId: main, answered: true, ...(clientTime ? { clientTime } : {}) }
+            const decide = checked.answers.surprises?.choice === 'Decide for me'
+            const input = { ...kept, accounts: chosen, mainAccountId: main, answered: true, ...(decide ? { decide: true } : {}), ...(clientTime ? { clientTime } : {}) }
             // TALK FIRST (atlas-on-network.md §4): nothing goes to the background — Atlas keeps the floor and opens with the
             // frame; the accounts picked here wait on his state until the user says build.
             if (agent === 'portfolio' && isDiscussFirst(checked.answers)) {
                 // The card's decide-or-ask waits with them: the build that ends the talk must still know it (the Milestone A
                 // drive: a talk-first build asked three times under "Decide for me").
-                const decide = checked.answers.surprises?.choice === 'Decide for me'
                 await sessions.setAgentState({ sessionId, userId: user._id, agent, state: { ...rest, asked: true, talkFirst: { accounts: chosen, mainAccountId: main, decide } } })
                 await sessions.setFloor({ sessionId, userId: user._id, agent })
                 return { agent, text, input, talk: true }

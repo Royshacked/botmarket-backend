@@ -214,6 +214,35 @@ test('a claim with a reason (a failed save, a stopped run) is the admin\'s — t
     assert.equal(pendingSleeves().length, 0)
 })
 
+test('a name the analyst passed on lately is answered: counted as passed, not queued or researched again (2026-12-02)', async () => {
+    const h = harness({ screened: ['AAA', 'PLUG'] })
+    h.deps.recentPasses = async ({ symbols }) => new Set(symbols.filter(s => s === 'PLUG'))
+    await sourceSleeve(req(), h.deps)
+    assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA'])
+    assert.deepEqual(h.starts[0].symbols, ['AAA'])
+    assert.equal(pendingSleeves()[0].outcomes.PLUG, 'passed')
+    await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }]))
+    assert.equal(h.posted.length, 1)
+})
+
+test('every new name passed on lately: nothing queued, no run, the sleeve settles at once with them as passed', async () => {
+    const h = harness({ screened: ['PLUG'] })
+    h.deps.recentPasses = async () => new Set(['PLUG'])
+    const r = await sourceSleeve(req(), h.deps)
+    assert.equal(r.reason, 'recently_passed')
+    assert.equal(h.enqueued.length, 0)
+    assert.equal(h.starts.length, 0)
+    assert.equal(h.posted.length, 1)
+    assert.equal(pendingSleeves().length, 0)
+})
+
+test('the passes unreadable: every name is queued as before', async () => {
+    const h = harness({ screened: ['AAA', 'PLUG'] })
+    h.deps.recentPasses = async () => null
+    await sourceSleeve(req(), h.deps)
+    assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA', 'PLUG'])
+})
+
 test('a name covered by hand between the screen and the turn (the run skipped it) counts as covered', () => {
     const card = buildSleeveSourced({ userId: 'u1', sector: 'Energy', school: null, symbols: ['XOM', 'CVX'], outcomes: { XOM: 'skipped', CVX: 'covered' }, alreadyCovered: 0 })
     assert.match(card.content, /2 of 2 screened names now in coverage — CVX, XOM/)
@@ -462,4 +491,15 @@ test('a named request gets its card too — no sector needed, named by its note,
     assert.match(card.content, /^nuclear power theme sleeve sourced: 1 of 2 named names now in coverage — OKLO; 1 passed on/)
     assert.match(buildSleeveSourced({ ...base, industry: null }).content, /^The names you asked for sleeve/)
     assert.equal(buildSleeveSourced({ ...base, named: false }), null, 'an unnamed sleeve still needs its sector')
+})
+
+test('isFreshPass: a pass for a reason that means "researched, and passed", within the window — the one rule', async () => {
+    const { isFreshPass, PASS_FRESH_DAYS } = await import('../../services/researchQueue.service.js')
+    const now = Date.parse('2026-12-02T12:00:00Z')
+    const day = 86_400_000
+    const row = (over) => ({ status: 'rejected', reason: 'no_edge', updated_at: new Date(now - day).toISOString(), ...over })
+    assert.equal(isFreshPass(row(), now), true)
+    assert.equal(isFreshPass(row({ reason: 'failed' }), now), false, 'a failure is not an answer')
+    assert.equal(isFreshPass(row({ status: 'done' }), now), false)
+    assert.equal(isFreshPass(row({ updated_at: new Date(now - (PASS_FRESH_DAYS + 1) * day).toISOString() }), now), false, 'stale')
 })

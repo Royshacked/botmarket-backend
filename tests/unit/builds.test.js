@@ -160,6 +160,16 @@ test("a build's later turns (a chain step after a read lands) bind to the card's
     assert.deepEqual([seen[0].accounts, seen[0].mainAccountId], [[acct], 'p1'])
 })
 
+test('the card\'s "Decide for me" is kept on the build record — a hand-back that lands later reads it (2026-12-02)', async () => {
+    const { sessions, builds } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    const a = await builds.start({ user, sessionId: s.sessionId, agent: 'portfolio', state: {}, title: 'a portfolio', text: 't', input: { decide: true } })
+    assert.equal(a.build.decide, true)
+    const s2 = await sessions.getActive({ userId: 'u2' })
+    const b = await builds.start({ user: { _id: 'u2' }, sessionId: s2.sessionId, agent: 'portfolio', state: {}, title: 'a portfolio', text: 't', input: {} })
+    assert.equal('decide' in b.build, false)
+})
+
 test('a build that stopped on a statement is carried on (twice at most); one that asks the user goes to them (the drive, 2026-11-20)', async () => {
     const { asksTheUser, carryLine, MAX_CARRIES } = await import('../../services/desks/builds.js')
     assert.equal(asksTheUser('What dollar amount are you willing to risk?'), true)

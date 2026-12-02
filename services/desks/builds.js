@@ -195,7 +195,10 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // The account(s) picked on the card go with the build: its later turns are chain steps (a read landing) that carry
         // none of their own — without them the trader stopped to ask for the account (the drive, 2026-11-20).
         const accounts = Array.isArray(input?.accounts) && input.accounts.length ? { accounts: input.accounts, mainAccountId: input.mainAccountId ?? null } : {}
-        const build = { id: `bld_${randomUUID().slice(0, 8)}`, status: busy ? 'queued' : 'building', title, since: now(), ...accounts, ...(busy ? { pending: { text, input } } : {}) }
+        // The card's "Decide for me" goes with the build too: a hand-off that lands later (a sleeve's research) must know
+        // whether to offer the user a choice or make it (the Milestone A drive: Atlas asked under "Decide for me").
+        const decide = input?.decide === true ? { decide: true } : {}
+        const build = { id: `bld_${randomUUID().slice(0, 8)}`, status: busy ? 'queued' : 'building', title, since: now(), ...accounts, ...decide, ...(busy ? { pending: { text, input } } : {}) }
         await write(user, sessionId, agent, { ...(state ?? {}), build })
         logger.info(LOG, busy ? 'build queued' : 'build started', { sessionId, agent, title })
         return { run: !busy, build }

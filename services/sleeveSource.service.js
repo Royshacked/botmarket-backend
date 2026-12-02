@@ -307,8 +307,22 @@ export async function sourceSleeve(req, deps = _io) {
         return { ok: false, reason: 'all_covered', sleeve: _pub(sleeve) }
     }
 
+    // A name the analyst PASSED on lately is answered (researchQueue.recentPasses — the rule Mentor's reads keep too): it
+    // counts as passed at once and is not queued again (the Milestone A drive researched PLUG three times in twenty minutes).
+    let passed = null
+    try { passed = await deps.recentPasses?.({ symbols: fresh }) ?? null }
+    catch (err) { logger.warn(LOG, 'recent passes unreadable — queuing every name', err.message) }
+    for (const s of fresh) if (passed?.has(s)) sleeve.outcomes[s] = 'passed'
+    const toQueue = fresh.filter(s => !passed?.has(s))
+    sleeve.run.symbols = [...toQueue]
+    if (!toQueue.length) {
+        logger.info(LOG, 'every new name was passed on lately — telling Atlas now', { sector, school, screened: symbols.length, passed: fresh.length })
+        await _settle(sleeve, deps)
+        return { ok: false, reason: 'recently_passed', sleeve: _pub(sleeve) }
+    }
+
     let queued = 0
-    for (const symbol of fresh) {
+    for (const symbol of toQueue) {
         const res = await deps.enqueue({
             symbol, source: 'sleeve', requestedBy: sleeve.userId,
             // The mandate travels WITH the name (researchQueue.enqueue): Prometheus reads the sleeve
@@ -321,7 +335,7 @@ export async function sourceSleeve(req, deps = _io) {
         // it; drop it from the sleeve so it cannot hold the card hostage.
         else sleeve.symbols = sleeve.symbols.filter(s => s !== symbol)
     }
-    if (!sleeve.symbols.length) return { ok: false, reason: 'queue_unavailable' }
+    if (!sleeve.symbols.some(s => !sleeve.outcomes[s])) return { ok: false, reason: 'queue_unavailable' }
 
     state.sleeves.push(sleeve)
     _subscribe(deps)
@@ -556,6 +570,7 @@ const _io = {
     enqueue:      (args) => researchQueueService.enqueue(args),
     listQueue:    (q)    => researchQueueService.listQueue(q),
     requeueStale: (o)    => researchQueueService.requeueStale(o),
+    recentPasses: (o)    => researchQueueService.recentPasses(o),
     later:        (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
     startRun:     (args) => researchRunService.startRun(args),
     onRunSettled: (fn)   => onRunSettled(fn),

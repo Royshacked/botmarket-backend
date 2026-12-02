@@ -49,19 +49,24 @@ function briefAnalyst(artifact, index = 0) {
  * come back — Atlas reads the coverage itself, but cannot see an empty sleeve or a declined name.
  */
 function briefPortfolio(artifact) {
-    const { unfilled = [], declined = [], ready = [] } = artifact.context ?? {}
+    const { unfilled = [], declined = [], ready = [], decide = false } = artifact.context ?? {}
     const group = (rows) => {
         const by = new Map()
         for (const r of rows) { const k = r.sector ?? ''; if (!by.has(k)) by.set(k, []); by.get(k).push(r.ticker) }
         return [...by].map(([sector, ts]) => `${ts.join(', ')}${sector ? ` (${sector})` : ''}`).join('; ')
     }
     const lines = [artifact.items.length ? `Coverage is in for ${group(artifact.items)}. Build from it.`
-        : ready.length ? `Every name screened for ${ready.join(', ')} was ALREADY in coverage — nothing new was researched. Build those sleeves from get_coverage now.`
+        // Covered is not the same as passing the school: a screen cannot make a covered name pass it, so a second screen
+        // of the sleeve finds the same names (the Milestone A drive looped on it) — the ETF is the way out (§6 5c).
+        : ready.length ? `Every name screened for ${ready.join(', ')} was ALREADY in coverage — nothing new was researched. Build those sleeves from get_coverage now; where fewer than about three pass the mandate's school, the sleeve takes its ETF (A NAME OR AN ETF) — do not screen it again.`
             : 'No coverage was initiated on this run.']
     if (unfilled.length) lines.push(`These sleeves came back with NOTHING screened: ${unfilled.join(', ')}.`)
     if (declined.length) lines.push(`Screened but NOT researched (no coverage initiated): ${group(declined)}.`)
     if (unfilled.length || declined.length) {
-        lines.push('Do not fill those buckets from another sleeve\'s names — say what is unfilled and give me the choice: widen the sleeve and re-screen, drop it, or reallocate its weight across the rest.')
+        lines.push(decide
+            // "Decide for me" (the card): the choice is Atlas's — offering it to a user who said decide stalled the build.
+            ? 'Do not fill those buckets from another sleeve\'s names. The user said "Decide for me": choose yourself — the sleeve\'s ETF, or its weight reallocated across the rest — and say in one line what you chose. Do not ask, and do not screen it again.'
+            : 'Do not fill those buckets from another sleeve\'s names — say what is unfilled and give me the choice: widen the sleeve and re-screen, drop it, or reallocate its weight across the rest.')
     }
     return { text: lines.join(' '), input: {} }
 }

@@ -119,7 +119,11 @@ The hard rule stays: every name placed came out of coverage.
   must be in coverage (the passive route's rule today). *Changed by Roy 2026-12-02 (Milestone A QA: a 10-year core came
   out three stocks and cash — no analyst covers a bond fund):* THE CORE'S ETFs — one per asset class of the long-run
   returns (cash BIL, Treasuries IEF, TIPS TIP, IG LQD, HY HYG, US large VOO, US small IWM; `longRunReturns.CORE_ETFS`)
-  — are placeable in the core without coverage, the only exemption; the core's bonds and cash are always those.
+  — are placeable in the core without coverage; the core's bonds and cash are always those. *Changed by Roy 2026-12-02
+  (the talk-first drive: no ETF was in coverage at all, so a theme whose covered names failed the school — nuclear under
+  quality-value, 17 covered, 2 passing — had no way out, and Atlas re-screened it in a loop):* **a sleeve's ETF — sector,
+  industry or theme — needs no coverage either**; the network's call on it is its case. A company is never exempt.
+  Later, maybe: Prometheus covers ETFs (Roy: "maybe b in the future").
 - **5d. 2–5 names a sleeve**: one is a single-company bet, more than five dilutes the best ideas. A small book takes
   fewer names and more ETFs (positions too small otherwise).
 - **5e. Each name must carry its sleeve's story** — one line a name on how (from its company call's branches or

@@ -331,7 +331,7 @@ export function makeSessionTurn({
         if (result.build === true && kept?.talkFirst && deadBuild) {
             const { talkFirst: talk, ...rest } = kept
             const begun = await buildsSvc.begin({ user, sessionId, agent, state: rest, title: buildTitle(agent, {}, rest), text: talk.decide ? TALK_BUILD_DECIDE : TALK_BUILD,
-                input: { accounts: talk.accounts ?? [], mainAccountId: talk.mainAccountId ?? null, answered: true } })
+                input: { accounts: talk.accounts ?? [], mainAccountId: talk.mainAccountId ?? null, answered: true, ...(talk.decide ? { decide: true } : {}) } })
             kept = { ...rest, build: begun.build }
             building = begun.build.id
         }

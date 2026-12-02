@@ -404,7 +404,8 @@ call at entry).
   sector caps, and the cash floor via a reduced `positionSize`, since `_sizePlan` re-normalizes ratios to 1.0).
 - **Every placed name came out of house coverage** (`get_coverage`, filtered by sector + selection
   school) — except THE CORE'S ETFs, one per asset class of the long-run returns (bonds, cash, broad US stocks), which no
-  analyst covers. A user's own named tickers (`<screen_request>` with `symbols`) are researched as the user's run. Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
+  analyst covers, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school (the
+  network's call is its case; Roy 2026-12-02). A company is never exempt. A user's own named tickers (`<screen_request>` with `symbols`) are researched as the user's run. Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
   `<screen_request>` per empty sleeve and ends the turn; the server (`sleeveSource.service`) screens
   the sector under the school, queues the hits, runs headless Prometheus **as the house** (no user:
   full model, house spend), and posts the requester an Atlas card `sleeve_sourced` — "Resume build" —
