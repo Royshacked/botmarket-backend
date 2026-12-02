@@ -30,6 +30,7 @@ import { sealing as defaultSealing } from './seal.js'
 import { asking as defaultAsking } from './asking.js'
 import { needsQuestions } from './questions.js'
 import { buildLines, buildTitle, builds as defaultBuilds } from './builds.js'
+import { isBuildOpen, buildOpenMessage } from './openBuild.js'
 
 // The build's first turn when a talk-first conversation ends in "build" (atlas-on-network.md §4).
 export const TALK_BUILD = 'Build it now, from the mandate and the preferences we settled in our talk. Ask me only for a choice they do not settle.'
@@ -164,6 +165,20 @@ export function makeSessionTurn({
         if (!session || session.status !== 'active') return { reason: 'not_found' }
         if (!canSpeak(agent, session, user)) return { reason: 'forbidden' }
 
+        // AN OPEN BUILD STAYS OPEN (M20 — Roy, 2026-12-02; openBuild.js). Before anything is written:
+        //   • a turn run FOR a build (`input.buildId` — its first turn, a carry, a Change, an answer) whose build the user
+        //     has since dismissed (or replaced) is dropped unrun — it must not bring the build back;
+        //   • a route's OPENING, or a hand-off (a seed), onto a builder whose build is open would start a new build over it:
+        //     refused, the builder named. The build's own turns (`buildId`, or the card's answers) are not openings of a new one.
+        const openNow = session.agentState?.[agent]?.build ?? null
+        if (input?.buildId && openNow?.id !== input.buildId) {
+            logger.info(LOG, `${agent} turn for build ${input.buildId} dropped — that build is no longer on the table`)
+            return { stopped: true }
+        }
+        if (!input?.buildId && !input?.answered && (origin === 'opening' || input?.seed) && isBuildOpen(session.agentState?.[agent], agent)) {
+            return { reason: 'build_open', agent, message: buildOpenMessage(agent) }
+        }
+
         // A chain turn has no user message: the hand-off the runner appended (addressed to this agent, in its
         // segment as a user turn) IS its prompt.
         // A subagent's turn is read by whoever it answers for (`via`, subagent.js): the trader who handed the user's "how does it
@@ -292,6 +307,15 @@ export function makeSessionTurn({
             await finishAnyway().catch(e => logger.warn(LOG, 'finishing after a stopped turn failed', e.message))
             return { stopped: true }
         }
+        // A BUILD DISMISSED WHILE ITS TURN RAN (M20): the turn's state carries the build it started with — written back, it
+        // would resurrect it. Compared by id against the table as it is NOW; gone or replaced → the result is dropped.
+        if (building) {
+            const nowBuild = (await sessions.get({ sessionId, userId: user._id }))?.agentState?.[agent]?.build ?? null
+            if (nowBuild?.id !== building) {
+                logger.info(LOG, `${agent} build ${building} was dismissed while its turn ran — its result is dropped`)
+                return { stopped: true }
+            }
+        }
 
         let routing = ownWords(routeFields(result, user.role), agent, text)
         // A BUILD never hands the user to another desk (M7: the builder works in the background; the user is with Axl). A
@@ -324,9 +348,9 @@ export function makeSessionTurn({
         await sessions.setAgentState({ sessionId, userId: user._id, agent, state: kept })
         // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — the work goes to the background on the builder's
         // own lane, from the mandate and the preferences settled in the talk, with the card's accounts.
-        // An earlier build that ended (failed, declined) does not hold it back; one still alive (queued, building, awaiting,
-        // ready — unsaved work) does, and is logged (the Milestone A review: the say-so was dropped silently).
-        const deadBuild = !kept?.build || ['failed', 'declined'].includes(kept.build.status)
+        // A build still OPEN — any status, failed and declined too (M20, 2026-12-02: it stays until the user presses Retry,
+        // Change or Dismiss) — holds it back, and is logged (the Milestone A review: the say-so was dropped silently).
+        const deadBuild = !isBuildOpen(kept, agent)
         if (result.build === true && kept?.talkFirst && !deadBuild) logger.warn(LOG, 'talk-first build not started — a build is already on the state', { status: kept.build.status })
         if (result.build === true && kept?.talkFirst && deadBuild) {
             const { talkFirst: talk, ...rest } = kept

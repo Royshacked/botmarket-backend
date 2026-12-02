@@ -235,8 +235,9 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             pickJob({ user, sessionId, agent: ready.agent }).catch(() => {})
             return { agent: ready.agent, picking: true, build: ready.build.id }
         }
-        const turnId = `answers_${sessionId}_${Date.now()}`
-        runTurn({ user, sessionId, agent: ready.agent, text: ready.text, input: ready.input, origin: 'opening', turnId })
+        // `build_<id>_…`: the build's own turn — a Dismiss stops it, and its build id drops it if it runs after one (M20).
+        const turnId = `build_${ready.build.id}_answers_${Date.now()}`
+        runTurn({ user, sessionId, agent: ready.agent, text: ready.text, input: { ...ready.input, buildId: ready.build.id }, origin: 'opening', turnId })
             .catch(err => logger.warn(LOG, 'the answers turn failed', err.message))
         return { turnId, agent: ready.agent, build: ready.build.id }
     }

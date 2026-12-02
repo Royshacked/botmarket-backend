@@ -296,6 +296,22 @@ Each step ships on its own, with tests and a drive.
 - **M18 "Find one for me"** pauses the build with a question card listing the stock picker's 2–3 candidates; the user
   picks one.
 - **M19 Step by step is dropped.** Every build runs in the background; Change on the summary adjusts the levels.
+- **M20 An open build stays open until the user presses one of its buttons (Roy, 2026-12-02).** For the trader, the
+  portfolio manager and the analyst (not Forecast), a `build` on the builder's state in ANY status — queued, building,
+  awaiting, ready, declined, failed — is open (`services/desks/openBuild.js`; the client's `SidePane/buildStatus.js`
+  `openBuildOf`). Nothing times it out or settles it for the user. (a) Back with Axl, its buttons are in its builder's
+  pane (`SidePane/BuildActions.jsx`: Dismiss while it works; Confirm · Change · Dismiss when ready; Change · Dismiss when
+  declined; Retry · Dismiss when failed) and the pane cannot be closed or hidden — no tab ×, no ✕ / Esc on a desktop, no
+  "Hide …"; a phone's sheet may be lowered (its ▾), never removed. On its own floor a ready / declined / failed build's
+  buttons are the chat's bar and summary instead — never both (`buttonsInPane`); the surface's own Generate / Discard bar
+  steps aside while a build is open. (b) No new build over it: a route's opening or a hand-off (a seed) onto it, a reopen
+  (`openForEdit`, `force` too), an edit that replaces the work, and the user's New session are refused `build_open` —
+  "Finish the open setup|portfolio|coverage build first — Generate or Dismiss it" — and the client opens its pane;
+  picking the builder's mode is allowed (talk about the build), says the same line, asks no new card (a failed build
+  too). (c) Dismiss works with nothing on the table (act.js `discard`; an editing build's is `later`), stops the build's
+  own running turn (`build_<id>_…`), and every build turn carries `input.buildId`: a queued turn of a dismissed build is
+  dropped unrun, a running one's result is not written back (sessionTurn), and `settle` / `ready` / `carry` act only on
+  that build; a sleeve names its build and a dismissed build's sleeve hands nothing back (chain runner).
 
 ## 7. Open
 

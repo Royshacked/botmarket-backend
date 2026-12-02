@@ -539,6 +539,12 @@ switched by the picker in the prompt box (`POST /api/sessions/:id/mode`), and sw
 - **The summary** (client `BuildSummary`): Watch summary → the builder's reasoning and the live trade chart → Confirm
   (save and arm a trade, generate a book, ACCEPT a review, initiate coverage), Change (`POST /build`, rebuilt in the
   background), Dismiss (the queued build starts). Older than 30 min → Recheck first. A failed build → Retry.
+- **An open build stays open until the user presses one of its buttons** (M20, Roy 2026-12-02 — trader, portfolio
+  manager, analyst; any status). Back with Axl its buttons are in its builder's pane, which cannot be closed or hidden
+  (a phone's sheet may be lowered); on its own floor a ready / declined / failed build's are the chat's bar instead. A
+  new build of that builder (a route's opening, a hand-off, a reopen) and New session are refused `build_open` —
+  "Finish the open … build first — Generate or Dismiss it" — and the pane opens on it. Dismiss works with nothing on the
+  table yet, and a turn of a dismissed build that ends later is dropped by its build id.
 - **Axl knows the builds** (their lines in his turn) and points a change to the builder's mode.
 - **Coverage is every user's to save** (M17, 2026-11-20): Initiate and Update are no longer admin-only; a coverage any user
   saves is the house's.

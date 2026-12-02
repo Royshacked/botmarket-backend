@@ -19,6 +19,7 @@ import { withSessionLock, laneKey, trackTurn, sessionDepth } from './turnLock.js
 import { sessionTurn as defaultSessionTurn, canSpeak } from './sessionTurn.js'
 import { framePayload } from './index.js'
 import { builds as defaultBuilds } from './builds.js'
+import { isBuildOpen, buildOpenMessage } from './openBuild.js'
 import { isSubagent, deskOf } from './registry.js'
 import { logger } from '../logger.service.js'
 
@@ -59,12 +60,12 @@ export function makeStartTurn({
             te.status('started', { origin })
             try {
                 const out = await sessionTurn({ user, sessionId, agent, text, input, origin, emit: te.emit, signal: ac.signal })
-                if (out.reason)  te.status('refused', { reason: out.reason })
+                if (out.reason)  te.status('refused', { reason: out.reason, ...(out.message ? { message: out.message } : {}) })
                 else if (out.stopped) te.status('stopped')
                 else te.status('done', { payload: framePayload(agent, out.payload) })
                 await afterTurn({ user, sessionId, agent, turnId, origin, out, input })
                 // A build's turn that left nothing in flight: it needs the user (builds.settle).
-                await builds.settle({ user, sessionId, agent, out }).catch(err => logger.warn(LOG, 'build settle failed', err.message))
+                await builds.settle({ user, sessionId, agent, out, buildId: input?.buildId ?? null }).catch(err => logger.warn(LOG, 'build settle failed', err.message))
                 return out
             } catch (err) {
                 logger.warn(LOG, 'turn failed', { sessionId, agent, message: err.message })
@@ -73,7 +74,7 @@ export function makeStartTurn({
                 // staying "running" with nothing in flight.
                 await afterTurn({ user, sessionId, agent, turnId, origin, out: { reason: 'error' } })
                     .catch(e => logger.warn(LOG, 'after-turn on a failed turn failed', e.message))
-                await builds.settle({ user, sessionId, agent, out: { reason: 'error' } }).catch(() => {})
+                await builds.settle({ user, sessionId, agent, out: { reason: 'error' }, buildId: input?.buildId ?? null }).catch(() => {})
                 return { reason: 'error' }
             } finally {
                 release()
@@ -105,6 +106,9 @@ export function makeStartTurn({
         if (toAxl) input = { ...input, via: asked }
 
         // A chain is a desk's: talking to Axl leaves it running (his own lane — step 5a); talking to a desk pauses it (G4).
+        // A HAND-OFF (a name handed to a builder — it carries a seed) onto a builder whose build is open is a NEW build over
+        // it: refused at once, with the builder named (M20 — Roy, 2026-12-02). Talking to the builder about its build is not.
+        if (input?.seed && isBuildOpen(session.agentState?.[who], who)) return { reason: 'build_open', agent: who, message: buildOpenMessage(who) }
         if (who !== 'axl') await onUserTurn({ user, sessionId })
         const id = typeof turnId === 'string' && turnId ? turnId : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         runQueued({ user, sessionId, agent: who, text: mention ? mention.text || text : text, input, turnId: id })

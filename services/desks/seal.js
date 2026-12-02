@@ -20,6 +20,7 @@ import { contextRole } from '../session.util.js'
 import { deskOf, agentForKind } from './registry.js'
 import { DESK_DEFS, hasWork } from './index.js'
 import { withSessionLock } from './turnLock.js'
+import { isBuildOpen } from './openBuild.js'
 import { logger } from '../logger.service.js'
 
 const LOG       = '[seal]'
@@ -126,6 +127,9 @@ export function makeSealing({ sessions = sessionService, contexts = agentContext
         const sameItem = current?.editing?.kind === kind && String(current.editing.entityId) === entityId
         // Busy only over REAL unsealed work (the desk's hasWork) — a state that is just mode or markers (Argus's
         // landing mode, Atlas's carried mandate) is nothing to lose.
+        // AN OPEN BUILD is never overwritten — not by `force` either (M20 — Roy, 2026-12-02): the user presses its Generate or
+        // Dismiss first. Not even the same item: a reopen would start its revision over the one in the background.
+        if (isBuildOpen(current, agent)) return { reason: 'build_open', agent }
         if (hasWork(agent, current) && !sameItem && !force) return { reason: 'busy', agent }
 
         // `opts` is how the item opens (a book in review mode) — the desk reads what it knows.

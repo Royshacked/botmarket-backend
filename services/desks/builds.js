@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { sessionService } from '../session.service.js'
 import { agentDepth } from './turnLock.js'
 import { logger } from '../logger.service.js'
+export { GUARDED, isBuildOpen, openBuilds, buildOpenMessage } from './openBuild.js'
 
 const LOG = '[builds]'
 // A build turn that stopped on a STATEMENT, not a question — "the earlier price figures are not in this turn, I won't
@@ -219,7 +220,7 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         if (!agent) return null
         const { pending, ...b } = st[agent].build
         await write(user, sessionId, agent, { ...st[agent], build: { ...b, status: 'building', since: now() } })
-        runTurn({ user, sessionId, agent, text: pending?.text ?? '', input: pending?.input ?? {}, origin: 'opening', turnId: `build_${b.id}_${now()}` })
+        runTurn({ user, sessionId, agent, text: pending?.text ?? '', input: { ...(pending?.input ?? {}), buildId: b.id }, origin: 'opening', turnId: `build_${b.id}_${now()}` })
             .catch(err => logger.warn(LOG, 'queued build failed to start', err.message))
         return agent
     }
@@ -229,23 +230,26 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
      * reason in `note`). At most MAX_CARRIES a build. Fire-and-forget (the turn queues behind the caller's lock).
      * @returns {Promise<boolean>} false when the carries are spent (the build is the user's then)
      */
-    async function carry({ user, sessionId, agent, note = null }) {
+    async function carry({ user, sessionId, agent, note = null, buildId = null }) {
         const session = await sessions.get({ sessionId, userId: user._id })
         const state = session?.agentState?.[agent]
         const b = state?.build
         if (!b || b.status !== 'building' || (b.carries ?? 0) >= MAX_CARRIES) return false
+        // A turn of ANOTHER build (one the user dismissed) never carries this one on.
+        if (buildId && b.id !== buildId) return false
         await write(user, sessionId, agent, { ...state, build: { ...b, carries: (b.carries ?? 0) + 1 } })
-        runTurn({ user, sessionId, agent, text: note ? `${carryLine(agent)}\n${note}` : carryLine(agent), input: {}, origin: 'opening', turnId: `build_${b.id}_carry_${now()}` })
+        runTurn({ user, sessionId, agent, text: note ? `${carryLine(agent)}\n${note}` : carryLine(agent), input: { buildId: b.id }, origin: 'opening', turnId: `build_${b.id}_carry_${now()}` })
             .catch(err => logger.warn(LOG, 'carry failed to start', err.message))
         logger.info(LOG, 'build carried on', { sessionId, agent, carries: (b.carries ?? 0) + 1, note: note ? 'not ready' : 'statement' })
         return true
     }
 
     /** The builder said go: built, waiting for the user's Confirm. Then the next queued build. */
-    async function ready({ user, sessionId, agent }) {
+    async function ready({ user, sessionId, agent, buildId = null }) {
         const session = await sessions.get({ sessionId, userId: user._id })
         const state = session?.agentState?.[agent]
         if (!state?.build) return false
+        if (buildId && state.build.id !== buildId) return false
         // Coverage is named once the analyst has drafted it ("MSFT coverage").
         const title = agent === 'analyst' && state.draft?.symbol ? `${String(state.draft.symbol).toUpperCase()} coverage` : state.build.title
         await write(user, sessionId, agent, { ...state, build: { ...state.build, title, status: 'ready', readyAt: now() } })
@@ -258,12 +262,17 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
      * After a builder's turn (runQueued, inside the lock): a build still building with nothing in flight needs the user —
      * its last reply comes into the chat and the mode goes back to the builder. A failed turn fails the build.
      */
-    async function settle({ user, sessionId, agent, out }) {
+    async function settle({ user, sessionId, agent, out, buildId = null }) {
         if (!BUILDERS.includes(agent)) return null
+        // A turn that was REFUSED (a route's opening onto an open build — `build_open`) did no work: nothing to settle.
+        if (out?.reason && out.reason !== 'error') return null
         const session = await sessions.get({ sessionId, userId: user._id })
         const state = session?.agentState?.[agent]
         const b = state?.build
         if (!b || b.status !== 'building') return null
+        // AN IN-FLIGHT TURN OF A DISMISSED BUILD (M20 — Roy, 2026-12-02): the turn named the build it was run for, and the
+        // build on the table now is another one — its result settles nothing (none on the table: returned above).
+        if (buildId && b.id !== buildId) return null
         if (out?.reason === 'error') {
             await write(user, sessionId, agent, { ...state, build: { ...b, status: 'failed' } })
             await startNext({ user, sessionId })
@@ -348,7 +357,7 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
                 : carryLine(agent)
         const { readyAt: _r, ...rest } = b
         await write(user, sessionId, agent, { ...state, build: { ...rest, status: 'building', carries: 0, ...(kind === 'change' ? { change } : {}) } })
-        runTurn({ user, sessionId, agent, text: note, input: {}, origin: 'opening', turnId: `build_${b.id}_${kind}_${now()}` })
+        runTurn({ user, sessionId, agent, text: note, input: { buildId: b.id }, origin: 'opening', turnId: `build_${b.id}_${kind}_${now()}` })
             .catch(err => logger.warn(LOG, `${kind} failed to start`, err.message))
         logger.info(LOG, `build ${kind}`, { sessionId, agent, title: b.title })
         return { ok: true }
@@ -368,13 +377,13 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         if (pick && pending) {
             const answers = String(pending.text ?? '').replace(/(Which stock\? )Find one for me/, `$1${pick}`)
             await write(user, sessionId, agent, { ...state, build: { ...rest, title: `${pick} trade`, status: 'building', carries: 0 } })
-            runTurn({ user, sessionId, agent, text: answers, input: pending.input ?? {}, origin: 'opening', turnId: `build_${b.id}_pick_${now()}` })
+            runTurn({ user, sessionId, agent, text: answers, input: { ...(pending.input ?? {}), buildId: b.id }, origin: 'opening', turnId: `build_${b.id}_pick_${now()}` })
                 .catch(err => logger.warn(LOG, 'the picked build failed to start', err.message))
             logger.info(LOG, 'build picked', { sessionId, agent, pick })
             return { ok: true }
         }
         await write(user, sessionId, agent, { ...state, build: { ...rest, status: 'building', carries: 0 } })
-        runTurn({ user, sessionId, agent, input: {}, origin: 'opening', turnId: `build_${b.id}_answer_${now()}`, text: answerNote(agent, text) })
+        runTurn({ user, sessionId, agent, input: { buildId: b.id }, origin: 'opening', turnId: `build_${b.id}_answer_${now()}`, text: answerNote(agent, text) })
             .catch(err => logger.warn(LOG, 'resume failed to start', err.message))
         logger.info(LOG, 'build resumed', { sessionId, agent, title: b.title })
         return { ok: true }
@@ -388,7 +397,7 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         const started = await start({ user, sessionId, agent, state, title, text, input })
         await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
         if (started.run) {
-            runTurn({ user, sessionId, agent, text, input: { ...input, answered: true }, origin: 'opening', turnId: `build_${started.build.id}_${now()}` })
+            runTurn({ user, sessionId, agent, text, input: { ...input, answered: true, buildId: started.build.id }, origin: 'opening', turnId: `build_${started.build.id}_${now()}` })
                 .catch(err => logger.warn(LOG, 'the build failed to start', err.message))
         }
         return started

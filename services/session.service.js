@@ -21,6 +21,7 @@ import { getDb as _defaultGetDb, stripId } from '../providers/mongodb.provider.j
 import { logger } from './logger.service.js'
 import { newSessionId, isScope, isAgent, toTimelineMessage, sessionTitle, segmentQuery, UNTITLED } from './session.util.js'
 import { sessionEvents, silentEvents } from './sessionEvents.js'
+import { openBuilds } from './desks/openBuild.js'
 
 const LOG       = '[session]'
 export const SESSIONS  = 'sessions'
@@ -102,12 +103,18 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
      *
      * `discard`: a RESOLVED session — a commit saved its work, and the conversation is on the entity it produced
      * (unified-chat.md §6.2) — is not kept either (Roy, 2026-10-18). History is what ended WITHOUT a save.
+     *
+     * `guardBuilds` (the user's own New session — M20, Roy 2026-12-02): an OPEN BUILD of a builder (desks/openBuild.js) is
+     * the user's to Generate or Dismiss, never thrown away with the session — refused `{ reason: 'build_open', agent,
+     * agents }`, nothing put away.
      */
-    async function startNew({ userId, scope = 'main', force = false, discard = false }) {
+    async function startNew({ userId, scope = 'main', force = false, discard = false, guardBuilds = false }) {
         if (!isScope(scope)) return null
         const db  = await getDb()
         const uid = String(userId)
         const current = await db.collection(SESSIONS).findOne({ userId: uid, scope, status: 'active' })
+        const open = guardBuilds ? openBuilds(current?.agentState) : []
+        if (open.length) return { reason: 'build_open', agent: open[0], agents: open }
         if (current && (current.seq > 0 || force)) await putAway(db, current, uid, { discard })
         const next = await getActive({ userId, scope })
         // Every open screen moves to the new session together — a phone and a laptop never sit in two.

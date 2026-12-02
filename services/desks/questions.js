@@ -12,6 +12,7 @@
 // Pure, but for nothing: the session writes are the caller's (sessionTurn, modes, answers).
 
 import { sizeWords } from '../userProfile.service.js'
+import { isBuildOpen } from './openBuild.js'
 
 /**
  * The builders that ask up front. The analyst asked nothing (M5) until Roy, 2026-11-21: "when choosing analyst mode — open
@@ -205,8 +206,9 @@ export function needsQuestions(agent, state, origin, input = null) {
     if (input?.answered || input?.ops) return false
     const s = state ?? {}
     if (s.asking || s.editing || s.chainId) return false
-    // A build already on this builder's table (in the background, ready, waiting for the user) — not a new one.
-    if (s.build && s.build.status !== 'failed') return false
+    // A build already on this builder's table (in the background, ready, waiting for the user) — not a new one. For the
+    // three builders a FAILED one too (M20, 2026-12-02): it is open until the user presses Retry or Dismiss.
+    if (s.build && (isBuildOpen(s, agent) || s.build.status !== 'failed')) return false
     // Already asked in THIS build: the user talking on with the builder. A new route or the picker, with nothing on the
     // table, starts a new build (a build that ended in "no setup" left `asked` behind).
     // A HAND-OFF (a name handed to the builder — it carries a seed) is a new build whatever came before.

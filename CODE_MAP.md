@@ -257,7 +257,8 @@ api/
                           AGENTS (the draft-save whitelist) is strategy only; a session desk's
                           draft would be legacy data written fresh (threadAgents.test pins it)
   turns/                  POST /api/turns/:turnId/stop — stopping a turn is spoken, walking away is
-                          silent (turnRegistry); owner-scoped
+                          silent (turnRegistry); owner-scoped. stopTurnsByPrefix: a dismissed build's own
+                          turns (`build_<id>_…`, act.js — M20)
   market/ calendar/       chart candles + quotes + market status; the week's earnings / Fed / IPO
                           calendars (calendar.service owns the shaping; the controller stays thin).
                           Since 2026-10-14 also the Floor's MONTH calendar: /counts?from&to (per-day
@@ -332,7 +333,13 @@ services/
                               / rework (Change, Retry, Recheck — POST /build) / resume (a card answered, a pick);
                               buildRef, buildLines (Axl's context), midQuestion. A portfolio build with sleeves still out
                               (sleeveSource.sleevesOut) is not ready; under the card's "Decide for me" (build.decide) a
-                              question is answered by the build itself (DECIDE_ANSWER) within the carries
+                              question is answered by the build itself (DECIDE_ANSWER) within the carries. Every turn it
+                              runs carries input.buildId; settle / ready / carry act only on that build (M20)
+      openBuild.js            AN OPEN BUILD STAYS OPEN (M20, 2026-12-02): GUARDED (mentor, portfolio, analyst), isBuildOpen
+                              (any status), openBuilds, buildOpenMessage — the ONE helper behind `build_open` (sessionTurn:
+                              a route opening / seed; startTurn: a seeded hand-off; seal.openForEdit; act.editState's
+                              replacing edit; session.service startNew guardBuilds = the user's New session) and act's
+                              discard of a build with nothing on the table. Client twin: SidePane/buildStatus.js openBuildOf
       candidates.js           "FIND ONE FOR ME" (step 8): the stock picker headless → <argus_candidates> → a pick card
       subagent.js             AXL'S SUBAGENTS (modes-and-builders.md §3, 2026-11-20): makeAskSpecialist → the
                               `ask_specialist` handler for one Axl turn — the role's question appended hidden to its

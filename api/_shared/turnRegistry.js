@@ -60,5 +60,18 @@ export function stopTurn(turnId, userId) {
     return true
 }
 
+/**
+ * Stop every turn of this user's whose id starts with `prefix` — a build's own turns (`build_<id>_…`) when the user
+ * dismisses it (services/desks/act.js, M20). Owner-scoped like stopTurn.
+ * @returns {number} how many were stopped
+ */
+export function stopTurnsByPrefix(prefix, userId) {
+    const p = String(prefix ?? '')
+    if (!p) return 0
+    let n = 0
+    for (const id of [..._turns.keys()]) if (id.startsWith(p) && stopTurn(id, userId)) n++
+    return n
+}
+
 /** For tests and diagnostics. */
 export function _turnCount() { return _turns.size }

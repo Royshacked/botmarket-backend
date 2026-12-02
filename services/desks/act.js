@@ -25,6 +25,8 @@ import { canSpeak } from './sessionTurn.js'
 import { sealing as defaultSealing, sealLabel } from './seal.js'
 import { withSessionLock } from './turnLock.js'
 import { builds as defaultBuilds } from './builds.js'
+import { isBuildOpen } from './openBuild.js'
+import { stopTurnsByPrefix } from '../../api/_shared/turnRegistry.js'
 import { agentForKind } from './registry.js'
 import { keepMarkers } from './markers.js'
 import { logger } from '../logger.service.js'
@@ -36,7 +38,7 @@ const ACTION_NAME = /^[a-zA-Z]{1,40}$/
 const HELD = Symbol('held')
 const WHERE = { setup: ' to your Setups', portfolio: ' to your Portfolios', scan: ' to your Scans', coverage: ' to Coverage', industry_view: ' to the house views' }
 
-export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing = defaultSealing, lock = withSessionLock, builds = defaultBuilds } = {}) {
+export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing = defaultSealing, lock = withSessionLock, builds = defaultBuilds, stopTurns = stopTurnsByPrefix } = {}) {
 
     /** The session, the desk, the speaker rule and the revision every press passes first (`rev: HELD` skips the
      *  revision: the caller holds the lock and acts on the state as it is now — the chain runner's go). */
@@ -96,7 +98,27 @@ export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing 
     /** @returns {Promise<{ reason: string, extra?: object } | { result: object, rev: number|null, stateWritten?: false }>} */
     function act(press) {
         if (typeof press?.action !== 'string' || !ACTION_NAME.test(press.action)) return Promise.resolve({ reason: 'no_such_action' })
-        return lock(press.sessionId, () => _act(press))
+        // A build at work dismissed: its turn was stopped, so the press must land — never refused as stale over the very
+        // turn it stopped (that would leave the build "building" with nothing running). It acts on the state as it is.
+        return _stopBuildTurn(press).then((stopped) => lock(press.sessionId, () => _act(stopped ? { ...press, rev: HELD } : press)))
+    }
+
+    /**
+     * DISMISS A BUILD AT WORK (M20 — Roy, 2026-12-02): its turn holds the session's lane, and the press would wait behind it
+     * for minutes. A discard (or a Later, the editing build's Dismiss) stops the build's own running turn first — the
+     * turns builds.js runs are named `build_<id>_…` — then queues as every press does. Whatever still finishes after the
+     * press is dropped by its build id (sessionTurn, builds.settle). Never fails the press.
+     * @returns {Promise<boolean>} whether a build at work was being dismissed (its turns told to stop)
+     */
+    async function _stopBuildTurn({ user, sessionId, agent, action }) {
+        if (action !== 'discard' && action !== 'later') return false
+        try {
+            const session = await sessions.get({ sessionId, userId: user._id })
+            const b = session?.agentState?.[agent]?.build
+            if (!b?.id || !['building', 'queued'].includes(b.status)) return false
+            stopTurns(`build_${b.id}_`, user._id)
+            return true
+        } catch (err) { logger.warn(LOG, 'stopping the build turn before a dismiss failed', err.message); return false }
     }
 
     /**
@@ -124,7 +146,9 @@ export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing 
         if (action === 'discard' && typeof handler !== 'function') {
             const state = opened.state
             if (state?.editing) return { reason: 'editing_use_later' }
-            if (!hasWork(agent, state)) return { reason: 'nothing_to_commit' }
+            // An OPEN BUILD is work to discard whatever its status (M20, 2026-12-02): one still building, queued or waiting on
+            // the user has nothing on the table yet, and its Dismiss must still take it off.
+            if (!hasWork(agent, state) && !isBuildOpen(state)) return { reason: 'nothing_to_commit' }
             const chain = opened.session.chain
             if (state.chainId && chain?.id === state.chainId && chain.status !== 'done') {
                 await sessions.setChain({ sessionId, userId: user._id, chain: endedChain(chain) })
@@ -165,6 +189,9 @@ export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing 
                 logger.error(LOG, 'state write after a commit failed (the entity is saved)', { agent, action, error: err.message })
                 return { result: out.result ?? {}, rev: null, stateWritten: false }
             }
+            // A press that took the build off the table (Later — an editing build's Dismiss — or a save) frees the slot, as
+            // discard does: the next queued build starts (M10, M20).
+            if (opened.state?.build && !out.after?.build) await Promise.resolve(builds.startNext?.({ user, sessionId })).catch(() => {})
         }
         const revNow = await _revNow({ user, sessionId, agent })
         // Last: the save, the seal and the state all landed — THEN the session ends (never a failure: it is saved).
@@ -190,6 +217,9 @@ export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing 
             // The user rides along for an edit that writes something of theirs (Atlas staging an adoption).
             const out = await opened.desk.applyEdit(opened.state, edit && typeof edit === 'object' ? edit : {}, { user })
             if (!out || out.reason) return { reason: out?.reason ?? 'invalid_edit' }
+            // An edit that REPLACES the work (a shared plan forked onto the trader's table) is a new build over an open one
+            // (M20, 2026-12-02): refused — the user finishes the build first.
+            if (out.dropMarkers === true && isBuildOpen(opened.state, agent)) return { reason: 'build_open', extra: { agent } }
             // The markers survive a hand edit — unless the edit replaces the work outright (`dropMarkers`: a new plan
             // is not an edit of the one being edited). Then the turns about the old work are set aside too (phase 8e),
             // AFTER the write they belong to: a write that failed leaves the old work on the table with its turns.

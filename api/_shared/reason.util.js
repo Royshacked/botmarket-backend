@@ -32,6 +32,9 @@ const SHARED = {
     // request is perfectly well formed, it is the venue's state that refuses, and it becomes valid
     // again at the open with no change from the caller.
     market_closed:      [409, 'Market is closed — this order can be placed when it reopens'],
+    // A builder's build is open (services/desks/openBuild.js — Roy, 2026-12-02): a new build of it, a reopen over it, or
+    // New session would throw it away. Raised by the session turn, the reopen and New session; each names the builder.
+    build_open:         [409, 'Finish the open build first — Generate or Dismiss it'],
 
     // Malformed or inapplicable requests.
     invalid_status:   [400, 'Invalid status value'],

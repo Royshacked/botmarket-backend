@@ -194,16 +194,34 @@ try {
     if (putAside?.adoptDraftId) drafts.add(putAside.adoptDraftId)
     check('a yes stages the draft on a clean table', !!putAside?.adoptDraftId && !putAside?.pendingPlan)
 
-    // ── 6. a phone: Atlas's surface is a bottom sheet ──
-    await seed(userId, sid, { pendingPlan: PLAN })
+    // ── 6. a phone: a READY build of Atlas's, the user back with Axl (M20, 2026-12-02) ──
+    // A state a real flow can produce: a FRESH session (the one step 3's commit opened starts with its "✓ … saved … You're
+    // back with Axl." line — seeding a plan into it put that line beside live buttons, a screen no flow makes), and the
+    // plan ON A BUILD (a sized plan with no build row is no state a builder leaves since the builds, 2026-11-20).
+    sid = (await sessionService.startNew({ userId, force: true, discard: true })).sessionId
+    sessionsMade.add(sid)
+    await sessionService.setAgentState({ sessionId: sid, userId, agent: 'portfolio', state: {
+        pendingPlan: PLAN, mandate: { goal: 'drive' },
+        build: { id: 'bld_drive', status: 'ready', title: 'Drive Quality book', since: Date.now(), readyAt: Date.now() },
+    } })
+    await sessionService.setFloor({ sessionId: sid, userId, agent: 'axl' })
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
     phone.on('pageerror', e => errors.push(`PAGEERROR(phone) ${e.message.slice(0, 200)}`))
     await signIn(phone)
-    await phone.locator('.side-pane--sheet').waitFor({ timeout: 15000 }).catch(() => {})
+    // The sheet may sit LOWERED (a phone opens a desk collapsed): the build's pane is open all the same — the header's
+    // "Show …" with its dot, and the build's buttons portalled under the chat (ChatActions).
+    await phone.locator('.chat-timeline__pane-toggle').waitFor({ timeout: 15000 }).catch(() => {})
     await phone.waitForTimeout(800)
     await phone.screenshot({ path: `${OUT}/ps-07-phone.png` })
     console.log('  shot: 07-phone')
-    check('on a phone Atlas\'s surface is a bottom sheet', (await phone.locator('body > .side-pane--sheet').count()) === 1 && /Drive Quality/.test(await phone.locator('.side-pane--sheet').innerText()))
+    const toggle = phone.locator('.chat-timeline__pane-toggle')
+    const lowered = (await toggle.count()) === 1 && /^Show /.test(await toggle.innerText()) && /has-work/.test(await toggle.getAttribute('class') ?? '')
+    const raised = (await phone.locator('body > .side-pane--sheet').count()) === 1
+    check('on a phone the open build\'s pane is there — lowered with "Show …" and its dot, or raised as the sheet', lowered || raised)
+    const bar = raised ? phone.locator('.side-pane--sheet') : phone.locator('.chat-actions')
+    check('the build\'s buttons are reachable — Confirm and Dismiss', (await bar.getByRole('button', { name: 'Confirm' }).count()) === 1 && (await bar.getByRole('button', { name: 'Dismiss' }).count()) === 1)
+    check('nothing closes it — no tab ×, no "Hide …"', (await phone.locator('.side-pane__tab-close').count()) === 0 && (await phone.getByRole('button', { name: /^Hide / }).count()) === 0)
+    check('no "saved … back with Axl" line before Generate', (await phone.locator('.chat-timeline__ended').count()) === 0)
     await phone.close()
 } catch (err) {
     console.error('DRIVE ERROR', err)

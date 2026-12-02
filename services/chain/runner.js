@@ -30,7 +30,7 @@ import { emitted, decisionFor, endedChain } from './rules.js'
 import { requestRead as _requestRead, readTarget as _readTarget } from '../mentorReads.service.js'
 import { logger } from '../logger.service.js'
 import { keepBounded } from '../bounded.util.js'
-import { builds as defaultBuilds, isBuilding, buildRef } from '../desks/builds.js'
+import { builds as defaultBuilds, isBuilding, buildRef, buildOpenMessage } from '../desks/builds.js'
 import { revisionNote, revisionTitle } from '../desks/analyst.desk.js'
 
 const LOG = '[chain]'
@@ -233,6 +233,8 @@ export function makeChainRunner({
         const out = await sealing.openForEdit({ userId: user._id, sessionId, kind: edit.kind, entity: found.doc, name: nameOf(found.doc) })
         // Its desk lives in another chat (a setup asked for from Pythia's admin session): say where, move nothing.
         if (out.reason === 'wrong_scope') return say('That one opens in the main chat — reopen it there.')
+        // Its builder has a build open (M20, 2026-12-02): said plainly — the build is the user's to finish first.
+        if (out.reason === 'build_open') return say(`${buildOpenMessage(out.agent)}.`)
         if (out.reason === 'busy') {
             return decide({ user, sessionId, agent: 'axl', chain: { ...newChain('axl'), pending: { edit: { kind: edit.kind, id: found.id } } }, decision: {
                 question: `There is other unsaved work with the ${deskOf(out.agent)?.role ?? 'desk'} — set it aside and open this?`,
@@ -280,11 +282,11 @@ export function makeChainRunner({
             const r = session.agentState[agent]?.view?.readiness
             if (r && r.ready === false) {
                 const why = [...(r.missing ?? []), ...(r.problems ?? [])].join('; ')
-                await builds.carry({ user, sessionId, agent, note: `Your go did not generate: it still needs ${why || 'more'}. Fix exactly that (size_position for a quantity), then go again.` })
+                await builds.carry({ user, sessionId, agent, buildId: input?.buildId ?? null, note: `Your go did not generate: it still needs ${why || 'more'}. Fix exactly that (size_position for a quantity), then go again.` })
                 return
             }
             if (chain) await end(user, sessionId, chain)
-            await builds.ready({ user, sessionId, agent })
+            await builds.ready({ user, sessionId, agent, buildId: input?.buildId ?? null })
             return
         }
         if (out.payload?.go && GO[agent] && await deskGo({ user, sessionId, session, input, agent })) return
@@ -569,6 +571,13 @@ export function makeChainRunner({
             : already
                 ? `Screened ${outcome.screened} for the ${label} sleeve${school} → all ${already} already in coverage — nothing new to research${tail ? ` (${tail})` : ''}.`
                 : `Screened ${outcome.screened} for the ${label} sleeve${school} → none came into coverage${tail ? ` (${tail})` : ''}.`
+        // A sleeve sent for a build the user has since DISMISSED (M20, 2026-12-02 — the sleeve names its build): its research
+        // stands in coverage, but nothing comes back into the session — no line in a chat that moved on, and no hand-back,
+        // which would build the dismissed book again.
+        if (sleeve.buildId && session.agentState?.portfolio?.build?.id !== sleeve.buildId) {
+            logger.info(LOG, 'sleeve settled after its build was dismissed — ignored', { sessionId: sleeve.sessionId, build: sleeve.buildId })
+            return true
+        }
         // A book built in the background takes its sleeve's line into its pane (step 9).
         // Said by the portfolio manager (the stock picker, who said it until 2026-11-28, is deleted — forecast-view.md §7).
         await sessions.append({ sessionId: sleeve.sessionId, userId: user._id, message: { agent: 'portfolio', role: 'assistant', content: line, ref: buildRef(session.agentState?.portfolio) } })
@@ -581,6 +590,7 @@ export function makeChainRunner({
             logger.info(LOG, 'sleeve settled after its build finished — its line only, no turn', { sessionId: sleeve.sessionId, build: built })
             return true
         }
+
 
         // `sector` on an item is the sleeve's label (the brief groups by it) — the industry for an industry sleeve.
         const declined = [...outcome.passed, ...outcome.failed].map(ticker => ({ ticker, sector: label }))

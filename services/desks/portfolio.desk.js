@@ -169,6 +169,8 @@ export const portfolioDesk = {
                 threadId,
                 // From the unified chat, the sleeve settles into this session's chain (plan phase 5d).
                 sessionId,
+                // …for the build it was sent for — a dismissed one takes nothing back (M20).
+                buildId:       state?.build?.id ?? null,
                 portfolioId,
                 portfolioName: portfolioState?.portfolioName ?? null,
                 sector:        sr.sector,

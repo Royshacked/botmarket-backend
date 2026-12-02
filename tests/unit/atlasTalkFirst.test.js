@@ -145,15 +145,17 @@ test('"Decide for me" on the card carries through the talk: the build goes all t
     assert.equal(turns.at(-1).text, TALK_BUILD_DECIDE)
 })
 
-test('an earlier build that ended (failed) does not hold the say-so back (the Milestone A review)', async () => {
-    const { sessions, turn } = talkRig({ reply: 'Building it now.', build: true })
+// Until 2026-12-02 a failed build did not hold the say-so back (the Milestone A review). Since M20 (Roy: an open build stays
+// open until the user presses one of its buttons) a failed build is OPEN — Retry or Dismiss — and no new build starts over it.
+test('an earlier build that failed HOLDS the say-so back — it is open until the user presses Retry or Dismiss (M20, 2026-12-02)', async () => {
+    const { sessions, turn, turns } = talkRig({ reply: 'Building it now.', build: true })
     const s = await sessions.getActive({ userId: 'u1' })
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio' })
     await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { asked: true, build: { id: 'old', status: 'failed' }, talkFirst: { accounts: [ACCOUNT], mainAccountId: 'paper1' } } })
     await turn({ user, sessionId: s.sessionId, agent: 'portfolio', text: 'build it', origin: 'user' })
     const st = (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.portfolio
-    assert.equal(st.build.status, 'building')
-    assert.notEqual(st.build.id, 'old')
+    assert.deepEqual([st.build.id, st.build.status], ['old', 'failed'])
+    assert.equal(turns.length, 0, 'no build turn started')
 })
 
 test('a "build" outside a talk-first conversation starts nothing', async () => {

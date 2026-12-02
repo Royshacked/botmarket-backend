@@ -247,7 +247,7 @@ export function sleevesOut(sessionId) {
 }
 
 async function _sourceSleeve(req, deps, release) {
-    const { userId, threadId = null, sessionId = null, portfolioId = null, portfolioName = null, industryCode = null, note = null } = req ?? {}
+    const { userId, threadId = null, sessionId = null, portfolioId = null, portfolioName = null, industryCode = null, note = null, buildId = null } = req ?? {}
     let { sector = null, industry = null } = req ?? {}
     const school = normalizeSelection(req?.school)
     // NAMED names (atlas-on-network.md §4 P2, §6 5f): a name the user asked for that the house does not cover, or a theme's
@@ -297,6 +297,8 @@ async function _sourceSleeve(req, deps, release) {
         userId: String(userId), threadId, portfolioId, portfolioName,
         // A sleeve sourced from the unified chat settles INTO that session's chain (onSleeveSettled), not as a card.
         sessionId: sessionId ? String(sessionId) : null,
+        // The build it was sent for, if any: a build the user dismissed takes no hand-back (chain runner, M20).
+        buildId:   buildId ? String(buildId) : null,
         screened:  symbols.length,
         sector, school, industry,
         // Named names (P2, 5f): no screen behind them — the card says "named", and needs no sector.

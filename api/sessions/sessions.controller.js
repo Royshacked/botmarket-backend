@@ -14,7 +14,7 @@ import { withSessionLock } from '../../services/desks/turnLock.js'
 import { deskAct } from '../../services/desks/act.js'
 import { modes } from '../../services/desks/modes.js'
 import { asking } from '../../services/desks/asking.js'
-import { builds, BUILDERS } from '../../services/desks/builds.js'
+import { builds, BUILDERS, buildOpenMessage } from '../../services/desks/builds.js'
 import { DESK_DEFS } from '../../services/desks/index.js'
 import { revisionNote, revisionTitle } from '../../services/desks/analyst.desk.js'
 import { parseIdeaAccounts, parseClientTime } from '../_shared/parse.util.js'
@@ -41,9 +41,17 @@ export const getActiveSession = handle('getActiveSession', async (req, res) => {
     res.json({ session: session ?? active })
 })
 
+// AN OPEN BUILD (M20 — Roy, 2026-12-02): refused `build_open` in the builder's own words — "Finish the open setup build
+// first — Generate or Dismiss it" — with the builder (`agent`) so the client can open its pane. One override for every
+// route that raises it.
+const openBuildReason = (out, base = {}) => ({ ...base, build_open: [409, buildOpenMessage(out?.agent)] })
+
 export const startNewSession = handle('startNewSession', async (req, res) => {
     const scope = _scopeOf(req, req.body?.scope)
-    res.json({ session: await sessionService.startNew({ userId: req.user._id, scope }) })
+    // The user's New session never throws an open build away (M20); a commit's own ending checks its own (act.endsSession).
+    const out = await sessionService.startNew({ userId: req.user._id, scope, guardBuilds: true })
+    if (out?.reason) return sendReason(res, out.reason, { overrides: openBuildReason(out), extra: { agent: out.agent, agents: out.agents } })
+    res.json({ session: out })
 })
 
 export const listSessions = handle('listSessions', async (req, res) => {
@@ -76,7 +84,7 @@ export const postSessionTurn = handle('postSessionTurn', async (req, res) => {
     }
     // Today's brief is Axl's to give, whoever holds the floor.
     const out = await startTurn({ user: req.user, sessionId: req.params.id, text, agent: input.brief ? 'axl' : agent, input, turnId })
-    if (out.reason) return sendReason(res, out.reason, { overrides: TURN_REASONS, fallback: 404 })
+    if (out.reason) return sendReason(res, out.reason, { overrides: openBuildReason(out, TURN_REASONS), fallback: 404, extra: out.agent ? { agent: out.agent } : null })
     res.status(202).json(out)
 })
 
@@ -108,7 +116,7 @@ export const editInSession = handle('editInSession', async (req, res) => {
         }
         return opened
     })
-    if (out.reason) return sendReason(res, out.reason, { overrides: EDIT_REASONS, fallback: 404, extra: out.agent ? { agent: out.agent } : null })
+    if (out.reason) return sendReason(res, out.reason, { overrides: openBuildReason(out, EDIT_REASONS), fallback: 404, extra: out.agent ? { agent: out.agent } : null })
     res.json(out)
 })
 
@@ -148,8 +156,10 @@ const ACT_REASONS = {
 /** A reason's [status, message] for this agent's presses: the session's table, then the desk's (a table or a lookup). */
 export function _reasonsFor(agent) {
     const own = DESK_DEFS[agent]?.reasons
+    const open = openBuildReason({ agent })
     return (reason) => ACT_REASONS[reason]
         ?? (typeof own === 'function' ? own(reason) : own?.[reason])
+        ?? open[reason]
         ?? null
 }
 
