@@ -248,6 +248,22 @@ test('a NAMED sleeve whose names were all covered already: named by its note, RE
     assert.match(hand2.content, /NOTHING screened: named names\./)
 })
 
+test('a hand-back queued WHILE its build builds names the build — so it runs only while that build still builds, and a Dismiss stops it (the talk-first drive, 2026-12-02)', async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { build: { id: 'b7', status: 'building' } } })
+    await r.runner.sleeveSettled({ userId: 'u1', sessionId: s.sessionId, sector: 'Utilities', school: null }, { covered: ['SO'], passed: [], failed: [], unresolved: [], screened: 1 })
+    const q = r.queued.at(-1)
+    assert.equal(q.input.buildId, 'b7')
+    assert.equal(q.input.handBack, true)
+    assert.match(q.turnId, /^build_b7_/, 'named for the build — Dismiss stops it')
+    // A hand-back with no build behind it is an ordinary chain turn.
+    const r2 = rig()
+    const s2 = await r2.sessions.getActive({ userId: 'u1' })
+    await r2.runner.sleeveSettled({ userId: 'u1', sessionId: s2.sessionId, sector: 'Utilities', school: null }, { covered: ['SO'], passed: [], failed: [], unresolved: [], screened: 1 })
+    assert.equal(r2.queued.at(-1).input.handBack, undefined)
+})
+
 test('a sleeve that settles after its build is READY: its line only — no turn rebuilds the plan behind the summary (2026-12-02)', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })

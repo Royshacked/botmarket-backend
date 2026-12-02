@@ -77,6 +77,11 @@ export function generatable(state, agent = 'mentor') {
     return !!state?.draft && state?.view?.readiness?.ready === true
 }
 
+/** The app's note that sends a book breaking its hard limits back to Atlas — each limit as the checks wrote it. Pure. */
+export function limitsNote(blocking) {
+    return `[App note, not the user's words: the plan breaks the book's HARD limits, so it is not ready. Fix each one in the plan — keeping THE BOOK'S SPLIT — and emit the corrected <portfolio_plan> with go:]\n${(blocking ?? []).map(b => `- ${b}`).join('\n')}`
+}
+
 /**
  * The app's note that carries a stalled build on — in the BUILDER's own words for "nothing to build". The analyst's is a
  * PASS (analyst_system_prompt: a line beginning "PASS —", no coverage) — the TSLA prod build, 2026-11-21: told the trade
@@ -250,6 +255,13 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         const state = session?.agentState?.[agent]
         if (!state?.build) return false
         if (buildId && state.build.id !== buildId) return false
+        // A NEW BOOK THAT BREAKS ITS HARD LIMITS (allocationChecks, atlas-on-network.md §10 step 6) is not done — here, the
+        // one place every "ready" passes (settle, and the chain runner on a build's go): back to Atlas with each limit, as
+        // the chain's own go does. Marked ready, its Confirm was refused `limits_broken` and nothing saved (the talk-first
+        // drives, 2026-12-02 — the 2022 replay 23% against a 20% limit; the parts 71/29 against 50/50). Past the carries it
+        // is the user's: ready, and the Confirm says why.
+        const blocking = agent === 'portfolio' && !state.reviewMode ? (state.pendingPlan?.checks?.blocking ?? []) : []
+        if (blocking.length && await carry({ user, sessionId, agent, buildId, note: limitsNote(blocking) })) return 'carried'
         // Coverage is named once the analyst has drafted it ("MSFT coverage").
         const title = agent === 'analyst' && state.draft?.symbol ? `${String(state.draft.symbol).toUpperCase()} coverage` : state.build.title
         await write(user, sessionId, agent, { ...state, build: { ...state.build, title, status: 'ready', readyAt: now() } })
@@ -309,7 +321,8 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // Could it be confirmed now → the build is DONE, go or no go — even when it ends asking "shall I apply it?", which IS
         // the Confirm (after a Change the trader said "press Update" instead of going — the drive, 2026-11-20; a review ends
         // asking to accept). Otherwise: stopped on a statement → carry it on (a few times); on a question → the card.
-        if (generatable(state, agent)) { await ready({ user, sessionId, agent }); return 'ready' }
+        // ready() sends a book that breaks its hard limits back to Atlas instead (→ 'carried').
+        if (generatable(state, agent)) return (await ready({ user, sessionId, agent })) === 'carried' ? 'carried' : 'ready'
         if (!asksTheUser(last?.content) && await carry({ user, sessionId, agent })) return 'carried'
         // "DECIDE FOR ME" (the card): a question is the builder's to answer, not the user's — told so twice in its prompt, it
         // still asked (the talk-first drives, 2026-12-02). The build answers for the user and carries on; past the carries,

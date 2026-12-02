@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { memDb } from '../helpers/memDb.js'
 import { makeSessionService } from '../../services/session.service.js'
 import { makeAgentContextService } from '../../services/agentContext.service.js'
-import { makeBuilds, buildTitle, buildLines, stillWorking } from '../../services/desks/builds.js'
+import { makeBuilds, buildTitle, buildLines, stillWorking, MAX_CARRIES } from '../../services/desks/builds.js'
 import { makeSessionTurn } from '../../services/desks/sessionTurn.js'
 
 // A build in the background (docs/design/modes-and-builders.md step 5b): queued / building / awaiting / ready / failed.
@@ -171,7 +171,7 @@ test('the card\'s "Decide for me" is kept on the build record — a hand-back th
 })
 
 test('a build that stopped on a statement is carried on (twice at most); one that asks the user goes to them (the drive, 2026-11-20)', async () => {
-    const { asksTheUser, carryLine, MAX_CARRIES } = await import('../../services/desks/builds.js')
+    const { asksTheUser, carryLine } = await import('../../services/desks/builds.js')
     assert.equal(asksTheUser('What dollar amount are you willing to risk?'), true)
     assert.equal(asksTheUser('Which of the two?\n\n- A: $436\n- B: $514'), true, 'a question with its options under it')
     assert.equal(asksTheUser("I can't generate the entry because the earlier figures aren't in this turn, and I won't invent them."), false)
@@ -327,6 +327,26 @@ test("a done build that ends asking \"shall I apply it?\" is READY — the quest
     await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { reviewMode: true, reviewed: true, build: { id: 'b1', status: 'building', title: 'Growth review', since: 1 } } })
     await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'portfolio', role: 'assistant', content: 'Trim MSFT by a third. Shall I apply it?', ref: { build: 'b1' } } })
     assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'ready')
+})
+
+test('a new book that breaks its HARD limits is not ready — it goes back to Atlas with each limit; past the carries it is the user\'s (the talk-first drive, 2026-12-02)', async () => {
+    const { sessions, builds, turns } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    const limit = 'The 2022 bear market, replayed on each holding\'s own prices, takes the book down about 23% — past the 20% the mandate allows.'
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: {
+        pendingPlan: { name: 'Book', ideas: [{ asset: 'IEF', quantity: 10 }], checks: { blocking: [limit] } },
+        build: { id: 'b1', status: 'building', title: 'a portfolio', since: 1 } } })
+    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'portfolio', role: 'assistant', content: 'Here is the book.', ref: { build: 'b1' } } })
+    for (let i = 0; i < MAX_CARRIES; i++) assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'carried')
+    assert.match(turns.at(-1).text, /breaks the book's HARD limits/)
+    assert.ok(turns.at(-1).text.includes(limit), 'each limit, as the checks wrote it')
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), 'ready', 'past the carries: the user\'s, and its Confirm says why')
+    // A plan within its limits is ready at once.
+    const r2 = rig()
+    const s2 = await r2.sessions.getActive({ userId: 'u1' })
+    await r2.sessions.setAgentState({ sessionId: s2.sessionId, userId: 'u1', agent: 'portfolio', state: { pendingPlan: { name: 'Book', ideas: [], checks: { blocking: [] } }, build: { id: 'b2', status: 'building', title: 'a portfolio', since: 1 } } })
+    await r2.sessions.append({ sessionId: s2.sessionId, userId: 'u1', message: { agent: 'portfolio', role: 'assistant', content: 'Here is the book.', ref: { build: 'b2' } } })
+    assert.equal(await r2.builds.settle({ user, sessionId: s2.sessionId, agent: 'portfolio', out: { payload: {} } }), 'ready')
 })
 
 test('a review opened from its card runs in the background: begin starts it, runs its first turn, the chat back with Axl (step 9, M11)', async () => {

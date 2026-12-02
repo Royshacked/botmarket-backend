@@ -144,7 +144,7 @@ export function makeChainRunner({
     }
 
     /** Hand an artifact to its receiver and run the receiver's turn. */
-    async function hop({ user, session, chain, art, from, index = 0, force = false }) {
+    async function hop({ user, session, chain, art, from, index = 0, force = false, forBuild = null }) {
         const sessionId = session.sessionId
         const to = receiverOf(art)
         if (!to || !canSpeak(to, session, user)) return end(user, sessionId, chain)
@@ -186,7 +186,13 @@ export function makeChainRunner({
             current: { to, input: brief.input, step },
             queue:   art.context?.queued ? { artifact: art, index } : chain.queue,
         })
-        runQueued?.({ user, sessionId, agent: to, text: null, input: brief.input, turnId: `${chain.id}_${step}`, origin: 'chain' })
+        // A HAND-BACK FOR A BUILD (`forBuild` — a sleeve's research for a book being built): the turn names its build and runs
+        // only while that build is still building (sessionTurn — the talk-first drive, 2026-12-02: two hand-backs queued
+        // before "ready" ran after it, rebuilt the plan behind the summary and held the Confirm for six minutes). Named
+        // `build_<id>_…`, so a Dismiss stops it with the build's own turns (act._stopBuildTurn).
+        const input  = forBuild ? { ...brief.input, buildId: forBuild, handBack: true } : brief.input
+        const turnId = forBuild ? `build_${forBuild}_handback_${chain.id}_${step}` : `${chain.id}_${step}`
+        runQueued?.({ user, sessionId, agent: to, text: null, input, turnId, origin: 'chain' })
             .catch(err => logger.warn(LOG, 'chain turn failed', err.message))
     }
 
@@ -266,6 +272,8 @@ export function makeChainRunner({
             }
             return
         }
+        // A hand-back its build no longer needs (finished or dismissed before the turn ran) did nothing: the chain is over.
+        if (out.skipped) { if (chain) await end(user, sessionId, chain); return }
         if (out.stopped) { if (chain) await save(user, sessionId, { ...chain, status: 'paused', current: null }); return }
 
         // MENTOR'S READ (argus-rework.md step 3): once the build has a name and a confirmed horizon, Prometheus's read for
@@ -286,7 +294,10 @@ export function makeChainRunner({
                 return
             }
             if (chain) await end(user, sessionId, chain)
-            await builds.ready({ user, sessionId, agent, buildId: input?.buildId ?? null })
+            // A book that breaks its hard limits is left to the build's settle, right after this turn: its ready() sends it
+            // back to Atlas ONCE (both calling it here and there carried it twice).
+            const broken = agent === 'portfolio' && (session.agentState[agent]?.pendingPlan?.checks?.blocking ?? []).length > 0
+            if (!broken) await builds.ready({ user, sessionId, agent, buildId: input?.buildId ?? null })
             return
         }
         if (out.payload?.go && GO[agent] && await deskGo({ user, sessionId, session, input, agent })) return
@@ -604,7 +615,8 @@ export function makeChainRunner({
                 decide: session.agentState?.portfolio?.build?.decide === true },
         })
         const chain = session.chain && session.chain.status !== 'done' ? session.chain : newChain('portfolio')
-        await hop({ user, session, chain: { ...chain, origin: 'portfolio' }, art, from: 'analyst' })
+        const building = session.agentState?.portfolio?.build?.status === 'building' ? session.agentState.portfolio.build.id : null
+        await hop({ user, session, chain: { ...chain, origin: 'portfolio' }, art, from: 'analyst', forBuild: building })
         return true
     }
 

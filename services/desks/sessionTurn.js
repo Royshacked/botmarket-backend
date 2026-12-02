@@ -175,6 +175,14 @@ export function makeSessionTurn({
         //   • a route's OPENING, or a hand-off (a seed), onto a builder whose build is open would start a new build over it:
         //     refused, the builder named. The build's own turns (`buildId`, or the card's answers) are not openings of a new one.
         const openNow = session.agentState?.[agent]?.build ?? null
+        // A HAND-BACK queued for a build (a sleeve's research — chain runner hop `forBuild`) runs only while that build is
+        // still BUILDING. Queued before "ready" and run after it, it rebuilt the plan behind the summary the user was
+        // reviewing and held their Confirm behind it (the talk-first drive, 2026-12-02). The line it carries is already in
+        // the chat; Atlas reads the coverage on the user's Change, or the next build.
+        if (input?.handBack && (openNow?.id !== input.buildId || openNow?.status !== 'building')) {
+            logger.info(LOG, `${agent} hand-back for build ${input.buildId} skipped — the build is ${openNow?.id === input.buildId ? openNow.status : 'gone'}`)
+            return { stopped: true, skipped: true }
+        }
         if (input?.buildId && openNow?.id !== input.buildId) {
             logger.info(LOG, `${agent} turn for build ${input.buildId} dropped — that build is no longer on the table`)
             return { stopped: true }

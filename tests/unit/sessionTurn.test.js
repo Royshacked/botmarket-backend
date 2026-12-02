@@ -80,6 +80,20 @@ test('a route onto a builder whose build is OPEN leaves the user with Axl, the b
     assert.deepEqual(h.agentState.mentor, open, 'the open build is not reset by the route')
 })
 
+test('a hand-back queued for a build runs only while that build is still BUILDING — after "ready" it is skipped, nothing rebuilt (the talk-first drive, 2026-12-02)', async () => {
+    const { turn, sessions, seen } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    const ready = { build: { id: 'b1', status: 'ready', title: 'a book' }, pendingPlan: { name: 'kept' } }
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: ready })
+    const out = await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: null, origin: 'chain', input: { buildId: 'b1', handBack: true } })
+    assert.deepEqual(out, { stopped: true, skipped: true })
+    assert.equal(seen.length, 0, 'the builder never ran')
+    assert.deepEqual((await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.mentor, ready, 'the plan under review is untouched')
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { build: { id: 'b1', status: 'building', title: 'a book' } } })
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: null, origin: 'chain', input: { buildId: 'b1', handBack: true } })
+    assert.equal(seen.length, 1, 'still building: the hand-back is the build\'s next turn')
+})
+
 test('a trade starts at Mentor — a `trade` route hands the floor to Mentor (Roy, 2026-10-19)', async () => {
     const { turn, sessions } = rig({ run: () => ({ reply: 'Mentor will take it from here', route: 'trade' }) })
     const s = await sessions.getActive({ userId: 'u1' })
