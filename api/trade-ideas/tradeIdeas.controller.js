@@ -95,7 +95,7 @@ export const getTradeIdeas    = crud.list
 export const deleteTradeIdea  = crud.remove
 
 /**
- * The house's industry limits on ONE idea added to a BOOK by weight — an edit-mode add (code review 2026-10-11: those
+ * The house's industry cap on ONE idea added to a BOOK by weight — an edit-mode add (code review 2026-10-11: those
  * reached this route and skipped every limit). The book's open ideas carry ratios; the mandate decides the single-
  * industry exception. Read failures do not block (industriesFor logs them). Injectable for tests.
  */
@@ -112,7 +112,7 @@ export async function _bookAddGate(body, userId, deps = _bookDeps) {
         deps.views([body.asset ?? body.ticker, ...siblings.map(s => s.asset)]),
         deps.mandate(body.portfolioId, userId).catch(() => null),
     ])
-    return limitAddByRatio({ asset: body.asset ?? body.ticker, allocationRatio: body.allocationRatio }, siblings, views, { mandate, avoidOk: body.avoid_ok })
+    return limitAddByRatio({ asset: body.asset ?? body.ticker, allocationRatio: body.allocationRatio }, siblings, views, { mandate })
 }
 
 export const createTradeIdea = _handle('createTradeIdea', async (req, res) => {
@@ -121,9 +121,8 @@ export const createTradeIdea = _handle('createTradeIdea', async (req, res) => {
 
     if (body.portfolioId) {
         const gate = await _bookAddGate(body, req.user._id)
-        if (!gate.ok) return res.status(409).send({ error: gate.reason, outcome: gate.reason, detail: gate.detail, ...(gate.avoid ? { avoid: gate.avoid } : {}) })
-        const { avoid_ok, ...rest } = body   // eslint-disable-line no-unused-vars -- the OK is a request flag, not part of the idea
-        body = { ...rest, ...(gate.allocationRatio != null ? { allocationRatio: Number(gate.allocationRatio.toFixed(4)) } : {}) }
+        if (!gate.ok) return res.status(409).send({ error: gate.reason, outcome: gate.reason, detail: gate.detail })
+        body = { ...body, ...(gate.allocationRatio != null ? { allocationRatio: Number(gate.allocationRatio.toFixed(4)) } : {}) }
     }
 
     const result = await ideaService.saveIdea(body, req.user._id)
@@ -140,14 +139,11 @@ export const createTradeIdea = _handle('createTradeIdea', async (req, res) => {
 })
 
 export const createBatchIdeas = _handle('createBatchIdeas', async (req, res) => {
-    const { plan, accounts = [], mainAccountId = null, portfolioId = null, avoid_ok = [] } = req.body ?? {}
+    const { plan, accounts = [], mainAccountId = null, portfolioId = null } = req.body ?? {}
     if (!plan?.ideas?.length) return res.status(400).send({ error: 'Missing plan.ideas' })
 
-    // The AVOID ask and the batch are the book's commit — one service, shared with Atlas's session action.
-    const result = await portfolioCommit.createBook(plan, req.user._id, { accounts, mainAccountId, portfolioId, avoidOk: avoid_ok })
-    if (result.reason === 'avoid_needs_ok') {
-        return res.status(409).send({ error: 'avoid_needs_ok', outcome: 'avoid_needs_ok', avoid: result.avoid })
-    }
+    // The batch is the book's commit — one service, shared with Atlas's session action.
+    const result = await portfolioCommit.createBook(plan, req.user._id, { accounts, mainAccountId, portfolioId })
     if (!result.ok) return res.status(500).send({ error: 'Failed to save batch' })
 
     // With a sessionId, Atlas's turns move onto the book they produced (unified-chat §6.2). Never fails the save.

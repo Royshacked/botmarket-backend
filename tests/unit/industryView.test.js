@@ -238,7 +238,6 @@ test('the review is told why it is due', () => {
 
 // ── the read tool (Axl + Atlas) ──────────────────────────────────────────────
 import { makeIndustryViewsHandlers, formatSymbolViews } from '../../services/tools/industryViews.tools.js'
-import { industryChanges } from '../../services/portfolioReview.util.js'
 
 test('the read tool answers by symbol, marking pending industries and unclassified names', async () => {
     const h = makeIndustryViewsHandlers({
@@ -264,9 +263,6 @@ test('the read tool lists a sector, and asks for a filter rather than dumping 16
     assert.match(await h.get_industry_views({ sector: 'Tech' }), /No GICS sector named "Tech"/)
 })
 
-test('industry changes group held names by industry and ignore a changed classification', () => {
-    const v = (code, cycle) => ({ code, name: code, demand: 'growing', economics: 'good', cycle })
-    assert.deepEqual(industryChanges({ A: v('X', 'mid'), B: v('X', 'mid'), C: v('Y', 'mid') }, { A: v('X', 'peak'), B: v('X', 'peak'), C: v('Z', 'peak') }),
-        [{ code: 'X', name: 'X', symbols: ['A', 'B'], changes: ['cycle mid→peak'] }])
+test('the read tool opens with its heading', () => {
     assert.equal(formatSymbolViews({}, []).split('\n')[0], 'HOUSE INDUSTRY VIEWS for the names asked:')
 })

@@ -1,24 +1,22 @@
 // PYTHIA ASLEEP (docs/design/forecast-view.md §5, step 5; Roy, 2026-11-28): Atlas's reads of her are off — his limits see
-// only each name's industry (the third-of-the-book cap stands; no HYPE brake, no AVOID) — and Prometheus's calls freeze
+// only each name's industry (the third-of-the-book cap stands) — and Prometheus's calls freeze
 // THE FORECAST's stance on their book instead of hers.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyIndustryLimits, limitAddByRatio, industriesFor, avoidNames, _setDeps as setLimitDeps } from '../../services/industryLimits.service.js'
+import { applyIndustryLimits, limitAddByRatio, industriesFor, _setDeps as setLimitDeps } from '../../services/industryLimits.service.js'
 import { forecastOnCall, callFromCoverage, byPythia } from '../../services/prometheusCalls.service.js'
 
 const cls = { AAA: { code: '45301020', name: 'Semis', sector: 'IT', assessment: null }, BBB: { code: '45301020', name: 'Semis', sector: 'IT', assessment: null },
     CCC: { code: '40101010', name: 'Banks', sector: 'Fin', assessment: null }, DDD: { code: '55101010', name: 'Utilities', sector: 'Util', assessment: null } }
 
-test('Atlas\'s limits on classification only: the cap still holds; no HYPE brake, no AVOID — whatever a stale row says', async () => {
+test('Atlas\'s limits on classification only: the cap still holds', async () => {
     setLimitDeps({ views: async () => cls })
     const by = await industriesFor(['AAA', 'BBB', 'CCC'])
     assert.ok(Object.values(by).every(v => v.assessment === null))
-    assert.deepEqual(await avoidNames(['AAA', 'CCC']), [])
     // A book over three industries (one at 80%+ would be a single-industry book, where the cap is off by design).
     const add = limitAddByRatio({ asset: 'AAA', allocationRatio: 0.3 }, [{ asset: 'BBB', allocationRatio: 0.3 }, { asset: 'CCC', allocationRatio: 0.35 }, { asset: 'DDD', allocationRatio: 0.35 }], { ...by, DDD: cls.DDD })
     assert.equal(add.ok, true)
     assert.ok(add.allocationRatio < 0.3, 'the third-of-the-book cap still cuts it')
-    assert.ok(!add.notes.some(n => /Hype brake/.test(n)))
 })
 
 test('the forecast\'s stance on a call: its book from the horizon, for / against / neutral, the call that speaks', () => {
@@ -40,8 +38,7 @@ test('a call carries the forecast\'s stance; the record splits the calls with it
     assert.deepEqual(Object.fromEntries(Object.entries(split).map(([k, v]) => [k, v.calls])), { with: 1, against: 1, neutral: 1, unread: 1 })
 })
 
-test('applyIndustryLimits on classification: nothing braked, nothing flagged, the cap still applies', () => {
+test('applyIndustryLimits on classification: the cap still applies', () => {
     const r = applyIndustryLimits([{ asset: 'AAA', weight: 0.3 }, { asset: 'BBB', weight: 0.3 }, { asset: 'CCC', weight: 0.2 }, { asset: 'DDD', weight: 0.2 }], cls)
-    assert.deepEqual([r.braked.length, r.avoid.length], [0, 0])
     assert.deepEqual(r.capped, ['45301020'])
 })

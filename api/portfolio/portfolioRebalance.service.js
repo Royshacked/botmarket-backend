@@ -40,7 +40,7 @@ import { armExitsInPosition }     from '../trade-ideas/exitOrders.service.js'
 import { deferIfClosed }          from '../../services/pendingAction/executionGate.js'
 import { isSelfExecuted }         from '../../services/venue.resolve.service.js'
 import { notifyRebalanceApplied } from '../../services/rebalanceNotify.service.js'
-import { industriesFor, isSingleIndustry, INDUSTRY_CAP, HYPE_FACTOR, SINGLE_INDUSTRY_MIN } from '../../services/industryLimits.service.js'
+import { industriesFor, isSingleIndustry, INDUSTRY_CAP, SINGLE_INDUSTRY_MIN } from '../../services/industryLimits.service.js'
 
 const LOG        = '[portfolio:rebalance]'
 const COLLECTION = ENTITIES
@@ -507,15 +507,13 @@ export async function _addItem(db, portfolioId, userId, spec, bookValue = null, 
     // Matched on direction too, so a deliberate opposite-side leg isn't blocked.
     if (siblings.some(s => _sameHolding(s, spec))) return { ok: false, reason: 'already_held_use_add_to_item' }
 
-    // The house's industry limits (step 7, services/industryLimits.service.js) — the same three as construction.
+    // The house's industry cap (step 7, services/industryLimits.service.js) — the same as construction.
     const limits = await _industryLimitsForAdd(spec, siblings, bookValue, { quote, industries, mandate })
     if (!limits.ok) return limits
     const quantity = limits.quantity !== undefined ? limits.quantity : await _sizeNewItem(limits.spec, bookValue, quote)
 
     const res = await saveItem({
-        // The braked weight is what is stored: the next review reads it as the target, and the original would read as
-        // drift and buy the brake back (code review 2026-10-11). The user's OK is not part of the holding.
-        ...Object.fromEntries(Object.entries(limits.spec).filter(([k]) => k !== 'avoid_ok')),
+        ...limits.spec,
         ...(quantity != null ? { quantity } : {}),
         // A manual book can't carry a broker order plan — it goes through the Fill card below.
         // Set explicitly either way: a spec that carried its own `immediate` must never decide this.
@@ -638,11 +636,9 @@ async function _bookValue(portfolioId, userId) {
 const _GONE = new Set(TERMINAL)
 
 /**
- * The house's limits on ONE added name (pythia-assessment.md §10): AVOID refused unless the update carries the user's
- * OK (`avoid_ok: true` — Atlas sets it only after the user said yes); HYPE halves its weight; and the one-third
- * sub-industry CAP counts what the book already holds there at live prices. An explicit quantity is the user's own
- * size: braking it would override them, so it is only capped. → `{ ok:true, spec, quantity? }` — `quantity` set when
- * the cap had to cut it — or `{ ok:false, reason, detail }`. Exported for tests.
+ * The house's cap on ONE added name (pythia-assessment.md §10): the one-third sub-industry CAP counts what the book
+ * already holds there at live prices. → `{ ok:true, spec, quantity? }` — `quantity` set when the cap had to cut it —
+ * or `{ ok:false, reason, detail }`. Exported for tests.
  */
 export async function _industryLimitsForAdd(spec, siblings, bookValue, { quote, industries, mandate = null }) {
     const asset = String(spec.asset).toUpperCase()
@@ -650,26 +646,18 @@ export async function _industryLimitsForAdd(spec, siblings, bookValue, { quote, 
     const views = await industries([asset, ...held.map(s => s.asset)])
     const mine = views[asset]
     if (!mine?.code) return { ok: true, spec }
-    if (mine.assessment?.verdict === 'avoid' && spec.avoid_ok !== true) {
-        const industry = mine.name ?? mine.code
-        // `avoid` rides on the refusal so the card can ask and retry — a verdict that turned after the proposal was
-        // never marked, and the add could otherwise be refused forever (code review 2026-10-11).
-        return { ok: false, reason: 'avoid_industry', detail: `The industry strategist rates ${industry} AVOID — add ${asset} only with the user's explicit OK`, avoid: [{ asset, industry }] }
-    }
     const explicit = Number(spec.quantity) > 0
-    const sized = !explicit && mine.assessment?.hype && Number(spec.allocationRatio) > 0
-        ? { ...spec, allocationRatio: Number(spec.allocationRatio) * HYPE_FACTOR } : spec
-    if (!(bookValue > 0)) return { ok: true, spec: sized }
+    if (!(bookValue > 0)) return { ok: true, spec }
     const price = Number((await quote(asset).catch(() => null))?.price)
-    if (!(price > 0)) return { ok: true, spec: sized }
+    if (!(price > 0)) return { ok: true, spec }
     const already = await _heldIn(mine.code, held, views, quote)
     // A single-industry mandate lifts the cap only for a book that IS one industry (industryLimits.capFor's rule).
-    if (isSingleIndustry(mandate) && already >= SINGLE_INDUSTRY_MIN * bookValue) return { ok: true, spec: sized }
+    if (isSingleIndustry(mandate) && already >= SINGLE_INDUSTRY_MIN * bookValue) return { ok: true, spec }
     const room = INDUSTRY_CAP * bookValue - already
-    const want = explicit ? Math.floor(Number(spec.quantity)) : Math.floor(bookValue * Number(sized.allocationRatio || 0) / price)
+    const want = explicit ? Math.floor(Number(spec.quantity)) : Math.floor(bookValue * Number(spec.allocationRatio || 0) / price)
     if (room < price) return { ok: false, reason: 'industry_cap', detail: `${mine.name ?? mine.code} already holds a third of the book` }
-    if (want * price > room) return { ok: true, spec: sized, quantity: Math.floor(room / price) }
-    return { ok: true, spec: sized }
+    if (want * price > room) return { ok: true, spec, quantity: Math.floor(room / price) }
+    return { ok: true, spec }
 }
 
 /** What the book holds in one sub-industry, at live prices. */
@@ -684,10 +672,9 @@ async function _heldIn(code, held, views, quote) {
 }
 
 /**
- * The house's limits on SCALING INTO a holding (code review 2026-10-11: add_to_item grew a holding past the cap, or
- * into an industry turned AVOID, unchecked). AVOID needs the user's OK (`change.avoid_ok`); HYPE halves the add; the
- * cap counts the whole sub-industry, this holding included. → `{ ok:true, addFraction }` (possibly cut) or a refusal.
- * Exported for tests.
+ * The house's cap on SCALING INTO a holding (code review 2026-10-11: add_to_item grew a holding past the cap
+ * unchecked). The cap counts the whole sub-industry, this holding included. → `{ ok:true, addFraction }` (possibly
+ * cut) or a refusal. Exported for tests.
  */
 export async function _industryLimitsForScaleIn(item, legs, change, { bookValue, siblings, quote, industries, mandate = null }) {
     const f = Number(change.addFraction)
@@ -696,11 +683,7 @@ export async function _industryLimitsForScaleIn(item, legs, change, { bookValue,
     const views = await industries([asset, ...held.map(s => s.asset)])
     const mine = views[asset]
     if (!mine?.code) return { ok: true, addFraction: f }
-    if (mine.assessment?.verdict === 'avoid' && change.avoid_ok !== true) {
-        const industry = mine.name ?? mine.code
-        return { ok: false, reason: 'avoid_industry', detail: `The industry strategist rates ${industry} AVOID — add to ${asset} only with the user's explicit OK`, avoid: [{ asset, industry }] }
-    }
-    let frac = mine.assessment?.hype ? f * HYPE_FACTOR : f
+    let frac = f
     if (!(bookValue > 0)) return { ok: true, addFraction: frac }
     const price = Number((await quote(asset).catch(() => null))?.price)
     const qty = (legs ?? []).reduce((s, l) => s + (Number(l.quantity) || 0), 0) || Number(item.quantity) || 0

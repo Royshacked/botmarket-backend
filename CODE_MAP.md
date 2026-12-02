@@ -966,10 +966,10 @@ services/
                             Queue source 'pythia'; a name rejected in the last 8 weeks is not queued again;
                             a rerun stays inside the week's ceiling (alreadyQueued)
   houseLabel.service.js     (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
-  industryLimits.service.js The house's industry LIMITS on a book (step 7), one mechanism for construction (_sizePlan)
-                            and every add: hype ×½, no sub-industry above a third (water-filled, the rest
-                            cash), AVOID flagged → saved only with the user's OK, which NAMES the symbols
-                            (avoidOkCovers; portfolioCommit.createBook's and createTradeIdea's 409). capFor: a
+  industryLimits.service.js The house's industry CAP on a book (step 7), one mechanism for construction (_sizePlan)
+                            and every add: no sub-industry above a third (water-filled, the rest cash). The hype
+                            brake and the AVOID OK (Pythia's verdicts) were deleted 2026-12-02 (atlas-on-network.md
+                            step 10). capFor: a
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn

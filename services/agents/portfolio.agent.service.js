@@ -27,7 +27,7 @@ import { namedSymbols } from '../sleeveSource.service.js'
 import { runChecks } from '../allocationChecks.service.js'
 import { planSchedule, scheduleLine } from '../entrySchedule.service.js'
 import { stopFor } from '../liveRisk.service.js'
-import { applyIndustryLimits, industriesFor, avoidNames, capFor } from '../industryLimits.service.js'
+import { applyIndustryLimits, industriesFor, capFor } from '../industryLimits.service.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
 const __dirname    = dirname(fileURLToPath(import.meta.url))
@@ -322,14 +322,14 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
 
     const reply = cleanReply(raw)
     // Done — generate the book (argus-rework.md §2.2). A NEW book only: an edit or a review keeps its own press. CODE
-    // decides whether it may (the chain runner's go step: the plan sized, the AVOID check).
+    // decides whether it may (the chain runner's go step: the plan sized).
     // A book they ALREADY HOLD: the pane opens the adopt grid (portfolio.desk nextState). Not while a saved book is open.
     const adopt = !portfolioId && /<adopt>[\s\S]*?<\/adopt>/.test(raw)
     // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — only while talking first, never on a saved book.
     const build = talkFirst && !portfolioId && /<build>[\s\S]*?<\/build>/.test(raw)
 
     if (capturedPlan) capturedPlan = await _sizePlan(capturedPlan, { mandate: capturedMandate ?? mandate })
-    if (capturedUpdate) capturedUpdate = await _markAvoidAdds(capturedUpdate)
+    if (capturedUpdate) capturedUpdate = _dropReviewAddCounts(capturedUpdate)
     const go = _atlasGo({ raw, portfolioId, cutShort, plan: capturedPlan, adopt, reply, pending: screenRequests.length > 0 || !!route.result().route })
 
     logger.info(LOG, 'chatStream done', { go, cutShort, replyLength: reply.length, hasPlan: !!capturedPlan, hasUpdate: !!capturedUpdate, hasMandate: !!capturedMandate, hasThesis: !!capturedThesis, screenRequests: screenRequests.length, coverageRefresh: !!coverageRefresh, phase: phase.get() })
@@ -364,7 +364,7 @@ export function _parseCoverageRefresh(raw) {
  * so does a turn the tool budget CUT SHORT that already holds a SIZED plan: the prompt's rule is "plan sized → go"
  * (argus-rework.md §2.2), and carrying that turn on only re-gathers and re-plans the same book — the drive,
  * 2026-11-17, saw three carries of 4–5 minutes each, none saying go. The runner's go step still checks the plan is
- * sized and clear of AVOID names, and activating the book stays the user's press. Not when the reply asks the user
+ * sized, and activating the book stays the user's press. Not when the reply asks the user
  * something, not on an adopt turn, and not while work is still out (`pending`: sleeves sent to the picker, or a route
  * — CR 2026-11-18: the book must not be generated before its sleeves come back). Pure; exported for tests.
  */
@@ -406,29 +406,14 @@ export function _cleanScreenRequest(obj) {
 }
 
 /**
- * A review's update, ready for the user's Accept card (step 7): an `avoid_ok` the MODEL wrote is dropped — only the
- * user's yes on the card may set it — and every `add_item` in an industry Pythia rates AVOID is marked with
- * `avoid: { industry }`, so the card can ask. Exported for tests.
+ * A review's update, ready for the user's Accept card: a share count on an `add_item` is the model's (the prompt has the
+ * platform size it from a weight), so it is dropped here (code review 2026-10-11). Pure apart from that edit; exported
+ * for tests.
  */
-export async function _markAvoidAdds(update, deps = { avoid: (symbols) => avoidNames(symbols) }) {
+export function _dropReviewAddCounts(update) {
     // An add's spec rides on `item` (the <portfolio_update> contract; portfolioRebalance._applyOne reads the same).
     const changes = Array.isArray(update?.changes) ? update.changes : []
-    const adds = changes.filter(c => c?.action === 'add_item' && c.item?.asset)
-    // EVERY model-written OK goes — on the spec (an add) and on the change itself (an add-to reads it there,
-    // _industryLimitsForScaleIn). Only the user's yes may set either (phase 8a CR C2).
-    for (const c of changes) {
-        if (c?.item && 'avoid_ok' in c.item) delete c.item.avoid_ok
-        if (c && 'avoid_ok' in c) delete c.avoid_ok
-    }
-    // A share count on a review add is the model's (the prompt has the platform size it from a weight) — and an explicit
-    // count skips the hype brake, so it is dropped here (code review 2026-10-11).
-    for (const c of adds) if ('quantity' in c.item) delete c.item.quantity
-    if (!adds.length) return update
-    const flagged = new Map((await deps.avoid(adds.map(c => c.item.asset))).map(a => [a.asset, a.industry]))
-    for (const c of adds) {
-        const industry = flagged.get(String(c.item.asset).toUpperCase())
-        if (industry) c.avoid = { industry }
-    }
+    for (const c of changes) if (c?.action === 'add_item' && c.item && 'quantity' in c.item) delete c.item.quantity
     return update
 }
 
@@ -455,8 +440,8 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks, 
         idea.conviction = cleanConviction(idea.conviction)
     })
 
-    // The house's industry limits, in CODE (pythia-assessment.md §10, step 7): the hype brake, the one-third
-    // sub-industry cap, and Avoid flagged for the user's OK. What they changed rides on the plan as `limits`.
+    // The house's industry cap, in CODE (pythia-assessment.md §10, step 7): no sub-industry above a third of the book.
+    // What it changed rides on the plan as `limits`.
     // A single-industry MANDATE lifts the cap — only when the book bears it out (capFor: ≥80% in one sub-industry;
     // the field is the model's to write). A share count the user gave (no position size) is kept for THAT idea; the
     // limits work on the others (code review 2026-10-11 — per idea, not the whole plan off because one had a count).
@@ -468,12 +453,10 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks, 
     const restIdx = ideas.map((_, k) => k).filter(k => !own[k])
     const lim = applyIndustryLimits(restIdx.map(k => all[k]), views, { cap })
     restIdx.forEach((k, j) => { ideas[k].allocationRatio = Number(lim.weights[j].toFixed(4)) })
-    const avoid = applyIndustryLimits(all, views, { cap: Infinity }).avoid      // every name, own-sized ones included
-    const notes = [...lim.notes.filter(n => !/AVOID/.test(n))]
-    if (avoid.length) notes.push(`The industry strategist rates ${[...new Set(avoid.map(x => x.industry))].join(', ')} AVOID (${avoid.map(x => x.asset).join(', ')}) — the book is saved only with your OK.`)
-    if (own.some(Boolean)) notes.unshift(`Your own share counts are kept (${ideas.filter((_, k) => own[k]).map(i => i.asset).join(', ')}) — the brake and the cap apply to the sizes the platform computes.`)
+    const notes = [...lim.notes]
+    if (own.some(Boolean)) notes.unshift(`Your own share counts are kept (${ideas.filter((_, k) => own[k]).map(i => i.asset).join(', ')}) — the cap applies to the sizes the platform computes.`)
     if (capNote) notes.unshift(capNote)
-    plan.limits = { notes, avoid, braked: lim.braked, capped: lim.capped, cash: Number(lim.cash.toFixed(4)), single_industry: cap === Infinity }
+    plan.limits = { notes, capped: lim.capped, cash: Number(lim.cash.toFixed(4)), single_industry: cap === Infinity }
     // THE ALLOCATION CHECKS (atlas-on-network.md §10 step 6): the split, the 2% floor, the historical stress — HARD, the go
     // step sends them back to Atlas; the story limit and a crisis flag — STATED, under the plan. Each holding's part,
     // sleeve, story and call at entry ride on it as `book`.

@@ -46,12 +46,10 @@ test("a rerun of a finished week counts what the week already queued against its
     assert.equal(queued.length, 1)
 })
 
-test('an edit-mode add to a book goes through the limits: Avoid needs the named OK, hype halves', async () => {
-    const views = async () => ({ XOM: { code: 'oil', name: 'Oil', assessment: { verdict: 'avoid' } }, NVDA: { code: 'semis', assessment: { hype: true } }, MSFT: { code: 'sw' } })
+test('an edit-mode add to a book goes through the industry cap; a closed sibling holds nothing', async () => {
+    const views = async () => ({ NVDA: { code: 'semis' }, MSFT: { code: 'sw', name: 'Software' }, SAP: { code: 'sw', name: 'Software' } })
     const book = { siblings: async () => [{ asset: 'MSFT', allocationRatio: 0.8, status: 'waiting' }, { asset: 'OLD', allocationRatio: 0.5, status: 'closed' }], mandate: async () => null, views }
-    const refused = await _bookAddGate({ asset: 'XOM', portfolioId: 'p1', allocationRatio: 0.1 }, 'u1', book)
-    assert.equal(refused.reason, 'avoid_industry')
-    assert.deepEqual(refused.avoid, [{ asset: 'XOM', industry: 'Oil' }])
-    assert.equal((await _bookAddGate({ asset: 'XOM', portfolioId: 'p1', allocationRatio: 0.1, avoid_ok: ['XOM'] }, 'u1', book)).ok, true)
-    assert.equal((await _bookAddGate({ asset: 'NVDA', portfolioId: 'p1', allocationRatio: 0.2 }, 'u1', book)).allocationRatio, 0.1)
+    assert.equal((await _bookAddGate({ asset: 'NVDA', portfolioId: 'p1', allocationRatio: 0.2 }, 'u1', book)).allocationRatio, 0.2)
+    const refused = await _bookAddGate({ asset: 'SAP', portfolioId: 'p1', allocationRatio: 0.2 }, 'u1', book)
+    assert.equal(refused.reason, 'industry_cap')
 })

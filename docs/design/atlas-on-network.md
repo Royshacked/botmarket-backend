@@ -244,7 +244,7 @@ model stays; what rings it changes.
   review" items (never rings Themis, never moves the signature). M3: the core's yearly trigger from 1 January (stamped
   `coreReviewedAt` when a review closes while it is due); the tactical clock by horizon (weekly under a year, monthly
   longer — HORIZONS.cadence, set until the first review). M4: the regime read = the network's market call moving (the
-  inversion flip kept); Pythia's industry triggers go in step 10. A held sector's crisis flag pauses a tranche too. M6:
+  inversion flip kept); Pythia's industry triggers were deleted in step 10. A held sector's crisis flag pauses a tranche too. M6:
   the review state opens with WHAT TURNED (the triggers now, without the weekly re-run). "Leaves the Swing / Long term
   list" is read as the network no longer calling the name on the window (the lists' own still-called rule).
 
@@ -290,6 +290,16 @@ exist — nothing in the `idea` kind schedules an entry.
 9. **Themis's new triggers**: M1–M4, the ratchet in the fingerprint, the yearly core review, P4.
 10. **Cleanup**: Atlas's side of the Pythia reads deleted (the hype brake, the Avoid flag in the review and the update's
     checks); Pythia's own code stays — she is asleep.
+    - *Built (step 10, 2026-12-02): deleted HYPE_FACTOR and the hype brake, the AVOID flag, `avoidNames` /
+      `avoidOkCovers` and `limitAddByRatio`'s `avoidOk` (industryLimits — `applyIndustryLimits` now returns `{ weights,
+      cash, notes, capped }`); the avoid / hype checks in the review's add and scale-in limits (portfolioRebalance); the
+      `avoid_needs_ok` gate in createBook, its reason, the batch route's 409 and the single-idea route's `avoid_ok`;
+      `_markAvoidAdds` (the share-count drop it also did stays, as `_dropReviewAddCounts`), `plan.limits.avoid` /
+      `braked`; the session's `settleAvoid` / `avoidRefused` / `avoidOk` / `dropAvoid` flow (portfolio.actions); the
+      `industry_view` and `industry_verdict` triggers, `industryChanges`, `verdictTurns` and the fingerprint's
+      `industries` baseline (portfolioReview.util, portfolioChat.captureFingerprint); on the client the AVOID confirm
+      (PortfolioSurface, `avoidQuestion`, describeChange's AVOID suffix, the `avoid_industry` refusal copy). The cap,
+      capFor / the single-industry exception, industriesFor and industryClassification stay.*
 
 **What stays of today's Atlas**: the mandate card and the schools (investorSchools.js), `<portfolio_plan>` /
 `<portfolio_update>` and the Accept card, the coverage-only rule, the correlation flag, `consult`, adopting a book,

@@ -1,7 +1,7 @@
 // What saving a book DOES — one service for the HTTP routes and Atlas's session actions (unified-chat plan phase
 // 8, K2), so the button in the drawer and the route behind the old panel can never commit two different ways.
 //
-//   createBook       a new book from Atlas's plan (POST /trade-ideas/batch) — the AVOID ask, then the batch
+//   createBook       a new book from Atlas's plan (POST /trade-ideas/batch)
 //   recordConstruction  the new book's document: the mandate, the construction thesis
 //                    (POST /portfolio/chat-state)
 //   replacePlan      a re-plan of an existing book, in place (was MainPage.handleUpdatePlan) — save first, then
@@ -13,7 +13,6 @@
 // Refusals answer `{ ok:false, reason }` on the shared vocabulary; the callers judge what to say.
 
 import { ideaService as defaultIdeas } from '../trade-ideas/tradeIdeas.service.js'
-import { avoidNames, avoidOkCovers } from '../../services/industryLimits.service.js'
 import { listPortfolioItems, invalidatePortfolioState } from '../../services/portfolioState.service.js'
 import { portfolioChatService } from './portfolioChat.service.js'
 import { applyRebalance, snapshotConvictions } from './portfolioRebalance.service.js'
@@ -31,21 +30,17 @@ const POST_ORDER = ['hit', 'long', 'short']
 
 
 export function makePortfolioCommit({
-    ideas = defaultIdeas, avoid = avoidNames, items = listPortfolioItems, chat = portfolioChatService,
+    ideas = defaultIdeas, items = listPortfolioItems, chat = portfolioChatService,
     rebalance = applyRebalance, snapshot = snapshotConvictions, resolveCard = resolvePortfolioReviewCard,
     invalidate = invalidatePortfolioState,
 } = {}) {
 
     /**
-     * A book holding a name in an industry Pythia rates AVOID is saved only with the user's explicit OK (step 7,
-     * Roy 2026-10-11) — checked from the symbols, never from the plan's own `limits`, which the client carries.
-     * @returns {Promise<{ ok:false, reason:'avoid_needs_ok', avoid:object[] } | { ok:true, ideas:object[], failed:object[], portfolioId:string }>}
+     * A new book from Atlas's plan.
+     * @returns {Promise<{ ok:false, reason:string } | { ok:true, ideas:object[], failed:object[], portfolioId:string }>}
      */
-    async function createBook(plan, userId, { accounts = [], mainAccountId = null, portfolioId = null, avoidOk = [] } = {}) {
+    async function createBook(plan, userId, { accounts = [], mainAccountId = null, portfolioId = null } = {}) {
         if (!plan?.ideas?.length) return { ok: false, reason: 'no_ideas' }
-        const names = await avoid(plan.ideas.map(i => i.asset))
-        // The OK names the symbols the user said yes to — a name turned AVOID after they were asked is not covered.
-        if (names.length && !avoidOkCovers(names, avoidOk)) return { ok: false, reason: 'avoid_needs_ok', avoid: names }
         // Construction stays LENIENT about a failed leg (`failed`): the book is a proposal the user is about to
         // review, where a missing line is visible and fixable. Adoption reads the same field and refuses.
         // ENTRY IN TRANCHES (atlas-on-network.md 6d, step 7): each holding is saved at its FIRST tranche's count; the
@@ -84,7 +79,7 @@ export function makePortfolioCommit({
      * Replace a book's plan in place, keeping its portfolioId. SAVE FIRST, then delete the old legs (code review
      * 2026-10-11): a save the server refuses used to land after the delete and leave the book empty. Every
      * delete is settled and the leftovers SAID — one failed delete used to leave old and new together, silently.
-     * @returns {Promise<{ ok:false, reason:string, live?:number, avoid?:object[] } | { ok:true, ideas:object[], left:object[] }>}
+     * @returns {Promise<{ ok:false, reason:string, live?:number } | { ok:true, ideas:object[], left:object[] }>}
      */
     async function replacePlan(portfolioId, plan, userId, opts = {}) {
         const existing = await items(portfolioId, userId)

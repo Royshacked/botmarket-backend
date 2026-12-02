@@ -236,11 +236,10 @@ async function computeReviewSignals(portfolioId, userId, { weekly = true } = {})
                     }
                 })
         }
-        // The book's industries — CLASSIFICATION ONLY since 2026-11-28 (Pythia sleeps; Atlas's reads of her are off): her
-        // grades and verdicts no longer travel, so the industry_view / industry_verdict triggers stay quiet. Best-effort:
-        // an unreachable read means one fewer trigger, never a failed review.
+        // The book's industries — CLASSIFICATION ONLY (Pythia sleeps): the live-risk read and the network read take them.
+        // Best-effort: an unreachable read means fewer checks, never a failed review.
         const industries = holdings.size ? await industryClassification([...holdings.keys()]).catch(() => null) : null
-        const triggers = computeReviewTriggers({ state, fingerprint, delta, coverage, industries })
+        const triggers = computeReviewTriggers({ state, fingerprint, delta, coverage })
         triggers.push(...await _liveRisk(portfolioId, userId, state, lifecycle, industries, Date.now(), { weekly }).catch(err => {
             logger.warn(LOG, 'live risk not read', err.message)
             return []
@@ -631,33 +630,11 @@ async function captureFingerprint(portfolioId, userId, reason) {
             benchmark = { ticker: tk, price: Number.isFinite(price) ? price : null }
         }
 
-        // Stamp the house's industry answers for the held names as they stand NOW, so the next review
-        // can tell a changed answer from an unchanged one. Without this baseline the trigger has no
-        // ratchet — which is exactly what made the daily sector-rotation trigger fire every day.
-        const held = [...new Set((state?.ideas ?? []).map(i => String(i.asset ?? '').toUpperCase()).filter(Boolean))]
-        let industries = null
-        if (held.length) {
-            try {
-                industries = await industryClassification(held)
-            } catch (err) {
-                // An unreachable read must not store "no industries" as the baseline — the next review
-                // would then diff against nothing and miss a change made in between. Keep the previous one.
-                logger.warn(LOG, 'industry read failed — the fingerprint keeps the previous industries', err.message)
-                const prev = await getPortfolioLifecycle(portfolioId, userId).catch(() => null)
-                industries = prev?.lastFingerprint?.industries ?? null
-            }
-        }
-        // Verdicts the join could not read keep the previous fingerprint's — "unread" stored as "no verdict" would make
-        // the next good read look like a NEW Avoid or hype (code review 2026-10-11).
-        if (industries && Object.values(industries).some(v => v?.assessment_unread)) {
-            const prev = (await getPortfolioLifecycle(portfolioId, userId).catch(() => null))?.lastFingerprint?.industries ?? {}
-            industries = Object.fromEntries(Object.entries(industries).map(([sym, v]) =>
-                [sym, v?.assessment_unread ? { ...v, verdict: prev[sym]?.verdict ?? null, hype: prev[sym]?.hype === true } : v]))
-        }
-        const fingerprint = buildFingerprint({ reason, state, macroRaw, benchmark, industries })
+        const fingerprint = buildFingerprint({ reason, state, macroRaw, benchmark })
         // The network's calls as they stand at this review - the baseline the doorbell's network triggers diff against
-        // (M2's ratchet). An unreadable network keeps the previous snapshot rather than storing "no calls".
-        const net = await networkRead(portfolioId, userId, state, industries).catch(() => null)
+        // (M2's ratchet). An unreadable network keeps the previous snapshot rather than storing "no calls". networkRead
+        // reads the holdings' industries itself.
+        const net = await networkRead(portfolioId, userId, state).catch(() => null)
         fingerprint.network = net?.snapshot ?? (await getPortfolioLifecycle(portfolioId, userId).catch(() => null))?.lastFingerprint?.network ?? null
         await setPortfolioLifecycle(portfolioId, userId, { lastFingerprint: fingerprint })
         logger.info(LOG, 'fingerprint captured', { portfolioId, reason, benchmark: tk ?? null, bookValue: fingerprint.bookValue })

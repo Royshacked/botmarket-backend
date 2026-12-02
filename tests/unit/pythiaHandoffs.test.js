@@ -1,14 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { applyIndustryLimits, avoidNames, INDUSTRY_CAP, HYPE_FACTOR, _setDeps as setLimitsDeps } from '../../services/industryLimits.service.js'
+import { applyIndustryLimits, industriesFor, INDUSTRY_CAP, _setDeps as setLimitsDeps } from '../../services/industryLimits.service.js'
 import { runHouseScan, pythiaContext } from '../../services/houseScan.service.js'
 import { codePicks } from '../../services/houseScan.service.js'
 import { _industryLimitsForAdd } from '../../api/portfolio/portfolioRebalance.service.js'
 import { industryAssessmentService, _setAssessmentIO } from '../../api/strategy/industryAssessment.service.js'
 import { industryViewService, _setViewIO } from '../../api/strategy/industryView.service.js'
 import { formatSymbolViews, verdictLine } from '../../services/tools/industryViews.tools.js'
-import { createBatchIdeas } from '../../api/trade-ideas/tradeIdeas.controller.js'
 import { memDb } from '../helpers/memDb.js'
 
 // Step 7 (pythia-assessment.md §10; Roy 2026-10-11): Pythia's verdicts reach the desks that act — Atlas's limits and
@@ -18,16 +17,6 @@ const ind = (code, assessment = null, name = code) => ({ code, name, assessment 
 const sum = (w) => w.reduce((a, b) => a + b, 0)
 
 // ── the limits (pure) ────────────────────────────────────────────────────────
-
-test('hype brake halves a name; the book stays fully invested', () => {
-    const by = { A: ind('w', { hype: true }), B: ind('x'), C: ind('y'), D: ind('z') }
-    const r = applyIndustryLimits(['A', 'B', 'C', 'D'].map(asset => ({ asset, weight: 0.25 })), by)
-    assert.ok(Math.abs(r.weights[0] - r.weights[1] / 2) < 1e-9, 'A at half of B')
-    assert.ok(Math.abs(sum(r.weights) - 1) < 1e-9)
-    assert.deepEqual(r.braked, ['A'])
-    assert.deepEqual(r.capped, [])
-    assert.equal(HYPE_FACTOR, 0.5)
-})
 
 test('no sub-industry above a third; the excess goes to the others, or to cash when it cannot', () => {
     const by = { A: ind('semis'), B: ind('semis'), C: ind('banks'), D: ind('oil'), E: null }
@@ -50,48 +39,30 @@ test('a redistribution that pushes another industry over the cap caps it too', (
     assert.ok(Math.abs(sum(r.weights) - 1) < 1e-9)
 })
 
-test('avoid is flagged, never removed; an empty or zero book is left alone', () => {
-    const r = applyIndustryLimits([{ asset: 'X', weight: 1 }], { X: ind('oil', { verdict: 'avoid' }, 'Oil & Gas Refining') })
-    assert.deepEqual(r.avoid, [{ asset: 'X', industry: 'Oil & Gas Refining' }])
-    // Flagged, not removed. One industry is still under the cap: a whole book in it is held to a third, the rest cash.
+test('a whole book in one industry is held to a third, the rest cash; an empty or zero book is left alone', () => {
+    const r = applyIndustryLimits([{ asset: 'X', weight: 1 }], { X: ind('oil', null, 'Oil & Gas Refining') })
+    assert.deepEqual(Object.keys(r).sort(), ['capped', 'cash', 'notes', 'weights'])
     assert.ok(Math.abs(r.weights[0] - INDUSTRY_CAP) < 1e-9)
     assert.ok(Math.abs(r.cash - 2 / 3) < 1e-9)
     assert.deepEqual(applyIndustryLimits([], {}).weights, [])
     assert.deepEqual(applyIndustryLimits([{ asset: 'X', weight: 0 }], {}).weights, [0])
 })
 
-test('the server reads Avoid from the symbols itself; an unreadable industry list blocks nothing', async () => {
-    setLimitsDeps({ views: async () => ({ XOM: ind('oil', { verdict: 'avoid' }, 'Integrated Oil'), MSFT: ind('sw', { verdict: 'swing' }) }) })
-    assert.deepEqual(await avoidNames(['xom', 'MSFT', 'XOM']), [{ asset: 'XOM', industry: 'Integrated Oil' }])
+test('an unreadable industry list blocks nothing', async () => {
     setLimitsDeps({ views: async () => { throw new Error('db down') } })
-    assert.deepEqual(await avoidNames(['XOM']), [])
-})
-
-test('a book with an AVOID name is refused at save without the user\'s OK', async () => {
-    setLimitsDeps({ views: async () => ({ XOM: ind('oil', { verdict: 'avoid' }, 'Integrated Oil') }) })
-    let status, body
-    const res = { status: (s) => { status = s; return res }, send: (b) => { body = b; return res }, json: (b) => { body = b; return res } }
-    await createBatchIdeas({ body: { plan: { ideas: [{ asset: 'XOM' }] } }, user: { _id: 'u1' } }, res, () => {})
-    assert.equal(status, 409)
-    assert.equal(body.outcome, 'avoid_needs_ok')
-    assert.deepEqual(body.avoid.map(a => a.asset), ['XOM'])
+    assert.deepEqual(await industriesFor(['XOM']), {})
 })
 
 // ── adding a name in a review ────────────────────────────────────────────────
 
-test('a review add: avoid refused without avoid_ok, hype halves the weight, the cap counts what is held', async () => {
+test('a review add: the cap counts what is held', async () => {
     const quote = async (s) => ({ price: { NEW: 10, OLD: 100 }[s] })
     const views = (o = {}) => async () => ({ NEW: ind('semis', o), OLD: ind('semis') })
     const sib = [{ asset: 'OLD', status: 'long', quantity: 30 }]      // $3,000 of a $10,000 book in semis already
     const spec = { asset: 'NEW', allocationRatio: 0.1 }
 
-    const avoid = await _industryLimitsForAdd(spec, sib, 10_000, { quote, industries: views({ verdict: 'avoid' }) })
-    assert.equal(avoid.reason, 'avoid_industry')
-    assert.equal((await _industryLimitsForAdd({ ...spec, avoid_ok: true }, [], 10_000, { quote, industries: views({ verdict: 'avoid' }) })).ok, true)
-
-    const hype = await _industryLimitsForAdd({ ...spec, allocationRatio: 0.02 }, [], 10_000, { quote, industries: views({ hype: true }) })
-    assert.equal(hype.spec.allocationRatio, 0.01)
-    assert.equal(hype.quantity, undefined, 'under the cap: sized as usual from the braked weight')
+    const small = await _industryLimitsForAdd({ ...spec, allocationRatio: 0.02 }, [], 10_000, { quote, industries: views() })
+    assert.deepEqual(small, { ok: true, spec: { ...spec, allocationRatio: 0.02 } }, 'under the cap: sized as usual')
 
     const capped = await _industryLimitsForAdd(spec, sib, 10_000, { quote, industries: views() })
     assert.equal(capped.quantity, 33, 'room is $3,333 − $3,000: 33 shares at $10')
@@ -99,8 +70,8 @@ test('a review add: avoid refused without avoid_ok, hype halves the weight, the 
     assert.equal(full.reason, 'industry_cap')
     const closed = await _industryLimitsForAdd(spec, [{ asset: 'OLD', status: 'closed', quantity: 34 }], 10_000, { quote, industries: views() })
     assert.equal(closed.ok, true, 'a closed holding holds nothing')
-    const explicit = await _industryLimitsForAdd({ asset: 'NEW', quantity: 5 }, [], 10_000, { quote, industries: views({ hype: true }) })
-    assert.equal(explicit.spec.quantity, 5, "the user's own size is not braked")
+    const explicit = await _industryLimitsForAdd({ asset: 'NEW', quantity: 5 }, [], 10_000, { quote, industries: views() })
+    assert.equal(explicit.spec.quantity, 5, "the user's own size stands under the cap")
     const unknown = await _industryLimitsForAdd(spec, sib, 10_000, { quote, industries: async () => ({}) })
     assert.deepEqual(unknown, { ok: true, spec })
 })
@@ -208,15 +179,14 @@ test('the weekly ceiling holds, a duplicate does not count, and a verdict change
 
 // ── the fixes of 2026-10-11 (Roy: fix 1-3; a single-industry mandate overrides the cap) ─
 
-test('a single-industry mandate lifts the cap — the brake and the Avoid flag still apply', async () => {
+test('a single-industry mandate lifts the cap', async () => {
     const { isSingleIndustry } = await import('../../services/industryLimits.service.js')
     assert.equal(isSingleIndustry({ concentration: 'single_industry' }), true)
     assert.equal(isSingleIndustry({ concentration: 'diversified' }), false)
     assert.equal(isSingleIndustry(null), false)
-    const r = applyIndustryLimits([{ asset: 'A', weight: 0.5 }, { asset: 'B', weight: 0.5 }], { A: ind('semis', { hype: true }), B: ind('semis', { verdict: 'avoid' }) }, { cap: Infinity })
+    const r = applyIndustryLimits([{ asset: 'A', weight: 0.5 }, { asset: 'B', weight: 0.5 }], { A: ind('semis'), B: ind('semis') }, { cap: Infinity })
     assert.ok(Math.abs(sum(r.weights) - 1) < 1e-9, 'all invested in the one industry')
-    assert.ok(Math.abs(r.weights[0] - r.weights[1] / 2) < 1e-9, 'the hype brake still halves')
-    assert.equal(r.avoid.length, 1)
+    assert.deepEqual(r.weights, [0.5, 0.5])
     assert.deepEqual(r.capped, [])
 
     const quote = async () => ({ price: 10 })
@@ -227,27 +197,13 @@ test('a single-industry mandate lifts the cap — the brake and the Avoid flag s
 
 test('construction: the user\'s own share counts are kept; a single-industry mandate keeps the whole book invested', async () => {
     const { _sizePlan } = await import('../../services/agents/portfolio.agent.service.js')
-    setLimitsDeps({ views: async () => ({ A: ind('semis', { hype: true }), B: ind('semis') }) })
+    setLimitsDeps({ views: async () => ({ A: ind('semis'), B: ind('semis') }) })
     const own = await _sizePlan({ ideas: [{ asset: 'A', allocationRatio: 0.5, quantity: 10 }, { asset: 'B', allocationRatio: 0.5, quantity: 10 }] })
-    assert.deepEqual(own.ideas.map(i => [i.allocationRatio, i.quantity]), [[0.5, 10], [0.5, 10]], 'neither braked nor capped')
+    assert.deepEqual(own.ideas.map(i => [i.allocationRatio, i.quantity]), [[0.5, 10], [0.5, 10]], 'not capped')
     assert.match(own.limits.notes[0], /Your own share counts are kept/)
     const single = await _sizePlan({ ideas: [{ asset: 'A', allocationRatio: 0.5 }, { asset: 'B', allocationRatio: 0.5 }] }, { mandate: { concentration: 'single_industry' } })
     assert.equal(single.limits.cash, 0)
     assert.equal(single.limits.single_industry, true)
-    assert.ok(Math.abs(single.ideas[0].allocationRatio - 1 / 3) < 1e-3, 'braked, not capped')
+    assert.deepEqual(single.ideas.map(i => i.allocationRatio), [0.5, 0.5], 'not capped')
     assert.match(single.limits.notes[0], /Industry cap off/)
-})
-
-test('a review update: the portfolio manager cannot write the user\'s OK; adds in an AVOID industry are marked for the card', async () => {
-    const { _markAvoidAdds } = await import('../../services/agents/portfolio.agent.service.js')
-    const update = { changes: [
-        { action: 'add_item', item: { asset: 'XOM', allocationRatio: 0.05, avoid_ok: true } },
-        { action: 'add_item', item: { asset: 'MSFT', allocationRatio: 0.05 } },
-        { action: 'trim_item', itemId: 'i1' },
-    ] }
-    const out = await _markAvoidAdds(update, { avoid: async () => [{ asset: 'XOM', industry: 'Integrated Oil' }] })
-    assert.equal('avoid_ok' in out.changes[0].item, false, 'only the user\'s yes on the card may set it')
-    assert.deepEqual(out.changes[0].avoid, { industry: 'Integrated Oil' })
-    assert.equal(out.changes[1].avoid, undefined)
-    assert.deepEqual(await _markAvoidAdds({ changes: [] }), { changes: [] })
 })

@@ -80,24 +80,18 @@ presents in flow, they don't ask permission to think":
    mandate's constraints as **hard limits** — max position clamped and the excess redistributed,
    sector caps trimmed, and the **cash floor honoured by deploying less capital** (`positionSize =
    capital × (1 − floor)`), because the server re-normalises ratios to 1.0 and a reserve left in the
-   ratios would be silently deployed. **The house's industry limits are applied by CODE on top**
-   (`services/industryLimits.service.js`, step 7 of pythia-assessment.md, 2026-10-11): a name in a HYPE
-   industry gets half its weight; no GICS sub-industry above a third of the book (the excess spread over the
-   other industries, or left in cash when there are too few); a name in an industry Pythia rates AVOID is
-   flagged, and the book saves only with the user's OK (asked before anything is written; the batch route
-   checks the symbols itself — the OK names the symbols the user said yes to (`avoid_ok: [..]`), and a 409
-   `avoid_needs_ok` for a name turned AVOID since is asked about and retried; "Update plan" saves the new ideas
-   before deleting the old, and Generate keeps the plan when nothing saved). A mandate with
-   `concentration: "single_industry"` lifts the cap only while the book is 80%+ in one sub-industry (`capFor`).
-   A share count the user gave is kept for that idea; the limits work on the rest. The same limits on every other
-   way Atlas adds money: a review's `add_item` (`_industryLimitsForAdd`) and `add_to_item` (`_industryLimitsForScaleIn`
-   — the cap counts the whole sub-industry, hype halves the add), and an edit-mode add (`POST /api/trade-ideas` with a
-   `portfolioId`, `limitAddByRatio` on the book's ratios). The server drops any `avoid_ok` or share count Atlas writes
-   on a review add and marks each add in an AVOID industry; only the user's yes (Accept card, rebalance dialog, edit
-   apply) sets the OK, and a refusal for a verdict that turned since is asked about and retried. An expired verdict
-   gates nothing; a failed verdict read keeps the review fingerprint's previous verdict.
-   `get_industry_views` carries each industry's verdict and hype; a held industry newly AVOID or HYPE is a
-   review trigger (`industry_verdict`). A base/bull/bear pressure test before the plan. Then
+   ratios would be silently deployed. **The house's industry cap is applied by CODE on top**
+   (`services/industryLimits.service.js`, step 7 of pythia-assessment.md, 2026-10-11): no GICS sub-industry above
+   a third of the book (the excess spread over the other industries, or left in cash when there are too few).
+   "Update plan" saves the new ideas before deleting the old, and Generate keeps the plan when nothing saved. A
+   mandate with `concentration: "single_industry"` lifts the cap only while the book is 80%+ in one sub-industry
+   (`capFor`). A share count the user gave is kept for that idea; the cap works on the rest. The same cap on every
+   other way Atlas adds money: a review's `add_item` (`_industryLimitsForAdd`) and `add_to_item`
+   (`_industryLimitsForScaleIn` — the cap counts the whole sub-industry), and an edit-mode add (`POST /api/trade-ideas`
+   with a `portfolioId`, `limitAddByRatio` on the book's ratios). The server drops any share count Atlas writes on a
+   review add (`_dropReviewAddCounts`). (The hype brake, the AVOID OK and the `industry_view` / `industry_verdict`
+   review triggers — all read off Pythia's verdicts — were deleted on 2026-12-02, atlas-on-network.md §10 step 10.)
+   A base/bull/bear pressure test before the plan. Then
    `<portfolio_plan>`, sized server-side (`_sizePlan`: ratios → live prices → quantities) and saved on Generate
    (the session's commit, `portfolioCommit.createBook`) as one idea per asset, every leg `waiting` with no entry
    conditions.
@@ -166,9 +160,7 @@ not on intraday noise. Not eager on start. Three gates, all cheap and determinis
   and that answer used to differ between the seed, the readers and the display) via `nextReviewAt`.
 - **Event (EOD)** — the trigger panel, `computeReviewSignals` → `computeReviewTriggers`, pure:
   conviction fell · drawdown since the last look (the "nuclear war" proxy — the market's own reaction
-  rather than a news classifier) · the yield curve flipped · **a held industry's house view changed**
-  (`industry_view`: `industryChanges` against the fingerprinted answers — gated on holdings, so the
-  163 sub-industries reviewed through the year ring only for what the book owns) · a holding drifted · trailing the benchmark ·
+  rather than a news classifier) · the yield curve flipped · a holding drifted · trailing the benchmark ·
   earnings within seven days.
 - **Coverage-delta** — a held name's Prometheus coverage flipped terminal (`thesis_broken`,
   `target_hit`), or **our own price target fell to or below our entry, or was cut materially since
@@ -188,7 +180,7 @@ exists for any kind.
 
 | With | Direction | Mechanism |
 |---|---|---|
-| **Pythia** | reads | `get_industry_views` in the build (advisory — the mandate wins); `industryViewService.viewsForSymbols` into the review snapshot and the fingerprint; a held industry's changed answer is a Themis trigger (`industry_view`) |
+| **Pythia** | reads | `get_industry_views` in the build (advisory — the mandate wins); her verdicts no longer reach Atlas's limits or Themis's triggers (deleted 2026-12-02; the network's calls ring instead — networkTriggers.service) |
 | **Prometheus** | reads; asks | `get_coverage` (the only source of names, filtered by sub-industry + school); `<screen_request>` to fill a sleeve; `<coverage_refresh>` mid-review |
 | **Argus** | via the sleeve | never directly — the screen inside `sleeveSource` is the same mechanism as Argus's house scan (paused since the tilt was deleted), and Atlas has no screener of its own |
 | **Axl** | hand-off in | `<edit>portfolio` opens the book through the same edit-vs-review gate as the pencils |

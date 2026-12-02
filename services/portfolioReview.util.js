@@ -63,7 +63,7 @@ const _n = toNum
  *
  * @returns {Array<{kind:string, severity:'high'|'medium', label:string}>}
  */
-export function computeReviewTriggers({ state = null, fingerprint = null, delta = null, coverage = [], industries = null, now = Date.now(), driftThreshold = 0.10, benchmarkLagThreshold = 3 } = {}) {
+export function computeReviewTriggers({ state = null, fingerprint = null, delta = null, coverage = [], now = Date.now(), driftThreshold = 0.10, benchmarkLagThreshold = 3 } = {}) {
     const triggers = []
     const ideas = Array.isArray(state?.ideas) ? state.ideas : []
 
@@ -113,31 +113,11 @@ export function computeReviewTriggers({ state = null, fingerprint = null, delta 
     // that could ratchet, which is the same reason it was declined as a coverage re-model trigger
     // on 2026-07-30 and should never have survived here.
     //
-    // What replaces it is the HOUSE INDUSTRY VIEW changing for something the book holds — deliberate,
-    // rare (yearly, quarterly for a cyclical industry) and ratcheted by the fingerprint. See below.
+    // What replaced it — Pythia's industry view changing for something the book holds — went with her reads on
+    // 2026-12-02 (atlas-on-network.md §9 M4); the network's calls on what a book holds ring through Themis instead
+    // (services/networkTriggers.service.js).
     if (delta?.regime?.inversionFlip) {
         triggers.push({ kind: 'regime', severity: 'high', label: 'yield-curve inversion flipped since last review' })
-    }
-
-    // The house's answer on an industry this book HOLDS changed since it was last looked at.
-    //
-    // Gated on holdings, unlike the sector trigger it replaced (2026-10-05): with 163 sub-industries
-    // reviewed through the year, an ungated trigger would ring on most reviews for industries the
-    // book has nothing in. An industry it does not hold is a construction question, not a review one.
-    const moved = industryChanges(fingerprint?.industries, industries)
-    if (moved.length) {
-        const named = moved.slice(0, 2).map(m => `${m.name} (${m.symbols.join(', ')}) ${m.changes.join(', ')}`).join('; ')
-        const more  = moved.length > 2 ? ` (+${moved.length - 2} more)` : ''
-        triggers.push({ kind: 'industry_view', severity: 'medium', label: `house industry view changed — ${named}${more}` })
-    }
-
-    // Pythia's VERDICT on a held industry turned against it (step 7, pythia-assessment.md §10): newly AVOID (the
-    // house expects it to go wrong), or its basket newly flagged HYPE (a crash-risk flag — the sizing brake).
-    for (const t of verdictTurns(fingerprint?.industries, industries)) {
-        const label = t.kind === 'avoid'
-            ? `The industry strategist now rates ${t.name} AVOID (${t.symbols.join(', ')})`
-            : `${t.name} now carries the hype flag (${t.symbols.join(', ')}) — up 100%+ in two years and 100%+ over the market`
-        triggers.push({ kind: 'industry_verdict', severity: t.kind === 'avoid' ? 'high' : 'medium', label })
     }
 
     // Worst drift beyond the band.
@@ -237,7 +217,7 @@ export function computeReviewDelta({ fingerprint = null, state = null, benchmark
  * @param {{ticker:string, price:(number|null)}|null} args.benchmark
  * @param {number} [args.now]          epoch ms (injectable for tests)
  */
-export function buildFingerprint({ reason, state = null, macroRaw = null, benchmark = null, industries = null, now = Date.now() }) {
+export function buildFingerprint({ reason, state = null, macroRaw = null, benchmark = null, now = Date.now() }) {
     const holdings = (Array.isArray(state?.ideas) ? state.ideas : []).map(s => ({
         asset:           s.asset ?? null,
         allocationRatio: s.allocationRatio ?? null,
@@ -262,69 +242,6 @@ export function buildFingerprint({ reason, state = null, macroRaw = null, benchm
                 asOf:        macroRaw.asOf ?? null,
             }
             : null,
-        // The house's industry answers for the HELD names, as they stood at this review — the
-        // baseline the next one diffs against. Only the code and the three grades; the reasoning is
-        // Pythia's and is read live.
-        industries: industries && Object.keys(industries).length
-            ? Object.fromEntries(Object.entries(industries).map(([sym, v]) =>
-                [sym, { code: v.code, name: v.name, demand: v.demand ?? null, economics: v.economics ?? null, cycle: v.cycle ?? null,
-                        // A live read nests the verdict under `assessment`; a carried-over row (a previous fingerprint)
-                        // is flat already. An UNREAD verdict keeps the flat value carried in by captureFingerprint.
-                        ...(v.assessment !== undefined && !v.assessment_unread
-                            ? { verdict: v.assessment?.verdict ?? null, hype: v.assessment?.hype === true }
-                            : { verdict: v.verdict ?? null, hype: v.hype === true }) }]))
-            : null,
         holdings,
     }
-}
-
-const _QUESTIONS = ['demand', 'economics', 'cycle']
-
-/**
- * Held industries whose Pythia verdict turned against the book between two snapshots → `[{ kind: 'avoid'|'hype',
- * code, name, symbols }]`. Pure. `after` is the viewsForSymbols shape (verdict under `assessment`); `before` a
- * fingerprint (flat `verdict`, `hype`). A fingerprint from before step 7 has neither: a first reading counts, as a
- * first grade does in industryChanges.
- */
-export function verdictTurns(before, after) {
-    if (!before || !after) return []
-    const out = new Map()
-    for (const [sym, now] of Object.entries(after)) {
-        const then = before[sym]
-        // An unread verdict is not "no verdict": nothing is known to have turned (code review 2026-10-11).
-        if (!then || then.code !== now.code || now.assessment_unread) continue
-        const v = now.assessment?.verdict ?? null, h = now.assessment?.hype === true
-        const kinds = []
-        if (v === 'avoid' && then.verdict !== 'avoid') kinds.push('avoid')
-        if (h && then.hype !== true) kinds.push('hype')
-        for (const kind of kinds) {
-            const k = `${kind}|${now.code}`
-            const cur = out.get(k) ?? { kind, code: now.code, name: now.name, symbols: [] }
-            cur.symbols.push(sym)
-            out.set(k, cur)
-        }
-    }
-    return [...out.values()]
-}
-
-/**
- * Which held industries' house answers moved between two snapshots → `[{ code, name, symbols, changes }]`.
- * Pure. A grade going from none to something (a first answer) counts — it is new information about a
- * held name. An industry absent from either side (a name bought or sold since) does not: that is the
- * book changing, which other triggers see.
- */
-export function industryChanges(before, after) {
-    if (!before || !after) return []
-    const byCode = new Map()
-    for (const [sym, now] of Object.entries(after)) {
-        const then = before[sym]
-        if (!then || then.code !== now.code) continue
-        const changes = _QUESTIONS.filter(q => (then[q] ?? null) !== (now[q] ?? null) && now[q])
-            .map(q => `${q} ${then[q] ?? 'unanswered'}→${now[q]}`)
-        if (!changes.length) continue
-        const cur = byCode.get(now.code) ?? { code: now.code, name: now.name, symbols: [], changes }
-        cur.symbols.push(sym)
-        byCode.set(now.code, cur)
-    }
-    return [...byCode.values()]
 }

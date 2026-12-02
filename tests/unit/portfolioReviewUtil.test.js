@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { benchmarkTicker, buildFingerprint, computeReviewDelta, computeReviewTriggers, verdictTurns } from '../../services/portfolioReview.util.js'
+import { benchmarkTicker, buildFingerprint, computeReviewDelta, computeReviewTriggers } from '../../services/portfolioReview.util.js'
 import { _formatReviewDelta } from '../../services/agents/portfolio.agent.service.js'
 
 // Pure review-lifecycle helpers. benchmarkTicker maps a mandate's free-text benchmark to a
@@ -39,8 +39,7 @@ test('fingerprint: full state → all fields captured', () => {
         ],
     }
     const macroRaw = { asOf: '2026-07-16', spread2s10s: 0.41, fedFunds: 4.09, inflation: 2.29 }
-    const industries = { NVDA: { code: '45301020', name: 'Semiconductors', sector: 'Information Technology', status: 'answered', demand: 'growing', economics: 'good', cycle: 'peak', summary: 'ignored here' } }
-    const fp = buildFingerprint({ reason: 'review', state, macroRaw, industries, benchmark: { ticker: 'SPY', price: 600 }, now: 1_700_000_000_000 })
+    const fp = buildFingerprint({ reason: 'review', state, macroRaw, benchmark: { ticker: 'SPY', price: 600 }, now: 1_700_000_000_000 })
 
     assert.equal(fp.reason, 'review')
     assert.equal(fp.capturedAt, 1_700_000_000_000)
@@ -50,9 +49,8 @@ test('fingerprint: full state → all fields captured', () => {
     assert.deepEqual(fp.benchmark, { ticker: 'SPY', price: 600 })
     assert.equal(fp.regime.spread2s10s, 0.41)
     assert.equal(fp.regime.fedFunds, 4.09)
-    // The house's industry answers for the held names as they stood — the baseline the NEXT review
-    // diffs against. Only the code and the three grades; the day's sector ranking is not captured.
-    assert.deepEqual(fp.industries, { NVDA: { code: '45301020', name: 'Semiconductors', demand: 'growing', economics: 'good', cycle: 'peak', verdict: null, hype: false } })
+    // Pythia's industry grades and verdicts are no longer a baseline (atlas-on-network.md §10 step 10).
+    assert.equal('industries' in fp, false)
     assert.equal(fp.regime.leaders, undefined, 'a daily sector ranking is not a baseline')
     assert.equal(fp.holdings.length, 2)
     assert.deepEqual(fp.holdings[0], { asset: 'NVDA', allocationRatio: 0.3, actualWeight: 0.32, convictionScore: 0.8, convictionLevel: 'high' })
@@ -153,35 +151,6 @@ test('triggers: daily sector rotation NEVER fires — it was pure noise', () => 
     assert.equal(t.length, 0)
 })
 
-const SEMIS = (cycle) => ({ code: '45301020', name: 'Semiconductors', demand: 'growing', economics: 'good', cycle })
-
-test('triggers: the house answer on a HELD industry changing is what earns a look', () => {
-    const t = computeReviewTriggers({
-        state: null,
-        fingerprint: { industries: { NVDA: SEMIS('mid'), AMD: SEMIS('mid') } },
-        industries:  { NVDA: SEMIS('peak'), AMD: SEMIS('peak') },
-    })
-    assert.equal(t.length, 1)
-    assert.equal(t[0].kind, 'industry_view')
-    assert.match(t[0].label, /Semiconductors \(NVDA, AMD\) cycle mid→peak/)
-})
-
-test('triggers: an unchanged answer, a name bought since, or a grade going blank is not news', () => {
-    assert.equal(computeReviewTriggers({ state: null, fingerprint: { industries: { NVDA: SEMIS('mid') } }, industries: { NVDA: SEMIS('mid') } }).length, 0)
-    assert.equal(computeReviewTriggers({ state: null, fingerprint: { industries: {} }, industries: { NVDA: SEMIS('peak') } }).length, 0)
-    assert.equal(computeReviewTriggers({ state: null, fingerprint: { industries: { NVDA: SEMIS('mid') } }, industries: { NVDA: SEMIS(null) } }).length, 0)
-})
-
-test('triggers: a held industry\'s FIRST answer is news', () => {
-    const t = computeReviewTriggers({ state: null, fingerprint: { industries: { NVDA: SEMIS(null) } }, industries: { NVDA: SEMIS('peak') } })
-    assert.match(t[0].label, /cycle unanswered→peak/)
-})
-
-test('triggers: no industry snapshot on either side is silent', () => {
-    assert.equal(computeReviewTriggers({ state: null }).length, 0)
-    assert.equal(computeReviewTriggers({ state: null, industries: { NVDA: SEMIS('peak') } }).length, 0)
-})
-
 // ─── _formatReviewDelta (display) ───────────────────────────────────────────
 test('format: benchmark BEHIND + regime flip render as expected', () => {
     const text = _formatReviewDelta({
@@ -255,15 +224,4 @@ test('coverage gate: a DELIBERATE thesis_broken is still honoured', () => {
 test('coverage gate: target_hit stays a medium "worth a deliberate look"', () => {
     const t = covTriggers([{ symbol: 'X', status: 'target_hit', currentPt: 500, basisPt: 500, entryPrice: 100 }])
     assert.equal(t[0].severity, 'medium')
-})
-
-test('a held industry turning AVOID or newly HYPE triggers a review; the same verdict a second time does not (step 7)', () => {
-    const now = (o) => ({ NVDA: { code: '45301020', name: 'Semiconductors', assessment: o }, AMD: { code: '45301020', name: 'Semiconductors', assessment: o } })
-    const was = (o) => ({ NVDA: { code: '45301020', name: 'Semiconductors', ...o }, AMD: { code: '45301020', name: 'Semiconductors', ...o } })
-    assert.deepEqual(verdictTurns(was({ verdict: 'watch', hype: false }), now({ verdict: 'avoid', hype: true })).map(t => [t.kind, t.symbols.join(',')]),
-        [['avoid', 'NVDA,AMD'], ['hype', 'NVDA,AMD']])
-    assert.deepEqual(verdictTurns(was({ verdict: 'avoid', hype: true }), now({ verdict: 'avoid', hype: true })), [])
-    assert.deepEqual(verdictTurns(was({ verdict: 'avoid' }), now({ verdict: 'swing', hype: false })), [], 'turning FOR the book is not a review trigger')
-    const fp = buildFingerprint({ reason: 'review', state: { ideas: [] }, industries: now({ verdict: 'avoid', hype: true }), now: 1 })
-    assert.deepEqual(fp.industries.NVDA, { code: '45301020', name: 'Semiconductors', demand: null, economics: null, cycle: null, verdict: 'avoid', hype: true })
 })

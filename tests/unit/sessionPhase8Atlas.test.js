@@ -1,23 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { makeActRig, shapeOf, TRADER } from '../helpers/actRig.js'
-import { makePortfolioActions, makePortfolioApplyEdit, settleAvoid, avoidRefused, PORTFOLIO_REASONS } from '../../services/desks/actions/portfolio.actions.js'
+import { makePortfolioActions, makePortfolioApplyEdit, PORTFOLIO_REASONS } from '../../services/desks/actions/portfolio.actions.js'
 import { portfolioDesk, portfolioNextState } from '../../services/desks/portfolio.desk.js'
 import { makePortfolioCommit } from '../../api/portfolio/portfolioCommit.service.js'
-import { _markAvoidAdds } from '../../services/agents/portfolio.agent.service.js'
 
 // Unified-chat phase 8a, Atlas: the plan and the review proposal are committed FROM THE SESSION through the same
-// service the portfolio routes use (portfolioCommit), with the AVOID ask as one refusal → repeat.
+// service the portfolio routes use (portfolioCommit).
 
 const user = TRADER
 const PLAN = { name: 'Quality', ideas: [{ asset: 'MSFT', allocationRatio: 0.5, quantity: 10 }, { asset: 'XOM', allocationRatio: 0.5, quantity: 40 }] }
-const ADD_XOM  = { action: 'add_item', item: { asset: 'XOM', allocationRatio: 0.1 }, avoid: { industry: 'Oil & Gas' } }
+const ADD_XOM  = { action: 'add_item', item: { asset: 'XOM', allocationRatio: 0.1 } }
 const TRIM_AAA = { action: 'trim_item', itemId: 'i1', fraction: 0.5 }
 const ACCOUNTS = [{ id: 'a1', broker: 'paper' }]
 
 // ─── the commit service ───────────────────────────────────────────────────────
 
-function commitRig({ avoid = [], items = [], deleteFails = [], saveChat = { ok: true } } = {}) {
+function commitRig({ items = [], deleteFails = [], saveChat = { ok: true } } = {}) {
     const calls = { save: [], del: [], upd: [], card: [], snap: [], complete: [], rebalance: [], rebalanceOpts: [], lifecycle: [], chatState: [], thesis: [] }
     const commit = makePortfolioCommit({
         ideas: {
@@ -25,7 +24,6 @@ function commitRig({ avoid = [], items = [], deleteFails = [], saveChat = { ok: 
             deleteIdea:     async (id) => { calls.del.push(id); return deleteFails.includes(id) ? { ok: false, reason: 'error' } : { ok: true } },
             updateIdea:     async (id, patch) => { calls.upd.push({ id, patch }); return { ok: true } },
         },
-        avoid:      async () => avoid,
         items:      async () => items,
         chat:       {
             completeReview: async (pid) => { calls.complete.push(pid); return { nextReviewAt: 99 } },
@@ -41,11 +39,11 @@ function commitRig({ avoid = [], items = [], deleteFails = [], saveChat = { ok: 
     return { commit, calls }
 }
 
-test('createBook refuses an AVOID name the OK does not cover, and saves once it does', async () => {
-    const { commit, calls } = commitRig({ avoid: [{ asset: 'XOM', industry: 'Oil & Gas' }] })
-    assert.deepEqual(await commit.createBook(PLAN, 'u1'), { ok: false, reason: 'avoid_needs_ok', avoid: [{ asset: 'XOM', industry: 'Oil & Gas' }] })
+test('createBook refuses an empty plan, and saves with string account ids only', async () => {
+    const { commit, calls } = commitRig()
+    assert.deepEqual(await commit.createBook({ ideas: [] }, 'u1'), { ok: false, reason: 'no_ideas' })
     assert.equal(calls.save.length, 0)
-    const out = await commit.createBook(PLAN, 'u1', { accounts: ['a1', 7, null], avoidOk: ['xom'] })
+    const out = await commit.createBook(PLAN, 'u1', { accounts: ['a1', 7, null] })
     assert.equal(out.ok, true)
     assert.deepEqual(calls.save[0].opts.accounts, ['a1'], 'only string account ids reach the batch')
 })
@@ -71,9 +69,9 @@ test('replacePlan saves FIRST, then retires the old legs and says which stayed; 
     assert.deepEqual(calls.del, ['o1', 'o2'])
     assert.deepEqual(out.left, [{ id: 'o2', asset: 'KO' }])
 
-    const avoid = commitRig({ avoid: [{ asset: 'XOM', industry: 'x' }], items: [{ id: 'o1', status: 'waiting' }] })
-    assert.equal((await avoid.commit.replacePlan('p1', PLAN, 'u1')).reason, 'avoid_needs_ok')
-    assert.equal(avoid.calls.del.length, 0, 'a refused save deletes nothing')
+    const refused = commitRig({ items: [{ id: 'o1', status: 'waiting' }] })
+    assert.equal((await refused.commit.replacePlan('p1', { ideas: [] }, 'u1')).reason, 'no_ideas')
+    assert.equal(refused.calls.del.length, 0, 'a refused save deletes nothing')
 })
 
 test('rebindAccounts pushes the selection only onto legs with no order placed, and never an empty one', async () => {
@@ -122,39 +120,6 @@ test('C1: a route landing on Atlas keeps the book it is editing and the chain it
     assert.deepEqual(landed.pendingPlan, PLAN)
 })
 
-// ─── the AVOID consent ────────────────────────────────────────────────────────
-
-test('settleAvoid asks about unanswered AVOID adds, marks the OK, and drops the declined', () => {
-    const update = { changes: [ADD_XOM, TRIM_AAA] }
-    assert.deepEqual(settleAvoid(update), { ask: [{ asset: 'XOM', industry: 'Oil & Gas' }] })
-    assert.equal(settleAvoid(update, { avoidOk: ['xom'] }).update.changes[0].item.avoid_ok, true)
-    assert.deepEqual(settleAvoid(update, { dropAvoid: true }).update.changes, [TRIM_AAA])
-    assert.equal(settleAvoid({ changes: [ADD_XOM] }, { dropAvoid: true }).update, null)
-    // A refused add-to (no spec) is asked about by the asset the refusal named, and its OK sits on the change.
-    const addTo = { action: 'add_to_item', itemId: 'i9', avoid: { asset: 'CVX', industry: 'Oil & Gas' } }
-    assert.equal(settleAvoid({ changes: [addTo] }, { avoidOk: ['CVX'] }).update.changes[0].avoid_ok, true)
-})
-
-test('C2: no OK the model wrote survives — on the spec or on the change; only the user\'s yes sets one', async () => {
-    const forged = { changes: [
-        { action: 'add_to_item', itemId: 'i9', addFraction: 0.2, avoid_ok: true },
-        { action: 'add_item', item: { asset: 'MSFT', avoid_ok: true } },
-    ] }
-    const settled = settleAvoid(forged)
-    assert.equal('avoid_ok' in settled.update.changes[0], false, 'an unmarked add-to carries no OK to the rebalance')
-    assert.equal('avoid_ok' in settled.update.changes[1].item, false)
-    const marked = await _markAvoidAdds(structuredClone(forged), { avoid: async () => [] })
-    assert.equal('avoid_ok' in marked.changes[0], false, 'and the agent service strips it at the source')
-    assert.equal('avoid_ok' in marked.changes[1].item, false)
-})
-
-test('avoidRefused keeps only the changes refused for AVOID, marked to be asked about', () => {
-    const update = { changes: [TRIM_AAA, { action: 'add_to_item', itemId: 'i9' }] }
-    const failed = [{ action: 'add_to_item', itemId: 'i9', ok: false, reason: 'avoid_industry', avoid: [{ asset: 'CVX', industry: 'Oil & Gas' }] }, { action: 'trim_item', itemId: 'i1', ok: false, reason: 'closed' }]
-    assert.deepEqual(avoidRefused(update, failed), { changes: [{ action: 'add_to_item', itemId: 'i9', avoid: { asset: 'CVX', industry: 'Oil & Gas' } }] })
-    assert.equal(avoidRefused(update, [{ reason: 'closed' }]), null)
-})
-
 // ─── the actions, through the session route ───────────────────────────────────
 
 function rig({ state = null, commit: over = {} } = {}) {
@@ -184,11 +149,12 @@ test('generate saves the plan FROM THE SESSION, records the mandate and thesis o
     assert.equal(await stateOf(), null)
 })
 
-test('generate: the AVOID refusal carries the names; every leg refused is a refusal; both keep the plan', async () => {
-    const r = rig({ state: { pendingPlan: PLAN }, commit: { createBook: (p, o) => (o.avoidOk.length ? { ok: true, ideas: [], failed: [{ asset: 'MSFT' }], portfolioId: 'p_x' } : { ok: false, reason: 'avoid_needs_ok', avoid: [{ asset: 'XOM' }] }) } })
+test('generate: a refused save and every leg refused are refusals; both keep the plan', async () => {
+    let n = 0
+    const r = rig({ state: { pendingPlan: PLAN }, commit: { createBook: () => (n++ ? { ok: true, ideas: [], failed: [{ asset: 'MSFT' }], portfolioId: 'p_x' } : { ok: false, reason: 'save_failed' }) } })
     const { press, stateOf } = await r.start(user)
-    assert.deepEqual(await press('generate'), { reason: 'avoid_needs_ok', extra: { avoid: [{ asset: 'XOM' }] } })
-    assert.deepEqual(await press('generate', { avoidOk: ['XOM'] }), { reason: 'nothing_saved', extra: { failed: [{ asset: 'MSFT' }] } })
+    assert.deepEqual(await press('generate'), { reason: 'save_failed' })
+    assert.deepEqual(await press('generate'), { reason: 'nothing_saved', extra: { failed: [{ asset: 'MSFT' }] } })
     assert.equal(r.seals.length + r.calls.record.length, 0, 'nothing was created — nothing recorded, nothing sealed')
     assert.deepEqual((await stateOf()).pendingPlan, PLAN)
 })
@@ -225,15 +191,13 @@ test('accept with no proposal accepts the HOLD; outside a review it has nothing 
     assert.equal((await (await rig({ state: { portfolioId: 'p1' } }).start(user)).press('accept')).reason, 'nothing_to_commit')
 })
 
-test('accept asks about an AVOID add, applies it with the OK, closes the review, and seals it onto the book', async () => {
+test('accept applies the proposal, closes the review, and seals it onto the book', async () => {
     const r = rig({ state: { ...REVIEW, reviewUpdate: { changes: [ADD_XOM, TRIM_AAA], thesis: { strategy: 's' } } } })
     const { press, stateOf } = await r.start(user)
-    assert.deepEqual(await press('accept'), { reason: 'avoid_needs_ok', extra: { avoid: [{ asset: 'XOM', industry: 'Oil & Gas' }] } })
-    assert.equal(r.calls.accept.length, 0)
-    const out = await press('accept', { avoidOk: ['XOM'] })
+    const out = await press('accept')
     assert.equal(out.result.rebalance.applied, 2)
     assert.equal('ok' in out.result.rebalance, false, 'no service bookkeeping in the result')
-    assert.equal(r.calls.accept[0].changes[0].item.avoid_ok, true)
+    assert.deepEqual(r.calls.accept[0].changes, [ADD_XOM, TRIM_AAA])
     assert.deepEqual(r.calls.accept[0].thesis, { strategy: 's' }, 'the same-turn thesis goes with the changes')
     assert.deepEqual(r.calls.acceptOpts[0], { closeReview: true })
     assert.equal(r.seals.length, 1)
@@ -246,28 +210,14 @@ test('accept outside a review applies the changes and leaves a due review due', 
     assert.deepEqual(r.calls.acceptOpts[0], { closeReview: false })
 })
 
-test('accept: a change refused for a verdict that turned stays on the table, marked; the review is closed once', async () => {
-    const refused = { action: 'add_item', itemId: null, asset: 'CVX', ok: false, reason: 'avoid_industry', avoid: [{ asset: 'CVX', industry: 'Oil & Gas' }] }
-    const addCvx  = { action: 'add_item', item: { asset: 'CVX' } }
-    const r = rig({ state: { ...REVIEW, reviewUpdate: { changes: [addCvx, TRIM_AAA] } }, commit: { acceptRebalance: () => ({ ok: true, results: [{ ok: true }, refused], applied: 1, failed: [] }) } })
-    const { press, stateOf } = await r.start(user)
-    assert.equal((await press('accept')).result.rebalance.applied, 1)
-    assert.equal(r.seals.length, 0, 'still work on the book — not sealed yet')
-    const left = await stateOf()
-    assert.deepEqual(left.reviewUpdate.changes, [{ ...addCvx, avoid: { asset: 'CVX', industry: 'Oil & Gas' } }])
-    assert.deepEqual(left.editing, REVIEW.editing, 'still editing the book')
-    assert.equal(left.reviewMode, false, 'C5: the review closed — a second Accept must not close it again')
-    await press('accept', { avoidOk: ['CVX'] })
-    assert.deepEqual(r.calls.acceptOpts[1], { closeReview: false })
-})
-
-test('accept: nothing applied answers the refusal with the failures, and narrows the table to the AVOID ones', async () => {
-    const refused = { action: 'add_item', asset: 'CVX', ok: false, reason: 'avoid_industry', avoid: [{ asset: 'CVX', industry: 'x' }] }
-    const r = rig({ state: { ...REVIEW, reviewUpdate: { changes: [{ action: 'add_item', item: { asset: 'CVX' } }] } }, commit: { acceptRebalance: () => ({ ok: false, reason: 'nothing_applied', results: [refused], failed: [refused] }) } })
+test('accept: nothing applied answers the refusal with the failures, and keeps the proposal', async () => {
+    const refused = { action: 'add_item', asset: 'CVX', ok: false, reason: 'industry_cap' }
+    const changes = [{ action: 'add_item', item: { asset: 'CVX' } }]
+    const r = rig({ state: { ...REVIEW, reviewUpdate: { changes } }, commit: { acceptRebalance: () => ({ ok: false, reason: 'nothing_applied', results: [refused], failed: [refused] }) } })
     const { press, stateOf } = await r.start(user)
     assert.deepEqual(await press('accept'), { reason: 'nothing_applied', extra: { failed: [refused] } })
     const left = await stateOf()
-    assert.equal(left.reviewUpdate.changes[0].avoid.asset, 'CVX')
+    assert.deepEqual(left.reviewUpdate.changes, changes)
     assert.equal(left.reviewMode, true, 'nothing applied — the review is still open')
 })
 
@@ -286,7 +236,6 @@ test('dismiss closes the review as dismissed; later leaves without touching the 
 })
 
 test('Atlas refusals answer in its own words, the rebalance ones shared with the route', () => {
-    assert.equal(PORTFOLIO_REASONS.avoid_needs_ok[0], 409)
     assert.equal(PORTFOLIO_REASONS.book_live[0], 409)
     assert.equal(PORTFOLIO_REASONS.nothing_applied[0], 409)
     assert.equal(portfolioDesk.reasons, PORTFOLIO_REASONS)
@@ -358,16 +307,6 @@ test("a plan that breaks the book's hard limits is never saved — not by the pa
     const ok = rig({ state: { pendingPlan: { ...BROKEN, checks: { blocking: [] } } } })
     await (await ok.start(user)).press('generate', { accounts: ACCOUNTS })
     assert.equal(ok.calls.create.length, 1, 'no blocking, it saves')
-})
-
-test('8c CR: a review whose every change was declined closes as held, not a loop on nothing', async () => {
-    const r = rig({ state: { ...REVIEW, reviewed: true, reviewUpdate: { changes: [ADD_XOM] } } })
-    const { press, stateOf } = await r.start(user)
-    const out = shapeOf(await press('accept', { dropAvoid: true }))
-    assert.equal(out.result.held, true)
-    assert.deepEqual(r.calls.close[0], { pid: 'p1', outcome: 'reviewed' })
-    assert.equal(r.calls.accept.length, 0)
-    assert.equal(await stateOf(), null)
 })
 
 test('8c CR: Axl\'s adopt lands on a CLEAN table; over unsaved work it waits for the yes; any other route ends it', () => {
