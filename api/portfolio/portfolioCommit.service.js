@@ -114,7 +114,7 @@ export function makePortfolioCommit({
     async function closeReview(portfolioId, userId, { outcome = 'dismissed', reviewCadence = null } = {}) {
         if (reviewCadence) await chat.setPortfolioLifecycle(portfolioId, userId, { reviewCadence })
         await snapshot(portfolioId, userId)
-        const result = await chat.completeReview(portfolioId, userId)
+        const result = await chat.completeReview(portfolioId, userId, { outcome: outcome === 'reviewed' ? 'reviewed' : 'dismissed' })
         const nextReviewAt = result?.nextReviewAt ?? null
         await resolveCard(userId, portfolioId, { nextReviewAt, outcome: outcome === 'reviewed' ? 'reviewed' : 'dismissed' })
         // Review done — drop the snapshot so the next review computes fresh.

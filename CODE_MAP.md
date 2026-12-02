@@ -74,7 +74,7 @@ api/
                           Both added 2026-08-14 so the client READS a book by id like every
                           other kind instead of filtering it out of its own ideas list
     portfolioCommit.service.js  what saving a book DOES (unified-chat 8a), one path for the routes and Atlas's
-                              session actions: createBook (the AVOID 409 + the batch — POST /trade-ideas/batch),
+                              session actions: createBook (the batch — POST /trade-ideas/batch),
                               recordConstruction (mandate + construction thesis — Atlas's Generate), replacePlan
                               (a re-plan in place: save first, then retire the old legs; refused while a leg is
                               live — moved off MainPage), rebindAccounts, closeReview, acceptRebalance
@@ -977,7 +977,8 @@ services/
                             (the calls on a book's window — sleeves, names, market, flags on the market / a held sector,
                             tagged preferences — kept on lastFingerprint.network), networkTriggers (then vs now, by part;
                             unlabelled = tactical; severity 'note' = said at the review, never rings — `ringing`),
-                            coreYearly (every January), sectorRow. Read in portfolioChat.networkRead (networkView
+                            absorbNew (holdings the baseline does not know join it), coreYearly (every January),
+                            sectorRow. A dismissed review moves the clock only (completeReview outcome). Read in portfolioChat.networkRead (networkView
                             .basketsAndMarket + networkViews + readNetworkFlags) from computeReviewSignals + captureFingerprint
   liveRisk.service.js       LIVE RISK of a book (atlas-on-network.md §8, step 8; Roy 2026-12-02). R1 stepTrack (a return
                             index stepped on each holding's OWN price move, weighted by value — a tranche, a sale or a stop

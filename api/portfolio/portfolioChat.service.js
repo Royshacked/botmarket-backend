@@ -11,7 +11,14 @@ import { industryClassification, capFor } from '../../services/industryLimits.se
 import { stepTrack, trackRows, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
 import { runChecks, maxFallOf } from '../../services/allocationChecks.service.js'
 import { withTimeout } from '../../services/timeout.util.js'
-import { networkSnapshot, networkTriggers, coreYearly, coreYearlyDue, sectorRow, partOf } from '../../services/networkTriggers.service.js'
+import { networkSnapshot, networkTriggers, absorbNew, coreYearly, coreYearlyDue, sectorRow, partOf } from '../../services/networkTriggers.service.js'
+import { SECTOR_ROWS } from '../../services/situation/market.js'
+
+/** The network read's own budget inside Themis's 60s per book (after live risk's 30s weekly one). */
+export const NETWORK_READ_MS = 15_000
+/** "What turned" for a review being opened, kept this long — every turn of the review reads the same list. */
+const TURNED_KEEP_MS = 10 * 60 * 1000
+const _turned = new Map()   // portfolioId → { at, triggers }
 import { HORIZONS, normalizeHorizon } from '../../services/bookSplit.service.js'
 
 /** The weekly re-check's own budget inside Themis's 60s per book: a first read of the histories can be slow. */
@@ -115,8 +122,13 @@ async function loadStreamContext({ userId, portfolioId, isReviewMode, bodyMandat
         : null
     // M6: a review opens with WHAT TURNED since the last one - the doorbell's own triggers, read now (step 9).
     if (isReviewMode && portfolioId) {
-        // Without the weekly re-run (up to 30s): opening a review must not wait on it; its last findings are shown.
-        const { triggers = [] } = await computeReviewSignals(portfolioId, userId, { weekly: false }).catch(() => ({ triggers: [] }))
+        // Read once for the review, not on every turn of it (the whole trigger panel: coverage, the network, the book).
+        const kept = _turned.get(portfolioId)
+        let triggers = kept && Date.now() - kept.at < TURNED_KEEP_MS ? kept.triggers : null
+        if (!triggers) {
+            triggers = (await computeReviewSignals(portfolioId, userId, { weekly: false }).catch(() => ({ triggers: [] }))).triggers ?? []
+            _turned.set(portfolioId, { at: Date.now(), triggers })
+        }
         if (triggers.length) reviewDelta = { ...(reviewDelta ?? {}), turned: triggers }
     }
 
@@ -181,17 +193,26 @@ async function networkRead(portfolioId, userId, state, industries = null) {
     const syms = [...new Set(holdings.map(h => String(h.asset ?? '').toUpperCase()).filter(Boolean))]
     const prefs = mandate?.preferences ?? null
     const codes = [...holdings.map(h => h.book?.sleeve), ...[...(prefs?.want ?? []), ...(prefs?.avoid ?? [])].map(p => p?.code)].filter(Boolean)
-    const [{ basketsAndMarket, networkViews }, { readNetworkFlags }] = await Promise.all([
+    const [{ basketsAndMarket, networkViews, leadCall }, { readNetworkFlags }] = await Promise.all([
         import('../../services/situation/networkView.js'), import('../../services/situation/flags.js'),
     ])
+    // A part that FAILED is not "nothing there": a snapshot made from it would become the baseline and re-ring everything
+    // it missed. Any failure → no read (the caller keeps the previous snapshot). These reads swallow their own errors.
+    const FAIL = Symbol('failed')
     const [read, views, flagDoc, cls] = await Promise.all([
-        basketsAndMarket(codes), networkViews(syms), readNetworkFlags(null).catch(() => null),
-        industries ? Promise.resolve(industries) : industryClassification(syms).catch(() => ({})),
+        basketsAndMarket(codes), networkViews(syms), readNetworkFlags(null).catch(() => FAIL),
+        industries ?? industryClassification(syms).catch(() => FAIL),
     ])
-    if (!read) return null
-    const sectors = [...new Set(Object.values(cls ?? {}).map(c => sectorRow(c?.code)).filter(Boolean))]
+    if (!read || flagDoc === FAIL || cls === FAIL || Object.keys(views ?? {}).length === 0) return null
+    // The held sectors — of the holdings IN POSITION only (the baseline and the doorbell must read the same set), and a
+    // held sector ETF (XLK, XLE: no GICS code of its own) counts for its sector.
+    const live = new Set(syms)
+    const sectors = [...new Set([
+        ...Object.entries(cls ?? {}).filter(([s]) => live.has(String(s).toUpperCase())).map(([, c]) => sectorRow(c?.code)),
+        ...SECTOR_ROWS.filter(r => live.has(r.symbol)).map(r => r.code),
+    ].filter(Boolean))]
     const snapshot = networkSnapshot({ window, as_of: read.as_of, holdings, views, baskets: read.baskets, market: read.market,
-        flags: flagDoc?.flags ?? [], sectors, preferences: prefs })
+        flags: flagDoc?.flags ?? [], sectors, preferences: prefs, lead: leadCall })
     return { snapshot, holdings, sectors }
 }
 
@@ -246,7 +267,7 @@ async function computeReviewSignals(portfolioId, userId, { weekly = true } = {})
         }))
         // STEP 9 (M1-M4, P4): the network's calls on what the book holds, against the snapshot the last review kept. A book
         // with no snapshot yet (built before this, or its window changed) gets one now - the baseline - and says nothing.
-        const net = await networkRead(portfolioId, userId, state, industries).catch(err => {
+        const net = await withTimeout(networkRead(portfolioId, userId, state, industries), NETWORK_READ_MS, 'network read').catch(err => {
             logger.warn(LOG, 'the network read failed - no network triggers this time', err.message)
             return null
         })
@@ -256,7 +277,13 @@ async function computeReviewSignals(portfolioId, userId, { weekly = true } = {})
                 // No fingerprint at all: write one holding only the baseline (a dotted write into a null field fails).
                 const seed = fingerprint ? { 'lastFingerprint.network': net.snapshot } : { lastFingerprint: { network: net.snapshot } }
                 await setPortfolioLifecycle(portfolioId, userId, seed).catch(() => null)
-            } else triggers.push(...networkTriggers(then, net.snapshot, net.holdings))
+            } else {
+                triggers.push(...networkTriggers(then, net.snapshot, net.holdings))
+                // What the book holds now and the baseline does not know joins it at today's call (a later tranche, an
+                // add that filled after the close) — watched from its next change, not left unwatched until the next review.
+                const grown = absorbNew(then, net.snapshot)
+                if (grown) await setPortfolioLifecycle(portfolioId, userId, { 'lastFingerprint.network': grown }).catch(() => null)
+            }
         }
         // M3: the core's yearly review, every January.
         const yearly = coreYearly({ hasCore: (net?.holdings ?? _live(state)).some(h => partOf(h) === 'core'),
@@ -463,6 +490,12 @@ async function getMandate(portfolioId, userId) {
 async function setMandate(portfolioId, userId, mandate) {
     try {
         const db = await getDb()
+        // A rewritten mandate keeps the forecast CODE on a preference it repeats without one (P4 watches the code; a
+        // mandate block written again without it would silently stop the watch).
+        if (mandate?.preferences) {
+            const stored = (await db.collection(COLLECTION).findOne({ portfolioId, userId }, { projection: { 'mandate.preferences': 1 } }))?.mandate?.preferences
+            mandate = { ...mandate, preferences: keepPreferenceCodes(mandate.preferences, stored) }
+        }
         await db.collection(COLLECTION).updateOne(
             { portfolioId, userId },
             { $set: { mandate } }
@@ -699,7 +732,22 @@ async function setThesis(portfolioId, userId, thesis, reason = 'construction') {
 
 // Bump the schedule forward after a review is completed/dismissed: stamp lastReviewAt,
 // advance nextReviewAt by the cadence, and clear notifiedAt so the next cycle can notify.
-async function completeReview(portfolioId, userId) {
+/** Preferences written again → the stored code carried onto the same `what` + `kind` when the new one has none. Pure. */
+export function keepPreferenceCodes(next, stored) {
+    const key = (p) => `${String(p?.kind ?? '').toLowerCase()}|${String(p?.what ?? '').toLowerCase().trim()}`
+    const codes = new Map([...(stored?.want ?? []), ...(stored?.avoid ?? [])].filter(p => p?.code).map(p => [key(p), p.code]))
+    const fill = (xs) => (Array.isArray(xs) ? xs.map(p => (p && !p.code && codes.has(key(p)) ? { ...p, code: codes.get(key(p)) } : p)) : xs)
+    return { ...next, want: fill(next?.want), avoid: fill(next?.avoid) }
+}
+
+/**
+ * `outcome` 'dismissed' (the user skipped the card): the clock advances and nothing else — it is not the review. Not the
+ * core's yearly one, not a new baseline for the network's calls, and the doorbell's memory stays (Roy 2026-12-02:
+ * "dismiss counts as nothing"). A review that was done clears the doorbell's memory, so a condition that comes back
+ * after it rings again.
+ */
+async function completeReview(portfolioId, userId, { outcome = 'reviewed' } = {}) {
+    const done = outcome !== 'dismissed'
     try {
         const db  = await getDb()
         const doc = await db.collection(COLLECTION).findOne(
@@ -710,15 +758,16 @@ async function completeReview(portfolioId, userId) {
         const now     = Date.now()
         const next    = now + cadenceMs(cadence)
         // M3: a review closed while the core's yearly one was due IS that review (its card asked for it): this year's is done.
-        const yearly  = coreYearlyDue({ startedAt: doc?.entrySchedule?.startedAt ?? doc?.savedAt ?? null, coreReviewedAt: doc?.coreReviewedAt ?? null, now })
+        const yearly  = done && coreYearlyDue({ startedAt: doc?.entrySchedule?.startedAt ?? doc?.savedAt ?? null, coreReviewedAt: doc?.coreReviewedAt ?? null, now })
         await db.collection(COLLECTION).updateOne(
             { portfolioId, userId },
-            { $set: { lastReviewAt: now, nextReviewAt: next, notifiedAt: null, ...(yearly ? { coreReviewedAt: now } : {}) } }
+            { $set: { lastReviewAt: now, nextReviewAt: next, notifiedAt: null, ...(yearly ? { coreReviewedAt: now } : {}), ...(done ? { 'themis.last_event_sig': null } : {}) } }
         )
+        _turned.delete(portfolioId)
         logger.info(LOG, 'Review completed', { portfolioId, nextReviewAt: next })
         // Snapshot the book AS OF this review — the "then" the NEXT review deltas against.
         // Fire-and-forget so review completion stays snappy.
-        captureFingerprint(portfolioId, userId, 'review').catch(() => {})
+        if (done) captureFingerprint(portfolioId, userId, 'review').catch(() => {})
         return { ok: true, nextReviewAt: next }
     } catch (err) {
         logger.error(LOG, 'Failed to complete review', err)

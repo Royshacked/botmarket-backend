@@ -40,7 +40,7 @@ const listName = (window) => (window === 'near' ? 'Swing' : 'Long term')
  * market rows `[{ code, name, near, far }]`; `flags` = the network's flags; `sectors` = the held sector rows (`S_45`);
  * `preferences` = the mandate's `{ want, avoid }`. → `{ window, as_of, sleeves, names, market, flags, prefs }`. Pure.
  */
-export function networkSnapshot({ window = 'far', as_of = null, holdings = [], views = {}, baskets = {}, market = [], flags = [], sectors = [], preferences = null } = {}) {
+export function networkSnapshot({ window = 'far', as_of = null, holdings = [], views = {}, baskets = {}, market = [], flags = [], sectors = [], preferences = null, lead = () => null } = {}) {
     const w = window === 'near' ? 'near' : 'far'
     const sleeves = {}, names = {}, prefs = {}
     for (const h of holdings) {
@@ -49,8 +49,9 @@ export function networkSnapshot({ window = 'far', as_of = null, holdings = [], v
         const sym = up(h?.asset)
         const v = views[sym]
         if (!sym || !v) continue
-        const lead = leadOn(v, w)
-        names[sym] = { own: callOf(v.company?.[w]), lead }
+        // The call that speaks for the name (networkView.leadCall, passed in — one rule for every reader).
+        const c = lead(v, w)
+        names[sym] = { own: callOf(v.company?.[w]), lead: callOf(c), leadOn: c ? `its ${c.on} ${c.name}` : null }
     }
     const mk = {}
     for (const r of market ?? []) if (MARKET_CODES.includes(r.code)) mk[r.code] = { name: r.name ?? r.code, call: callOf(r[w]) }
@@ -65,12 +66,6 @@ export function networkSnapshot({ window = 'far', as_of = null, holdings = [], v
         }
     }
     return { window: w, as_of, sleeves, names, market: mk, flags: fl, prefs }
-}
-
-// The lead call on a window from a networkView (company, then baskets nearest first, then themes). Pure.
-function leadOn(view, w) {
-    const pick = (x) => callOf(x?.[w])
-    return pick(view.company) ?? view.industries?.map(pick).find(Boolean) ?? view.themes?.map(pick).find(Boolean) ?? null
 }
 
 /**
@@ -96,12 +91,13 @@ export function networkTriggers(then, now, holdings = []) {
         const was = then.sleeves?.[code]
         if (!was) continue
         const part = sleevePart[code] ?? 'tactical', who = (sleeveNames[code] ?? []).join(', ')
+        // The holdings ride in `detail`: a tranche or a sale in the sleeve must not change the label (the ratchet's key).
         if (s.call === 'lose' && was.call !== 'lose') {
             out.push(part === 'tactical'
-                ? { kind: 'network', severity: 'high', label: `the network now calls ${s.name} to lose — recommend exiting the sleeve (${who})` }
-                : { kind: 'network', severity: 'medium', label: `the network now calls ${s.name} to lose — recommend an underweight in the core, not a sale (${who})` })
+                ? { kind: 'network', severity: 'high', label: `the network now calls ${s.name} to lose — recommend exiting the sleeve`, detail: who }
+                : { kind: 'network', severity: 'medium', label: `the network now calls ${s.name} to lose — recommend an underweight in the core, not a sale`, detail: who })
         } else if (was.call === 'win' && s.call !== 'win' && s.call !== 'lose' && part === 'tactical') {
-            out.push({ kind: 'network', severity: 'note', label: `the network no longer calls ${s.name} to win — no new money into it (${who})` })
+            out.push({ kind: 'network', severity: 'note', label: `the network no longer calls ${s.name} to win — no new money into it`, detail: who })
         }
     }
     for (const [sym, n] of Object.entries(now.names ?? {})) {
@@ -112,6 +108,11 @@ export function networkTriggers(then, now, holdings = []) {
             out.push(part === 'tactical'
                 ? { kind: 'network', severity: 'high', label: `the network now calls ${sym} itself to lose — recommend the exit` }
                 : { kind: 'network', severity: 'note', label: `the network now calls ${sym} itself to lose — a core holding: weigh it at the review` })
+        } else if (n.lead === 'lose' && was.lead !== 'lose') {
+            // Its own call is not lose, but the call that speaks for it is (its industry, or a theme of it).
+            out.push(part === 'tactical'
+                ? { kind: 'network', severity: 'medium', label: `the network now calls ${sym}'s ${n.leadOn ?? 'industry'} to lose — recommend the exit` }
+                : { kind: 'network', severity: 'note', label: `the network now calls ${sym}'s ${n.leadOn ?? 'industry'} to lose — a core holding: weigh it at the review` })
         } else if (was.lead === 'win' && n.lead !== 'win' && n.lead !== 'lose' && part === 'tactical') {
             out.push({ kind: 'network', severity: 'note', label: `${sym} left the ${list} list — the network no longer calls it` })
         }
@@ -137,6 +138,24 @@ export function networkTriggers(then, now, holdings = []) {
         out.push({ kind: 'preference', severity: 'medium', label: `the network now calls ${p.what} to ${against} — against the user's wish to ${p.side === 'want' ? 'hold it' : 'keep it out'}: raise it once with a recommendation; never trim it on your own` })
     }
     return out
+}
+
+/**
+ * The baseline grown by what the book holds NOW and the baseline does not know (a later tranche, an add that filled after
+ * the review closed, a new sleeve, a preference tagged since) — they join at today's call and ring from their next
+ * change, instead of staying unwatched until the next review. Flags and the market are never absorbed (a new flag is
+ * news). → the grown snapshot, or null when nothing is new. Pure.
+ */
+export function absorbNew(then, now) {
+    if (!then || !now || then.window !== now.window) return null
+    let grew = false
+    const grow = (a = {}, b = {}) => {
+        const out = { ...a }
+        for (const [k, v] of Object.entries(b ?? {})) if (!(k in out)) { out[k] = v; grew = true }
+        return out
+    }
+    const next = { ...then, sleeves: grow(then.sleeves, now.sleeves), names: grow(then.names, now.names), prefs: grow(then.prefs, now.prefs) }
+    return grew ? next : null
 }
 
 /**

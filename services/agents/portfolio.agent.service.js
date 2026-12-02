@@ -696,7 +696,9 @@ export function _buildStagedBook(draft) {
  * industry) as lines; anything malformed is left out. Pure.
  */
 export function preferencesLines(p) {
-    const one = (x) => (x && typeof x.what === 'string' && x.what.trim() ? `${x.what.trim()}${x.kind ? ` (${String(x.kind).trim()})` : ''}` : null)
+    // The forecast code shown with it: a mandate written again carries it (P4 watches the code).
+    const one = (x) => (x && typeof x.what === 'string' && x.what.trim()
+        ? `${x.what.trim()}${x.kind || x.code ? ` (${[x.kind ? String(x.kind).trim() : null, x.code ? `code ${x.code}` : null].filter(Boolean).join(', ')})` : ''}` : null)
     const list = (xs) => (Array.isArray(xs) ? xs.map(one).filter(Boolean) : [])
     const want = list(p?.want), avoid = list(p?.avoid)
     return [want.length ? `  Want in: ${want.join('; ')}` : null, avoid.length ? `  Keep out: ${avoid.join('; ')}` : null].filter(Boolean)
@@ -706,7 +708,7 @@ export function preferencesLines(p) {
 export const TALK_FIRST_SECTION = [
     'TALK FIRST — the user chose "Let\'s discuss it first" on the card. Nothing is built until they say build.',
     'Open with the FRAME: the regime now (get_macro_snapshot) and where the house\'s forecast expects it (get_forecast, view "book", on the window THE BOOK\'S SPLIT names), what the forecast calls to win and to lose, any crisis or upside flag — then ask what they want in the book or kept out.',
-    'As their preferences firm up, write them into <portfolio_mandate> as "preferences": { "want": [{ "kind": "theme" | "name" | "industry", "what": "…" }], "avoid": [ … ] } and read them back in one line.',
+    'As their preferences firm up, write them into <portfolio_mandate> as "preferences": { "want": [{ "kind": "theme" | "name" | "industry", "what": "…", "code": "the forecast code of a theme or industry, or null" }], "avoid": [ … ] } and read them back in one line.',
     'Place each preference with the house\'s view ONCE: the forecast agrees / is silent ("your bet") / disagrees (the reason, one recommendation — smaller, or phased in).',
     'When the user says build (or "go", "do it"), say in one line that the book is being built and emit <build>{}</build> — never before they say so, and no plan or <go> in the talk.',
 ].join('\n')

@@ -125,7 +125,7 @@ try {
     await page.waitForTimeout(1000)
     await shot(page, '01-plan')
     const text1 = await pane(page).innerText().catch(() => '')
-    check('the pane opens on Atlas (it holds the floor)', /Atlas/.test(await pane(page).locator('.side-pane__tabs').innerText().catch(() => '')))
+    check('the pane opens on Atlas (it holds the floor; its tab reads Portfolio since One Axl)', /Atlas|Portfolio/.test(await pane(page).locator('.side-pane__tabs').innerText().catch(() => '')))
     check('the plan is summarised, with the house\'s limits', /Drive Quality/.test(text1) && /MSFT/.test(text1) && /single-name cap/.test(text1))
 
     // ── 2. Generate saves the book FROM THE SESSION ──

@@ -187,10 +187,10 @@ Two loops, because they cost different things:
   the measured read dashed as "not yet reviewed".
 - **Atlas and Axl** through `get_industry_views` (`services/tools/industryViews.tools.js`): the answer for
   the industry each named symbol is in, or every sub-industry in a sector.
-- **Atlas's review.** The fingerprint stores the held names' industry answers; a held industry's answer
-  changing raises the `industry_view` trigger (`portfolioReview.util.industryChanges`). Gated on
-  holdings, unlike the ungated `sector_view` it replaced: 163 industries reviewed through the year would
-  otherwise ring on most reviews.
+- **Atlas's review** — DELETED 2026-12-02 (atlas-on-network.md step 10): the fingerprint no longer stores
+  her industry answers and the `industry_view` / `industry_verdict` triggers are gone; the review reads the
+  situation network's calls instead (services/networkTriggers.service.js). Until then a held industry's
+  answer changing raised `industry_view`, gated on holdings.
 - **Argus, then Prometheus, by themselves** ([house-research-chain.md](../design/house-research-chain.md), 2026-10-23).
   After each completed week, every FOR SWING industry, and every NEW long-term yes (since 2026-10-31 a monthly
   re-confirmation sends nothing — [pythia-two-verdicts.md](../design/pythia-two-verdicts.md) §6), has its companies measured (code) and Argus picks

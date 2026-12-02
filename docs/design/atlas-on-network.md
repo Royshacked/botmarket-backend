@@ -247,6 +247,14 @@ model stays; what rings it changes.
   inversion flip kept); Pythia's industry triggers were deleted in step 10. A held sector's crisis flag pauses a tranche too. M6:
   the review state opens with WHAT TURNED (the triggers now, without the weekly re-run). "Leaves the Swing / Long term
   list" is read as the network no longer calling the name on the window (the lists' own still-called rule).
+  *Milestone C QA (2026-12-02; Roy: "dismiss counts as nothing"):* a DISMISSED review moves the clock only — not the
+  core's yearly review, not a new baseline, and the doorbell keeps its memory; a review DONE clears that memory (a
+  condition that comes back after it rings again). A holding the baseline does not know joins it at today's call
+  (`absorbNew`: a later tranche, a fill after the close); a read with a failed part never becomes the baseline; the held
+  sectors are the holdings in position's, a sector ETF counting for its sector; a tactical name whose lead call (its
+  industry or theme) turns to lose rings; a sleeve's holdings ride in `detail`, never the label; preference codes are
+  shown to Atlas and kept when the mandate is written again; the lead rule is networkView.leadCall's; the review's
+  "what turned" is read once per review (10 minutes), and the network read has its own 15s budget.
 
 ## 10. The build plan (Roy, 2026-12-01: agreed — order A → B → C)
 

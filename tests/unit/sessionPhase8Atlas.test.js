@@ -26,7 +26,7 @@ function commitRig({ items = [], deleteFails = [], saveChat = { ok: true } } = {
         },
         items:      async () => items,
         chat:       {
-            completeReview: async (pid) => { calls.complete.push(pid); return { nextReviewAt: 99 } },
+            completeReview: async (pid, uid, o) => { calls.complete.push(pid); calls.outcomes = [...(calls.outcomes ?? []), o?.outcome]; return { nextReviewAt: 99 } },
             setPortfolioLifecycle: async (pid, uid, p) => { calls.lifecycle.push(p) },
             recordBook: async (pid, uid, mandate) => { calls.chatState.push({ pid, mandate }); return saveChat },
             setThesis: async (pid, uid, thesis, reason) => { calls.thesis.push({ pid, thesis, reason }) },
@@ -88,6 +88,7 @@ test('closeReview flips the card; acceptRebalance closes the review only in a re
     assert.deepEqual(calls.card[0], { nextReviewAt: 99, outcome: 'reviewed' })
     await commit.closeReview('p1', 'u1', { outcome: 'anything' })
     assert.equal(calls.card[1].outcome, 'dismissed')
+    assert.deepEqual(calls.outcomes, ['reviewed', 'dismissed'], 'a dismissal reaches completeReview as one — it counts as nothing (Roy 2026-12-02)')
     await commit.acceptRebalance('p1', 'u1', { changes: [TRIM_AAA] })
     assert.deepEqual(calls.rebalanceOpts[0], { closeReview: true }, 'the route closes the review, as before')
     assert.deepEqual(calls.card[2], { nextReviewAt: 77, outcome: 'updated' })

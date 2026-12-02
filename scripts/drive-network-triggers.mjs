@@ -95,8 +95,11 @@ try {
 
     // 3. The baseline moved back: SPY's call as it was not, and no flags yet.
     const was = base.market.M_SPY.call === 'win' ? 'lose' : 'win'
-    await db.collection('portfolio_books').updateOne({ portfolioId, userId }, { $set: { 'lastFingerprint.network.market.M_SPY.call': was, 'lastFingerprint.network.flags': [], 'themis.next_check_at': 0 } })
+    // …and URA as if it were bought after the snapshot (a later tranche): the next read must take it in.
+    await db.collection('portfolio_books').updateOne({ portfolioId, userId }, { $set: { 'lastFingerprint.network.market.M_SPY.call': was, 'lastFingerprint.network.flags': [], 'themis.next_check_at': 0 },
+        $unset: { 'lastFingerprint.network.names.URA': '' } })
     const now = await portfolioChatService.computeReviewSignals(portfolioId, userId)
+    check('a holding the baseline did not know joins it on the next read', !!(await record(portfolioId))?.lastFingerprint?.network?.names?.URA)
     const regime = now.triggers.find(t => t.kind === 'regime')
     check('the regime read changed — the network\'s call on SPY moved', regime && regime.label.includes(`moved: ${was} →`), regime?.label)
     const flags = now.triggers.filter(t => t.kind === 'flag')
@@ -110,11 +113,22 @@ try {
     const again = await _checkBook({ ...book, themis: { ...(book.themis ?? {}), last_event_sig: (await record(portfolioId))?.themis?.last_event_sig } }, Date.now())
     check('…and the same triggers the next day do not ring again', again?.reason === null, JSON.stringify(again))
 
-    // 4. The review opens with what turned; closing it takes the snapshot again.
+    // 4. A DISMISSED review counts as nothing (Roy 2026-12-02): the clock moves, the baseline and the doorbell's memory stay.
+    const sigBefore = (await record(portfolioId))?.themis?.last_event_sig
+    await portfolioChatService.completeReview(portfolioId, userId, { outcome: 'dismissed' })
+    await sleep(4000)
+    rec = await record(portfolioId)
+    check('a dismissal keeps the baseline and the doorbell\'s memory', rec?.lastFingerprint?.network?.market?.M_SPY?.call === was && rec?.themis?.last_event_sig === sigBefore && sigBefore,
+        `${rec?.lastFingerprint?.network?.market?.M_SPY?.call} sig ${rec?.themis?.last_event_sig === sigBefore}`)
+    const still = await portfolioChatService.computeReviewSignals(portfolioId, userId)
+    check('…so what turned still stands after it', still.triggers.some(t => t.kind === 'regime'))
+
+    // 5. The review opens with what turned; closing it as done takes the snapshot again and clears the doorbell's memory.
     const ctx = await portfolioChatService.loadStreamContext({ userId, portfolioId, isReviewMode: true, bodyMandate: null })
     const text = _formatReviewDelta(ctx.reviewDelta) ?? ''
     check('the review opens with WHAT TURNED', /WHAT TURNED SINCE THE LAST REVIEW/.test(text) && text.includes('network\'s call on S&P 500'), text.split('\n').filter(l => /TURNED|^\s+-/.test(l)).slice(0, 4).join(' / '))
     await portfolioChatService.completeReview(portfolioId, userId)
+    check('a done review clears the doorbell\'s memory (a condition that comes back rings again)', (await record(portfolioId))?.themis?.last_event_sig == null)
     let after = null
     for (let k = 0; k < 15; k++) { await sleep(2000); rec = await record(portfolioId); if (rec?.lastFingerprint?.network?.market?.M_SPY?.call !== was) break }
     after = await portfolioChatService.computeReviewSignals(portfolioId, userId)
@@ -123,7 +137,7 @@ try {
     console.error('DRIVE ERROR', err)
     check('the drive ran to the end', false, err.message)
 } finally {
-    // 5. Closed through the app, so the backend's own reconciler sees the fills; then the records go.
+    // 6. Closed through the app, so the backend's own reconciler sees the fills; then the records go.
     if (portfolioId) {
         const live = (await holdings(portfolioId)).filter(l => l.status === 'long')
         if (live.length) {

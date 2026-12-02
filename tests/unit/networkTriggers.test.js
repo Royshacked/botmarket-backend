@@ -1,7 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { networkSnapshot, networkTriggers, coreYearly, coreYearlyDue, ringing, partOf, sectorRow } from '../../services/networkTriggers.service.js'
+import { networkSnapshot as rawSnapshot, networkTriggers, absorbNew, coreYearly, coreYearlyDue, ringing, partOf, sectorRow } from '../../services/networkTriggers.service.js'
+import { leadCall } from '../../services/situation/networkView.js'
+import { keepPreferenceCodes } from '../../api/portfolio/portfolioChat.service.js'
+import { preferencesLines } from '../../services/agents/portfolio.agent.service.js'
+
+// The lead rule is networkView's own (one rule for every reader), passed in as the app does.
+const networkSnapshot = (o) => rawSnapshot({ lead: leadCall, ...o })
 import { _eventSig, _checkBook } from '../../monitoring/themis.monitor.service.js'
 import { _formatReviewDelta } from '../../services/agents/portfolio.agent.service.js'
 
@@ -44,15 +50,16 @@ test('the snapshot: sleeves, names, the market, the flags on a held sector or th
 test('M1: a held sleeve called to lose — tactical: exit the sleeve (a doorbell); core: an underweight, no sale', () => {
     const t = networkTriggers(snap(), snap({ nuclear: 'lose', utilities: 'lose' }), holdings)
     assert.deepEqual(t.map(x => [x.severity, x.label]).sort(), [
-        ['high', 'the network now calls nuclear power to lose — recommend exiting the sleeve (CEG, VST)'],
-        ['medium', 'the network now calls Utilities to lose — recommend an underweight in the core, not a sale (XLU)'],
+        ['high', 'the network now calls nuclear power to lose — recommend exiting the sleeve'],
+        ['medium', 'the network now calls Utilities to lose — recommend an underweight in the core, not a sale'],
     ])
+    assert.deepEqual(t.map(x => x.detail).sort(), ['CEG, VST', 'XLU'], 'the holdings ride in detail, never in the label')
 })
 
 test('M1: a sleeve no longer called to win is a NOTE for the tactical part (no new money), nothing for the core — never the bell', () => {
     const t = networkTriggers(snap(), snap({ nuclear: null, utilities: null }), holdings)
     assert.deepEqual(t.map(x => x.severity), ['note'])
-    assert.match(t[0].label, /no longer calls nuclear power to win — no new money/)
+    assert.match(t[0].label, /no longer calls nuclear power to win — no new money into it$/)
     assert.deepEqual(ringing(t), [])
 })
 
@@ -153,4 +160,38 @@ test('M6: the review opens with what turned — severity and label, the day\'s f
     assert.match(out, /WHAT TURNED SINCE THE LAST REVIEW/)
     assert.match(out, /- \[high\] CRISIS POSSIBLE on Utilities \(sector\) — state it \(chance of a large fall 41%\)/)
     assert.match(out, /- \[note\] CEG left the Long term list/)
+})
+
+// ── Milestone C QA (2026-12-02) ───────────────────────────────────────────────
+
+test('a tactical name whose LEAD call turns to lose (its industry, not itself) rings; a core one is a note', () => {
+    const lose = networkTriggers(snap(), snap({ cegLead: 'lose' }), holdings)
+    assert.deepEqual(lose.map(x => [x.severity, x.label.replace(/'s .* to lose/, "'s … to lose")]), [['medium', "the network now calls CEG's … to lose — recommend the exit"]])
+    const core = [{ asset: 'CEG', book: { part: 'core', sleeve: 'X' } }]
+    assert.equal(networkTriggers(snap(), snap({ cegLead: 'lose' }), core)[0].severity, 'note')
+})
+
+test('a sleeve\'s label does not change with its holdings — a tranche into it does not re-ring', () => {
+    const fewer = holdings.filter(h => h.asset !== 'VST')
+    const a = networkTriggers(snap(), snap({ nuclear: 'lose' }), holdings)
+    const b = networkTriggers(snap(), snap({ nuclear: 'lose' }), fewer)
+    assert.equal(_eventSig(ringing(a)), _eventSig(ringing(b)))
+})
+
+test('what the book holds now and the baseline does not know joins it — flags and the market are never absorbed', () => {
+    const then = snap(); delete then.sleeves.T_nuclear; delete then.names.VST
+    const now = snap({ flags: [{ kind: 'crisis', code: 'M_IWM', level: 'market', name: 'IWM', window: 'far', p: 0.3 }] })
+    const grown = absorbNew(then, now)
+    assert.ok(grown.sleeves.T_nuclear && grown.names.VST)
+    assert.deepEqual(grown.flags, then.flags, 'a new flag stays news')
+    assert.equal(absorbNew(snap(), snap()), null, 'nothing new: nothing written')
+    assert.equal(absorbNew({ ...snap(), window: 'near' }, snap()), null)
+})
+
+test('P4: a mandate written again keeps the stored code on a preference it repeats without one; Atlas is shown the code', () => {
+    const stored = { want: [{ kind: 'theme', what: 'Nuclear power', code: 'T_nuclear' }], avoid: [{ kind: 'industry', what: 'tobacco', code: '302030' }] }
+    const next = keepPreferenceCodes({ want: [{ kind: 'theme', what: 'nuclear power' }, { kind: 'name', what: 'NVDA' }], avoid: [{ kind: 'industry', what: 'tobacco', code: '999' }] }, stored)
+    assert.deepEqual(next.want.map(p => p.code ?? null), ['T_nuclear', null])
+    assert.equal(next.avoid[0].code, '999', 'a code written now wins')
+    assert.deepEqual(preferencesLines({ want: [{ kind: 'theme', what: 'nuclear power', code: 'T_nuclear' }] }), ['  Want in: nuclear power (theme, code T_nuclear)'])
 })

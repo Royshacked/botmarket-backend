@@ -62,8 +62,8 @@ presents in flow, they don't ask permission to think":
    industry momentum is not this desk's edge (the 2026-10-10 verdict). The forward read must come back as a
    view, not a headline. No Aether tool.
 3. **Architecture — sleeves are GICS sub-industries,** each with its code and a weight. FOR-this-book
-   industries are the candidates; WATCH only with the date it waits on; AVOID only on the user's ask; HYPE
-   allowed (the platform halves it); an industry not on the list when the user asks for it OR Atlas states the
+   industries are the candidates; WATCH only with the date it waits on (Pythia's verdicts are no longer read
+   on Atlas's side — step 10, 2026-12-02); an industry not on the list when the user asks for it OR Atlas states the
    reason. **Sectors are a CHECK, not the plan**: the sleeves add up by sector against the benchmark's REAL
    weights — fetched (`get_fundamentals` on the benchmark ETF's look-through), never estimated — so the bet the
    industries make is said in points. The mandate and the user outrank the house. **→ Gate 2** — the skeleton is
