@@ -248,6 +248,18 @@ test('a NAMED sleeve whose names were all covered already: named by its note, RE
     assert.match(hand2.content, /NOTHING screened: named names\./)
 })
 
+test('a sleeve that settles after its build is READY: its line only — no turn rebuilds the plan behind the summary (2026-12-02)', async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { build: { id: 'b1', status: 'ready' } } })
+    const before = r.queued.length
+    assert.equal(await r.runner.sleeveSettled({ userId: 'u1', sessionId: s.sessionId, sector: 'Utilities', school: null }, { covered: ['SO'], passed: [], failed: [], unresolved: [], screened: 1 }), true)
+    const msgs = await rows(r.sessions, s)
+    assert.equal(msgs.length, 1)
+    assert.match(msgs[0].content, /now in coverage: SO/)
+    assert.equal(r.queued.length, before, 'no turn')
+})
+
 test('a sleeve whose session is gone is declined — the caller posts the card instead', async () => {
     const r = rig()
     assert.equal(await r.runner.sleeveSettled({ userId: 'u1', sessionId: 'nope', sector: 'X' }, { covered: [], passed: [], failed: [], unresolved: [], screened: 0 }), false)

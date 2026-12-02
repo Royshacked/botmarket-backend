@@ -573,6 +573,15 @@ export function makeChainRunner({
         // Said by the portfolio manager (the stock picker, who said it until 2026-11-28, is deleted — forecast-view.md §7).
         await sessions.append({ sessionId: sleeve.sessionId, userId: user._id, message: { agent: 'portfolio', role: 'assistant', content: line, ref: buildRef(session.agentState?.portfolio) } })
 
+        // A build already FINISHED (ready — the user is looking at its summary — or declined, failed): the line is the news,
+        // no turn. A turn here rebuilt the plan behind the summary, and the Confirm confirmed another (the talk-first drive,
+        // 2026-12-02). Atlas reads the coverage on his next turn — the user's Change, or a new build.
+        const built = session.agentState?.portfolio?.build?.status
+        if (['ready', 'declined', 'failed'].includes(built)) {
+            logger.info(LOG, 'sleeve settled after its build finished — its line only, no turn', { sessionId: sleeve.sessionId, build: built })
+            return true
+        }
+
         // `sector` on an item is the sleeve's label (the brief groups by it) — the industry for an industry sleeve.
         const declined = [...outcome.passed, ...outcome.failed].map(ticker => ({ ticker, sector: label }))
         const art = makeArtifact({

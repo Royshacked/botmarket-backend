@@ -95,7 +95,7 @@ export function pendingSleeves() {
 }
 
 /** Test seam — the process-level list, and the one-time run subscription that goes with it. */
-export function _resetSleeves() { state.sleeves = []; state.subscribed = false }
+export function _resetSleeves() { state.sleeves = []; state.subscribed = false; _sourcing.clear() }
 
 const _sym = s => String(s ?? '').toUpperCase().trim()
 
@@ -227,6 +227,26 @@ export function namedSymbols(list) {
  *   posted at once, since there is nothing to wait for), 'queue_unavailable'.
  */
 export async function sourceSleeve(req, deps = _io) {
+    // OUT from the first line: the desk fires this after the turn, and the build's settle runs right after — it must
+    // see a sleeve still being screened (the talk-first drive, 2026-12-02: the build went ready, then two hand-backs
+    // rebuilt the plan behind the summary). Released once the sleeve is waiting on its run, or settled, or refused.
+    const sid = req?.sessionId ? String(req.sessionId) : null
+    const token = {}
+    if (sid) { if (!_sourcing.has(sid)) _sourcing.set(sid, new Set()); _sourcing.get(sid).add(token) }
+    const release = () => { const set = sid && _sourcing.get(sid); if (set) { set.delete(token); if (!set.size) _sourcing.delete(sid) } }
+    try { return await _sourceSleeve(req, deps, release) } finally { release() }
+}
+
+// Sleeves being sourced right now, per session — the window before one is pending (state.sleeves) or settled.
+const _sourcing = new Map()
+
+/** How many of this session's sleeves are still out: being screened, or waiting on research. A build waits on them. */
+export function sleevesOut(sessionId) {
+    const sid = String(sessionId ?? '')
+    return (_sourcing.get(sid)?.size ?? 0) + state.sleeves.filter(s => s.sessionId === sid).length
+}
+
+async function _sourceSleeve(req, deps, release) {
     const { userId, threadId = null, sessionId = null, portfolioId = null, portfolioName = null, industryCode = null, note = null } = req ?? {}
     let { sector = null, industry = null } = req ?? {}
     const school = normalizeSelection(req?.school)
@@ -303,6 +323,7 @@ export async function sourceSleeve(req, deps = _io) {
         // The pool was not empty after all — every screened name is in the book. Atlas's filter
         // (sector + school) was narrower than the book; the card says so and the user resumes.
         logger.info(LOG, 'every screened name is already covered — telling Atlas now', { sector, school, screened: symbols.length })
+        release()
         await _settle(sleeve, deps)
         return { ok: false, reason: 'all_covered', sleeve: _pub(sleeve) }
     }
@@ -317,6 +338,7 @@ export async function sourceSleeve(req, deps = _io) {
     sleeve.run.symbols = [...toQueue]
     if (!toQueue.length) {
         logger.info(LOG, 'every new name was passed on lately — telling Atlas now', { sector, school, screened: symbols.length, passed: fresh.length })
+        release()
         await _settle(sleeve, deps)
         return { ok: false, reason: 'recently_passed', sleeve: _pub(sleeve) }
     }
@@ -338,6 +360,7 @@ export async function sourceSleeve(req, deps = _io) {
     if (!sleeve.symbols.some(s => !sleeve.outcomes[s])) return { ok: false, reason: 'queue_unavailable' }
 
     state.sleeves.push(sleeve)
+    release()
     _subscribe(deps)
     logger.info(LOG, 'sleeve queued', { id: sleeve.id, sector, school, screened: symbols.length, queued, alreadyCovered: sleeve.alreadyCovered, house: sleeve.house.length })
 
@@ -577,4 +600,4 @@ const _io = {
     post:         (card, ctx) => postCard(card, ctx),
 }
 
-export const sleeveSourceService = { sourceSleeve, pendingSleeves }
+export const sleeveSourceService = { sourceSleeve, pendingSleeves, sleevesOut }

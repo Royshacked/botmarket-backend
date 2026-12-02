@@ -469,3 +469,30 @@ test("a build never hands the user to another desk — a route out of one is dro
     const rows = await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
     assert.ok(!rows.some(r => r.agent === 'mentor'), 'no trader opening')
 })
+
+test('a portfolio build with a sleeve still out is not ready yet — the hand-back is its next turn (the talk-first drive, 2026-12-02)', async () => {
+    const { db } = memDb()
+    const sessions = makeSessionService({ getDb: async () => db })
+    let out = 2
+    const builds = makeBuilds({ sessions, depth: () => 0, runTurn: async () => {}, sleevesOut: async () => out })
+    const s = await sessions.getActive({ userId: 'u1' })
+    await builds.start({ user, sessionId: s.sessionId, agent: 'portfolio', state: { plan: { ideas: [{ asset: 'VOO' }] } }, title: 'a portfolio', text: 't', input: {} })
+    const id = (await st(sessions, s)).portfolio.build.id
+    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'portfolio', role: 'assistant', content: 'The book is built.', ref: { build: id } } })
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), null)
+    assert.equal((await st(sessions, s)).portfolio.build.status, 'building')
+    out = 0
+    assert.notEqual(await builds.settle({ user, sessionId: s.sessionId, agent: 'portfolio', out: { payload: {} } }), null, 'nothing out: it settles')
+})
+
+test('under "Decide for me" the build answers its builder\'s question itself; past the carries, the card as always (2026-12-02)', async () => {
+    const { DECIDE_ANSWER, MAX_CARRIES } = await import('../../services/desks/builds.js')
+    const { sessions, builds, turns } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    await builds.start({ user, sessionId: s.sessionId, agent: 'mentor', state: {}, title: 'NVDA trade', text: 't', input: { decide: true } })
+    const id = (await st(sessions, s)).mentor.build.id
+    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'mentor', role: 'assistant', content: 'Do you confirm the $5,000 cash reserve?', ref: { build: id } } })
+    for (let i = 0; i < MAX_CARRIES; i++) assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'mentor', out: { payload: {} } }), 'carried')
+    assert.ok(turns.at(-1).text.includes(DECIDE_ANSWER))
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'mentor', out: { payload: {} } }), 'awaiting', 'a builder that cannot stop asking reaches the user')
+})

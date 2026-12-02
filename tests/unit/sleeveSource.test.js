@@ -503,3 +503,24 @@ test('isFreshPass: a pass for a reason that means "researched, and passed", with
     assert.equal(isFreshPass(row({ status: 'done' }), now), false)
     assert.equal(isFreshPass(row({ updated_at: new Date(now - (PASS_FRESH_DAYS + 1) * day).toISOString() }), now), false, 'stale')
 })
+
+test('sleevesOut: a session\'s sleeve counts from the first line of sourcing until it settles — a build waits on it (2026-12-02)', async () => {
+    const { sleevesOut } = await import('../../services/sleeveSource.service.js')
+    let gate
+    const h = harness({ screened: ['AAA'] })
+    h.deps.screen = () => new Promise(r => { gate = () => r(['AAA']) })
+    const p = sourceSleeve(req({ sessionId: 'ses1' }), h.deps)
+    assert.equal(sleevesOut('ses1'), 1, 'out while it is still being screened')
+    assert.equal(sleevesOut('other'), 0)
+    while (!gate) await new Promise(r => setImmediate(r))
+    assert.equal(sleevesOut('ses1'), 1, 'still out while the screen runs')
+    gate(); await p
+    assert.equal(sleevesOut('ses1'), 1, 'pending on its run')
+    await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }]))
+    assert.equal(sleevesOut('ses1'), 0, 'settled')
+    const h2 = harness({ screened: ['AAA'], covered: ['AAA'] })
+    await sourceSleeve(req({ sessionId: 'ses2' }), h2.deps)
+    assert.equal(sleevesOut('ses2'), 0, 'all covered: settled at once')
+    await sourceSleeve(req({ sessionId: 'ses3', sector: null }), h2.deps)
+    assert.equal(sleevesOut('ses3'), 0, 'refused: released')
+})

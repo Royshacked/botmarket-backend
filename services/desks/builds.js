@@ -95,6 +95,9 @@ export function carryLine(agent = 'mentor') {
         `what their answers do not settle. ${none}]`
 }
 
+/** Under the card's "Decide for me": the answer the build gives to its builder's own question. */
+export const DECIDE_ANSWER = '[App note, not the user\'s words: you asked a question, but the user chose "Decide for me" on the card — they answer none mid-build. Decide it yourself, say in one line what you chose and why, and finish the build.]'
+
 /**
  * The app's note that sends the user's card answer back to the build. The answer may be NO: "I don't want to update
  * Nvidia" (prod, 2026-11-24) was told "carry on building with that … then go", and the analyst re-modelled NVDA anyway.
@@ -181,7 +184,10 @@ export function buildLines(agentState = {}) {
 // The turn path, imported when a queued build starts: turns.js → … → here would otherwise be a cycle.
 const defaultRunTurn = async (args) => (await import('./turns.js')).runQueued(args)
 
-export function makeBuilds({ sessions = sessionService, depth = agentDepth, runTurn = defaultRunTurn } = {}) {
+// Atlas's sleeves still out for a session (sleeveSource) — imported when asked: sleeveSource → chat → … would be a cycle.
+const defaultSleevesOut = async (sessionId) => (await import('../sleeveSource.service.js')).sleevesOut(sessionId)
+
+export function makeBuilds({ sessions = sessionService, depth = agentDepth, runTurn = defaultRunTurn, sleevesOut = defaultSleevesOut } = {}) {
     const write = (user, sessionId, agent, state) => sessions.setAgentState({ sessionId, userId: user._id, agent, state })
 
     /**
@@ -264,6 +270,9 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
             return 'failed'
         }
         if (out?.stopped || stillWorking(session, agent, depth(sessionId, agent))) return null
+        // A sleeve the turn sent is still out (being screened, or researched): its hand-back is the build's next turn —
+        // ready now, and that hand-back would rebuild the plan behind the summary (the talk-first drive, 2026-12-02).
+        if (agent === 'portfolio' && await Promise.resolve(sleevesOut(sessionId)).catch(() => 0) > 0) return null
         const rows = await sessions.messagesForAgent({ sessionId, userId: user._id, agent, afterSeq: 0 })
         const last = [...(rows ?? [])].reverse().find(r => r.role === 'assistant' && r.ref?.build === b.id)
         // DECLINED (step 10 — the drive): the builder's verdict is that there is no trade. Not carried on (three paid turns
@@ -293,6 +302,10 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // asking to accept). Otherwise: stopped on a statement → carry it on (a few times); on a question → the card.
         if (generatable(state, agent)) { await ready({ user, sessionId, agent }); return 'ready' }
         if (!asksTheUser(last?.content) && await carry({ user, sessionId, agent })) return 'carried'
+        // "DECIDE FOR ME" (the card): a question is the builder's to answer, not the user's — told so twice in its prompt, it
+        // still asked (the talk-first drives, 2026-12-02). The build answers for the user and carries on; past the carries,
+        // the card as always (a builder that cannot stop asking is a thing the user must see).
+        if (b.decide && asksTheUser(last?.content) && await carry({ user, sessionId, agent, note: DECIDE_ANSWER })) return 'carried'
         // THE BUILD PAUSES ON A CARD (step 8, M8): the builder's question — with the options it listed — above the prompt
         // box; the chat stays where the user is. Answering it sends the build back to work (asking.answer).
         const card = await sessions.append({ sessionId, userId: user._id, message: {

@@ -330,7 +330,9 @@ services/
                               time, queued) / begin (no card: a review, coverage) / carry (a stalled turn, ≤3) / ready /
                               settle (after each turn: ready on generatable, a question → a mid card, a statement → carry)
                               / rework (Change, Retry, Recheck — POST /build) / resume (a card answered, a pick);
-                              buildRef, buildLines (Axl's context), midQuestion
+                              buildRef, buildLines (Axl's context), midQuestion. A portfolio build with sleeves still out
+                              (sleeveSource.sleevesOut) is not ready; under the card's "Decide for me" (build.decide) a
+                              question is answered by the build itself (DECIDE_ANSWER) within the carries
       candidates.js           "FIND ONE FOR ME" (step 8): the stock picker headless → <argus_candidates> → a pick card
       subagent.js             AXL'S SUBAGENTS (modes-and-builders.md §3, 2026-11-20): makeAskSpecialist → the
                               `ask_specialist` handler for one Axl turn — the role's question appended hidden to its
@@ -892,7 +894,10 @@ services/
                             names only (startRun({symbols})). Pending sleeves are in-process
                             memory, like the run. See docs/desks/roles-and-sourcing.md. HOUSE FIRST (houseFirst):
                             Pythia's long-term industries in the sector lead, found inside a 50-wide screen, up to
-                            SLEEVE_HOUSE_MAX (6) of SLEEVE_HITS; the card counts them (argus-on-pythia.md §3.5)
+                            SLEEVE_HOUSE_MAX (6) of SLEEVE_HITS; the card counts them (argus-on-pythia.md §3.5).
+                            sleevesOut(sessionId): a session's sleeves being sourced or pending — a build waits on them.
+                            A name passed on within 30 days (researchQueue.recentPasses) counts as passed, not queued;
+                            dead claims go back to the line (requeueStale) before a sleeve's run
   lastPrice.service.js      fetchLastPrice(symbol): THE last-price read — quote first, a 1-minute-candle
                             fallback second, null only when both fail; a non-positive price is NO price.
                             The input to every zone gate, baseline stamp and coherence check. Lived in
