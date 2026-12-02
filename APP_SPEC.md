@@ -437,6 +437,13 @@ call at entry).
   card once its day comes (counted from the book going in): Confirm places its entries through the review's add step
   (the market gate, the industry cap, a Fill card on manual), Wait puts it off a week. A crisis flag on the market
   pauses it — said on the card; the user decides. Nothing goes in on the schedule alone.
+- **The review watches the house's forecast** (atlas-on-network.md §9, step 9): once per CHANGE since the last review,
+  the doorbell rings when the forecast turns a held sleeve or a held company to lose (the tactical part: recommend the
+  exit; the core: an underweight, no sale), when its call on SPY / QQQ / IWM moves (the regime read), on a new crisis or
+  upside flag on the market or a held sector (the next tranche pauses too), and when it turns against a preference the
+  user stated. A sleeve no longer called to win, or a name off the list, is said at the next review without ringing. The
+  core has its own review every January; the tactical part is reviewed weekly (a book under a year) or monthly. A review
+  opens with what turned.
 - **Live risk** (atlas-on-network.md §8, Roy 2026-12-02): the review measures the book's FALL FROM ITS PEAK on a return
   index (money added is not a gain) against the mandate's limit — past two-thirds it rings to say so and recommend one
   action, at the limit it recommends de-risking, the tactical part first; the user confirms. A TACTICAL holding keeps a

@@ -973,6 +973,12 @@ services/
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
+  networkTriggers.service.js THEMIS'S NETWORK TRIGGERS (atlas-on-network.md §9 M1–M4, P4; step 9), pure: networkSnapshot
+                            (the calls on a book's window — sleeves, names, market, flags on the market / a held sector,
+                            tagged preferences — kept on lastFingerprint.network), networkTriggers (then vs now, by part;
+                            unlabelled = tactical; severity 'note' = said at the review, never rings — `ringing`),
+                            coreYearly (every January), sectorRow. Read in portfolioChat.networkRead (networkView
+                            .basketsAndMarket + networkViews + readNetworkFlags) from computeReviewSignals + captureFingerprint
   liveRisk.service.js       LIVE RISK of a book (atlas-on-network.md §8, step 8; Roy 2026-12-02). R1 stepTrack (a return
                             index stepped on each holding's OWN price move, weighted by value — a tranche, a sale or a stop
                             is never a gain or a loss; an unread holding sits out; prices + high-water mark on `risk.track`) +
@@ -1735,7 +1741,8 @@ monitoring/
                             (atlas-on-network.md 6d, M5): the first check in position starts the book's entrySchedule
                             clock; a due tranche (entrySchedule.dueTranche) rings ONCE as its own `portfolio_tranche`
                             card (Confirm / Wait a week), paused and said when the market has a crisis flag on the
-                            book's window (readNetworkFlags, no model)
+                            book's window or on a HELD sector (readNetworkFlags, no model). Only non-note triggers
+                            ring and make the signature (networkTriggers.ringing)
   marketBrief.notify.js     the daily market-brief OFFER: one card per user per weekday (12:00 UTC,
                             MARKET_BRIEF_OFFER_HOUR_UTC; MARKET_BRIEF_OFFER=off disables). Posts the
                             OFFER, never the brief — the confirm builds it, so the fan-out costs no

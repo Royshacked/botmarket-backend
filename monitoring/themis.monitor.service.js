@@ -30,6 +30,7 @@ import { createPollLoop } from './pollLoop.js'
 import { withTimeout } from '../services/timeout.util.js'
 import { logger } from '../services/logger.service.js'
 import { dueTranche } from '../services/entrySchedule.service.js'
+import { ringing } from '../services/networkTriggers.service.js'
 import { HORIZONS, normalizeHorizon } from '../services/bookSplit.service.js'
 
 /** A tranche still `placing` this long after its Confirm did not finish. */
@@ -70,13 +71,16 @@ async function _tick() {
 // exercise the branching (scheduled / event / dedup / quiet) without real signals / notify / DB.
 // Pure control flow around three effects: compute signals, (maybe) notify, persist the clock.
 export async function _checkBook(book, nowMs, deps = _deps) {
-    const { triggers } = await deps.computeSignals(book.portfolioId, book.userId).catch(() => ({ triggers: [] }))
+    const { triggers = [], sectors = [] } = await deps.computeSignals(book.portfolioId, book.userId).catch(() => ({ triggers: [] }))
+    // A NOTE (networkTriggers: a sleeve no longer called, a core name called to lose) is said at the review; it never
+    // rings the doorbell, and it does not move the signature either (step 9, atlas-on-network.md M1).
 
     const scheduledDue = _scheduledDue(book, nowMs)
-    const sig          = _eventSig(triggers)
+    const bell         = ringing(triggers)
+    const sig          = _eventSig(bell)
     // The event gate fires only when triggers exist AND the signature changed since the last event
     // notification — so a persistent condition doesn't re-notify every EOD (anti-spam).
-    const eventFired   = triggers.length > 0 && sig !== (book.themis?.last_event_sig ?? null)
+    const eventFired   = bell.length > 0 && sig !== (book.themis?.last_event_sig ?? null)
     // Scheduled takes precedence in the card's framing; event triggers still enrich either card.
     const reason = scheduledDue ? 'scheduled' : (eventFired ? 'event' : null)
 
@@ -97,7 +101,7 @@ export async function _checkBook(book, nowMs, deps = _deps) {
     const stuck = (schedule?.tranches ?? []).find(t => t.state === 'placing' && nowMs - (t.placingAt ?? 0) > STUCK_PLACING_MS)
     if (stuck) logger.warn(LOG, `tranche ${stuck.n} of ${book.portfolioId} has been placing since ${new Date(stuck.placingAt).toISOString()} — check its holdings, then set its state by hand`)
     if (due) {
-        const crisis = await Promise.resolve(deps.marketCrisis(_windowOf(book))).catch(() => [])
+        const crisis = await Promise.resolve(deps.marketCrisis(_windowOf(book), sectors)).catch(() => [])
         // CLAIMED before the card, atomically and only from the state this read saw (planned / waiting): the book was
         // read at the start of the tick, maybe minutes ago, and a Confirm may have moved the tranche since — a plain
         // write would put a tranche being placed back to rung, and its new card would buy it a second time.
@@ -201,11 +205,13 @@ const _deps = {
     post:           postCard,
 }
 
-// The network's crisis flags on the MARKET for a window — one Mongo read, no model (situation/flags.js).
-async function _marketCrisis(window) {
+// The network's crisis flags on the MARKET or a HELD SECTOR (`sectors` = its rows, S_45) for a window — one Mongo read,
+// no model (situation/flags.js). Either pauses the next tranche (atlas-on-network.md M1).
+async function _marketCrisis(window, sectors = []) {
     const { readNetworkFlags } = await import('../services/situation/flags.js')
     const doc = await readNetworkFlags(null)
-    return (doc?.flags ?? []).filter(f => f.kind === 'crisis' && f.level === 'market' && f.window === window)
+    const held = new Set(sectors ?? [])
+    return (doc?.flags ?? []).filter(f => f.kind === 'crisis' && f.window === window && (f.level === 'market' || (f.level === 'sector' && held.has(f.code))))
         .map(f => ({ code: f.code, name: f.name ?? null, p: f.p ?? null, line: `${f.name ?? f.code} ${Math.round((f.p ?? 0) * 100)}%` }))
 }
 

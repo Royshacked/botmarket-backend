@@ -156,6 +156,8 @@ export async function readHead(deps = _deps, { fresh = false } = {}) {
     }
     const head = {
         as_of: run.run.as_of, run_id: latest.run_id, rows, companies,
+        // The market rows (SPY / QQQ / IWM) — never a name's call, but a book's regime read (atlas-on-network.md M4).
+        market: run.industries.filter(r => r.level === MARKET_LEVEL).map(rowView),
         themes: themes.filter(t => rows.get(t.code)?.level === THEME_LEVEL).map(t => ({ code: t.code, members: (t.members ?? []).map(m => up(m.symbol ?? m)) })),
     }
     _kept = { at: deps.now(), run_id: latest.run_id, head }
@@ -189,7 +191,25 @@ export async function networkView(symbol, deps = _deps) {
 }
 
 /**
- * One basket or theme by its code → `{ level, code, name, near, far, as_of }` or null — the lists' "still called" and
+ * Several baskets / themes by code, and the market rows, from ONE read of the run → `{ as_of, baskets: { code: { level,
+ * code, name, near, far } }, market: [rows] }` (a code the network does not score is left out), or null when the network
+ * has no run. A book's review reads its sleeves and the market here (networkTriggers). Never throws.
+ */
+export async function basketsAndMarket(codes, deps = _deps) {
+    try {
+        const head = await readHead(deps)
+        if (!head) return null
+        const baskets = {}
+        for (const c of new Set((codes ?? []).map(String))) { const r = head.rows.get(c); if (r) baskets[c] = rowView(r) }
+        return { as_of: head.as_of, baskets, market: head.market ?? [] }
+    } catch (err) {
+        logger.warn(LOG, 'baskets not read', err.message)
+        return null
+    }
+}
+
+/**
+ * One basket or theme by its code →`{ level, code, name, near, far, as_of }` or null — the lists' "still called" and
  * the Forecast view read an industry without a company. Never throws.
  */
 export async function basketView(code, deps = _deps) {

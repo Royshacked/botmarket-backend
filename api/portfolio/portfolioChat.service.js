@@ -11,6 +11,8 @@ import { industryClassification, capFor } from '../../services/industryLimits.se
 import { stepTrack, trackRows, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
 import { runChecks, maxFallOf } from '../../services/allocationChecks.service.js'
 import { withTimeout } from '../../services/timeout.util.js'
+import { networkSnapshot, networkTriggers, coreYearly, coreYearlyDue, sectorRow, partOf } from '../../services/networkTriggers.service.js'
+import { HORIZONS, normalizeHorizon } from '../../services/bookSplit.service.js'
 
 /** The weekly re-check's own budget inside Themis's 60s per book: a first read of the histories can be slow. */
 export const WEEKLY_CHECK_MS = 30_000
@@ -108,9 +110,15 @@ async function loadStreamContext({ userId, portfolioId, isReviewMode, bodyMandat
 
     // In review mode, resolve the review-window delta (benchmark-relative return + regime shift)
     // against the stored fingerprint. Best-effort — a first review (no fingerprint) yields null.
-    const reviewDelta = (isReviewMode && lifecycle?.lastFingerprint)
+    let reviewDelta = (isReviewMode && lifecycle?.lastFingerprint)
         ? await buildReviewDelta(lifecycle.lastFingerprint, portfolioState).catch(() => null)
         : null
+    // M6: a review opens with WHAT TURNED since the last one - the doorbell's own triggers, read now (step 9).
+    if (isReviewMode && portfolioId) {
+        // Without the weekly re-run (up to 30s): opening a review must not wait on it; its last findings are shown.
+        const { triggers = [] } = await computeReviewSignals(portfolioId, userId, { weekly: false }).catch(() => ({ triggers: [] }))
+        if (triggers.length) reviewDelta = { ...(reviewDelta ?? {}), turned: triggers }
+    }
 
     return { portfolioState, lifecycle, mandate, statedMandate, storedThesis, reviewDelta }
 }
@@ -121,7 +129,7 @@ async function loadStreamContext({ userId, portfolioId, isReviewMode, bodyMandat
  * the build's checks re-run on the live weights (the stresses, the stories, the core's band) and the industry / theme
  * caps. Only holdings IN POSITION count. → the triggers; the record is written as a side effect, best-effort.
  */
-async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now = Date.now()) {
+async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now = Date.now(), { weekly: runWeekly = true } = {}) {
     if (!(Number(state?.totalNotional) > 0)) return []
     const mandate = await getMandate(portfolioId, userId).catch(() => null)
     const maxFall = maxFallOf(mandate)
@@ -130,7 +138,8 @@ async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now 
     const patch = { 'risk.track': track }
     const out = fallTriggers(track, maxFall)
     const standing = Array.isArray(risk.weekly) ? risk.weekly : []
-    if (!risk.weeklyAt || now - risk.weeklyAt >= WEEKLY_MS) {
+    // `runWeekly` false (a review being opened): the stored findings stand in, the slow re-run waits for Themis's read.
+    if (runWeekly && (!risk.weeklyAt || now - risk.weeklyAt >= WEEKLY_MS)) {
         const rows = liveRows(state)
         // Its OWN budget: a slow first read must not push the whole book's check past Themis's limit (the check would
         // fail every hour and its clock never advance). Out of time → skipped, tried again on the next daily read.
@@ -155,6 +164,37 @@ async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now 
     return out
 }
 
+/** The holdings IN POSITION, as networkTriggers reads them (`{ asset, book }`). */
+const _live = (state) => (state?.ideas ?? []).filter(i => ['long', 'short'].includes(i?.status)).map(i => ({ asset: i.asset, book: i.book ?? null }))
+
+/**
+ * The network's read for a book NOW (step 9): its holdings' views, its sleeves' and tagged preferences' baskets, the
+ * market rows and the flags, on the book's window -> `{ snapshot, holdings, sectors }` (sectors = the held sector rows, for
+ * the tranche pause too), or null when the network has no run or the book holds nothing. `industries` =
+ * industryClassification of the holdings, when the caller already read it.
+ */
+async function networkRead(portfolioId, userId, state, industries = null) {
+    const holdings = _live(state)
+    if (!holdings.length) return null
+    const mandate = await getMandate(portfolioId, userId).catch(() => null)
+    const window = HORIZONS[normalizeHorizon(mandate?.horizon ?? null)]?.window ?? 'far'
+    const syms = [...new Set(holdings.map(h => String(h.asset ?? '').toUpperCase()).filter(Boolean))]
+    const prefs = mandate?.preferences ?? null
+    const codes = [...holdings.map(h => h.book?.sleeve), ...[...(prefs?.want ?? []), ...(prefs?.avoid ?? [])].map(p => p?.code)].filter(Boolean)
+    const [{ basketsAndMarket, networkViews }, { readNetworkFlags }] = await Promise.all([
+        import('../../services/situation/networkView.js'), import('../../services/situation/flags.js'),
+    ])
+    const [read, views, flagDoc, cls] = await Promise.all([
+        basketsAndMarket(codes), networkViews(syms), readNetworkFlags(null).catch(() => null),
+        industries ? Promise.resolve(industries) : industryClassification(syms).catch(() => ({})),
+    ])
+    if (!read) return null
+    const sectors = [...new Set(Object.values(cls ?? {}).map(c => sectorRow(c?.code)).filter(Boolean))]
+    const snapshot = networkSnapshot({ window, as_of: read.as_of, holdings, views, baskets: read.baskets, market: read.market,
+        flags: flagDoc?.flags ?? [], sectors, preferences: prefs })
+    return { snapshot, holdings, sectors }
+}
+
 /**
  * Cheap pre-check for the scheduled-review nudge (S3, "pre-check only" model): compute the
  * review triggers for a due portfolio without running the LLM. Used by the monitor to enrich the
@@ -162,7 +202,7 @@ async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now 
  *
  * @returns {Promise<{ triggers: Array }>}
  */
-async function computeReviewSignals(portfolioId, userId) {
+async function computeReviewSignals(portfolioId, userId, { weekly = true } = {}) {
     try {
         const [state, lifecycle] = await Promise.all([
             getPortfolioStateCached(portfolioId, userId).catch(() => null),
@@ -201,11 +241,32 @@ async function computeReviewSignals(portfolioId, userId) {
         // an unreachable read means one fewer trigger, never a failed review.
         const industries = holdings.size ? await industryClassification([...holdings.keys()]).catch(() => null) : null
         const triggers = computeReviewTriggers({ state, fingerprint, delta, coverage, industries })
-        triggers.push(...await _liveRisk(portfolioId, userId, state, lifecycle, industries).catch(err => {
+        triggers.push(...await _liveRisk(portfolioId, userId, state, lifecycle, industries, Date.now(), { weekly }).catch(err => {
             logger.warn(LOG, 'live risk not read', err.message)
             return []
         }))
-        return { triggers }
+        // STEP 9 (M1-M4, P4): the network's calls on what the book holds, against the snapshot the last review kept. A book
+        // with no snapshot yet (built before this, or its window changed) gets one now - the baseline - and says nothing.
+        const net = await networkRead(portfolioId, userId, state, industries).catch(err => {
+            logger.warn(LOG, 'the network read failed - no network triggers this time', err.message)
+            return null
+        })
+        if (net?.snapshot) {
+            const then = fingerprint?.network ?? null
+            if (!then || then.window !== net.snapshot.window) {
+                // No fingerprint at all: write one holding only the baseline (a dotted write into a null field fails).
+                const seed = fingerprint ? { 'lastFingerprint.network': net.snapshot } : { lastFingerprint: { network: net.snapshot } }
+                await setPortfolioLifecycle(portfolioId, userId, seed).catch(() => null)
+            } else triggers.push(...networkTriggers(then, net.snapshot, net.holdings))
+        }
+        // M3: the core's yearly review, every January.
+        const yearly = coreYearly({ hasCore: (net?.holdings ?? _live(state)).some(h => partOf(h) === 'core'),
+            startedAt: lifecycle?.entrySchedule?.startedAt ?? lifecycle?.savedAt ?? null, coreReviewedAt: lifecycle?.coreReviewedAt ?? null })
+        if (yearly) triggers.push(yearly)
+        // High first, then medium, the notes last: the card names the first few.
+        const order = { high: 0, medium: 1, note: 2 }
+        triggers.sort((x, y) => (order[x.severity] ?? 1) - (order[y.severity] ?? 1))
+        return { triggers, sectors: net?.sectors ?? [] }
     } catch (err) {
         logger.warn(LOG, 'computeReviewSignals failed', err.message)
         return { triggers: [] }
@@ -252,20 +313,31 @@ async function recordBook(portfolioId, userId, mandate = null) {
         const db = await getDb()
         const setFields = { portfolioId, userId, savedAt: Date.now() }
         if (mandate && typeof mandate === 'object') setFields.mandate = mandate
+        // M3: the tactical part's clock by the horizon (weekly under a year, monthly longer); no horizon, the default.
+        const cadence = HORIZONS[normalizeHorizon(mandate?.horizon ?? null)]?.cadence ?? DEFAULT_CADENCE
         await db.collection(COLLECTION).findOneAndUpdate(
             { portfolioId, userId },
             {
                 $set: setFields,
                 // Lifecycle defaults — only written when the doc is first created.
                 $setOnInsert: {
-                    reviewCadence: DEFAULT_CADENCE,
-                    nextReviewAt:  Date.now() + cadenceMs(DEFAULT_CADENCE),
+                    reviewCadence: cadence,
+                    nextReviewAt:  Date.now() + cadenceMs(cadence),
                     lastReviewAt:  null,
                     reviewHistory: [],
                 },
             },
             { upsert: true }
         )
+        // The book is usually recorded FIRST without its mandate (createBook), and the mandate arrives here after — when
+        // $setOnInsert has already written the default clock. Until the first review (the only place a user picks a
+        // cadence) the clock is the horizon's, so it is set here; a reviewed book keeps whatever it has.
+        if (mandate?.horizon && cadence !== DEFAULT_CADENCE) {
+            await db.collection(COLLECTION).updateOne(
+                { portfolioId, userId, lastReviewAt: null, reviewCadence: DEFAULT_CADENCE },
+                { $set: { reviewCadence: cadence, nextReviewAt: Date.now() + cadenceMs(cadence) } },
+            )
+        }
         logger.info(LOG, 'Book recorded', { portfolioId })
         return { ok: true }
     } catch (err) {
@@ -307,7 +379,7 @@ async function getPortfolioLifecycle(portfolioId, userId) {
         const db  = await getDb()
         const doc = await db.collection(COLLECTION).findOne(
             { portfolioId, userId },
-            { projection: { reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, reviewHistory: 1, lastFingerprint: 1, entrySchedule: 1, risk: 1 } }
+            { projection: { reviewCadence: 1, nextReviewAt: 1, lastReviewAt: 1, reviewHistory: 1, lastFingerprint: 1, entrySchedule: 1, risk: 1, savedAt: 1, coreReviewedAt: 1 } }
         )
         if (!doc) return null
         return {
@@ -319,6 +391,9 @@ async function getPortfolioLifecycle(portfolioId, userId) {
             // Step 7 / 8 (atlas-on-network.md 6d, §8): the tranches still to come and the live risk read — the review sees both.
             entrySchedule:   doc.entrySchedule ?? null,
             risk:            doc.risk ?? null,
+            // Step 9 (M3): when the book was recorded, and when its core last had its yearly review.
+            savedAt:         doc.savedAt ?? null,
+            coreReviewedAt:  doc.coreReviewedAt ?? null,
         }
     } catch (err) {
         logger.error(LOG, 'Failed to get portfolio lifecycle', err)
@@ -580,6 +655,10 @@ async function captureFingerprint(portfolioId, userId, reason) {
                 [sym, v?.assessment_unread ? { ...v, verdict: prev[sym]?.verdict ?? null, hype: prev[sym]?.hype === true } : v]))
         }
         const fingerprint = buildFingerprint({ reason, state, macroRaw, benchmark, industries })
+        // The network's calls as they stand at this review - the baseline the doorbell's network triggers diff against
+        // (M2's ratchet). An unreadable network keeps the previous snapshot rather than storing "no calls".
+        const net = await networkRead(portfolioId, userId, state, industries).catch(() => null)
+        fingerprint.network = net?.snapshot ?? (await getPortfolioLifecycle(portfolioId, userId).catch(() => null))?.lastFingerprint?.network ?? null
         await setPortfolioLifecycle(portfolioId, userId, { lastFingerprint: fingerprint })
         logger.info(LOG, 'fingerprint captured', { portfolioId, reason, benchmark: tk ?? null, bookValue: fingerprint.bookValue })
         return fingerprint
@@ -648,14 +727,16 @@ async function completeReview(portfolioId, userId) {
         const db  = await getDb()
         const doc = await db.collection(COLLECTION).findOne(
             { portfolioId, userId },
-            { projection: { reviewCadence: 1 } }
+            { projection: { reviewCadence: 1, savedAt: 1, coreReviewedAt: 1, 'entrySchedule.startedAt': 1 } }
         )
         const cadence = doc?.reviewCadence ?? DEFAULT_CADENCE
         const now     = Date.now()
         const next    = now + cadenceMs(cadence)
+        // M3: a review closed while the core's yearly one was due IS that review (its card asked for it): this year's is done.
+        const yearly  = coreYearlyDue({ startedAt: doc?.entrySchedule?.startedAt ?? doc?.savedAt ?? null, coreReviewedAt: doc?.coreReviewedAt ?? null, now })
         await db.collection(COLLECTION).updateOne(
             { portfolioId, userId },
-            { $set: { lastReviewAt: now, nextReviewAt: next, notifiedAt: null } }
+            { $set: { lastReviewAt: now, nextReviewAt: next, notifiedAt: null, ...(yearly ? { coreReviewedAt: now } : {}) } }
         )
         logger.info(LOG, 'Review completed', { portfolioId, nextReviewAt: next })
         // Snapshot the book AS OF this review — the "then" the NEXT review deltas against.

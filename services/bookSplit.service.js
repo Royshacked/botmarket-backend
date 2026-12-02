@@ -15,11 +15,13 @@ import { logger } from './logger.service.js'
 const LOG = '[bookSplit]'
 
 /** The four horizons of the mandate card, and the split each sets. */
+// `cadence`: the tactical part's review clock (atlas-on-network.md M3): weekly for a swing book, monthly for longer — the
+// core has its own, yearly (networkTriggers.coreYearly).
 export const HORIZONS = Object.freeze({
-    under_1y: { label: 'Under a year', core: 0.20, window: 'near' },
-    '1_3y': { label: '1–3 years', core: 0.50, window: 'far' },
-    '3_10y': { label: '3–10 years', core: 0.65, window: 'far' },
-    '10y_plus': { label: '10 years or more', core: 0.80, window: 'far' },
+    under_1y: { label: 'Under a year', core: 0.20, window: 'near', cadence: 'weekly' },
+    '1_3y': { label: '1–3 years', core: 0.50, window: 'far', cadence: 'monthly' },
+    '3_10y': { label: '3–10 years', core: 0.65, window: 'far', cadence: 'monthly' },
+    '10y_plus': { label: '10 years or more', core: 0.80, window: 'far', cadence: 'monthly' },
 })
 /** The tactical part's factor by the network's record. */
 export const RECORD_FACTOR = Object.freeze({ in_test: 1.0, failing: 0.5, passing: 1.0 })

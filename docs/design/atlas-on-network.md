@@ -236,6 +236,17 @@ model stays; what rings it changes.
 - **M6. A review touches only what changed.** It opens with the list of what turned and since when, one recommendation
   each, the user accepts per action on the existing Accept card. Outside the yearly core review it never rebuilds the
   book.
+- *Built (step 9, Roy 2026-12-02: a CODE on each preference, written by Atlas from the forecast; holdings with no part
+  count as TACTICAL; the core's yearly review every JANUARY):* services/networkTriggers.service.js — a snapshot of the
+  network's calls on the book's window (held sleeves, held names' own and lead calls, SPY / QQQ / IWM, crisis / upside
+  flags on the market or a held sector, tagged preferences) is kept on the fingerprint (`lastFingerprint.network`); the
+  first read is the baseline, each review closes by taking it again (M2). The table above, with a NOTE severity for "next
+  review" items (never rings Themis, never moves the signature). M3: the core's yearly trigger from 1 January (stamped
+  `coreReviewedAt` when a review closes while it is due); the tactical clock by horizon (weekly under a year, monthly
+  longer — HORIZONS.cadence, set until the first review). M4: the regime read = the network's market call moving (the
+  inversion flip kept); Pythia's industry triggers go in step 10. A held sector's crisis flag pauses a tranche too. M6:
+  the review state opens with WHAT TURNED (the triggers now, without the weekly re-run). "Leaves the Swing / Long term
+  list" is read as the network no longer calling the name on the window (the lists' own still-called rule).
 
 ## 10. The build plan (Roy, 2026-12-01: agreed — order A → B → C)
 

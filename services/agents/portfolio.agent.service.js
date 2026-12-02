@@ -840,6 +840,13 @@ export function _formatReviewDelta(d) {
         lines.push(line)
     }
 
+    // M6 (step 9): what turned since the last review - the doorbell's triggers as they stand now. One recommendation each;
+    // a NOTE is said, not acted on unless the user asks.
+    if (Array.isArray(d.turned) && d.turned.length) {
+        lines.push('WHAT TURNED SINCE THE LAST REVIEW (open with these; one recommendation each, the user accepts per action):')
+        for (const t of d.turned) lines.push(`  - [${t.severity === 'note' ? 'note' : t.severity}] ${t.label}${t.detail ? ` (${t.detail})` : ''}`)
+    }
+
     return lines.length ? lines.join('\n') : null
 }
 
