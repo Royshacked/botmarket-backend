@@ -232,6 +232,19 @@ test('New session (the user\'s) is refused while a builder has an open build —
     assert.notEqual(next.sessionId, s.sessionId)
 })
 
+test('History\'s resume (the user\'s) is refused while the live session holds an open build — the build is not put away (Roy: "yes")', async () => {
+    const r = rig()
+    const old = await r.sessions.getActive({ userId: 'u1' })
+    await r.sessions.append({ sessionId: old.sessionId, userId: 'u1', message: { agent: 'axl', role: 'user', content: 'an old chat' } })
+    const live = await r.sessions.startNew({ userId: 'u1' })   // the old one goes to History
+    await r.sessions.append({ sessionId: live.sessionId, userId: 'u1', message: { agent: 'axl', role: 'user', content: 'hi' } })
+    await r.sessions.setAgentState({ sessionId: live.sessionId, userId: 'u1', agent: 'mentor', state: { build: { id: 'b2', status: 'ready', title: 'NVDA setup' } } })
+    assert.deepEqual(await r.sessions.resume({ sessionId: old.sessionId, userId: 'u1', guardBuilds: true }), { reason: 'build_open', agent: 'mentor', agents: ['mentor'] })
+    assert.equal((await r.sessions.getActive({ userId: 'u1' })).sessionId, live.sessionId, 'the live session and its build are kept')
+    await r.sessions.setAgentState({ sessionId: live.sessionId, userId: 'u1', agent: 'mentor', state: null })
+    assert.equal((await r.sessions.resume({ sessionId: old.sessionId, userId: 'u1', guardBuilds: true })).session?.sessionId, old.sessionId, 'dismissed → it resumes')
+})
+
 test('Dismiss of a build AT WORK lands even on a revision its turn just moved — never refused stale over the turn it stopped', async () => {
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })

@@ -317,3 +317,5 @@ Each step ships on its own, with tests and a drive.
 
 - Mentor's spoken offers (earnings in the horizon, the deeper stop, the usual pullback, a second target) go in the
   summary as notes — to confirm on the drive.
+  History's resume is refused the same way while the live session holds an open build (Roy 2026-12-02: "yes");
+  on the builder's own floor Confirm stays in the chat's summary (Roy: "yes").

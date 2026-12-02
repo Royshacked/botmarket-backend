@@ -237,8 +237,9 @@ export const reworkSessionBuild = handle('reworkSessionBuild', async (req, res) 
 
 // History's resume (Roy, 2026-10-19): an archived session becomes the live one; the live one is put away.
 export const resumeSession = handle('resumeSession', async (req, res) => {
-    const out = await sessionService.resume({ sessionId: req.params.id, userId: req.user._id })
-    if (out.reason) return sendReason(res, out.reason)
+    // The live session is never put away over an open build (M20, Roy 2026-12-02) — the user finishes it first.
+    const out = await sessionService.resume({ sessionId: req.params.id, userId: req.user._id, guardBuilds: true })
+    if (out.reason) return sendReason(res, out.reason, { overrides: openBuildReason(out), ...(out.agent ? { extra: { agent: out.agent, agents: out.agents } } : {}) })
     res.json({ session: out.session })
 })
 

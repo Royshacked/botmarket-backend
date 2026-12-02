@@ -146,9 +146,11 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
      * Pick an ARCHIVED session back up (History — design §3.5, "opens any archived session read-only, or resumes it";
      * Roy, 2026-10-19). The live one is put away exactly as "New session" puts it away, and this one becomes live again,
      * with its floor and its desks' state as it was left. Already live → returned as is.
-     * @returns {Promise<{ session: object } | { reason: 'not_found' }>}
+     * `guardBuilds` (the user's resume from History — M20, Roy 2026-12-02: "yes"): the live session is not put away while
+     * it holds an OPEN BUILD — refused `{ reason: 'build_open', agent, agents }`, as New session is.
+     * @returns {Promise<{ session: object } | { reason: 'not_found' } | { reason: 'build_open', agent: string, agents: string[] }>}
      */
-    async function resume({ sessionId, userId }) {
+    async function resume({ sessionId, userId, guardBuilds = false }) {
         const db  = await getDb()
         const uid = String(userId)
         const id  = String(sessionId)
@@ -156,6 +158,11 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
         if (!target) return { reason: 'not_found' }
         const scope = target.scope ?? 'main'
         if (target.status === 'active') return { session: await db.collection(SESSIONS).findOne({ sessionId: id }, { projection: HEADER_PROJECTION }) }
+        if (guardBuilds) {
+            const live = await db.collection(SESSIONS).findOne({ userId: uid, scope, status: 'active' }, { projection: { agentState: 1 } })
+            const open = openBuilds(live?.agentState)
+            if (open.length) return { reason: 'build_open', agent: open[0], agents: open }
+        }
 
         // Twice at most: a screen that created a fresh live session between the put-away and the switch (getActive
         // upserts) is put away too — the one-live-session index refuses the switch until it is.
