@@ -147,8 +147,12 @@ export function makePortfolioCommit({
             await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'rung' })
             return { ok: false, reason: result.reason ?? 'nothing_applied', results: result.results ?? null, skipped }
         }
-        const placed = (result.results ?? []).filter(r => r.ok !== false).map(r => r.asset).filter(Boolean)
-        await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'done', doneAt: now, placed, skipped })
+        // Named by applyRebalance. A change the market could not take yet is QUEUED for the open, not placed — the
+        // record says which (the queue owns it from here; the tranche is done either way).
+        const rows = (result.results ?? []).filter(r => r.ok !== false)
+        const placed = rows.filter(r => !r.deferred).map(r => r.asset).filter(Boolean)
+        const queued = rows.filter(r => r.deferred).map(r => r.asset).filter(Boolean)
+        await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'done', doneAt: now, placed, queued, skipped })
         invalidate(portfolioId, userId)
         return { ok: true, results: result.results ?? [], skipped }
     }

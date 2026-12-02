@@ -129,7 +129,9 @@ try {
     await page.screenshot({ path: `${OUT}/tr-02-confirmed.png` })
     check('pressed: each holding doubles to 4', legs.every(l => l.quantity === 4), JSON.stringify(legs.map(l => [l.asset, l.quantity, l.status])))
     rec = await db.collection('portfolio_books').findOne({ portfolioId, userId }, { projection: { _id: 0, entrySchedule: 1 } })
-    check('…the tranche is done, naming what went in', rec?.entrySchedule?.tranches?.[1]?.state === 'done', JSON.stringify(rec?.entrySchedule?.tranches?.[1]))
+    const t2 = rec?.entrySchedule?.tranches?.[1]
+    check('…the tranche is done, naming what went in', t2?.state === 'done'
+        && [...(t2.placed ?? []), ...(t2.queued ?? [])].sort().join() === 'IEF,VOO', JSON.stringify(t2))
     const after = await db.collection('chat_messages').findOne({ type: 'portfolio_tranche', 'payload.portfolioId': portfolioId }, { projection: { _id: 0, status: 1 } })
     check('…the card resolved', after?.status !== 'pending', after?.status)
     check('…and the chip says so', await page.getByText('Entries placed').last().isVisible().catch(() => false))

@@ -94,9 +94,33 @@ const _deferred = (gate, extra = {}) => ({
 
 /**
  * The asset a change names, when the change itself knows it. Only an add carries one (its holding
- * does not exist yet); every other verb points at an itemId, and `_postReceipt` resolves those.
+ * does not exist yet); every other verb points at an itemId, and `_nameResults` resolves those.
  */
 const _specAsset = change => change.item?.asset ?? null
+
+/**
+ * Every result NAMED — `asset` from the change itself (a new holding), else from its holding's doc (`docs` =
+ * `[{ id, asset }]`). applyRebalance returns them named, so every caller (the receipt card, a tranche's record, the
+ * toast) reads the same names; they used to be resolved inside the receipt alone, and a caller reading `results`
+ * got `asset: null` for every verb but add_item. Pure.
+ */
+export function _nameResults(results, docs = []) {
+    const assetById = new Map((docs ?? []).map(d => [d.id, d.asset]))
+    return results.map(r => ({ ...r, asset: r.asset ?? assetById.get(r.itemId) ?? null }))
+}
+
+/** The holdings' names for a batch of results, one read. Best-effort: a failed read leaves them as they were. */
+async function _withNames(results) {
+    const ids = [...new Set(results.filter(r => !r.asset).map(r => r.itemId).filter(Boolean))]
+    if (!ids.length) return results
+    try {
+        const docs = await _repo(await getDb()).listByIds(ids, { id: 1, asset: 1 })
+        return _nameResults(results, docs)
+    } catch (err) {
+        logger.warn(LOG, 'results could not be named', err.message)
+        return results
+    }
+}
 
 /**
  * The book's display name, off any one of its holdings — a portfolio is not a document, so its name
@@ -122,16 +146,11 @@ async function _portfolioName(db, portfolioId, userId) {
  */
 async function _postReceipt(portfolioId, userId, results, portfolioName) {
     try {
-        const db   = await getDb()
-        const ids  = [...new Set(results.map(r => r.itemId).filter(Boolean))]
-        const docs = await _repo(db).listByIds(ids, { id: 1, asset: 1 })
-        const assetById = new Map(docs.map(d => [d.id, d.asset]))
-
         await notifyRebalanceApplied(userId, {
             portfolioId,
             // Resolved by the caller when a manual card already needed it; otherwise read here.
-            portfolioName: portfolioName !== undefined ? portfolioName : await _portfolioName(db, portfolioId, userId),
-            results: results.map(r => ({ ...r, asset: r.asset ?? assetById.get(r.itemId) ?? null })),
+            portfolioName: portfolioName !== undefined ? portfolioName : await _portfolioName(await getDb(), portfolioId, userId),
+            results,   // already named (applyRebalance → _withNames)
         })
     } catch (err) {
         logger.warn(LOG, 'receipt card could not be built', err.message)
@@ -158,7 +177,7 @@ export async function applyRebalance(portfolioId, userId, update, { closeReview 
     // The mandate, for the single-industry exception to the house's cap (step 7) — read once, for every add.
     const mandate = adds ? await portfolioChatService.getMandate(portfolioId, userId).catch(() => null) : null
 
-    const results = []
+    let results = []
     const manualExitLegs  = []   // manual close/trim legs → one exit Fill card
     const manualEntryLegs = []   // manual add (scale-in) + new-holding legs → one entry Fill card
     for (const change of update.changes) {
@@ -166,15 +185,16 @@ export async function applyRebalance(portfolioId, userId, update, { closeReview 
             const r = await _applyOne(portfolioId, userId, change, bookValue, { mandate })
             if (r?.manualExitLeg)  manualExitLegs.push(r.manualExitLeg)
             if (r?.manualEntryLeg) manualEntryLegs.push(r.manualEntryLeg)
-            // `asset` rides along for the receipt card, which has to NAME what moved. An add carries
-            // it on the spec (the holding does not exist yet); everything else is resolved from the
-            // docs afterwards in one read rather than a lookup per change.
+            // `asset` rides along so every reader can NAME what moved. An add carries it on the spec
+            // (the holding does not exist yet); everything else is resolved from the docs right after
+            // the loop in one read (_withNames) rather than a lookup per change.
             results.push({ action: change.action, itemId: change.itemId ?? null, asset: _specAsset(change), ...r })
         } catch (err) {
             logger.error(LOG, `change failed (${change.action})`, err.message)
             results.push({ action: change.action, itemId: change.itemId ?? null, asset: _specAsset(change), ok: false, error: err.message })
         }
     }
+    results = await _withNames(results)
 
     // Manual mode: the user reports real fills, so close/trim legs post ONE N-leg exit Fill card and
     // entry legs (a scale-in or a brand-new holding) post ONE entry Fill card (the confirm endpoints

@@ -96,7 +96,7 @@ function commitRig({ items = [], moves = null, rebalance = null } = {}) {
                 return state.tranche
             },
         },
-        rebalance: async (pid, uid, update, o) => { calls.rebalance.push({ update, o }); return rebalance ? rebalance(update) : { ok: true, results: update.changes.map(c => ({ ok: true, asset: c.asset })) } },
+        rebalance: async (pid, uid, update, o) => { calls.rebalance.push({ update, o }); return rebalance ? rebalance(update) : { ok: true, results: update.changes.map(c => ({ action: c.action, itemId: c.itemId, asset: (items ?? []).find(i => i.id === c.itemId)?.asset ?? null, ok: true })) } },
         invalidate: () => {},
     })
     return { commit, calls, state }
@@ -136,9 +136,21 @@ test('Confirm: the tranche is claimed, its entries go in as adds outside a revie
     assert.deepEqual(calls.rebalance[0].o, { closeReview: false }, 'a due review stays due')
     assert.equal(state.tranche.state, 'done')
     assert.deepEqual(state.tranche.placed, ['VOO', 'IEF'])
+    assert.deepEqual(state.tranche.queued, [])
     const again = await commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
     assert.equal(again.reason, 'tranche_not_due', 'a second Confirm places nothing')
     assert.equal(calls.rebalance.length, 1)
+})
+
+// The rig's rebalance answers as applyRebalance does: results carry the action and itemId, and the asset it names.
+test('Confirm while the market is shut: an add queued for the open is recorded as queued, not placed', async () => {
+    const { commit, state } = commitRig({ items: LIVE, moves: T2, rebalance: (u) => ({ ok: true, results: [
+        { action: 'add_to_item', itemId: 'i1', asset: 'VOO', ok: true },
+        { action: 'add_to_item', itemId: 'i2', asset: 'IEF', ok: true, deferred: true, queuedId: 'q1' },
+    ] }) })
+    await commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
+    assert.equal(state.tranche.state, 'done')
+    assert.deepEqual([state.tranche.placed, state.tranche.queued], [['VOO'], ['IEF']])
 })
 
 test('Confirm that places nothing goes back to rung; Wait puts it off a week; a bad answer is refused', async () => {
