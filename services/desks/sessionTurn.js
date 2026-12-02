@@ -141,6 +141,10 @@ export function makeSessionTurn({
         // A subagent answers and never holds the floor (modes-and-builders.md M2): the trader sending the user's "how does
         // it trade?" to the technical analyst keeps the user — the answer comes, the next message is the trader's again.
         if (isSubagent(entry.agent)) return agent
+        // A route onto a builder whose build is OPEN (M20 — Roy, 2026-12-02: "stay on Axl"): the user stays where they were,
+        // and the builder's state is left alone (onRouted would reset it — the open build with it). Its opening is refused
+        // `build_open`, which says "finish the open build first" and opens its pane.
+        if (entry.agent !== agent && isBuildOpen(session.agentState?.[entry.agent], entry.agent)) return agent
         const landing = desks[entry.agent]
         const theirs  = entry.agent === agent ? next : (session.agentState?.[entry.agent] ?? null)
         // `hints`: what the routing desk knows about the landing (Axl's adopt — the user already owns this book).

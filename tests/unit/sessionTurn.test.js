@@ -69,6 +69,17 @@ test('a reply that routes moves the floor to that desk’s agent; otherwise the 
     assert.equal((await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).floor, 'mentor')
 })
 
+test('a route onto a builder whose build is OPEN leaves the user with Axl, the build untouched (M20 — Roy 2026-12-02: "stay on Axl")', async () => {
+    const { turn, sessions } = rig({ run: () => ({ reply: 'Sending you to Mentor', route: 'trade', opening: 'long AMD' }) })
+    const s = await sessions.getActive({ userId: 'u1' })
+    const open = { build: { id: 'b1', status: 'ready', title: 'NVDA setup' }, draft: { asset: 'NVDA' } }
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: open })
+    await turn({ user, sessionId: s.sessionId, agent: 'axl', text: 'set up AMD' })
+    const h = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
+    assert.equal(h.floor, 'axl')
+    assert.deepEqual(h.agentState.mentor, open, 'the open build is not reset by the route')
+})
+
 test('a trade starts at Mentor — a `trade` route hands the floor to Mentor (Roy, 2026-10-19)', async () => {
     const { turn, sessions } = rig({ run: () => ({ reply: 'Mentor will take it from here', route: 'trade' }) })
     const s = await sessions.getActive({ userId: 'u1' })
