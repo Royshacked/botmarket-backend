@@ -2,7 +2,7 @@
 // mandate's horizon, the tactical part scaled by the network's record (in test × 1.0 — Roy, 2026-12-01; failing × 0.5).
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeHorizon, recordOf, bookSplit, splitSection, networkRecord, splitFor, _setDeps, _resetKept, HORIZONS, MIN_GRADED_WEEKS, RECORD_KEEP_MS } from '../../services/bookSplit.service.js'
+import { normalizeHorizon, recordOf, bookSplit, splitSection, networkRecord, splitFor, _setDeps, _resetKept, HORIZONS, MIN_GRADED_WEEKS, RECORD_KEEP_MS, RECORD_RETRY_MS } from '../../services/bookSplit.service.js'
 import { portfolioQuestions } from '../../services/desks/questions.js'
 import { portfolioAgentService } from '../../services/agents/portfolio.agent.service.js'
 
@@ -11,6 +11,9 @@ test('normalizeHorizon: the card\'s labels, the old words, phrases — unknown i
         'Under a year': 'under_1y', '1–3 years': '1_3y', '1-3 years': '1_3y', '3–10 years': '3_10y', '10 years or more': '10y_plus', '10y_plus': '10y_plus',
         tactical: 'under_1y', swing: 'under_1y', strategic: '3_10y', 'a few months': 'under_1y', '2 years': '1_3y', '3 years': '1_3y',
         '5 years': '3_10y', '10 years': '10y_plus', '20+ years': '10y_plus', 'until I retire': '10y_plus', 'long term': '3_10y',
+        // The Milestone A review's misreads: a range by its upper end, months as years, number words, "short" as a word.
+        '5-10 years': '3_10y', '3 to 10 years': '3_10y', '18 months': '1_3y', '12-24 months': '1_3y', '6 months': 'under_1y',
+        'one to three years': '1_3y', 'shortfall-sensitive retirement': '10y_plus', 'short-term': 'under_1y', 'medium term': '1_3y',
     }
     for (const [h, want] of Object.entries(cases)) assert.equal(normalizeHorizon(h), want, h)
     for (const h of [null, '', 'whenever', 42]) assert.equal(normalizeHorizon(h), null, String(h))
@@ -75,8 +78,15 @@ test('networkRecord: a failed read keeps the last record, or none; never throws'
     _setDeps({ card: async () => { throw new Error('db down') } })
     assert.deepEqual(await networkRecord(), { record: 'failing', read: true })
     _resetKept()
-    _setDeps({ card: async () => { throw new Error('db down') } })
+    let reads = 0
+    _setDeps({ card: async () => { reads++; throw new Error('db down') } })
     assert.deepEqual(await networkRecord({ waitMs: 50 }), { record: 'in_test', read: false })
+    await new Promise(r => setTimeout(r, 5))
+    assert.deepEqual(await networkRecord({ waitMs: 50 }), { record: 'in_test', read: false })
+    assert.equal(reads, 1, 'a failed read is not retried on the next turn')
+    now += RECORD_RETRY_MS + 1
+    await networkRecord({ waitMs: 50 })
+    assert.equal(reads, 2, '…only after the retry wait')
 })
 
 test('splitFor: a mandate\'s split with the kept record; no mandate or no known horizon is none', async () => {

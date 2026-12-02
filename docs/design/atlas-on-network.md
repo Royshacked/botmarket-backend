@@ -116,7 +116,10 @@ The hard rule stays: every name placed came out of coverage.
 - **5c. A name or an ETF.** A sleeve takes an ETF (sector, industry or theme: URA for nuclear) when fewer than ~3 names
   pass, the allocation school is passive, or it is a core sector weight. **The longer the horizon, the more ETFs**
   (Roy): a 10-year book leans on them — its core mostly ETFs, names where the school finds durable businesses. The ETF
-  must be in coverage (the passive route's rule today).
+  must be in coverage (the passive route's rule today). *Changed by Roy 2026-12-02 (Milestone A QA: a 10-year core came
+  out three stocks and cash — no analyst covers a bond fund):* THE CORE'S ETFs — one per asset class of the long-run
+  returns (cash BIL, Treasuries IEF, TIPS TIP, IG LQD, HY HYG, US large VOO, US small IWM; `longRunReturns.CORE_ETFS`)
+  — are placeable in the core without coverage, the only exemption; the core's bonds and cash are always those.
 - **5d. 2–5 names a sleeve**: one is a single-company bet, more than five dilutes the best ideas. A small book takes
   fewer names and more ETFs (positions too small otherwise).
 - **5e. Each name must carry its sleeve's story** — one line a name on how (from its company call's branches or
@@ -144,6 +147,11 @@ core / tactical split, the network's calls or the stories, and a book's holdings
   trough (2020-02-19 → 03-23, 2022-01-03 → 10-12), not through a beta: FMP's betas were unusable (BND 0.99, TLT 2.4).
   A holding that did not trade then takes our own beta (weekly vs SPY, two years) × the market's fall, else the market's.
   The crisis path is not yet a number in the code check: a crisis flag is SAID under the plan, and Atlas weighs it.
+  *Cash (Roy, 2026-12-02):* cash — the plan's `cashShare` (a floor, a crisis reserve) and what the industry cap leaves —
+  sits OUTSIDE the split: the split is of the money in holdings; the 2% floor and the stress are of the whole book, the
+  cash not falling. The hard limits hold at EVERY save (the go, the pane's Generate, a re-plan's Update).
+  *Named names (Roy, 2026-12-02):* a `<screen_request>` with the user's own `symbols` is researched as the USER's run
+  (booked to them, under their budget), never the house's.
 - **6d. ENTRY IN TRANCHES (new build).** Atlas proposes a schedule in the plan (a 10-year book in thirds over ~3 months;
   a swing book at once), paced by the market's near odds and Mentor's timing read per name ("now" → the first tranche,
   "wait for $X" → later). The user confirms the schedule. **When a tranche's time comes, the USER CONFIRMS ITS ENTRIES**

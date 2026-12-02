@@ -75,6 +75,9 @@ test('bookRead near: the near scores; an unknown window reads far; no run, a fai
     const moved = await bookRead({ window: 'near' }, deps({ read: async () => ({ ...RUN, industries: RUN.industries.map(r => (r.code === '20302010' ? { ...r, ...s(0.1, 0.72) } : r)) }),
         flags: async () => ({ flags: [...FLAGS.flags, { kind: 'crisis', code: '20302010', window: 'far', line: 'far crisis' }, { kind: 'beats', code: '20302010', line: 'beats at 3 of 4' }] }) }))
     assert.deepEqual(moved.lose[0].flags.map(f => f.line), ['Airlines: lose 50% → 72%.', 'beats at 3 of 4'], 'near: the move and the windowless flag, not the far crisis')
+    assert.deepEqual(moved.market[0].flags, [], "the market's far crisis flag is not the near book's (the Milestone A drive)")
+    const nearCrisis = await bookRead({ window: 'far' }, deps({ flags: async () => ({ flags: [...FLAGS.flags, { kind: 'crisis', code: 'M_SPY', window: 'near', line: 'next 6 months' }] }) }))
+    assert.deepEqual(nearCrisis.market[0].flags.map(f => f.line), ['A large fall is 28% likely in 6–24 months.'], 'nor the near one the far book\'s')
     assert.equal((await bookRead({ window: 'weekly' }, deps())).window, 'far')
     assert.deepEqual(await bookRead({}, deps({ latest: async () => null })), { run: null })
     assert.equal((await bookRead({}, deps({ read: async () => { throw new Error('down') } }))).run, null, 'never throws')

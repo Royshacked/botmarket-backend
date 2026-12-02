@@ -407,6 +407,7 @@ test('the analyst\'s PASS ends a coverage build the first time — declined with
     assert.match(carryLine('analyst'), /starts with "PASS —"/)
     assert.doesNotMatch(carryLine('analyst'), /trade/i, 'no trade wording for the analyst')
     assert.match(carryLine(), /starts with "No trade:"/)
+    assert.match(carryLine('portfolio'), /A sleeve still being researched is NOT a reason to stop[\s\S]*Only if the book cannot be built at all/, "the portfolio manager's own words (Milestone A drive)")
 
     const { sessions, builds, turns } = rig()
     const s = await sessions.getActive({ userId: 'u1' })

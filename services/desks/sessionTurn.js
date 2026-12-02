@@ -33,6 +33,8 @@ import { buildLines, buildTitle, builds as defaultBuilds } from './builds.js'
 
 // The build's first turn when a talk-first conversation ends in "build" (atlas-on-network.md §4).
 export const TALK_BUILD = 'Build it now, from the mandate and the preferences we settled in our talk. Ask me only for a choice they do not settle.'
+/** …and under the card's "Decide for me": all the way, no questions. */
+export const TALK_BUILD_DECIDE = 'Build it now, all the way, from the mandate and the preferences we settled in our talk — decide anything they do not settle and tell me what you chose.'
 
 const LOG = '[sessionTurn]'
 
@@ -322,9 +324,13 @@ export function makeSessionTurn({
         await sessions.setAgentState({ sessionId, userId: user._id, agent, state: kept })
         // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — the work goes to the background on the builder's
         // own lane, from the mandate and the preferences settled in the talk, with the card's accounts.
-        if (result.build === true && kept?.talkFirst && !kept.build) {
+        // An earlier build that ended (failed, declined) does not hold it back; one still alive (queued, building, awaiting,
+        // ready — unsaved work) does, and is logged (the Milestone A review: the say-so was dropped silently).
+        const deadBuild = !kept?.build || ['failed', 'declined'].includes(kept.build.status)
+        if (result.build === true && kept?.talkFirst && !deadBuild) logger.warn(LOG, 'talk-first build not started — a build is already on the state', { status: kept.build.status })
+        if (result.build === true && kept?.talkFirst && deadBuild) {
             const { talkFirst: talk, ...rest } = kept
-            const begun = await buildsSvc.begin({ user, sessionId, agent, state: rest, title: buildTitle(agent, {}, rest), text: TALK_BUILD,
+            const begun = await buildsSvc.begin({ user, sessionId, agent, state: rest, title: buildTitle(agent, {}, rest), text: talk.decide ? TALK_BUILD_DECIDE : TALK_BUILD,
                 input: { accounts: talk.accounts ?? [], mainAccountId: talk.mainAccountId ?? null, answered: true } })
             kept = { ...rest, build: begun.build }
             building = begun.build.id

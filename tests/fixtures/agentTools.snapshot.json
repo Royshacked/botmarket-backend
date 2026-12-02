@@ -473,7 +473,7 @@
         },
         {
             "name": "get_coverage",
-            "description": "The house coverage pool — every name the analyst has researched (variant-perception thesis, OUR price target vs the Street = the gap/edge, a rating, the selection schools it fits, and the status), GROUPED BY GICS SUB-INDUSTRY. This is the ONLY source for mandate build: fetch filtered by `industry` (the sleeve being filled — its GICS code or exact name) and the mandate's selection `school`. `sector` is for a broad look only. An uncovered name the user explicitly asks for is not in it — say so; the analyst covers names at his own desk. Read-only.",
+            "description": "The house coverage pool — every name the analyst has researched (variant-perception thesis, OUR price target vs the Street = the gap/edge, a rating, the selection schools it fits, and the status), GROUPED BY GICS SUB-INDUSTRY. This is the ONLY source for mandate build (the one exemption: the core's asset-class ETFs that get_long_run_returns names): fetch filtered by `industry` (the sleeve being filled — its GICS code or exact name) and the mandate's selection `school`. `sector` is for a broad look only. An uncovered name the user explicitly asks for is not in it — say so; the analyst covers names at his own desk. Read-only.",
             "input_schema": {
                 "type": "object",
                 "properties": {

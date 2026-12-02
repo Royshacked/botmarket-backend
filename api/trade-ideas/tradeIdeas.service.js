@@ -718,7 +718,9 @@ export function bookOfIdea(b) {
     if (!part && !sleeve) return undefined
     const c = b.call_at_entry
     const call = c && ['win', 'lose'].includes(c.call) && Number.isFinite(c.p)
-        ? { on: String(c.on ?? ''), name: String(c.name ?? '').slice(0, 120), call: c.call, p: c.p, window: c.window === 'near' ? 'near' : 'far', as_of: c.as_of ?? null }
+        // Every field bounded: the batch route hands a client's plan here (the Milestone A review).
+        ? { on: String(c.on ?? '').slice(0, 20), name: String(c.name ?? '').slice(0, 120), call: c.call, p: Math.min(1, Math.max(0, c.p)), window: c.window === 'near' ? 'near' : 'far',
+            as_of: typeof c.as_of === 'string' && /^\d{4}-\d{2}-\d{2}/.test(c.as_of) ? c.as_of.slice(0, 25) : null }
         : null
     return { part, sleeve, story: typeof b.story === 'string' ? b.story.slice(0, 240) : null, call_at_entry: call }
 }

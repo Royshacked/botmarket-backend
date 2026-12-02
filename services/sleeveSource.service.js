@@ -294,7 +294,9 @@ export async function sourceSleeve(req, deps = _io) {
         // agent's own default model and audience.
         // A user's sleeve researches ITS names only — not the house queue beside it (code review 2026-10-11: the house
         // scan's rows rode on a user's sleeve request, at the house's cost).
-        run: { userId: null, audience: null, model: null, symbols: [...fresh] },
+        // NAMED names are the user's choice, not the house's screen: their run is the USER's (Roy, 2026-12-02) — booked to
+        // them, under their budget — so a user cannot have any ticker researched at the house's cost.
+        run: { userId: named.length ? userId : null, audience: null, model: null, symbols: [...fresh] },
     }
 
     if (!fresh.length) {
@@ -425,6 +427,8 @@ export function sleeveOutcome(sleeve) {
         failed:     _by(sleeve, 'failed'),
         unresolved: _by(sleeve, 'unresolved'),
         screened:   sleeve.screened ?? (sleeve.symbols.length + (sleeve.alreadyCovered ?? 0)),
+        // Screened names that were ALREADY in coverage: ready to build from, not an empty sleeve (the Milestone A drive).
+        alreadyCovered: sleeve.alreadyCovered ?? 0,
     }
 }
 

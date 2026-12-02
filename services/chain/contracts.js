@@ -49,13 +49,15 @@ function briefAnalyst(artifact, index = 0) {
  * come back — Atlas reads the coverage itself, but cannot see an empty sleeve or a declined name.
  */
 function briefPortfolio(artifact) {
-    const { unfilled = [], declined = [] } = artifact.context ?? {}
+    const { unfilled = [], declined = [], ready = [] } = artifact.context ?? {}
     const group = (rows) => {
         const by = new Map()
         for (const r of rows) { const k = r.sector ?? ''; if (!by.has(k)) by.set(k, []); by.get(k).push(r.ticker) }
         return [...by].map(([sector, ts]) => `${ts.join(', ')}${sector ? ` (${sector})` : ''}`).join('; ')
     }
-    const lines = [artifact.items.length ? `Coverage is in for ${group(artifact.items)}. Build from it.` : 'No coverage was initiated on this run.']
+    const lines = [artifact.items.length ? `Coverage is in for ${group(artifact.items)}. Build from it.`
+        : ready.length ? `Every name screened for ${ready.join(', ')} was ALREADY in coverage — nothing new was researched. Build those sleeves from get_coverage now.`
+            : 'No coverage was initiated on this run.']
     if (unfilled.length) lines.push(`These sleeves came back with NOTHING screened: ${unfilled.join(', ')}.`)
     if (declined.length) lines.push(`Screened but NOT researched (no coverage initiated): ${group(declined)}.`)
     if (unfilled.length || declined.length) {

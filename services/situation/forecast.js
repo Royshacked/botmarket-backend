@@ -407,7 +407,9 @@ export async function bookRead({ window = 'far' } = {}, deps = _deps) {
             .map(f => ({ kind: f.kind, window: f.window ?? null, line: f.line ?? null }))
         const rows = run.industries ?? []
         const market = rows.filter(r => r.level === MARKET_LEVEL).map(r => ({ code: r.code, name: r.name, symbol: MARKET.find(m => m.code === r.code)?.symbol ?? null,
-            up: r3(of(r)?.p_win), down: r3(of(r)?.p_lose), tail: tailView(r)[w], flags: tailFlagsOf(fl, r.code) }))
+            // The market's crisis / upside flags on THIS window too (the Milestone A drive: a 10-year book was told the
+            // Russell 2000's "next 6 months" crisis flag).
+            up: r3(of(r)?.p_win), down: r3(of(r)?.p_lose), tail: tailView(r)[w], flags: tailFlagsOf(fl, r.code).filter(onWindow) }))
         const sectors = rows.filter(r => r.level === SECTOR_LEVEL).map(r => ({ code: r.code, name: String(r.name).replace(/ \(sector\)$/, ''),
             symbol: SECTOR_ROWS.find(s => s.code === r.code)?.symbol ?? null, view: windowView(of(r)), tail: tailView(r)[w], flags: flagsOf(r), sens: sens[r.code] ?? null }))
         const called = rows.filter(r => r.level !== MARKET_LEVEL && r.level !== SECTOR_LEVEL).map(r => {

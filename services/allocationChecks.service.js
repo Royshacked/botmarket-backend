@@ -119,37 +119,44 @@ export function stressMoves(rows, spy, stresses = STRESSES) {
  */
 export function checkPlan({ ideas = [], split = null, moves = {}, storiesBySleeve = {}, maxFall = null, crisis = [], cashShare = 0 } = {}) {
     const blocking = [], notes = []
-    const cash = cashShareOf(cashShare), invested = 1 - cash
-    const total = ideas.reduce((s, i) => s + (i.weight > 0 ? i.weight : 0), 0) || 1
-    const w = (i) => (i.weight > 0 ? i.weight / total : 0)
+    // THE BOOK'S MONEY: the plan's cashShare is held back (positionSize is the rest); of what is invested, the ratios are
+    // the shares — a sum under 1 is cash the industry cap left (_sizePlan normalises to 1 BEFORE the cap), over 1 is
+    // read as shares. `w` = a holding's share of the WHOLE book, cash included.
+    const invested = 1 - cashShareOf(cashShare)
+    const total = ideas.reduce((s, i) => s + (i.weight > 0 ? i.weight : 0), 0)
+    const w = (i) => (i.weight > 0 ? (i.weight / Math.max(1, total)) * invested : 0)
+    const held = ideas.reduce((s, i) => s + w(i), 0)
+    const cash = Math.max(0, 1 - held)
+    const cashWords = cash >= 0.005 ? ` (with ${pct(cash)} of the book in cash)` : ''
 
-    // THE PARTS, against the split.
+    // THE PARTS, against the split — of the money in HOLDINGS: cash sits outside the split (Roy, 2026-12-02: the floor or
+    // a crisis reserve is its own decision, the user's to confirm).
     const unmarked = ideas.filter(i => !i.part).map(i => i.asset)
     const parts = { core: 0, tactical: 0 }
-    for (const i of ideas) if (i.part) parts[i.part] += w(i)
+    for (const i of ideas) if (i.part) parts[i.part] += held > 0 ? w(i) / held : 0
     if (unmarked.length) blocking.push(`Mark every holding's part — "core" or "tactical" — on the plan (missing: ${unmarked.join(', ')}); the split cannot be checked without it.`)
     else if (split && Math.abs(parts.core - split.core) > SPLIT_TOLERANCE) {
-        blocking.push(`The core is ${pct(parts.core)} of the book and the tactical part ${pct(parts.tactical)}; THE BOOK'S SPLIT is core ${pct(split.core)} / tactical ${pct(split.tactical)} — resize the parts to it.`)
+        blocking.push(`Of the money in holdings, the core is ${pct(parts.core)} and the tactical part ${pct(parts.tactical)}; THE BOOK'S SPLIT is core ${pct(split.core)} / tactical ${pct(split.tactical)} (cash sits outside it) — resize the parts to it.`)
     }
 
-    // THE MINIMUM POSITION.
+    // THE MINIMUM POSITION — of the whole book.
     const small = ideas.filter(i => w(i) > 0 && w(i) < MIN_POSITION)
-    if (small.length) blocking.push(`${small.map(i => `${i.asset} ${(w(i) * 100).toFixed(1)}%`).join(', ')} — under the ${pct(MIN_POSITION)} minimum: fold ${small.length > 1 ? 'them' : 'it'} into the sleeve's ETF or a larger holding.`)
+    if (small.length) blocking.push(`${small.map(i => `${i.asset} ${(w(i) * 100).toFixed(1)}%`).join(', ')} of the book — under the ${pct(MIN_POSITION)} minimum: fold ${small.length > 1 ? 'them' : 'it'} into the sleeve's ETF or a larger holding.`)
 
     // THE HISTORICAL STRESS, replayed on each holding's own prices (its own beta, or the market's, when it did not trade then).
     const moveOf = (i, s) => moves[i.asset]?.[s.id] ?? { ret: -DEFAULT_BETA * s.fall, how: 'market' }
     const stress = STRESSES.map(s => {
         const hits = ideas.map(i => ({ asset: i.asset, loss: -w(i) * moveOf(i, s).ret })).filter(h => h.loss > 0).sort((a, b) => b.loss - a.loss)
-        // The BOOK's fall: the cash held back (the plan's cashShare — a cash floor or a crisis reserve) does not fall.
-        const fall = -invested * ideas.reduce((t, i) => t + w(i) * moveOf(i, s).ret, 0)
+        // The BOOK's fall: its cash (held back, or left by the cap) does not fall.
+        const fall = -ideas.reduce((t, i) => t + w(i) * moveOf(i, s).ret, 0)
         return { id: s.id, label: s.label, fall: Math.round(fall * 1000) / 1000, worst: hits.slice(0, 3).map(h => h.asset) }
     })
     const worst = stress.reduce((a, b) => (b.fall > a.fall ? b : a), stress[0])
     const fallWord = (f) => (f >= 0 ? `−${pct(f)}` : `+${pct(-f)}`)
     if (maxFall !== null && worst.fall > maxFall) {
-        blocking.push(`${worst.label[0].toUpperCase()}${worst.label.slice(1)}, replayed on each holding's own prices, takes the book down about ${pct(worst.fall)}${cash > 0 ? ` (with ${pct(cash)} in cash)` : ''} — past the ${pct(maxFall)} the mandate allows (most of it: ${worst.worst.join(', ')}). Resize before proposing: less in what fell most, more in what held — short bonds or cash.`)
+        blocking.push(`${worst.label[0].toUpperCase()}${worst.label.slice(1)}, replayed on each holding's own prices, takes the book down about ${pct(worst.fall)}${cashWords} — past the ${pct(maxFall)} the mandate allows (most of it: ${worst.worst.join(', ')}). Resize before proposing, keeping THE BOOK'S SPLIT: inside each part, less in what fell most and more in what held (the core's short bonds; the tactical part's steadier calls); or hold more of the book in cash (\`cashShare\` — outside the split), said to the user.`)
     } else {
-        notes.push(`Stressed on each holding's own prices: ${stress.map(x => `${x.label} ${fallWord(x.fall)}`).join(', ')}${maxFall !== null ? `, inside the ${pct(maxFall)} the mandate allows` : ' — the mandate names no limit to check it against'}${cash > 0 ? ` (with ${pct(cash)} of the book held in cash)` : ''}.`)
+        notes.push(`Stressed on each holding's own prices: ${stress.map(x => `${x.label} ${fallWord(x.fall)}`).join(', ')}${maxFall !== null ? `, inside the ${pct(maxFall)} the mandate allows` : ' — the mandate names no limit to check it against'}${cashWords}.`)
     }
     const byHow = (how) => ideas.filter(i => STRESSES.some(s => moveOf(i, s).how === how)).map(i => i.asset)
     const viaBeta = byHow('beta'), viaMarket = byHow('market')

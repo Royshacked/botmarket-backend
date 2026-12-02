@@ -403,6 +403,7 @@ test('named names: researched as they are — no screen, the covered ones left o
     assert.deepEqual(h.enqueued.map(e => e.symbol), ['OKLO', 'SMR'])
     assert.equal(r.sleeve.alreadyCovered, 1)
     assert.equal(r.sleeve.industry, 'nuclear power theme', 'the note names it on the card')
+    assert.equal(h.starts.at(-1)?.userId, 'u1', "named names are the USER's run — booked to them (Roy, 2026-12-02), never the house's")
     assert.deepEqual(namedSymbols(['brk.b', 'BF-B', '1bad', '', 'x'.repeat(12), null]), ['BRK.B', 'BF-B'])
     assert.equal(namedSymbols(Array.from({ length: NAMED_MAX + 5 }, (_, i) => `S${i}`)).length, NAMED_MAX)
     assert.deepEqual(namedSymbols('NVDA'), [], 'a list only')

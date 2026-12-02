@@ -383,6 +383,17 @@ Saved as one idea per asset linked by `portfolioId` when the user presses Genera
 A book is built on GICS **sub-industry sleeves** from the house's industries for the mandate's horizon (no sector
 rotation) — `docs/design/atlas-industry-sleeves.md`.
 
+**On the situation network since 2026-12-02** (`docs/design/atlas-on-network.md`, Milestone A): a book is a CORE (the
+long run, from `get_long_run_returns` — bonds from today's yields, US stocks from building blocks with Shiller's CAPE)
+and a TACTICAL part led by the house's forecast for the book's window (`get_forecast` view `book`: the market, sectors,
+calls with their drivers, shared stories). THE SPLIT is code (`bookSplit.service`): the horizon — under a year / 1–3 /
+3–10 / 10+ years — sets it, the network's record scales the tactical part. The card asks the user's PREFERENCES (want /
+avoid) or "Let's discuss it first" (talk, then Atlas's build). The plan is CHECKED by code (`allocationChecks.service`):
+each holding's part, the split within 5pt, no holding under 2%, the 2020 / 2022 falls replayed on each holding's own
+prices against the mandate's drawdown — a breach refuses the go and goes back to Atlas; a shared story past a third of
+the tactical part and a crisis flag are said under the plan. Each holding keeps its `book` (part, sleeve, story, the
+call at entry).
+
 - Portfolio ideas start `waiting` with no entry conditions and carry `allocationRatio`.
 - **Data tools (FMP Starter):** beyond quotes/risk/correlation, Atlas grounds decisions in `screen_candidates`
   (cross-universe discovery), `get_macro_snapshot` (Treasury curve + 2s10s, key economic indicators, sector
@@ -392,7 +403,8 @@ rotation) — `docs/design/atlas-industry-sleeves.md`.
   then selection/sizing/plan flow); sizing enforces the mandate's hard constraints (max-position /
   sector caps, and the cash floor via a reduced `positionSize`, since `_sizePlan` re-normalizes ratios to 1.0).
 - **Every placed name came out of house coverage** (`get_coverage`, filtered by sector + selection
-  school). Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
+  school) — except THE CORE'S ETFs, one per asset class of the long-run returns (bonds, cash, broad US stocks), which no
+  analyst covers. A user's own named tickers (`<screen_request>` with `symbols`) are researched as the user's run. Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
   `<screen_request>` per empty sleeve and ends the turn; the server (`sleeveSource.service`) screens
   the sector under the school, queues the hits, runs headless Prometheus **as the house** (no user:
   full model, house spend), and posts the requester an Atlas card `sleeve_sourced` — "Resume build" —
@@ -490,7 +502,8 @@ switched by the picker in the prompt box (`POST /api/sessions/:id/mode`), and sw
   advances a desk's chain.
 - **Questions up front** (`desks/questions.js`, `desks/asking.js`, `POST /answers`): a NEW trade or book asks everything on
   ONE card built by code — the trader: name (or "Find one for me"), account, size, risk, minimum R:R, scenarios, what to
-  do if it breaks, decide-or-ask; the portfolio manager: the mandate, account(s), decide-or-ask. Typing instead sets it
+  do if it breaks, decide-or-ask; the portfolio manager: the objective, horizon, drawdown, capital, preferences (or
+  "Let's discuss it first"), account(s), decide-or-ask. Typing instead sets it
   aside. The analyst and a portfolio REVIEW ask nothing.
 - **The build in the background** (`desks/builds.js`, on the builder's state: queued / building / awaiting / ready /
   failed — one at a time): the chat goes back to General; the build's turns keep no floor and their rows (and the lines
@@ -599,7 +612,8 @@ since 2026-11-21 no expert line of its own). The name comes from the
   says why; a go that fails says so. Nothing reaches a broker: an armed setup's entry is still a card to confirm.
   The go is said on the turn that completes the worksheet — CODE checks it; refused (something missing) → the reason
   under the reply and the build carried back to Mentor to fix and go again (within the carry limit).
-- **Atlas** asks the mandate once (capital required — the go refuses without `positionSize`), builds straight through
+- **Atlas** asks the mandate once (capital required — the go refuses without `positionSize`; and a plan that breaks the
+  allocation checks' hard limits, each said, carried back to fix), builds straight through
   (no sign-off, AVOID left out) and `<go>` generates the book (`generate`, the marked accounts); activating it stays the
   user's press. A book they already hold: Atlas's `<adopt>` opens the adopt grid (as Axl's adopt hint does).
   A turn CUT SHORT by the tool budget that already holds a SIZED plan for a new book is his go too (`_atlasGo` — the

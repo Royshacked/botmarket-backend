@@ -3,7 +3,7 @@
 // half the gap to the median since 1990); small caps from the earnings yield, low confidence.
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { valuationTerm, largeCapReturn, returnsFrom, longRunReturns, _setDeps, _resetKept, REAL_GROWTH, HY_LOSS, IG_LOSS, CHECK_GAP, YIELDS_STALE_DAYS } from '../../services/longRunReturns.service.js'
+import { valuationTerm, largeCapReturn, returnsFrom, longRunReturns, _setDeps, _resetKept, REAL_GROWTH, HY_LOSS, IG_LOSS, CHECK_GAP, YIELDS_STALE_DAYS, GAPS_KEEP_MS, CORE_ETFS } from '../../services/longRunReturns.service.js'
 import { formatLongRun, leftWords, makeLongRunHandlers, LONG_RUN_TOOL_SPEC } from '../../services/tools/longRunReturns.tools.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
 
@@ -106,6 +106,23 @@ test('longRunReturns: nothing from the engine yet, stale yields, a failed series
     const none = await longRunReturns()
     assert.ok(none.gaps.some(g => /the engine database: no engine/.test(g)))
     assert.equal(none.rows.find(r => r.key === 'us_large').expected, null)
+})
+
+test('longRunReturns: a read with gaps is kept only GAPS_KEEP_MS — the engine data may land meanwhile; each row names its core ETF', async () => {
+    let now = NOW, reads = 0
+    _setDeps({ now: () => now, series: async (id) => { reads++; return series(id) }, engineDb: engine([]) })
+    const gappy = await longRunReturns()
+    assert.ok(gappy.gaps.length)
+    await longRunReturns()
+    assert.equal(reads, 6, 'kept a while')
+    now += GAPS_KEEP_MS + 1
+    _setDeps({ engineDb: engine([SHILLER, YIELDS]) })
+    const full = await longRunReturns()
+    assert.equal(reads, 12, 're-read after GAPS_KEEP_MS, not KEEP_MS')
+    assert.deepEqual(full.gaps, [])
+    assert.deepEqual(Object.fromEntries(full.rows.map(r => [r.key, r.etf])), CORE_ETFS)
+    assert.match(formatLongRun(full), /THE CORE'S ETFs — .*placeable in the CORE without the house's coverage.*: Cash BIL · US Treasuries IEF · TIPS TIP · Investment-grade corporate bonds LQD · High-yield bonds HYG · US large caps VOO · US small caps IWM\./)
+    assert.match(formatLongRun(full), /When your search cannot reach them, say these are the house's figures alone/)
 })
 
 test('formatLongRun: each row with its date, the large-cap blocks, range and check, what was left out, the premium, the cross-check', () => {

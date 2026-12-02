@@ -323,7 +323,9 @@ services/
                               is its mode, anyone else General; setMode moves the floor in Axl's lane (POST /mode)
       questions.js · asking.js  QUESTIONS UP FRONT (step 4): the trader's and the portfolio manager's cards built by code,
                               needsQuestions (a NEW build only), checkAnswers, answersText · post / setAside / answer
-                              (POST /answers) — incl. a build's mid card and the pick card
+                              (POST /answers) — incl. a build's mid card and the pick card. The portfolio card's
+                              Preferences "Let's discuss it first" = TALK FIRST (atlas-on-network.md step 4): state
+                              talkFirst, Atlas talks on the floor, his <build/> starts the build (sessionTurn → builds.begin)
       builds.js               THE BUILD IN THE BACKGROUND (steps 5–9): on the builder's state — start / startNext (one at a
                               time, queued) / begin (no card: a review, coverage) / carry (a stalled turn, ≤3) / ready /
                               settle (after each turn: ready on generatable, a question → a mid card, a statement → carry)
@@ -412,7 +414,7 @@ services/
                           distinct KIND of module (a desk, not a service), and they were the
                           largest single group making an 80-file directory hard to read. Their
                           prompts live in `prompts/` (`join(__dirname, '../../prompts/x.md')`)
-  tools/                  the 12 agent-facing tool modules (*.tools.js) — the handlers + LLM-ready
+  tools/                  the 25 agent-facing tool modules (*.tools.js) — the handlers + LLM-ready
                           formatters an agent is wired with. Schemas stay in agentTools.registry
                           marketData.tools._fetchCandleRows = the ONE candle read behind get_candles,
                           get_indicators and the SMC tools. Appends candleFetch's forming bar
@@ -966,6 +968,24 @@ services/
                             single_industry mandate lifts the cap only for a book 80%+ in one sub-industry.
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
+  allocationChecks.service.js A BOOK'S ALLOCATION CHECKS by code (atlas-on-network.md §10 step 6), run in _sizePlan on every
+                            <portfolio_plan> → plan.checks. HARD (the go step refuses — runner GO `checks` — and carries the
+                            build back): every holding's part (core / tactical), the parts vs bookSplit within 5pt, no
+                            holding under 2% of the book, the 2020 / 2022 falls REPLAYED on each holding's own prices (our
+                            weekly beta vs SPY when it did not trade then, else the market) vs the mandate's drawdown. Cash
+                            (the plan's cashShare + what the industry cap left) sits OUTSIDE the split and does not fall.
+                            The hard limits are held at every save too (portfolio.actions generate / update: limits_broken). STATED under the plan: one story behind ≥2 tactical sleeves past a third of
+                            the tactical part, a crisis flag. Stamps idea.book {part, sleeve, story, call_at_entry} — kept
+                            on the idea doc (tradeIdeas bookOfIdea), the review's ratchet input. Never throws.
+  bookSplit.service.js      THE BOOK'S SPLIT (step 3): core vs the network-led tactical part from the mandate's horizon
+                            (under_1y / 1_3y / 3_10y / 10y_plus), scaled by the network's record (networkRecord, kept 6h,
+                            warmed at listen: untested 1.0, failing 0.5); the window near / far. splitFor(mandate).
+  longRunReturns.service.js THE HOUSE'S LONG-RUN EXPECTED RETURNS (step 2), Atlas's get_long_run_returns: cash / Treasuries /
+                            TIPS / IG / HY from FRED yields (less expected losses); US large caps by building blocks — the
+                            house's cash yield (aether market_yields 'house_yields') + real growth + the 10-year breakeven
+                            + half the way back to Shiller's median CAPE (aether market_valuation 'shiller'); kept 6h (10 min
+                            when something was not read). CORE_ETFS: the ETF per asset class — the core's only exemption
+                            from the coverage rule.
   dailyScreener.service.js  the overnight STATS pass (daily-names.md §6) — kept when the Hotlist was deleted (2026-11-29):
                             the house's lists price from daily_screener_stats and the timing read charts from it.
                             once per trading day (dueSessionDay: after 18:00 ET, or before the next open
@@ -1181,7 +1201,9 @@ services/
   situation/exposure.js     each industry_index basket's evidence (buildExposures): weekly beta to the S&P (FMP ^GSPC), and
                             on the residual the 10-year / Brent / dollar slopes with t; reactions vs all industries to the
                             DAILY_EVENTS (declared in the plan) and the monthly `industry_reactions` (aether
-                            seed_industry_reactions.py, 2007–2025, survivors only); exposureLine for the prompt.
+                            seed_industry_reactions.py, 2007–2025, survivors only); exposureLine for the prompt. The last
+                            read is KEPT in `situation_exposures` (_id latest; readExposures) — a book's sensitivities.
+  situation/regression.js   weekKey / weekly / ols — pure, no imports (exposure.js re-exports them; allocationChecks' betas).
   situation/industries.js   mapBranches (MAP_RUNS=2 Opus calls, prompts/situation_industries.md: branch → ≤ 8 industries,
                             up/down + bucket, grounded in exposureLine; agreeEffects keeps what BOTH name, the smaller
                             bucket), scoreIndustries (5000 seeded samples of the network —
@@ -1298,6 +1320,9 @@ services/
                             companyStory(symbol); writeNote (Opus; STORYLINES + companies in focus, shapeNote; the
                             company layer's branches ahead) → situation_forecast_notes (after each scheduled run,
                             watch.js; admin POST). Routes api/forecast (requireAuth only); prompt situation_forecast.md.
+                            bookRead({window}) = THE FORECAST FOR A BOOK (atlas-on-network.md step 1): one window, the
+                            market + sectors, the calls to win / lose with their drivers, stories shared by 2+ calls,
+                            the kept sensitivities — Atlas's get_forecast view 'book' (tools/forecast.tools formatBook).
   situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
                             SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
                             here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
@@ -1306,6 +1331,8 @@ services/
                             GICS level; a theme's members) of each called basket with no open part; MAX_NAMES a week;
                             research_queue source `network` → houseResearch.researchQueued; resumeFeed = the daily
                             pick-up. houseBook keeps a network name on its list while networkStill (leadCall now).
+  tools/longRunReturns.tools.js  get_long_run_returns (Atlas): longRunReturns.service formatted, each block shown, what is
+                            left out said.
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
                             summary / industry / question / scorecard, read-only from the latest run; "untested" said.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list

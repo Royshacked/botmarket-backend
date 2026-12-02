@@ -7,7 +7,7 @@ import { memDb } from '../helpers/memDb.js'
 import { makeSessionService } from '../../services/session.service.js'
 import { makeAgentContextService } from '../../services/agentContext.service.js'
 import { makeBuilds } from '../../services/desks/builds.js'
-import { makeSessionTurn, TALK_BUILD } from '../../services/desks/sessionTurn.js'
+import { makeSessionTurn, TALK_BUILD, TALK_BUILD_DECIDE } from '../../services/desks/sessionTurn.js'
 import { makeAsking } from '../../services/desks/asking.js'
 import { portfolioQuestions, answersText, isDiscussFirst, DISCUSS_FIRST, DISCUSS_TAIL } from '../../services/desks/questions.js'
 import { keepMarkers } from '../../services/desks/markers.js'
@@ -63,7 +63,7 @@ test('answering "Let\'s discuss it first": no build, Atlas keeps the floor, the 
     assert.equal(ses.floor, 'portfolio', 'the chat stays with Atlas')
     const st = ses.agentState.portfolio
     assert.equal(st.build, undefined, 'nothing in the background')
-    assert.deepEqual(st.talkFirst, { accounts: [ACCOUNT], mainAccountId: 'paper1' })
+    assert.deepEqual(st.talkFirst, { accounts: [ACCOUNT], mainAccountId: 'paper1', decide: false }, '"Ask me" waits with them')
     assert.equal(st.asked, true)
     assert.equal(st.asking, undefined)
     assert.deepEqual([turns[0].agent, turns[0].origin, turns[0].input.answered], ['portfolio', 'opening', true])
@@ -128,6 +128,32 @@ test('the user says build: the talk ends, the work goes to the background with t
     assert.deepEqual(st.build.accounts, [ACCOUNT])
     assert.equal(ses.floor, 'axl')
     assert.deepEqual([turns.at(-1).agent, turns.at(-1).text, turns.at(-1).input.accounts[0].id, turns.at(-1).input.answered], ['portfolio', TALK_BUILD, 'paper1', true])
+})
+
+test('"Decide for me" on the card carries through the talk: the build goes all the way (the Milestone A drive)', async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    const posted = await r.asks.post({ user, sessionId: s.sessionId, agent: 'portfolio' })
+    await r.asks.answer({ user, sessionId: s.sessionId, seq: posted.seq, answers: { ...ANSWERS({ choice: DISCUSS_FIRST }), surprises: { choice: 'Decide for me' } }, accounts: [ACCOUNT] })
+    assert.equal((await r.sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.portfolio.talkFirst.decide, true)
+
+    const { sessions, turn, turns } = talkRig({ reply: 'Building it now.', build: true })
+    const t = await sessions.getActive({ userId: 'u1' })
+    await sessions.setFloor({ sessionId: t.sessionId, userId: 'u1', agent: 'portfolio' })
+    await sessions.setAgentState({ sessionId: t.sessionId, userId: 'u1', agent: 'portfolio', state: { asked: true, talkFirst: { accounts: [ACCOUNT], mainAccountId: 'paper1', decide: true } } })
+    await turn({ user, sessionId: t.sessionId, agent: 'portfolio', text: 'build it', origin: 'user' })
+    assert.equal(turns.at(-1).text, TALK_BUILD_DECIDE)
+})
+
+test('an earlier build that ended (failed) does not hold the say-so back (the Milestone A review)', async () => {
+    const { sessions, turn } = talkRig({ reply: 'Building it now.', build: true })
+    const s = await sessions.getActive({ userId: 'u1' })
+    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio' })
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { asked: true, build: { id: 'old', status: 'failed' }, talkFirst: { accounts: [ACCOUNT], mainAccountId: 'paper1' } } })
+    await turn({ user, sessionId: s.sessionId, agent: 'portfolio', text: 'build it', origin: 'user' })
+    const st = (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.portfolio
+    assert.equal(st.build.status, 'building')
+    assert.notEqual(st.build.id, 'old')
 })
 
 test('a "build" outside a talk-first conversation starts nothing', async () => {

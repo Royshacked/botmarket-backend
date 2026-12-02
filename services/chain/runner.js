@@ -555,7 +555,10 @@ export function makeChainRunner({
         if (!session || session.status !== 'active') return false
         const school = sleeve.school ? ` (${sleeve.school})` : ''
         // A sleeve is named by what it is: its GICS sub-industry (and code — Atlas places by it), or the old sector sleeve.
-        const label = sleeve.industryCode && sleeve.industry ? `${sleeve.industry} (${sleeve.industryCode})` : sleeve.sector
+        // A NAMED sleeve (the user's names, a theme's members) has neither: its note names it (the Milestone A drive said
+        // "the null sleeve").
+        const label = sleeve.industryCode && sleeve.industry ? `${sleeve.industry} (${sleeve.industryCode})` : (sleeve.sector ?? sleeve.industry ?? 'named names')
+        const already = outcome.alreadyCovered ?? 0
         const tail = [
             outcome.passed.length     ? `${outcome.passed.length} passed on (no edge)` : null,
             outcome.failed.length     ? `${outcome.failed.length} failed to save` : null,
@@ -563,7 +566,9 @@ export function makeChainRunner({
         ].filter(Boolean).join(', ')
         const line = outcome.covered.length
             ? `Screened ${outcome.screened} for the ${label} sleeve${school} → ${outcome.covered.length} now in coverage: ${outcome.covered.join(', ')}${tail ? `; ${tail}` : ''}.`
-            : `Screened ${outcome.screened} for the ${label} sleeve${school} → none came into coverage${tail ? ` (${tail})` : ''}.`
+            : already
+                ? `Screened ${outcome.screened} for the ${label} sleeve${school} → all ${already} already in coverage — nothing new to research${tail ? ` (${tail})` : ''}.`
+                : `Screened ${outcome.screened} for the ${label} sleeve${school} → none came into coverage${tail ? ` (${tail})` : ''}.`
         // A book built in the background takes its sleeve's line into its pane (step 9).
         // Said by the portfolio manager (the stock picker, who said it until 2026-11-28, is deleted — forecast-view.md §7).
         await sessions.append({ sessionId: sleeve.sessionId, userId: user._id, message: { agent: 'portfolio', role: 'assistant', content: line, ref: buildRef(session.agentState?.portfolio) } })
@@ -573,7 +578,8 @@ export function makeChainRunner({
         const art = makeArtifact({
             kind: KIND.COVERAGE_SET, from: { agent: 'analyst', label: 'Research' },
             items:   outcome.covered.map(ticker => ({ ticker, sector: label })),
-            context: { unfilled: outcome.covered.length ? [] : [label], declined },
+            // A sleeve whose names were all covered already is READY, not unfilled: Atlas builds it from get_coverage.
+            context: { unfilled: outcome.covered.length || already ? [] : [label], declined, ready: !outcome.covered.length && already ? [label] : [] },
         })
         const chain = session.chain && session.chain.status !== 'done' ? session.chain : newChain('portfolio')
         await hop({ user, session, chain: { ...chain, origin: 'portfolio' }, art, from: 'analyst' })

@@ -345,6 +345,21 @@ test('8c CR: an unsized plan is never saved — not by Generate, and not by an U
     assert.equal(PORTFOLIO_REASONS.plan_not_ready[0], 409)
 })
 
+test("a plan that breaks the book's hard limits is never saved — not by the pane's Generate, not by an Update (Milestone A review)", async () => {
+    const BROKEN = { name: 'Q', ideas: [{ asset: 'MSFT', allocationRatio: 1, quantity: 10 }], checks: { blocking: ['The 2020 crash … past the 20% the mandate allows.'] } }
+    const g = rig({ state: { pendingPlan: BROKEN } })
+    const out = await (await g.start(user)).press('generate', { accounts: ACCOUNTS })
+    assert.equal(out.reason, 'limits_broken')
+    assert.equal(g.calls.create.length, 0)
+    const u = rig({ state: { portfolioId: 'p1', editing: { kind: 'portfolio', entityId: 'p1' }, pendingPlan: BROKEN } })
+    assert.equal((await (await u.start(user)).press('update', { accounts: ACCOUNTS })).reason, 'limits_broken')
+    assert.equal(u.calls.replace.length + u.calls.rebind.length, 0)
+    assert.equal(PORTFOLIO_REASONS.limits_broken[0], 409)
+    const ok = rig({ state: { pendingPlan: { ...BROKEN, checks: { blocking: [] } } } })
+    await (await ok.start(user)).press('generate', { accounts: ACCOUNTS })
+    assert.equal(ok.calls.create.length, 1, 'no blocking, it saves')
+})
+
 test('8c CR: a review whose every change was declined closes as held, not a loop on nothing', async () => {
     const r = rig({ state: { ...REVIEW, reviewed: true, reviewUpdate: { changes: [ADD_XOM] } } })
     const { press, stateOf } = await r.start(user)

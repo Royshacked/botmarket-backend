@@ -28,22 +28,38 @@ export const MIN_GRADED_WEEKS = 12
 /** How long the record's read is kept, and how long a turn waits for a fresh one. */
 export const RECORD_KEEP_MS = 6 * 60 * 60 * 1000
 export const RECORD_WAIT_MS = 3000
+/** A failed read with nothing kept before it is retried after this long. */
+export const RECORD_RETRY_MS = 10 * 60 * 1000
 
 /**
  * A mandate's horizon — the card's label, the old words, or a phrase — → a HORIZONS key, or null (unknown: no split).
  * Old answers: tactical / swing → under a year, strategic → 3–10 years (atlas-on-network.md §10 step 3). Pure.
  */
 export function normalizeHorizon(h) {
-    const s = String(h ?? '').toLowerCase().trim()
+    let s = String(h ?? '').toLowerCase().trim()
     if (!s) return null
     if (HORIZONS[s]) return s
     for (const [k, v] of Object.entries(HORIZONS)) if (s === v.label.toLowerCase() || s === v.label.toLowerCase().replace('–', '-')) return k
-    if (/under a year|less than a year|weeks?|months?|tactical|swing|short/.test(s)) return 'under_1y'
-    if (/10\s*\+|10 years or more|decade|(1[0-9]|[2-9][0-9])\s*(\+\s*)?y(ea)?rs?|retire/.test(s)) return '10y_plus'
-    if (/\b[1-3]\s*(-|–|to)\s*[1-3]\s*y|\b[12]\s*y(ea)?rs?\b|\b3\s*y(ea)?rs?\b|medium/.test(s)) return '1_3y'
-    if (/\b[3-9]\s*(-|–|to)\s*(10|[4-9])\s*y|\b[4-9]\s*y(ea)?rs?\b|strategic|long|years/.test(s)) return '3_10y'
+    // Number words → digits ("one to three years").
+    s = s.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|eighteen|twenty|thirty)\b/g, (w) => String(NUMBER_WORDS[w]))
+    if (/10\s*\+|10 years or more|more than (a )?decade|decades/.test(s)) return '10y_plus'
+    // A RANGE reads by its upper end ("3 to 10 years" → 3–10, "12-24 months" → 1–3), months as years; then a single number.
+    const unit = String.raw`\s*(y(?:ea)?rs?|months?|mos?)\b`
+    const range = s.match(new RegExp(String.raw`(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)${unit}`))
+    const one = range ? null : s.match(new RegExp(String.raw`(\d+(?:\.\d+)?)\s*\+?${unit}`))
+    const m = range ? { n: Number(range[2]), u: range[3] } : one ? { n: Number(one[1]), u: one[2] } : null
+    if (m && m.n > 0) {
+        const years = /^m/.test(m.u) ? m.n / 12 : m.n
+        // A range ending at 10 is the card's "3–10 years"; ten years alone is "10 years or more".
+        return years < 1 ? 'under_1y' : years <= 3 ? '1_3y' : (range ? years <= 10 : years < 10) ? '3_10y' : '10y_plus'
+    }
+    if (/\bdecade\b|retire/.test(s)) return '10y_plus'
+    if (/under a year|less than a year|\bweeks?\b|\bmonths?\b|tactical|swing|\bshort(?:[\s-]?term)?\b/.test(s)) return 'under_1y'
+    if (/\bmedium\b/.test(s)) return '1_3y'
+    if (/strategic|\blong\b|long[\s-]term|\byears\b/.test(s)) return '3_10y'
     return null
 }
+const NUMBER_WORDS = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, eighteen: 18, twenty: 20, thirty: 30 })
 
 /**
  * The scorecard → the network's record: 'passing' (the declared rule), 'failing' (graded and wrong: a Brier worse than equal
@@ -110,14 +126,15 @@ export function _resetKept() { _kept = null }
  */
 export async function networkRecord({ waitMs = RECORD_WAIT_MS } = {}) {
     const now = _deps.now()
-    if (!_kept || now - _kept.at > RECORD_KEEP_MS) {
+    if (!_kept || now - _kept.at > (_kept.keep ?? RECORD_KEEP_MS)) {
         const last = _kept?.record ?? null
         const promise = Promise.resolve().then(() => _deps.card()).then(recordOf)
         const entry = { at: now, promise, record: last }
         _kept = entry
         promise.then(r => { entry.record = r }, err => {
             logger.warn(LOG, 'the scorecard was not read', err.message)
-            if (_kept === entry) _kept = last ? { at: now, promise: Promise.resolve(last), record: last } : null
+            // A failed read is retried only after RECORD_RETRY_MS — not on every Atlas turn (each one a 20–30 s read).
+            if (_kept === entry) _kept = { at: now, promise: Promise.resolve(last ?? undefined), record: last, keep: last ? RECORD_KEEP_MS : RECORD_RETRY_MS }
         })
     }
     const entry = _kept

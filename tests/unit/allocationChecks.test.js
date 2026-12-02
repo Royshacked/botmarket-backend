@@ -39,11 +39,11 @@ test('HARD: an unmarked part, the split missed past the tolerance, a holding und
     const unmarked = checkPlan({ ideas: [idea('VTI', 0.8, 'core'), idea('SMH', 0.2, null)], split: SPLIT })
     assert.match(unmarked.blocking[0], /Mark every holding's part — "core" or "tactical" — on the plan \(missing: SMH\)/)
     const off = checkPlan({ ideas: [idea('VTI', 0.6, 'core'), idea('SMH', 0.4, 'tactical')], split: SPLIT })
-    assert.match(off.blocking[0], /The core is 60% of the book and the tactical part 40%; THE BOOK'S SPLIT is core 80% \/ tactical 20%/)
+    assert.match(off.blocking[0], /Of the money in holdings, the core is 60% and the tactical part 40%; THE BOOK'S SPLIT is core 80% \/ tactical 20% \(cash sits outside it\)/)
     const within = checkPlan({ ideas: [idea('VTI', 0.8 - SPLIT_TOLERANCE + 0.01, 'core'), idea('SMH', 0.2 + SPLIT_TOLERANCE - 0.01, 'tactical')], split: SPLIT })
     assert.equal(within.blocking.length, 0, 'inside the tolerance')
     const small = checkPlan({ ideas: [idea('VTI', 0.985, 'core'), idea('X', 0.015, 'core')] })
-    assert.match(small.blocking[0], /X 1\.5% — under the 2% minimum/)
+    assert.match(small.blocking[0], /X 1\.5% of the book — under the 2% minimum/)
     assert.ok(MIN_POSITION === 0.02)
     const risky = checkPlan({ ideas: [idea('TSLA', 0.7, 'tactical'), idea('BND', 0.3, 'core')], moves: { TSLA: { 2020: { ret: -0.6, how: 'replay' }, 2022: { ret: -0.68, how: 'replay' } }, BND: { 2020: { ret: 0.01, how: 'replay' }, 2022: { ret: -0.17, how: 'replay' } } }, maxFall: 0.2 })
     assert.match(risky.blocking[0], /The 2022 bear market, replayed on each holding's own prices, takes the book down about 53% — past the 20% the mandate allows \(most of it: TSLA, BND\)/)
@@ -118,11 +118,29 @@ test('the cash held back does not fall: the plan\'s cashShare scales the stress;
     const half = checkPlan({ ideas: [idea('TSLA', 1, 'tactical')], moves, maxFall: 0.3, cashShare: 0.5 })
     assert.deepEqual(half.blocking, [])
     assert.deepEqual(half.stress.map(x => x.fall), [0.25, 0.25])
-    assert.match(half.notes[0], /inside the 30% the mandate allows \(with 50% of the book held in cash\)\.$/)
+    assert.match(half.notes[0], /inside the 30% the mandate allows \(with 50% of the book in cash\)\.$/)
     const tight = checkPlan({ ideas: [idea('TSLA', 1, 'tactical')], moves, maxFall: 0.2, cashShare: 0.5 })
-    assert.match(tight.blocking[0], /about 25% \(with 50% in cash\) — past the 20%/)
+    assert.match(tight.blocking[0], /about 25% \(with 50% of the book in cash\) — past the 20%/)
+    assert.match(tight.blocking[0], /keeping THE BOOK'S SPLIT: inside each part, less in what fell most .* or hold more of the book in cash \(`cashShare` — outside the split\)/)
     for (const bad of ['lots', 1, -0.1, null, undefined, NaN]) assert.equal(cashShareOf(bad), 0, String(bad))
     assert.equal(cashShareOf('0.1'), 0.1)
+})
+
+test('cash sits OUTSIDE the split; the cash the industry cap left (ratios under 1) does not fall, and counts in the 2% floor', () => {
+    const moves = { A: { 2020: { ret: -0.34, how: 'replay' }, 2022: { ret: -0.25, how: 'replay' } }, B: { 2020: { ret: -0.34, how: 'replay' }, 2022: { ret: -0.25, how: 'replay' } } }
+    // The cap left a third in cash: A and B a third each — the book falls about 23%, not 34%.
+    const capped = checkPlan({ ideas: [idea('A', 1 / 3, 'core'), idea('B', 1 / 3, 'tactical')], split: { core: 0.5, tactical: 0.5 }, moves, maxFall: 0.25 })
+    assert.deepEqual(capped.blocking, [], 'inside 25% once the cap\'s cash counts')
+    assert.equal(capped.stress[0].fall, 0.227)
+    assert.deepEqual(capped.parts, { core: 0.5, tactical: 0.5 }, 'the split is of the money in holdings')
+    assert.match(capped.notes[0], /\(with 33% of the book in cash\)/)
+    // A cashShare of 20% with core 80% / tactical 20% of the holdings: the split holds (it does not count the cash).
+    const held = checkPlan({ ideas: [idea('A', 0.8, 'core'), idea('B', 0.2, 'tactical')], split: SPLIT, moves, cashShare: 0.2 })
+    assert.deepEqual(held.parts, { core: 0.8, tactical: 0.2 })
+    assert.ok(!held.blocking.some(b => /SPLIT/.test(b)))
+    // The 2% floor is of the WHOLE book: 2.4% of the holdings with half the book in cash is 1.2%.
+    const tiny = checkPlan({ ideas: [idea('A', 0.976, 'core'), idea('X', 0.024, 'core')], cashShare: 0.5 })
+    assert.match(tiny.blocking[0], /X 1\.2% of the book — under the 2% minimum/)
 })
 
 afterEach(() => _setDeps({ split: async () => null, history: async () => null, views: async () => ({}), book: async () => null }))
@@ -171,6 +189,11 @@ test('the holding keeps its book, cleaned; a holding without a part or sleeve ke
     assert.equal(b.story.length, 240)
     assert.deepEqual(b.call_at_entry, { on: 'industry', name: 'EU', call: 'win', p: 0.66, window: 'far', as_of: '2026-12-01' })
     assert.equal(bookOfIdea({ part: 'core', sleeve: 'S', call_at_entry: { call: 'maybe' } }).call_at_entry, null)
+    // Bounded: the batch route hands a client's plan here (the Milestone A review).
+    const odd = bookOfIdea({ part: 'core', sleeve: 'S', call_at_entry: { on: 'x'.repeat(500), call: 'win', p: 7, as_of: { $gt: '' } } }).call_at_entry
+    assert.equal(odd.on.length, 20)
+    assert.equal(odd.p, 1)
+    assert.equal(odd.as_of, null, 'only a date string')
     assert.equal(bookOfIdea({ story: 'only' }), undefined)
     assert.equal(bookOfIdea(null), undefined)
 })

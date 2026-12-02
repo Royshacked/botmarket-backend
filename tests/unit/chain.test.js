@@ -218,6 +218,22 @@ test('an INDUSTRY sleeve settles under its industry and code — Atlas places by
     assert.match(hand.content, /These sleeves came back with NOTHING screened: Semiconductors \(45301020\)\./)
 })
 
+test('a NAMED sleeve whose names were all covered already: named by its note, READY — never "the null sleeve", never unfilled (Milestone A drive)', async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    await r.runner.sleeveSettled({ userId: 'u1', sessionId: s.sessionId, sector: null, industry: 'nuclear power theme', school: 'quality-value' },
+        { covered: [], passed: [], failed: [], unresolved: [], screened: 8, alreadyCovered: 8 })
+    const [line, hand] = await rows(r.sessions, s)
+    assert.equal(line.content, 'Screened 8 for the nuclear power theme sleeve (quality-value) → all 8 already in coverage — nothing new to research.')
+    assert.match(hand.content, /^Every name screened for nuclear power theme was ALREADY in coverage — nothing new was researched\. Build those sleeves from get_coverage now\.$/)
+    const r2 = rig()
+    const s2 = await r2.sessions.getActive({ userId: 'u1' })
+    await r2.runner.sleeveSettled({ userId: 'u1', sessionId: s2.sessionId, sector: null }, { covered: [], passed: [], failed: [], unresolved: [], screened: 0 })
+    const [line2, hand2] = await rows(r2.sessions, s2)
+    assert.match(line2.content, /^Screened 0 for the named names sleeve → none came into coverage./)
+    assert.match(hand2.content, /NOTHING screened: named names\./)
+})
+
 test('a sleeve whose session is gone is declined — the caller posts the card instead', async () => {
     const r = rig()
     assert.equal(await r.runner.sleeveSettled({ userId: 'u1', sessionId: 'nope', sector: 'X' }, { covered: [], passed: [], failed: [], unresolved: [], screened: 0 }), false)

@@ -44,6 +44,14 @@ export const HY_LOSS = 0.024
 export const CHECK_GAP = 0.02
 /** How long a read is kept. */
 export const KEEP_MS = 6 * 60 * 60 * 1000
+/**
+ * The ETF that holds each asset class in a CORE — placeable without the house's coverage (Roy, 2026-12-02: no analyst
+ * covers a bond fund, so a core could never hold bonds; the Milestone A drive built a 10-year core of three stocks and
+ * cash). One per class, broad and cheap; the only exemption from the coverage rule.
+ */
+export const CORE_ETFS = Object.freeze({ cash: 'BIL', treasuries: 'IEF', tips: 'TIP', ig: 'LQD', hy: 'HYG', us_large: 'VOO', us_small: 'IWM' })
+/** …and a read with gaps (something not read) only this long. */
+export const GAPS_KEEP_MS = 10 * 60 * 1000
 
 const SERIES = Object.freeze({ bill: 'DTB3', t10: 'DGS10', real10: 'DFII10', breakeven10: 'T10YIE', ig: 'BAMLC0A0CMEY', hy: 'BAMLH0A0HYM2EY' })
 export const VALUATION = 'market_valuation'
@@ -93,7 +101,7 @@ export function returnsFrom({ fred = {}, valuation = null, yields = null }) {
     const large = yields?.large ?? null, small = yields?.small ?? null
     const pct = (x) => (x && Number.isFinite(x.value) ? x.value / 100 : null)
     const infl = pct(fred.breakeven10)
-    const row = (key, name, expected, how, as_of, extra = {}) => ({ key, name, expected: Number.isFinite(expected) ? r4(expected) : null, how, as_of: as_of ?? null, ...extra })
+    const row = (key, name, expected, how, as_of, extra = {}) => ({ key, name, expected: Number.isFinite(expected) ? r4(expected) : null, how, as_of: as_of ?? null, etf: CORE_ETFS[key] ?? null, ...extra })
     const bill = pct(fred.bill), t10 = pct(fred.t10), real10 = pct(fred.real10), ig = pct(fred.ig), hy = pct(fred.hy)
     const lc = large?.n ? largeCapReturn({ cash_yield: large.cash_yield, inflation: infl, earnings_yield: large.earnings_yield,
         cape: valuation?.cape ?? null, normal: valuation?.cape_medians?.[`since_${CAPE_NORMAL_SINCE}`] ?? null }) : null
@@ -161,10 +169,13 @@ async function _read() {
  */
 export async function longRunReturns({ fresh = false } = {}) {
     const now = _deps.now()
-    if (fresh || !_kept || now - _kept.at > KEEP_MS) {
+    if (fresh || !_kept || now - _kept.at > (_kept.keep ?? KEEP_MS)) {
         const promise = _read()
-        _kept = { at: now, promise }
-        promise.catch(() => { if (_kept?.promise === promise) _kept = null })
+        const entry = { at: now, promise, keep: KEEP_MS }
+        _kept = entry
+        // A read with something NOT READ is kept only GAPS_KEEP_MS: the engine's data may land meanwhile (the Milestone A
+        // drive served an empty equity row for hours after the jobs had run).
+        promise.then(r => { if (r?.gaps?.length) entry.keep = GAPS_KEEP_MS }, () => { if (_kept === entry) _kept = null })
     }
     try {
         return await _kept.promise

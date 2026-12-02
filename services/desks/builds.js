@@ -85,7 +85,11 @@ export function generatable(state, agent = 'mentor') {
 export function carryLine(agent = 'mentor') {
     const none = agent === 'analyst'
         ? 'If you cannot defend a number, say so in ONE line that starts with "PASS —" and why.'
-        : 'If there is no trade to build, say so in ONE line that starts with "No trade:" and why.'
+        // The portfolio manager's own words (the Milestone A drive: told the trade wording while his sleeves were still being
+        // researched, he answered "No trade: … no eligible covered names").
+        : agent === 'portfolio'
+            ? 'A sleeve still being researched is NOT a reason to stop: its research comes back to you on its own. Only if the book cannot be built at all, say so in ONE line that starts with "No trade:" and why.'
+            : 'If there is no trade to build, say so in ONE line that starts with "No trade:" and why.'
     return "[App note, not the user's words: the user is not here — the build runs in the background. Carry on building from where you stopped: " +
         "call your tools again for any figure you need (a previous turn's numbers are not repeated to you), and finish it. Ask the user only " +
         `what their answers do not settle. ${none}]`

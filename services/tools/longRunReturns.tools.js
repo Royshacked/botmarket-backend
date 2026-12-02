@@ -62,7 +62,8 @@ export function formatLongRun(v) {
         `THE HOUSE'S LONG-RUN EXPECTED RETURNS — a year over the next ${HORIZON_YEARS} years, nominal, as of ${v.as_of}. Estimates from today's prices and yields, not a forecast of any one year; not advice.`,
         ...lines,
         Number.isFinite(v.equity_premium) ? `EQUITY PREMIUM (US large caps over the 10-year): ${pts(v.equity_premium)}.` : null,
-        'CROSS-CHECK before you use them: the published long-run estimates (J.P. Morgan, Vanguard, BlackRock) via web_search, each with its date.',
+        `THE CORE'S ETFs — each class is held through one, placeable in the CORE without the house's coverage (the only exemption): ${v.rows.filter(r => r.etf).map(r => `${r.name.replace(/ \(.*\)$/, '')} ${r.etf}`).join(' · ')}.`,
+        "CROSS-CHECK when you can: the published long-run estimates (J.P. Morgan, Vanguard, BlackRock) via web_search, each with its date. When your search cannot reach them, say these are the house's figures alone — never hold the build for it.",
         v.gaps?.length ? `NOT READ: ${v.gaps.join('; ')}.` : null,
     ].filter(Boolean).join('\n')
 }

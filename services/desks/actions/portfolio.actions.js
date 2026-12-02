@@ -28,6 +28,10 @@ const commitArgs = (args = {}) => {
 // prices could not be fetched) would save holdings that can never place (phase 8c CR).
 const sized = (plan) => (plan?.ideas ?? []).every(i => Number(i?.quantity) > 0)
 
+// THE BOOK'S HARD LIMITS (allocationChecks.service, atlas-on-network.md step 6), held at EVERY save of a plan — the
+// pane's Generate and a re-plan's Update as well as Atlas's go (the Milestone A review: the press skipped them).
+const broken = (plan) => (Array.isArray(plan?.checks?.blocking) && plan.checks.blocking.length ? plan.checks.blocking : null)
+
 // A change's symbol, for the AVOID ask: an add names it on its spec; a refused add-to carries it from the refusal.
 const changeAsset = (c) => c?.item?.asset ?? c?.avoid?.asset ?? null
 
@@ -90,6 +94,7 @@ export function makePortfolioActions({ commit = defaultCommit } = {}) {
             if (!plan?.ideas?.length) return { reason: 'nothing_to_commit' }
             if (bookOf(state)) return { reason: 'not_new' }
             if (!sized(plan)) return { reason: 'plan_not_ready' }
+            if (broken(plan)) return { reason: 'limits_broken', extra: { blocking: broken(plan) } }
             const { accounts, mainAccountId, avoidOk } = commitArgs(args)
             const out = await commit.createBook(plan, user._id, { accounts, mainAccountId, avoidOk })
             if (!out.ok) return { reason: out.reason, ...(out.avoid ? { extra: { avoid: out.avoid } } : {}) }
@@ -115,6 +120,7 @@ export function makePortfolioActions({ commit = defaultCommit } = {}) {
             const plan = state.pendingPlan?.ideas?.length ? state.pendingPlan : null
             // A plan on the table is what Update saves — an unsized one is refused, never passed over for a rebind.
             if (plan && !sized(plan)) return { reason: 'plan_not_ready' }
+            if (plan && broken(plan)) return { reason: 'limits_broken', extra: { blocking: broken(plan) } }
             let result
             if (plan) {
                 const out = await commit.replacePlan(portfolioId, plan, user._id, { accounts, mainAccountId, avoidOk })
@@ -237,4 +243,5 @@ export const PORTFOLIO_REASONS = {
     adopt_failed: [500, 'Could not open the adoption — try again'],
     adopt_over_work: [409, 'There is unsaved portfolio work on the table — put it aside first'],
     plan_not_ready:  [409, 'The plan is not sized yet — every holding needs a share count'],
+    limits_broken:   [409, "The plan breaks the book's limits — ask the portfolio manager to fix it first"],
 }
