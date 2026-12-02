@@ -286,6 +286,9 @@ export async function computePortfolioState(portfolioId, userId) {
             // What we actually paid, already computed for pnlPct above. Exposed because the coverage
             // gate asks whether our own revised price target still clears our own cost.
             entryPrice:      avgEntry,
+            // The price now (size-weighted over its positions), null when no position was read — live risk's R1 steps
+            // the book's return index on each holding's own price move, so a sale or a tranche is never read as a gain.
+            currentPrice:    matched > 0 ? avgCurrent : null,
             // The research frozen at entry (coverageId + the PT we bought on), or null.
             researchBasis:   idea.research_basis ?? null,
             // The holding's place in the book (part, sleeve, story, the call at entry) — live risk's R3 reads it.

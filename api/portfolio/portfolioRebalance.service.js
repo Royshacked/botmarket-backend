@@ -35,6 +35,8 @@ import { notifyManualExit, notifyManualEntry, exitLegFromIdea, entryLegFromIdea 
 import { ENTITIES }               from '../../services/entity/entityCollection.js'
 import { makeEntityRepo }         from '../../services/entity/entityRepo.service.js'
 import { orderSymbol }            from '../../services/exitOrders.util.js'
+import { routeExits }             from '../../services/protectionPlan.service.js'
+import { armExitsInPosition }     from '../trade-ideas/exitOrders.service.js'
 import { deferIfClosed }          from '../../services/pendingAction/executionGate.js'
 import { isSelfExecuted }         from '../../services/venue.resolve.service.js'
 import { notifyRebalanceApplied } from '../../services/rebalanceNotify.service.js'
@@ -740,6 +742,32 @@ async function _sizeNewItem(spec, bookValue, quote) {
 }
 
 /**
+ * Re-place a holding's broker-resting exits at its size NOW, after an add grew it (a tranche, a scale-in). Through the
+ * same two functions an in-position stop edit uses — routeExits sizes the levels off the holding's quantity, and
+ * armExitsInPosition cancels the working orders and places them again per open position. A holding with nothing resting
+ * at the broker is left alone (core holdings carry no stop; the monitor's exits read the holding whole). Best-effort:
+ * the add has happened either way, and a failure is logged loudly. A sibling leg a hedging venue opened whose position
+ * id is not back yet is armed by nobody here — said in the log. `route`/`arm` injectable for tests.
+ */
+export async function _rearmExitsAfterAdd(db, itemId, { route = routeExits, arm = armExitsInPosition } = {}) {
+    try {
+        const item = await _repo(db).getById(itemId)
+        const native = (item?.nativeExit?.stop?.length ?? 0) + (item?.nativeExit?.tp?.length ?? 0)
+        const resting = (item?.exitOrders ?? []).some(o => o.status === 'working')
+        if (!item || (!native && !resting)) return { rearmed: false }
+        const routed = await route(item)
+        const { exitOrders } = await arm(item, routed)
+        await _repo(db).patch(itemId, { exitOrders, nativeExit: { stop: routed.stop.nativeOrders, tp: routed.tp.nativeOrders } })
+        const pending = (item.brokerOrders ?? []).filter(l => l.positionId == null && l.orderId != null)
+        if (pending.length) logger.warn(LOG, 'exits re-placed, but a new leg has no position yet — it rests without its stop', { itemId, legs: pending.length })
+        return { rearmed: true, exitOrders }
+    } catch (err) {
+        logger.error(LOG, `exits NOT re-placed after an add (item ${itemId}) — the stop covers the old size`, err.message)
+        return { rearmed: false, error: err.message }
+    }
+}
+
+/**
  * Scale INTO a live holding: a same-direction market order per leg, to increase exposure. A new name
  * uses add_item (a fresh holding); this grows one that is already on.
  *
@@ -756,9 +784,8 @@ async function _sizeNewItem(spec, bookValue, quote) {
  * without this file knowing which is which. What it must NOT do either way is leave the leg's
  * `quantity` at the pre-add size: that number is the base the NEXT fraction is measured against.
  *
- * Portfolio holdings are review-managed (no native stop/TP), so there are no protective exits to
- * grow here. `broker` is injectable for tests. targetAllocationRatio is advisory.
- * LIMITATION: a holding that DOES carry native exits won't have them resized here.
+ * A holding with exits resting at the broker (a tactical holding's stop) has them re-placed at the new size
+ * (_rearmExitsAfterAdd). `broker` is injectable for tests. targetAllocationRatio is advisory.
  */
 export async function _addToItem(db, itemId, userId, change, broker = brokerService, gate = _gate, limitsCtx = null) {
     // Checked before the read, for the same reason the trim's fraction is: it is the caller's own
@@ -864,6 +891,9 @@ export async function _addToItem(db, itemId, userId, change, broker = brokerServ
             if (!wrote) logger.info(LOG, 'leg resize declined — already written by the reconciler', { itemId, positionId: leg.positionId, sizedOff: leg.before })
         }
         await _syncItemQuantity(db, itemId)
+        // A holding with exits resting at the broker (a tactical holding's stop, liveRisk R2) grew: they are re-placed at
+        // the new size, or its later tranches would ride unprotected.
+        await _rearmExitsAfterAdd(db, itemId)
         // Record the intended new weight (advisory) only when exposure actually changed.
         if (change.targetAllocationRatio != null && Number.isFinite(Number(change.targetAllocationRatio))) {
             await _repo(db).patch(itemId, { allocationRatio: Number(change.targetAllocationRatio) })

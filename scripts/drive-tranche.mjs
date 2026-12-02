@@ -46,7 +46,9 @@ const api = async (method, path, data) => {
     const body = await res.json().catch(() => null)
     return { status: res.status(), body }
 }
-const holdings = (pid) => db.collection('entities').find({ portfolioId: pid }, { projection: { _id: 0, id: 1, asset: 1, status: 1, quantity: 1 } }).toArray()
+const workingStops = async (pid, asset) => ((await db.collection('entities').findOne({ portfolioId: pid, asset }, { projection: { exitOrders: 1 } }))?.exitOrders ?? [])
+    .filter(o => o.status === 'working' && o.leg === 'stop').map(o => ({ quantity: o.quantity, price: o.price, orderId: o.orderId }))
+const holdings = (pid) =>db.collection('entities').find({ portfolioId: pid }, { projection: { _id: 0, id: 1, asset: 1, status: 1, quantity: 1 } }).toArray()
 
 let portfolioId = null
 try {
@@ -65,7 +67,9 @@ try {
         name: 'Tranche drive', positionSize: null, cashShare: 0,
         ideas: [
             { asset: 'VOO', direction: 'long', type: 'long term', quantity: 4, allocationRatio: 0.5, notes: 'drive', book: { part: 'core', sleeve: 'us_large', story: 'drive' } },
-            { asset: 'IEF', direction: 'long', type: 'long term', quantity: 4, allocationRatio: 0.5, notes: 'drive', book: { part: 'core', sleeve: 'treasuries', story: 'drive' } },
+            // Tactical, with a stop far below (R2): the stop rests at the broker at the first tranche's size, and must
+            // follow the holding when the second tranche grows it.
+            { asset: 'IEF', direction: 'long', type: 'long term', quantity: 4, allocationRatio: 0.5, notes: 'drive', stop_price: 60, book: { part: 'tactical', sleeve: 'T_drive', story: 'drive' } },
         ],
         schedule: { by: 'horizon', tranches: [{ n: 1, day: 0, share: 0.5 }, { n: 2, day: 30, share: 0.5 }] },
     }
@@ -91,6 +95,9 @@ try {
     for (let k = 0; k < 30; k++) { legs = await holdings(portfolioId); if (legs.every(l => l.status === 'long')) break; await sleep(2000) }
     check('both holdings are in position', legs.every(l => l.status === 'long'), JSON.stringify(legs.map(l => [l.asset, l.status])))
     if (!legs.every(l => l.status === 'long')) throw new Error('not in position — is the market open?')
+    let stops = []
+    for (let k = 0; k < 10; k++) { stops = await workingStops(portfolioId, 'IEF'); if (stops.length) break; await sleep(2000) }
+    check('R2: the tactical holding\'s stop rests at the broker, at the first tranche\'s size', stops.length === 1 && stops[0].quantity === 2, JSON.stringify(stops))
 
     // 3. A month on: Themis's own check rings the tranche.
     await db.collection('portfolio_books').updateOne({ portfolioId, userId }, { $set: { 'entrySchedule.startedAt': Date.now() - 31 * DAY, 'themis.next_check_at': 0 } })
@@ -105,7 +112,12 @@ try {
     check('…and the tranche is rung, once', rec?.entrySchedule?.tranches?.[1]?.state === 'rung')
     // Step 8 rides the same check: R1's return index starts at 1, R3's weekly re-check ran on the live weights.
     check('live risk: the return index starts, its peak with it', rec?.risk?.track?.index === 1 && rec?.risk?.track?.peak === 1, JSON.stringify(rec?.risk?.track))
-    check('live risk: the weekly re-check ran', rec?.risk?.weeklyAt > Date.now() - 600_000, String(rec?.risk?.weeklyAt))
+    check('live risk: the weekly re-check ran, its findings kept', rec?.risk?.weeklyAt > Date.now() - 600_000 && Array.isArray(rec?.risk?.weekly), `${rec?.risk?.weeklyAt} ${JSON.stringify(rec?.risk?.weekly?.map(t => t.label))}`)
+    check('live risk: R1 steps on each holding\'s price', Object.keys(rec?.risk?.track?.prices ?? {}).length === 2, JSON.stringify(rec?.risk?.track?.prices))
+    // The next read is not a weekly one: the findings STAND (or the doorbell's signature would flip each day and re-ring).
+    const again = await portfolioChatService.computeReviewSignals(portfolioId, userId)
+    const labels = new Set((again?.triggers ?? []).map(t => t.label))
+    check('…and the next read still says them', (rec?.risk?.weekly ?? []).every(t => labels.has(t.label)), `${rec?.risk?.weekly?.length} weekly, ${labels.size} labels`)
 
     // 4. Confirm, pressed in the browser.
     await page.reload({ waitUntil: 'domcontentloaded' })
@@ -128,12 +140,20 @@ try {
     for (let k = 0; k < 15; k++) { legs = await holdings(portfolioId); if (legs.every(l => l.quantity === 4)) break; await sleep(2000) }
     await page.screenshot({ path: `${OUT}/tr-02-confirmed.png` })
     check('pressed: each holding doubles to 4', legs.every(l => l.quantity === 4), JSON.stringify(legs.map(l => [l.asset, l.quantity, l.status])))
-    rec = await db.collection('portfolio_books').findOne({ portfolioId, userId }, { projection: { _id: 0, entrySchedule: 1 } })
+    // The holdings grow before the Confirm's request ends (the stops are re-placed, then the tranche is recorded): wait on the record.
+    for (let k = 0; k < 15; k++) {
+        rec = await db.collection('portfolio_books').findOne({ portfolioId, userId }, { projection: { _id: 0, entrySchedule: 1 } })
+        if (rec?.entrySchedule?.tranches?.[1]?.state !== 'placing') break
+        await sleep(2000)
+    }
+    await page.waitForTimeout(1500)
     const t2 = rec?.entrySchedule?.tranches?.[1]
     check('…the tranche is done, naming what went in', t2?.state === 'done'
         && [...(t2.placed ?? []), ...(t2.queued ?? [])].sort().join() === 'IEF,VOO', JSON.stringify(t2))
     const after = await db.collection('chat_messages').findOne({ type: 'portfolio_tranche', 'payload.portfolioId': portfolioId }, { projection: { _id: 0, status: 1 } })
     check('…the card resolved', after?.status !== 'pending', after?.status)
+    stops = await workingStops(portfolioId, 'IEF')
+    check('R2: the stop followed the holding to its new size — one order, 4', stops.length === 1 && stops[0].quantity === 4, JSON.stringify(stops))
     check('…and the chip says so', await page.getByText('Entries placed').last().isVisible().catch(() => false))
     const twice = await api('POST', `/api/portfolio/${portfolioId}/tranche`, { n: 2, action: 'confirm' })
     check('a second Confirm is refused, nothing placed', twice.status === 409, `${twice.status}`)

@@ -32,6 +32,9 @@ import { logger } from '../services/logger.service.js'
 import { dueTranche } from '../services/entrySchedule.service.js'
 import { HORIZONS, normalizeHorizon } from '../services/bookSplit.service.js'
 
+/** A tranche still `placing` this long after its Confirm did not finish. */
+const STUCK_PLACING_MS = 60 * 60 * 1000
+
 const LOG = '[themis.monitor]'
 
 // Tick hourly; each book self-gates to ~daily via themis.next_check_at (the EOD anchor).
@@ -88,15 +91,26 @@ export async function _checkBook(book, nowMs, deps = _deps) {
     const schedule = book.entrySchedule ?? null
     if (schedule && !schedule.startedAt) patch['entrySchedule.startedAt'] = nowMs
     const due = schedule?.startedAt ? dueTranche(schedule, nowMs) : null
+    let claimed = null
+    // A Confirm that never finished (the process died between its claim and its record) holds the rest of the schedule.
+    // Not rung again — what reached the broker is unknown, and a second Confirm could buy it twice — but said in the log.
+    const stuck = (schedule?.tranches ?? []).find(t => t.state === 'placing' && nowMs - (t.placingAt ?? 0) > STUCK_PLACING_MS)
+    if (stuck) logger.warn(LOG, `tranche ${stuck.n} of ${book.portfolioId} has been placing since ${new Date(stuck.placingAt).toISOString()} — check its holdings, then set its state by hand`)
     if (due) {
         const crisis = await Promise.resolve(deps.marketCrisis(_windowOf(book))).catch(() => [])
-        try {
-            await deps.notifyTranche(book, due, { of: schedule.tranches.length, crisis })
-            const k = schedule.tranches.findIndex(x => x.n === due.n)
-            patch[`entrySchedule.tranches.${k}.state`] = 'rung'
-            patch[`entrySchedule.tranches.${k}.rungAt`] = nowMs
-            patch[`entrySchedule.tranches.${k}.paused`] = crisis.length > 0
-        } catch (err) { logger.warn(LOG, `tranche card failed for ${book.portfolioId}:`, err.message) }
+        // CLAIMED before the card, atomically and only from the state this read saw (planned / waiting): the book was
+        // read at the start of the tick, maybe minutes ago, and a Confirm may have moved the tranche since — a plain
+        // write would put a tranche being placed back to rung, and its new card would buy it a second time.
+        claimed = await Promise.resolve(deps.claimTranche(book.portfolioId, book.userId, due.n, [due.state], { state: 'rung', rungAt: nowMs, paused: crisis.length > 0 })).catch(() => null)
+        if (claimed) {
+            try { await deps.notifyTranche(book, due, { of: schedule.tranches.length, crisis }) }
+            catch (err) {
+                claimed = null
+                logger.warn(LOG, `tranche card failed for ${book.portfolioId}:`, err.message)
+                // No card went out: put it back so the next check rings it.
+                await Promise.resolve(deps.claimTranche(book.portfolioId, book.userId, due.n, ['rung'], { state: due.state })).catch(() => null)
+            }
+        }
     }
 
     if (reason) {
@@ -114,8 +128,8 @@ export async function _checkBook(book, nowMs, deps = _deps) {
     }
 
     await deps.setLifecycle(book.portfolioId, book.userId, patch)
-    logger.info(LOG, `checked ${book.portfolioId} ("${book.portfolioName}") — reason=${reason ?? 'quiet'}, triggers=${triggers.length}${due ? `, tranche ${due.n} due` : ''}`)
-    return { reason, triggers: triggers.length, tranche: due?.n ?? null }
+    logger.info(LOG, `checked ${book.portfolioId} ("${book.portfolioName}") — reason=${reason ?? 'quiet'}, triggers=${triggers.length}${claimed ? `, tranche ${due.n} due` : ''}`)
+    return { reason, triggers: triggers.length, tranche: claimed ? due.n : null }
 }
 
 /** The forecast window a book is judged on — its horizon's (bookSplit.HORIZONS): near under a year, else far. Pure. */
@@ -182,6 +196,7 @@ const _deps = {
     setLifecycle:   (portfolioId, userId, patch) => portfolioChatService.setPortfolioLifecycle(portfolioId, userId, patch),
     notify:         _defaultNotify,
     notifyTranche:  _defaultNotifyTranche,
+    claimTranche:   (portfolioId, userId, n, from, set) => portfolioChatService.moveTranche(portfolioId, userId, n, from, set),
     marketCrisis:   _marketCrisis,
     post:           postCard,
 }

@@ -11,18 +11,32 @@ import { _eventSig } from '../../monitoring/themis.monitor.service.js'
 
 // ── R1 ────────────────────────────────────────────────────────────────────────
 
-test('R1: the index moves on returns only — a tranche\'s money is a flow, not a gain', () => {
-    let t = stepTrack(null, { value: 10_000, cost: 10_000 }, 1)
+test('R1: the index moves on each holding\'s own price — a tranche or a sale is never a gain or a loss', () => {
+    const h = (id, price, value, side = 'long') => ({ id, price, value, side })
+    let t = stepTrack(null, [h('a', 100, 5_000), h('b', 50, 5_000)], 1)
     assert.deepEqual([t.index, t.peak], [1, 1])
-    t = stepTrack(t, { value: 11_000, cost: 10_000 }, 2)            // +10%
+    t = stepTrack(t, [h('a', 110, 5_500), h('b', 55, 5_500)], 2)                        // +10% each
     assert.equal(t.index, 1.1)
-    t = stepTrack(t, { value: 22_000, cost: 21_000 }, 3)            // a tranche of 11,000 bought, flat day
+    t = stepTrack(t, [h('a', 110, 11_000), h('b', 55, 11_000)], 3)                      // a tranche doubled both, prices flat
     assert.equal(t.index, 1.1, 'the new money did not count as a gain')
-    t = stepTrack(t, { value: 17_600, cost: 21_000 }, 4)            // −20%
+    t = stepTrack(t, [h('a', 88, 8_800), h('b', 44, 8_800)], 4)                         // −20%
     assert.equal(t.index, 0.88)
     assert.equal(t.peak, 1.1, 'the high-water mark stays')
     assert.equal(Math.round(fallFromPeak(t) * 100), 20)
-    assert.equal(stepTrack(t, { value: 0, cost: 0 }, 5), t, 'an empty read leaves the track')
+    t = stepTrack(t, [h('a', 88, 8_800)], 5)                                            // b stopped out and left, a flat
+    assert.equal(t.index, 0.88, 'a holding that left took its loss with it, day by day — its exit is not a gain')
+    assert.deepEqual(Object.keys(t.prices), ['a'])
+})
+
+test('R1: a holding not read sits the step out and keeps its price; a short gains as it falls; an empty read leaves the track', () => {
+    let t = stepTrack(null, [{ id: 'a', price: 100, value: 1_000, side: 'long' }, { id: 's', price: 50, value: 1_000, side: 'short' }], 1)
+    t = stepTrack(t, [{ id: 'a', price: null, value: 0, side: 'long' }, { id: 's', price: 45, value: 900, side: 'short' }], 2)
+    assert.equal(t.index, 1.1, 'the short gained 10%; the unread long is not a fall')
+    assert.equal(t.prices.a, 100, 'its last price kept for the next read')
+    assert.equal(stepTrack(t, [], 3), t)
+    const legacy = { index: 0.95, peak: 1, value: 10, cost: 10 }                     // a record from before the per-holding step
+    const next = stepTrack(legacy, [{ id: 'a', price: 100, value: 1_000, side: 'long' }], 4)
+    assert.deepEqual([next.index, next.peak, next.prices], [0.95, 1, { a: 100 }], 'it carries on from where it was')
 })
 
 test('R1: the two lines against the mandate\'s limit — two-thirds says it, the limit de-risks; labels stable for the ratchet', () => {
@@ -89,6 +103,8 @@ test('R3: the weekly triggers — a stress past the limit, a cap, a story, the c
     assert.match(t[2].label, /the nuclear theme holds more than a third of the book through its members/)
     assert.match(t[4].label, /outside its band around 50%/)
     assert.deepEqual(weeklyTriggers({ checks: { ...checks, stress: [], themes: [], stories: [], parts: { core: 0.47 } }, maxFall: 0.2 }), [], 'inside the band: quiet')
+    assert.deepEqual(weeklyTriggers({ checks: { ...checks, stress: [], themes: [], stories: [], parts: { core: 0 } }, maxFall: 0.2, marked: false }), [],
+        'a book with holdings not marked core or tactical has no band to be outside of')
 })
 
 test('the build refuses a theme past a third of the book through its members (deferred from step 6)', () => {

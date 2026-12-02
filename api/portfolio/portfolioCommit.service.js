@@ -20,6 +20,9 @@ import { applyRebalance, snapshotConvictions } from './portfolioRebalance.servic
 import { resolvePortfolioReviewCard } from '../chat/chat.service.js'
 import { parseStringList as _ids } from '../_shared/parse.util.js'
 import { planSchedule, bookSchedule, trancheChanges, WAIT_DAYS, DAY_MS } from '../../services/entrySchedule.service.js'
+import { logger } from '../../services/logger.service.js'
+
+const LOG = '[portfolioCommit]'
 
 // A leg with a broker position cannot be deleted, so a book holding one cannot be re-planned in place.
 const LIVE = ['long', 'short']
@@ -142,19 +145,34 @@ export function makePortfolioCommit({
         const t = await chat.moveTranche(portfolioId, userId, n, ['rung', 'waiting'], { state: 'placing', placingAt: now })
         if (!t) return { ok: false, reason: 'tranche_not_due' }
         const { changes, skipped } = trancheChanges(t, await items(portfolioId, userId).catch(() => []))
-        const result = changes.length ? await rebalance(portfolioId, userId, { changes }, { closeReview: false }) : { ok: true, results: [] }
-        if (!result.ok && changes.length) {
-            await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'rung' })
-            return { ok: false, reason: result.reason ?? 'nothing_applied', results: result.results ?? null, skipped }
+        // Every holding it names has closed since (a stop, a sale): nothing is left to buy, and ringing it again would not
+        // change that — it is done, and says why.
+        if (!changes.length) {
+            await finish({ placed: [], queued: [], failed: [], skipped })
+            return { ok: true, placed: [], queued: [], failed: [], skipped, results: [] }
         }
-        // Named by applyRebalance. A change the market could not take yet is QUEUED for the open, not placed — the
-        // record says which (the queue owns it from here; the tranche is done either way).
-        const rows = (result.results ?? []).filter(r => r.ok !== false)
-        const placed = rows.filter(r => !r.deferred).map(r => r.asset).filter(Boolean)
-        const queued = rows.filter(r => r.deferred).map(r => r.asset).filter(Boolean)
-        await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'done', doneAt: now, placed, queued, skipped })
+        const result = await rebalance(portfolioId, userId, { changes }, { closeReview: false })
+        // Named by applyRebalance. A change the market could not take yet is QUEUED for the open (the queue owns it from
+        // here); one refused (too small, the venue, the industry cap) is FAILED — recorded, never silently dropped.
+        const rows = result.results ?? []
+        const took = (r) => r.ok === true || (r.deferred && r.ok !== false)
+        const placed = rows.filter(r => took(r) && !r.deferred).map(r => r.asset).filter(Boolean)
+        const queued = rows.filter(r => took(r) && r.deferred).map(r => r.asset).filter(Boolean)
+        const failed = rows.filter(r => !took(r)).map(r => ({ asset: r.asset ?? null, reason: r.reason ?? r.error ?? 'failed' }))
+        if (!result.ok || (!placed.length && !queued.length)) {
+            await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'rung' })
+            return { ok: false, reason: result.reason ?? 'nothing_applied', results: rows, skipped, failed }
+        }
+        await finish({ placed, queued, failed, skipped })
         invalidate(portfolioId, userId)
-        return { ok: true, results: result.results ?? [], skipped }
+        return { ok: true, placed, queued, failed, skipped, results: rows }
+
+        // The claim's last move. It cannot miss while nothing else moves a `placing` tranche (Themis claims only planned /
+        // waiting) — if it does, the entries still went in, and the log says the record did not follow.
+        async function finish(record) {
+            const done = await chat.moveTranche(portfolioId, userId, n, ['placing'], { state: 'done', doneAt: now, ...record })
+            if (!done) logger.error(LOG, `tranche ${n} of ${portfolioId} was placed but could not be recorded done`)
+        }
     }
 
     /**

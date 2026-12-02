@@ -196,6 +196,10 @@ the book's fall from its peak against the mandate's "most it may fall" after the
   (Proteus v2), √2 wider on a far-window book, FIXED at entry (not trailed), set at the plan and shown under it. R3 weekly
   on the live weights with its own time budget; the core's band is 5/25 (the tighter of ±5pt and a quarter of its
   target); the THEME CAP through members (deferred from step 6) is a hard limit on a build and a weekly trigger live.
+  *Milestone B QA (2026-12-02):* the index steps on each holding's own price (a sale or a stop is not a gain — the first
+  cut chained on value − cost and erased a stop's loss); the weekly findings stand until the next run; the band skips a
+  book with unmarked holdings; a tactical stop is re-placed at the holding's size after each tranche; a tranche is rung
+  and confirmed only through atomic claims (a stale read could ring it twice and buy it twice).
 - **R4. Defence is cash and the core's bonds only.** Under a crisis flag: no puts, no inverse ETFs, no shorts (4c, long
   only). The tools are the crisis reserve (6e), pausing the next tranche, a smaller tactical part.
 - **R5. The tactical part answers for itself.** Trailing the core over a full review cycle by more than its budget, or

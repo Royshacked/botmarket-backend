@@ -66,6 +66,8 @@ test('dueTranche: in order, from the day the book went in; rung rings once; a pu
     assert.equal(dueTranche(put, start + 37 * DAY_MS).n, 2)
     const done = { ...s, tranches: [s.tranches[0], { ...s.tranches[1], state: 'done' }, s.tranches[2]] }
     assert.equal(dueTranche(done, start + 60 * DAY_MS).n, 3)
+    const placing = { ...s, tranches: [s.tranches[0], { ...s.tranches[1], state: 'placing' }, s.tranches[2]] }
+    assert.equal(dueTranche(placing, start + 70 * DAY_MS), null, 'a Confirm in flight is never rung again — a second card would buy it twice')
 })
 
 test('trancheChanges: adds to the live holdings, sized to the tranche\'s count; one not in position is skipped, never opened', () => {
@@ -153,6 +155,28 @@ test('Confirm while the market is shut: an add queued for the open is recorded a
     assert.deepEqual([state.tranche.placed, state.tranche.queued], [['VOO'], ['IEF']])
 })
 
+test('Confirm: a change the venue refused is recorded as failed; when nothing went in at all, it goes back to rung', async () => {
+    const part = commitRig({ items: LIVE, moves: T2, rebalance: () => ({ ok: true, results: [
+        { action: 'add_to_item', itemId: 'i1', asset: 'VOO', ok: true },
+        { action: 'add_to_item', itemId: 'i2', asset: 'IEF', ok: false, reason: 'add_too_small' },
+    ] }) })
+    const r = await part.commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
+    assert.deepEqual([r.ok, r.placed, r.failed], [true, ['VOO'], [{ asset: 'IEF', reason: 'add_too_small' }]])
+    assert.deepEqual(part.state.tranche.failed, [{ asset: 'IEF', reason: 'add_too_small' }])
+
+    const none = commitRig({ items: LIVE, moves: T2, rebalance: () => ({ ok: true, results: [{ action: 'add_to_item', itemId: 'i1', asset: 'VOO', ok: false, reason: 'broker_rejected' }] }) })
+    const n = await none.commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
+    assert.deepEqual([n.ok, n.reason, none.state.tranche.state], [false, 'nothing_applied', 'rung'])
+})
+
+test('Confirm when every holding it names has closed: done, nothing bought, and it says why', async () => {
+    const { commit, calls, state } = commitRig({ items: [{ id: 'i1', asset: 'VOO', status: 'closed', quantity: 0 }], moves: T2 })
+    const r = await commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
+    assert.deepEqual([r.ok, r.placed, r.skipped], [true, [], ['VOO', 'IEF']])
+    assert.equal(calls.rebalance.length, 0)
+    assert.equal(state.tranche.state, 'done')
+})
+
 test('Confirm that places nothing goes back to rung; Wait puts it off a week; a bad answer is refused', async () => {
     const failed = commitRig({ items: LIVE, moves: T2, rebalance: () => ({ ok: false, reason: 'nothing_applied', results: [] }) })
     const r = await failed.commit.tranche('p1', 'u1', { n: 2, action: 'confirm' })
@@ -169,16 +193,26 @@ test('Confirm that places nothing goes back to rung; Wait puts it off a week; a 
 
 // ── Themis rings it ───────────────────────────────────────────────────────────
 
-function themis({ schedule, crisis = [] }) {
-    const rung = [], patches = []
+// The stored tranche lives apart from the book Themis read (`stored`), as in Mongo: the claim moves it only from the
+// state named, the way moveTranche's $elemMatch does.
+function themis({ schedule, crisis = [], stored = null, cardFails = false }) {
+    const rung = [], patches = [], claims = []
+    const db = { tranches: structuredClone(stored ?? schedule.tranches) }
     const deps = {
         computeSignals: async () => ({ triggers: [] }),
         notify: async () => {},
         setLifecycle: async (pid, uid, patch) => { patches.push(patch) },
-        notifyTranche: async (book, t, o) => { rung.push({ n: t.n, ...o }) },
+        notifyTranche: async (book, t, o) => { if (cardFails) throw new Error('down'); rung.push({ n: t.n, ...o }) },
         marketCrisis: async () => crisis,
+        claimTranche: async (pid, uid, n, from, set) => {
+            claims.push({ n, from, set })
+            const t = db.tranches.find(x => x.n === n && from.includes(x.state))
+            if (!t) return null
+            Object.assign(t, set)
+            return t
+        },
     }
-    return { deps, rung, patches, book: { portfolioId: 'p1', userId: 'u1', portfolioName: 'Core', reviewCadence: 'monthly', nextReviewAt: Date.now() * 2, entrySchedule: schedule, mandate: { horizon: '10 years or more' } } }
+    return { deps, rung, patches, claims, db, book: { portfolioId: 'p1', userId: 'u1', portfolioName: 'Core', reviewCadence: 'monthly', nextReviewAt: Date.now() * 2, entrySchedule: schedule, mandate: { horizon: '10 years or more' } } }
 }
 
 test('Themis: the first check in position starts the clock; a due tranche rings once with its own card', async () => {
@@ -192,8 +226,28 @@ test('Themis: the first check in position starts the clock; a due tranche rings 
     const r = await _checkBook(due.book, start + 45 * DAY_MS, due.deps)
     assert.equal(r.tranche, 2)
     assert.deepEqual(due.rung, [{ n: 2, of: 2, crisis: [] }])
-    assert.equal(due.patches[0]['entrySchedule.tranches.1.state'], 'rung')
-    assert.equal(due.patches[0]['entrySchedule.tranches.1.paused'], false)
+    assert.deepEqual([due.db.tranches[1].state, due.db.tranches[1].paused], ['rung', false])
+    assert.deepEqual(due.claims[0].from, ['planned'], 'claimed only from the state it read')
+    assert.equal(Object.keys(due.patches[0]).some(k => k.startsWith('entrySchedule.tranches')), false, 'never written by the lifecycle patch')
+})
+
+test('Themis: a tranche a Confirm moved since the read is not rung again — the race that bought it twice', async () => {
+    const start = 1_800_000_000_000
+    // Themis read it `waiting` past its week; the user pressed Confirm on the old card meanwhile (now `placing`).
+    const read = [{ n: 1, day: 0, state: 'bought' }, { n: 2, day: 45, state: 'waiting', waitUntil: start + 50 * DAY_MS, items: [] }]
+    const h = themis({ schedule: { startedAt: start, tranches: read }, stored: [read[0], { ...read[1], state: 'placing' }] })
+    const r = await _checkBook(h.book, start + 51 * DAY_MS, h.deps)
+    assert.equal(r.tranche, null)
+    assert.equal(h.rung.length, 0, 'no second card')
+    assert.equal(h.db.tranches[1].state, 'placing', 'the Confirm in flight is left to finish')
+})
+
+test('Themis: a card that could not be sent puts the tranche back, so the next check rings it', async () => {
+    const start = 1_800_000_000_000
+    const h = themis({ schedule: { startedAt: start, tranches: [{ n: 1, day: 0, state: 'bought' }, { n: 2, day: 45, state: 'planned', items: [] }] }, cardFails: true })
+    const r = await _checkBook(h.book, start + 45 * DAY_MS, h.deps)
+    assert.equal(r.tranche, null)
+    assert.equal(h.db.tranches[1].state, 'planned')
 })
 
 test('Themis: a crisis flag on the market for the book\'s window PAUSES the tranche — said first, the user decides', async () => {
@@ -201,7 +255,7 @@ test('Themis: a crisis flag on the market for the book\'s window PAUSES the tran
     const h = themis({ schedule: { startedAt: start, tranches: [{ n: 1, day: 0, state: 'bought' }, { n: 2, day: 45, state: 'planned', items: [{ asset: 'VOO', quantity: 3 }] }] },
         crisis: [{ code: 'IWM', name: 'US small caps', p: 0.32, line: 'US small caps 32%' }] })
     await _checkBook(h.book, start + 46 * DAY_MS, h.deps)
-    assert.equal(h.patches[0]['entrySchedule.tranches.1.paused'], true)
+    assert.equal(h.db.tranches[1].paused, true)
     const words = _trancheContent(h.book, { n: 2, items: [{ asset: 'VOO', quantity: 3 }] }, { of: 3, crisis: h.rung[0].crisis })
     assert.match(words, /^Tranche 2 of 3 for "Core" is due: VOO ×3\. PAUSED — the house flags a possible large fall: US small caps 32%\./)
     assert.equal(_windowOf({ mandate: { horizon: 'Under a year' } }), 'near')

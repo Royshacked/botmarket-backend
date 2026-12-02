@@ -211,7 +211,7 @@ export const answerTranche = handle('answerTranche', async (req, res) => {
         return sendReason(res, result.reason, {
             overrides: TRANCHE_REASONS,
             fallbackMessage: 'Could not answer the tranche',
-            extra: { results: result.results ?? null, skipped: result.skipped ?? null },
+            extra: { results: result.results ?? null, skipped: result.skipped ?? null, failed: result.failed ?? null },
         })
     }
     res.json(result)

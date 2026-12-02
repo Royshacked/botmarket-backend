@@ -974,12 +974,14 @@ services/
                             limitAddByRatio = an edit-mode add; a review's add_item / add_to_item go through
                             portfolioRebalance._industryLimitsForAdd / _industryLimitsForScaleIn
   liveRisk.service.js       LIVE RISK of a book (atlas-on-network.md §8, step 8; Roy 2026-12-02). R1 stepTrack (a return
-                            index, a tranche's money a flow not a gain; high-water mark on the record `risk.track`) +
+                            index stepped on each holding's OWN price move, weighted by value — a tranche, a sale or a stop
+                            is never a gain or a loss; an unread holding sits out; prices + high-water mark on `risk.track`) +
                             fallTriggers (⅔ of the mandate's limit → say it; the limit → de-risk, tactical first; stable
                             labels for the ratchet). R2 stopFor: a TACTICAL holding's stop = the house's quarterly-scale
                             stop (levelsFor 'long term'), √2 on a far window, fixed at entry — _sizePlan sets stop_price,
                             the core none. R3 weekly (`risk.weeklyAt`, own 30s budget): runChecks on liveRows, industryOver,
-                            the theme cap (allocationChecks.themeOver), coreBand 5/25 → weeklyTriggers. Wired in
+                            the theme cap (allocationChecks.themeOver), coreBand 5/25 (skipped on a book with unmarked holdings) →
+                            weeklyTriggers, kept on `risk.weekly` and said on every read until the next run. Wired in
                             portfolioChat.computeReviewSignals (_liveRisk); "down 8pt since the last look" removed
   entrySchedule.service.js  ENTRY IN TRANCHES (atlas-on-network.md §7 6d, step 7; Roy 2026-12-02), pure: TRANCHE_PLANS by
                             horizon (at once / halves 30d / thirds 30-60d / thirds 45-90d), Atlas's own schedule when well
@@ -988,7 +990,10 @@ services/
                             done | waiting), dueTranche, trancheChanges (→ add_to_item on the live holdings). _sizePlan
                             puts plan.schedule + its line; createBook saves each holding at its first tranche;
                             portfolioCommit.tranche (POST /portfolio/:id/tranche {n, action: confirm|wait}) places a due
-                            one through applyRebalance, claimed atomically (portfolioChat.moveTranche)
+                            one through applyRebalance, claimed atomically (portfolioChat.moveTranche); the record keeps
+                            placed / queued / failed / skipped. Themis rings only planned|waiting, claimed the same way
+                            (never from its stale read). An add re-places a holding's broker exits at its new size
+                            (portfolioRebalance._rearmExitsAfterAdd); applyRebalance returns its results named
   allocationChecks.service.js A BOOK'S ALLOCATION CHECKS by code (atlas-on-network.md §10 step 6), run in _sizePlan on every
                             <portfolio_plan> → plan.checks. HARD (the go step refuses — runner GO `checks` — and carries the
                             build back): every holding's part (core / tactical), the parts vs bookSplit within 5pt, no

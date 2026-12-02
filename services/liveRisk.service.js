@@ -40,18 +40,41 @@ const r4 = (x) => Math.round(x * 10000) / 10000
 // ─── R1 ───────────────────────────────────────────────────────────────────────
 
 /**
- * Step the book's return index: `value` = the holdings' market value now, `cost` = what was paid for them. The day's
- * return is (value − the new money since the last step) ÷ the last value — a tranche, an add or a trim moves the cost,
- * not the index. The first read (or a book back from empty) starts it at 1. → `{ index, peak, value, cost, at }`. Pure.
+ * The live holdings as R1 steps them: `{ id, price, value, side }` per holding IN POSITION — `price` null when its
+ * position was not read this time (a broker read failed), `value` its market value now. Pure.
  */
-export function stepTrack(prev, { value, cost }, now = Date.now()) {
-    if (!(value > 0) || !(cost > 0)) return prev ?? null
-    if (!prev || !(prev.value > 0)) return { index: 1, peak: 1, value, cost, at: now }
-    const flow = cost - prev.cost
-    const r = (value - flow) / prev.value
-    if (!(r > 0) || !Number.isFinite(r)) return { ...prev, value, cost, at: now }
-    const index = r4(prev.index * r)
-    return { index, peak: Math.max(prev.peak, index), value, cost, at: now }
+export function trackRows(state) {
+    const total = Number(state?.totalNotional) || 0
+    return (state?.ideas ?? [])
+        .filter(i => ['long', 'short'].includes(i?.status) && i.ideaId)
+        .map(i => ({ id: i.ideaId, side: i.status, price: Number(i.currentPrice) > 0 ? Number(i.currentPrice) : null, value: (Number(i.actualWeight) || 0) * total }))
+}
+
+/**
+ * Step the book's return index on each holding's OWN price move since the last read, weighted by its value — so money
+ * in or out (a tranche, an add, a trim, a stop, a sale) is never a gain or a loss: a holding that left the book took its
+ * moves with it, day by day, while it was held. A holding not read this time sits the step out and keeps its last price
+ * (a failed broker read is not a fall); a new one joins at the next read. The first read starts the index at 1.
+ * → `{ index, peak, prices: { id: price }, at }`. Pure.
+ */
+export function stepTrack(prev, holdings, now = Date.now()) {
+    const rows = (holdings ?? []).filter(h => h?.id)
+    const old = prev?.prices ?? {}
+    const prices = {}
+    for (const h of rows) { const p = h.price > 0 ? h.price : old[h.id]; if (p > 0) prices[h.id] = p }
+    if (!Object.keys(prices).length) return prev ?? null
+    if (!(prev?.index > 0)) return { index: 1, peak: 1, prices, at: now }
+    let w = 0, acc = 0
+    for (const h of rows) {
+        const p0 = old[h.id]
+        if (!(p0 > 0) || !(h.price > 0) || !(h.value > 0)) continue
+        const move = h.price / p0 - 1
+        const v0 = h.value / (1 + move)            // what the same shares were worth at the last read: the weight
+        w += v0
+        acc += v0 * (h.side === 'short' ? -move : move)
+    }
+    const index = w > 0 ? r4(prev.index * (1 + acc / w)) : prev.index
+    return { index, peak: Math.max(prev.peak ?? 1, index), prices, at: now }
 }
 
 /** How far the book is below its peak, a fraction (0 at the peak). Pure. */
@@ -123,9 +146,10 @@ export function industryOver(rows, industries = {}, cap = 1 / 3) {
 
 /**
  * The weekly re-check's triggers from the build's checks run on the live rows (`checks` = runChecks' output) and the
- * industry cap's (`capped` = applyIndustryLimits' capped list). Stable labels; the day's figures in `detail`. Pure.
+ * industry cap's (`capped` = applyIndustryLimits' capped list). `marked` false = some holding has no part: no band check.
+ * Stable labels; the day's figures in `detail`. Pure.
  */
-export function weeklyTriggers({ checks = null, capped = [], maxFall = null } = {}) {
+export function weeklyTriggers({ checks = null, capped = [], maxFall = null, marked = true } = {}) {
     const out = []
     if (!checks) return out
     const worst = (checks.stress ?? []).reduce((a, b) => (b.fall > (a?.fall ?? -Infinity) ? b : a), null)
@@ -142,7 +166,9 @@ export function weeklyTriggers({ checks = null, capped = [], maxFall = null } = 
         out.push({ kind: 'limits', severity: 'medium', label: `one story carries more than a third of the tactical part — "${String(s.question).replace(/\?$/, '').slice(0, 100)}?" (${s.assets.join(', ')})`, detail: pct(s.share) })
     }
     const split = checks.split, core = checks.parts?.core
-    if (split && Number.isFinite(core) && Math.abs(core - split.core) > coreBand(split.core)) {
+    // A book with a holding not marked core or tactical (built before the split, or adopted) has no part to measure —
+    // its core would read 0 and ring every week. It gets its parts at its first review.
+    if (marked && split && Number.isFinite(core) && Math.abs(core - split.core) > coreBand(split.core)) {
         out.push({ kind: 'rebalance', severity: 'medium', label: `the core is outside its band around ${pct(split.core)} — recommend rebalancing it back to target (the tactical part is not rebalanced)`, detail: `core ${pct(core)} of the money in holdings` })
     }
     return out

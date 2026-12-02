@@ -101,13 +101,15 @@ export function bookSchedule(s) {
 /**
  * The tranche to ring now, or null: the FIRST not yet done, provided it is the next in line (an earlier one rung or
  * waiting holds the rest — tranches go in order), its day has come since the book went in, and a put-off has run out.
- * A tranche already rung does not ring again (the ratchet: once per change). Pure.
+ * Only a tranche `planned`, or `waiting` past its put-off, can ring: one rung waits on its card, and one `placing` is a
+ * Confirm in flight (ringing it again would let a second Confirm buy it twice). Pure.
  */
+export const RINGABLE = ['planned', 'waiting']
 export function dueTranche(schedule, now = Date.now()) {
     if (!schedule?.startedAt || !Array.isArray(schedule.tranches)) return null
     const next = schedule.tranches.find(t => t.state !== 'bought' && t.state !== 'done')
     if (!next) return null
-    if (next.state === 'rung') return null
+    if (!RINGABLE.includes(next.state)) return null
     if (now < schedule.startedAt + next.day * DAY_MS) return null
     if (next.state === 'waiting' && now < (next.waitUntil ?? 0)) return null
     return next

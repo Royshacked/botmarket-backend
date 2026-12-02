@@ -8,7 +8,7 @@ import { getMacroRaw } from '../../providers/fmp.provider.js'
 import { getFmpQuote } from '../../providers/fmp.price.provider.js'
 import { coverageService } from '../analyst/coverage.service.js'
 import { industryClassification, capFor } from '../../services/industryLimits.service.js'
-import { stepTrack, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
+import { stepTrack, trackRows, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
 import { runChecks, maxFallOf } from '../../services/allocationChecks.service.js'
 import { withTimeout } from '../../services/timeout.util.js'
 
@@ -122,14 +122,14 @@ async function loadStreamContext({ userId, portfolioId, isReviewMode, bodyMandat
  * caps. Only holdings IN POSITION count. → the triggers; the record is written as a side effect, best-effort.
  */
 async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now = Date.now()) {
-    const value = Number(state?.totalNotional), cost = value - Number(state?.totalPnl ?? 0)
-    if (!(value > 0)) return []
+    if (!(Number(state?.totalNotional) > 0)) return []
     const mandate = await getMandate(portfolioId, userId).catch(() => null)
     const maxFall = maxFallOf(mandate)
     const risk = lifecycle?.risk ?? {}
-    const track = stepTrack(risk.track ?? null, { value, cost }, now)
+    const track = stepTrack(risk.track ?? null, trackRows(state), now)
     const patch = { 'risk.track': track }
     const out = fallTriggers(track, maxFall)
+    const standing = Array.isArray(risk.weekly) ? risk.weekly : []
     if (!risk.weeklyAt || now - risk.weeklyAt >= WEEKLY_MS) {
         const rows = liveRows(state)
         // Its OWN budget: a slow first read must not push the whole book's check past Themis's limit (the check would
@@ -141,9 +141,15 @@ async function _liveRisk(portfolioId, userId, state, lifecycle, industries, now 
         if (checks !== undefined) {
             const shares = rows.map(r => ({ asset: r.asset, weight: r.allocationRatio }))
             const { cap } = capFor(mandate, shares, industries ?? {})
-            out.push(...weeklyTriggers({ checks, capped: Number.isFinite(cap) ? industryOver(shares, industries ?? {}, cap) : [], maxFall }))
+            const weekly = weeklyTriggers({ checks, capped: Number.isFinite(cap) ? industryOver(shares, industries ?? {}, cap) : [], maxFall, marked: rows.every(r => r.book?.part) })
+            out.push(...weekly)
             patch['risk.weeklyAt'] = now
-        }
+            patch['risk.weekly'] = weekly
+        } else out.push(...standing)
+    } else {
+        // Between weekly runs the last run's findings STAND: said on every read until the next run clears them — or the
+        // doorbell's signature would change each day they came and went, and ring the same breach twice a week.
+        out.push(...standing)
     }
     await setPortfolioLifecycle(portfolioId, userId, patch).catch(() => null)
     return out
