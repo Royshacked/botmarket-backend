@@ -30,6 +30,7 @@ import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
 import { PARTS, CNODES } from './companyParts.js'
+import { companyPaths } from './companyStory.js'
 
 const LOG = '[situation.forecast]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -72,6 +73,13 @@ const _deps = {
     // The users' company parts for the "Asked by users" strip (forecast-questions.md §6 4) — never who asked.
     userParts: async () => (await situationDb()).collection(PARTS).find({ status: 'open', 'asked_by.on': { $exists: true } }, { projection: { _id: 0, key: 1, symbol: 1, name: 1, 'asked_by.on': 1, 'scores.rows': 1 } }).toArray(),
     cnodes: async (keys) => (await situationDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live' }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
+    // A company's story (companyStory.js): the running parts that picked it, with their stored stories, and their live questions.
+    companyParts: async (sym) => {
+        const db = await situationDb()
+        const parts = await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] }, 'picked.symbol': sym }, { projection: { _id: 0, key: 1, name: 1, why: 1, picked: 1, network: 1, stories: 1 } }).toArray()
+        const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(x => x.key) }, status: 'live' }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray() : []
+        return { parts, cnodes }
+    },
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -344,9 +352,30 @@ export async function companyStory(symbol, deps = _deps) {
             paths: behind, measured,
             // The analyst's live thesis — the client's own coverage list may not have loaded yet (the drive of 2026-11-28).
             coverage: cov && cov.status !== 'retired' ? cov : null,
+            // THE STORY (Roy, 2026-12-03; forecast-view.md §2b): what could lift it, what could sink it, the open questions,
+            // and the week's written paragraph — from the company parts that read it; null when none does.
+            story: await storyOf(sym, run, view.as_of, deps),
         }
     } catch (err) {
         logger.warn(LOG, 'the company was not read', { symbol: sym, error: err.message })
+        return null
+    }
+}
+
+/**
+ * A company's story from the parts that read it → `{ text, written_on, about, up, down, questions }` or null (no part picked
+ * it, or nothing moves it). The text is the stored week's (its own part's first). Never throws.
+ */
+async function storyOf(sym, run, asOf, deps) {
+    try {
+        const { parts, cnodes } = await deps.companyParts(sym)
+        if (!parts?.length) return null
+        const paths = companyPaths(sym, { parts, cnodes, headNodes: run?.nodes ?? [], asOf })
+        const own = [...parts].sort((a, b) => Number(b.key === `co:${sym}`) - Number(a.key === `co:${sym}`)).map(p => p.stories?.[sym]).find(Boolean) ?? null
+        if (!paths.up.length && !paths.down.length && !own) return null
+        return { text: own?.text ?? null, written_on: own?.on ?? null, about: paths.about, up: paths.up, down: paths.down, questions: paths.questions }
+    } catch (err) {
+        logger.warn(LOG, "the company's story was not read", { symbol: sym, error: err.message })
         return null
     }
 }

@@ -58,7 +58,7 @@ const deps = (over = {}) => {
     const saved = []
     return { saved, d: {
         latest: async () => ({ run_id: 'r1', as_of: '2026-11-28' }), read: async () => PREV, busy: async () => null, themes: async () => [],
-        save: async (b) => { saved.push(b); return { ok: true, run_id: 'r2' } }, now: () => '2026-11-29', payer: async () => null, record: async () => {}, companies: async () => ({ nodes: [], links: [] }),
+        save: async (b) => { saved.push(b); return { ok: true, run_id: 'r2' } }, now: () => '2026-11-29', payer: async () => null, record: async () => {}, companies: async () => ({ nodes: [], links: [] }), stories: async () => ({ ok: true, stories: {} }), 
         call: async () => ({ data: { refuse: null, question: 'Does the US enter a recession in 2027?', layer: 'macro', options: [{ key: 'yes', label: 'Yes', rough: 30 }, { key: 'no', label: 'No', rough: 70 }], status_quo: 'no',
             impact: 'high', uncertainty: 'high', why: 'It moves rates and earnings.', industries: ['40101010', 'NOPE'], months: 13 } }),
         odds: async ({ only }) => ({ ok: true, odds: new Map([[[...only][0], { p: [0.3, 0.7], signposts: {}, resolve_by: '2027-12-31', reasoning: 'Growth is strong.', confidence: 'medium', lag: null }]]), cost_usd: 1.5 }),

@@ -48,6 +48,22 @@ Read-only. One read from the latest run; nothing on it triggers a model.
    its companies: those with a company call first, then the rest of its basket.
 4. **Click a company:** its story. The network's call on it if it is in a company part (and why), the questions that
    push it, Prometheus's coverage if there is any, and Proteus's bottom lines.
+
+   **§2b The company's story, BUILT 2026-12-03** (Roy: "When I click qubt row … I see the forecast win and lose rates — but
+   no story … what can develop for the good and what can develop for the bad"). Until then the page showed the odds only:
+   the read took ONE part's scored row (for QUBT the theme's, one path, no reason) and looked the reasons up in the main run,
+   where a company question never is. Now `companyStory` returns `story` (services/situation/companyStory.js):
+   - **What could lift it / What could sink it** (`companyPaths`, code, free on every read): every live question of every
+     running part that picked the company, and every main branch mapped onto it (`part.network`) — each answer that moves
+     it, with its chance (through the branch it hangs under), the size and when (near / far), the date it is decided, WHY
+     (the mapping's line) and what to watch (its signpost); the likeliest × largest first, 8 a side.
+   - **The open questions** whole, with every answer's chance.
+   - **The written story** — Roy's choice (1): 3–5 sentences a company (what it is here, the case for, the case against,
+     what decides it first), ONE Sonnet call a part (prompts/situation_company_story.md; `writeStories`), written in the
+     company tick every week for every open part and at a user's company build; stored on the part (`stories`), read free.
+     Only what the paths say: no new facts, no prices, no advice. QUBT's two parts on dev, 2026-12-03: $0.04.
+   Shown only on the company's own page (a row's click), never in the lists. A company no part reads keeps the page as it
+   was (its industry's call).
 5. **The Swing list and the Long term list** (§3).
 
 ## 3. The lists

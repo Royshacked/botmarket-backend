@@ -47,6 +47,7 @@ function deps(over = {}) {
         store,
         d: {
             latest: async () => ({ run_id: 'r1' }), read: async () => RUN,
+            companyParts: async () => ({ parts: [], cnodes: [] }),
             names: async () => new Map([['sector:40', 'Financials'], ['sector:60', 'Real Estate']]),
             flags: async () => ({ flags: [{ kind: 'move', code: '40101010', name: 'Banks', line: 'Banks: win 40% → 70%.' }] }),
             db: async () => ({ collection: (n) => ({

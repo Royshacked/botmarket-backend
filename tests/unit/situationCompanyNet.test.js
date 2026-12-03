@@ -258,7 +258,7 @@ test('runParts: the company side spreads — a main branch that moved pushes a p
         updateOne: async (q, u) => { writes.push({ name, q, u }) }, insertMany: async () => {}, replaceOne: async () => {},
     })
     setParts({ head: async () => HEAD, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }], basketNames: async () => new Map(),
-        earningsRows: async () => [], grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
+        earningsRows: async () => [], stories: async () => ({ ok: true, stories: {} }), grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
         db: async () => ({ collection: coll }), payer: async () => null, news: async () => [], grade: async () => ({ graded: 0, lost: 0 }) })
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)

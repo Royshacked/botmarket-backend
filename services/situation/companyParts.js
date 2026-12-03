@@ -83,6 +83,8 @@ const _deps = {
     grow: async (part, nodes, o) => (await import('./companyGrow.js')).growPart(part, nodes, o),
     // The company contract (companyContract.js imports this file too).
     contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
+    // Each picked company's written story (companyStory.js; forecast-view.md §2b).
+    stories: async (part, nodes, head, asOf, o) => (await import('./companyStory.js')).writeStories(part, nodes, head, asOf, o),
     // The week's NEW main questions linked to the company questions (layers §8.9).
     mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),
 }
@@ -791,6 +793,17 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
+        // THE STORIES (forecast-view.md §2b, Roy 2026-12-03): each open part's companies, written from this week's paths — one
+        // call a part, inside the budget; a part whose call fails keeps last week's.
+        let payer = null
+        try { payer = await _deps.payer() } catch { /* unbooked */ }
+        const storyUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
+        for (const p of parts) {
+            if (cost >= budget) { failed.push({ key: p.key, reason: 'the budget is spent: its stories not written' }); continue }
+            const w = await _deps.stories(p, scored.filter(n => n.part === p.key), head, today, { onUsage: storyUsage })
+            if (w.ok) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { stories: w.stories } })
+            else if (w.reason) failed.push({ key: p.key, reason: `its stories: ${w.reason}` })
+        }
         // Last week's scores kept beside (flags.js: a company's big move since the week before).
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
         // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.

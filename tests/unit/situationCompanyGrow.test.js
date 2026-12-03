@@ -12,7 +12,7 @@ import { resolve } from '../../services/situation/propagate.js'
 // The company contract (companyContract.js) and the main questions' links are stubbed here: their own tests drive them.
 const NO_CONTRACT = async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] })
 setGrow({ contract: NO_CONTRACT })
-setParts({ contract: NO_CONTRACT, mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }) })
+setParts({ stories: async () => ({ ok: true, stories: {} }), contract: NO_CONTRACT, mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }) })
 
 const AS_OF = '2026-11-29'
 const part = { key: 'co:DAL', kind: 'co', symbol: 'DAL', basket: 'sub_industry:20302010', why: 'THE OPENING: a SINGLE COMPANY, DAL', picked: [{ symbol: 'UAL', exposure: 'peer' }, { symbol: 'DAL', exposure: 'the company' }] }

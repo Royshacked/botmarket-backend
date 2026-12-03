@@ -52,6 +52,7 @@ import { LOOK } from './companyLook.js'
 import { readHead } from './networkView.js'
 import { situationWriteDb, situationDb } from './sourceDb.js'
 import { readCompanyNet, spreadSide, scoreWithCompanies, EMPTY_NET } from './companyNet.js'
+import { writeStories } from './companyStory.js'
 import { USER_CAP } from './layers.js'
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
@@ -108,6 +109,7 @@ const _deps = {
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     now: () => today(),
     companies: () => readCompanyNet(),
+    stories: (part, nodes, head, asOf, o) => writeStories(part, nodes, head, asOf, o),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -259,12 +261,17 @@ async function buildCompany({ symbol, question, userId }, deps) {
         if (r) r.cost_usd = (r.cost_usd ?? 0) + spent
     }
     if (!r?.ok) return { ok: false, reason: String(r?.reason ?? 'it could not be built').replace(/^co:[A-Z0-9.-]+: /, ''), cost_usd: r?.cost_usd ?? 0 }
-    const record = { ...r.part, asked_by: { user: String(userId ?? 'unknown'), on }, links: r.links ?? [], reviewed_on: on, quiet_weeks: 0 }
+    let record = { ...r.part, asked_by: { user: String(userId ?? 'unknown'), on }, links: r.links ?? [], reviewed_on: on, quiet_weeks: 0 }
+    // Its companies' stories now (forecast-view.md §2b): the user opens the company right after the Confirm.
+    let storyCost = 0
+    const st = await Promise.resolve(deps.stories(record, r.nodes, prev, on, { onUsage: (u, m) => { storyCost += calcCost(m, u) } })).catch(() => null)
+    if (st?.ok) record = { ...record, stories: st.stories }
     const coNames = new Map(looks.map(d => [d.symbol, d.name]))
     const rows = scoreParts(prev, [record], r.nodes, record.links, coNames).get(key) ?? []
     // The rows are kept on the draft: a Confirm on the same head saves them as they are (no run read, no re-score).
-    const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, rows, cost_usd: r.cost_usd ?? 0 }
-    return { ok: true, draft, summary: companySummary(sym, me.name, rows.find(x => x.symbol === sym), r.nodes), cost_usd: r.cost_usd ?? 0 }
+    const spent = (r.cost_usd ?? 0) + storyCost
+    const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, rows, cost_usd: spent }
+    return { ok: true, draft, summary: companySummary(sym, me.name, rows.find(x => x.symbol === sym), r.nodes), cost_usd: spent }
 }
 
 /**

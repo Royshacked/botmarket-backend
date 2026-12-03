@@ -1374,6 +1374,11 @@ services/
                             bookRead({window}) = THE FORECAST FOR A BOOK (atlas-on-network.md step 1): one window, the
                             market + sectors, the calls to win / lose with their drivers, stories shared by 2+ calls,
                             the kept sensitivities — Atlas's get_forecast view 'book' (tools/forecast.tools formatBook).
+                            companyStory's `story` (forecast-view.md §2b): companyStory.js's paths + the part's stored text.
+  situation/companyStory.js A COMPANY'S STORY (forecast-view.md §2b): companyPaths (pure — what could lift / sink it, each
+                            answer's chance, size, timing, date, why, watch; the open questions) and writeStories (one
+                            Sonnet call a part, prompts/situation_company_story.md → part.stories; runParts weekly and
+                            userQuestion's company build).
   situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
                             SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
                             here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
