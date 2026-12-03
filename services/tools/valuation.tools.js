@@ -4,7 +4,7 @@
 // GAP vs the Street. The agent supplies the judgment (which multiple, whose estimate); these tools
 // supply the data + the math. Pure formatters are exported for tests.
 
-import { getAnalystEstimates, getPriceTargetConsensus, getGradesConsensus, getGradesHistorical, getHistoricalMultiples, getFinancialSnapshot } from '../../providers/fmp.provider.js'
+import { getAnalystEstimates, getPriceTargetConsensus, getGradesConsensus, getGradesHistorical, getHistoricalMultiples, getFinancialSnapshot, getPeerMultiples } from '../../providers/fmp.provider.js'
 import { computeValuation, computeEventDelta, VALUATION_METHODS } from '../valuation.engine.js'
 import { fetchLastPrice } from '../lastPrice.service.js'
 import { makeToolHandler } from '../agentUtils.js'
@@ -115,6 +115,7 @@ export function valuationReadText(sym, method, result, meta = {}) {
         `- Multiple: ${m.used}x (${m.basis}; range ${m.low}–${m.high}x)${ctx.length ? ` — ${ctx.join(', ')}` : ''}`,
         `- Forward metric: ${result.forward_metric} (${fwdSrc}${meta.fwd ? `, ${meta.fwd}` : meta.fy ? `, FY${meta.fy}` : ''})`,
         meta.bridge ? `- Equity bridge (latest quarter, filled in): ${meta.bridge}` : null,
+        meta.peers ? `- Peers' forward multiples (same basis, next 12 months): ${meta.peers}` : '- Peers\' forward multiples: none available',
         `- OUR price target: ${result.our_pt} (bear ${pt.bear} / base ${pt.base} / bull ${pt.bull})`,
         bandLine,
         `- Street consensus PT: ${result.consensus_pt ?? 'n/a'}`,
@@ -187,11 +188,13 @@ async function _computeValuation({ ticker, method = 'pe', multiple, forward_metr
     // way to see that its target sat on the wrong side of the market. That is not an optional field:
     // the rating depends on it. The agent's own number still wins when it passes one.
     const needsBridge = m !== 'pe' && (!Number.isFinite(Number(shares_out)) || !Number.isFinite(Number(net_debt)))
-    const [est, ptc, hist, spot, snap] = await Promise.all([
+    const [est, ptc, hist, spot, snap, peerRead] = await Promise.all([
         getAnalystEstimates(sym), getPriceTargetConsensus(sym), getHistoricalMultiples(sym, m),
         Number.isFinite(Number(current_price)) ? Number(current_price) : fetchLastPrice(sym).catch(() => null),
         needsBridge ? getFinancialSnapshot(sym).catch(() => null) : null,
+        getPeerMultiples(sym, m).catch(() => ({ peers: [] })),
     ])
+    const peers = peerRead?.peers ?? []
     // The forward metric is the NEXT TWELVE MONTHS (a 12-month target), not the fiscal year that ends next — in December
     // that year has weeks left (Roy, 2026-12-03). The year alone when there is no year after it.
     const consensusFwd = est?.ntm?.[_FWD_FIELD[m]] ?? (est?.next ? est.next[_FWD_FIELD[m]] : null)
@@ -209,6 +212,7 @@ async function _computeValuation({ ticker, method = 'pe', multiple, forward_metr
         forward_metric: fwd,
         multiple,
         historical_multiples: hist,
+        peer_multiples: peers.map(p => p.multiple),
         consensus_pt: ptc?.consensus ?? null,
         current_price: spot,
         shares_out,
@@ -216,7 +220,8 @@ async function _computeValuation({ ticker, method = 'pe', multiple, forward_metr
         scenarios,
     })
     return valuationReadText(sym, m, result, { fy: est?.next?.fy, fwd: usingConsensus ? fwdLabel(est?.ntm, est?.next) : null, consensusMetric: usingConsensus,
-        bridge: filled.length ? `${filled.join(', ')} as of ${snap.as_of}` : null })
+        bridge: filled.length ? `${filled.join(', ')} as of ${snap.as_of}` : null,
+        peers: peers.length ? peers.map(p => `${p.symbol} ${p.multiple}x`).join(', ') : null })
 }
 
 async function _computeEventDelta({ ticker, exposed_revenue_pct, shock_pct, shock_low, shock_high, incremental_margin, persistence_quarters, moved_pct }) {
@@ -241,7 +246,7 @@ export const VALUATION_TOOLS = [
     },
     {
         name: 'compute_valuation',
-        description: 'Compute OUR price target for a stock, deterministically: a justified multiple × a forward metric, with the GAP vs the Street consensus. Supply `multiple` to express your justified re-rating (the edge lives here) — omit it to anchor on the stock’s own historical range. `forward_metric` overrides the consensus estimate with your own number (the other place an edge can live). Supply `scenarios` to get a REAL bear/bull — each leg priced off its own multiple AND its own earnings; without it the band is only a ±15% re-rate on unchanged earnings, which is NOT a downside case and must never be read as one (the reply states which you got). method: pe (× forward EPS), ev_sales / ev_ebitda (× forward revenue/EBITDA, needs shares_out + net_debt for the equity bridge).',
+        description: 'Compute OUR price target for a stock, deterministically: a justified multiple × a forward metric, with the GAP vs the Street consensus. Supply `multiple` to express your justified re-rating (the edge lives here) — omit it to anchor on the stock’s own historical range — or, when that history is unstable (a revenue ramp), on its PEERS’ forward range (the reply lists each peer’s multiple). `forward_metric` overrides the consensus estimate with your own number (the other place an edge can live). Supply `scenarios` to get a REAL bear/bull — each leg priced off its own multiple AND its own earnings; without it the band is only a ±15% re-rate on unchanged earnings, which is NOT a downside case and must never be read as one (the reply states which you got). method: pe (× forward EPS), ev_sales / ev_ebitda (× forward revenue/EBITDA, needs shares_out + net_debt for the equity bridge).',
         input_schema: {
             type: 'object',
             properties: {

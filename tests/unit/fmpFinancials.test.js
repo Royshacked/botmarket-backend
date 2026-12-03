@@ -70,3 +70,33 @@ test('formatConsensus: the years ahead with the ending year\'s days left, and th
     assert.equal(fwdLabel(est.ntm, est.next), 'next 12 months, 8% FY2026 + 92% FY2027')
     assert.equal(fwdLabel(null, { fy: '2026' }), 'FY2026')
 })
+
+// ── PEER MULTIPLES (Roy, 2026-12-03 — QBTS / QUBT passed: "the EV/sales multiple lacks a verified peer or historical-range anchor") ──
+test('peerMultipleOf: forward, on the valuation\'s basis — EV ÷ NTM revenue / EBITDA, market cap ÷ NTM net income; positive only', async () => {
+    const { peerMultipleOf } = await import('../../providers/fmp.provider.js')
+    const km = { enterpriseValueTTM: 14e9, marketCap: 14.1e9 }
+    assert.equal(peerMultipleOf('ev_sales', km, { revenue: 200e6 }), 70)
+    assert.equal(peerMultipleOf('ev_ebitda', km, { ebitda: 1e9 }), 14)
+    assert.equal(peerMultipleOf('pe', km, { net_income: 470e6 }), 30)
+    assert.equal(peerMultipleOf('pe', km, { net_income: -5e6 }), null, 'a loss has no P/E')
+    assert.equal(peerMultipleOf('ev_sales', km, null), null)
+    assert.equal(peerMultipleOf('ev_sales', {}, { revenue: 1 }), null)
+})
+
+test('the anchor: a stable history; an unstable one (a revenue ramp) gives way to the peers\' range; too few peers → the history, said unstable', async () => {
+    const { computeValuation, HIST_UNSTABLE_RATIO, MIN_PEERS } = await import('../../services/valuation.engine.js')
+    const base = { method: 'ev_sales', forward_metric: 72e6, shares_out: 374e6, net_debt: -446e6, current_price: 10.22 }
+    const stable = computeValuation({ ...base, historical_multiples: [20, 25, 30, 35, 40], peer_multiples: [60, 70, 80] })
+    assert.equal(stable.multiple.basis, 'historical_quartiles')
+    // QUBT-like: 5x .. 900x — no anchor; the peers' quartiles instead.
+    const ramp = computeValuation({ ...base, historical_multiples: [5, 40, 300, 900], peer_multiples: [37, 55, 70, 120] })
+    assert.equal(ramp.multiple.basis, 'peer_quartiles')
+    assert.equal(ramp.peer_median_multiple, 62.5)
+    assert.ok(ramp.pt.base > 0)
+    const fewPeers = computeValuation({ ...base, historical_multiples: [5, 40, 300, 900], peer_multiples: [37, 55] })
+    assert.equal(fewPeers.multiple.basis, 'historical_quartiles_unstable')
+    const peersOnly = computeValuation({ ...base, historical_multiples: [], peer_multiples: [37, 55, 70] })
+    assert.equal(peersOnly.multiple.basis, 'peer_quartiles')
+    assert.equal(computeValuation({ ...base, multiple: 20, historical_multiples: [5, 900], peer_multiples: [1, 2, 3] }).multiple.basis, 'provided')
+    assert.deepEqual([HIST_UNSTABLE_RATIO, MIN_PEERS], [3, 3])
+})

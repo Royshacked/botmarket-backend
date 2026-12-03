@@ -59,6 +59,11 @@ function _leg(raw, { baseMultiple, baseFwd }) {
     return { multiple: mult, forward_metric: fwd }
 }
 
+/** A history whose 75th percentile is more than this many times its 25th is no anchor (it is a revenue ramp, not a range). */
+export const HIST_UNSTABLE_RATIO = 3
+/** The peers a peer anchor needs at least. */
+export const MIN_PEERS = 3
+
 /**
  * Compute our relative-valuation price target. Returns { ok:false, reason } on unusable input, else
  * a transparent breakdown. The base multiple is the agent's `multiple` if given (the edge), else
@@ -87,11 +92,20 @@ export function computeValuation(input = {}) {
     const provided = _num(input.multiple)
 
     let base, low, high, basis
+    // THE ANCHOR without a provided multiple (Roy, 2026-12-03 — QBTS / QUBT passed: "the EV/sales multiple lacks a verified
+    // peer or historical-range anchor"): the stock's own history when it is STABLE; else its PEERS' range (forward, the
+    // same basis — fmp.getPeerMultiples); a history whose quartiles sit more than HIST_UNSTABLE_RATIO apart (revenue from
+    // nearly nothing to something) is no anchor.
+    const histStable = hist.length >= 4 && percentile(hist, 75) <= HIST_UNSTABLE_RATIO * percentile(hist, 25)
     if (provided !== null && provided > 0) {
         base = provided; basis = 'provided'
         low = base * 0.85; high = base * 1.15   // ±15% sensitivity around our justified multiple
-    } else if (hist.length >= 4) {
+    } else if (histStable) {
         low = percentile(hist, 25); base = percentile(hist, 50); high = percentile(hist, 75); basis = 'historical_quartiles'
+    } else if (peers.length >= MIN_PEERS) {
+        low = percentile(peers, 25); base = percentile(peers, 50); high = percentile(peers, 75); basis = 'peer_quartiles'
+    } else if (hist.length >= 4) {
+        low = percentile(hist, 25); base = percentile(hist, 50); high = percentile(hist, 75); basis = 'historical_quartiles_unstable'
     } else if (hist.length) {
         base = median(hist); basis = 'historical_median'; low = base * 0.85; high = base * 1.15
     } else {

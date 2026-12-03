@@ -1102,6 +1102,47 @@ export function ntmOf(rows = [], today = new Date().toISOString().slice(0, 10)) 
     return { fy0: a.fy, fy1: b?.fy ?? null, w0: Math.round(w0 * 100) / 100, days_left: days, ...Object.fromEntries(NTM_FIELDS.map(k => [k, mix(k)])) }
 }
 
+// ─── Peer multiples (Roy, 2026-12-03) ────────────────────────────────────────
+// An early-revenue company is valued on EV/Sales, and its own history (revenue from nearly nothing) is no anchor: the
+// anchor is its peers'. FMP's own peer list, each peer's FORWARD multiple on the valuation's basis (the next twelve
+// months), cached per symbol and method for half a day.
+const PEERS_MAX = 8
+const _peerCache = createTtlCache({ ttlMs: 12 * 60 * 60 * 1000, max: 300 })
+const _PEER_FIELD = { pe: 'net_income', ev_sales: 'revenue', ev_ebitda: 'ebitda' }
+
+/**
+ * One peer's forward multiple → a positive number or null: EV ÷ NTM revenue / EBITDA, or market cap ÷ NTM net income for
+ * pe (the same as price ÷ NTM EPS, without a share count). `km` its key-metrics-ttm row, `ntm` its ntmOf. Pure.
+ */
+export function peerMultipleOf(method, km, ntm) {
+    const field = _PEER_FIELD[method] ?? _PEER_FIELD.pe
+    const denom = _n(ntm?.[field])
+    const num = method === 'pe' ? _n(km?.marketCap) : _n(km?.enterpriseValueTTM)
+    if (!(denom > 0) || !(num > 0)) return null
+    return Math.round((num / denom) * 100) / 100
+}
+
+/** A company's peers' forward multiples → `{ peers: [{ symbol, multiple }], method }` (peers with none left out). Never throws. */
+export async function getPeerMultiples(ticker, method = 'pe') {
+    const sym = String(ticker || '').toUpperCase().trim()
+    if (!sym) return { peers: [], method }
+    const key = `${sym}:${method}`
+    const hit = _peerCache.get(key)
+    if (hit) return hit
+    const list = await _fmpGet(`/stock-peers?symbol=${sym}`).catch(e => { logger.warn(LOG, `peers ${sym}`, e.message); return [] })
+    const symbols = (Array.isArray(list) ? list : []).map(r => String(r?.symbol ?? r ?? '').toUpperCase()).filter(s => s && s !== sym).slice(0, PEERS_MAX)
+    const rows = await Promise.all(symbols.map(async (s) => {
+        const [km, est] = await Promise.all([
+            _fmpGet(`/key-metrics-ttm?symbol=${s}`).then(a => (Array.isArray(a) ? a[0] : a)).catch(() => null),
+            getAnalystEstimates(s).catch(() => null),
+        ])
+        return { symbol: s, multiple: peerMultipleOf(method, km, est?.ntm) }
+    }))
+    const out = { peers: rows.filter(r => r.multiple != null), method }
+    _peerCache.set(key, out)
+    return out
+}
+
 /** Consensus price target { consensus, high, low, median }, or null. */
 export async function getPriceTargetConsensus(ticker) {
     const sym = String(ticker || '').toUpperCase().trim()

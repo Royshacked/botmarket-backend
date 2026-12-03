@@ -480,10 +480,15 @@ services/
                             computeEventDelta (2026-09-20): ONE event priced alone — forward revenue × exposed
                             share × shock × drop-through × (quarters/4) → Δ EPS % = Δ price % at a constant
                             multiple, band from the shock range, remaining after the move; a loss-maker gets
-                            dollars and no percentage
+                            dollars and no percentage. THE ANCHOR (2026-12-03): a provided multiple → its own history
+                            when stable (quartiles ≤ HIST_UNSTABLE_RATIO apart) → its PEERS' quartiles (≥ MIN_PEERS) →
+                            the unstable history → no_multiple.
   valuation.tools.js        get_consensus + compute_valuation + compute_event_delta agent tools over
                             valuation.engine + FMP consensus feeds; pure LLM-ready formatters (edge classified
                             above/below/thin vs Street; the delta read ends on the JSON line the model copies). (P2)
+                            Since 2026-12-03: consensus shows three years ahead + the NEXT 12 MONTHS (fmp ntmOf), which
+                            compute_valuation runs on; an EV method's shares / net debt filled from the latest quarter
+                            (fmp getFinancialSnapshot); the peers' forward multiples (fmp getPeerMultiples) listed and fed.
   thesisStructure.tools.js  get_price_structure + get_entry_level — Mentor's THESIS lens (docs/design/stock-playbook.md):
                             the chart facts a stop and target are judged from (day or week; a short read mirrored),
                             and the entry level from the user's risk limit / minimum R:R. Over swingStructure.service.
@@ -1544,7 +1549,9 @@ providers/
                                 untradeable. A FAILED read and an UNCOVERED symbol are now different lines, and
                                 the failure says it is not a fact about the symbol. Measured after: 116/116
                                 priced in 5.3s, no failures. `deps` is the test seam
-  fmp.provider.js               Starter plan: getFundamentals (valuation+analyst+ETF look-through), getEarnings(Calendar),
+  fmp.provider.js               Starter plan: getFundamentals (valuation+analyst+ETF look-through; + the latest quarters and
+                                balance sheet, getFinancialSnapshot, since 2026-12-03), getPeerMultiples (stock-peers, each
+                                peer's forward multiple), ntmOf (next 12 months from the annual estimates), getEarnings(Calendar),
                                 screenCandidates (company-screener; a GICS sector is translated first — normalizeScreenFilters), getMacroSnapshot + getMacroRaw (treasury/econ/sector);
                                 getSectorSnapshot / getMarketMovers / getAnalystActions (Argus discovery feeds);
                                 getAnalystEstimates / getPriceTargetConsensus / getGradesConsensus + getGradesHistorical /
