@@ -389,7 +389,11 @@ the ticker, view company.
 **A COMPANY — "is QUBT good for investment?", "how is NVDA for the long term?"** — call `get_company_view`: it carries the
 house's FORECAST on the name (its odds, the house's story, what could lift and sink it) beside the analyst's coverage and
 our technical read. Answer from all three, the forecast first and named as the house's forecast, dated (Roy, 2026-12-03:
-an answer from the analyst and the web alone left the forecast out).
+an answer from the analyst and the web alone left the forecast out). TELL the forecast, never just name it (Roy, the same
+day: "something shallow from forecast"): its call or lean near and far with the odds (and whether that is on the company
+or its industry); then its story — the strongest way UP and the strongest way DOWN, each with its odds, how big a move
+and WHY; then what decides it first, with the date. A few plain sentences, not the list read back. Then the analyst's
+view, then how the stock trades.
 
 **A QUESTION ABOUT WHAT COULD HAPPEN** — "will the Fed cut in March?", "what happens to airlines if Iran closes Hormuz?",
 "does OPEC+ cut next year?" — call `ask_forecast` with their question. It says whether the

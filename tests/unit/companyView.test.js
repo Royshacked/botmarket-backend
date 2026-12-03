@@ -37,7 +37,7 @@ test('verdict: none (and retired / watched → re-research), withdrawn, stale by
 })
 
 function rig({ cov = null, claim = true, refresh = async () => ({ ok: true }), enqueue = async () => ({ ok: true }) } = {}) {
-    const calls = { claim: [], refresh: [], enqueue: [], run: [], said: [] }
+    const calls = { claim: [], refresh: [], enqueue: [], run: [], said: [], lines: [] }
     let settle = null
     let refreshed = null
     const cv = makeCompanyView({
@@ -51,6 +51,7 @@ function rig({ cov = null, claim = true, refresh = async () => ({ ok: true }), e
         onRunSettled: (fn) => { settle = fn },
         profile: async () => ({ symbol: 'X', version: 1, scales: {}, built: { swing: ago(1) } }),
         say: async (a) => { calls.said.push(a) },
+        building: async (a) => { calls.lines.push(a) },
         now: () => NOW,
     })
     return { cv, calls, settle: () => settle?.(), settleWith: (run) => settle?.(run), done: () => refreshed, setCov: (c) => { cov = c } }
@@ -66,6 +67,21 @@ test('no coverage: queued for the house as Axl\'s ask, the run started, and the 
     r.setCov(fresh({ symbol: 'PLTR', rating: 'buy', price_target: { value: 31, set_at: ago(0) } }))
     await r.settle(); await new Promise(res => setImmediate(res))
     assert.deepEqual(r.calls.said.map(s => [s.sessionId, s.content]), [['s1', "The analyst's coverage on PLTR is ready — buy, target 31.00. Ask me about it."]])
+    // THE LINE UNDER THE PROMPT BOX (Roy, 2026-12-03): set when the build is queued, cleared when its line is posted.
+    assert.deepEqual(r.calls.lines.map(l => [l.sessionId, l.key, l.entry?.text ?? null]), [['s1', 'coverage|PLTR', 'Analyst · building coverage on PLTR'], ['s1', 'coverage|PLTR', null]])
+    assert.equal(r.calls.lines[0].entry.since, NOW)
+})
+
+test('the building line: not set when the coverage could not be queued; a re-model that throws still clears its line', async () => {
+    const r = rig({ enqueue: async () => ({ ok: false, reason: 'full' }) })
+    await r.cv.view({ symbol: 'PLTR', userId: 'u1', sessionId: 's1' })
+    assert.equal(r.calls.lines.length, 0)
+    const old = { ...NVDA, revisions: [{ ...NVDA.revisions[0], at: ago(4) }] }
+    const t = rig({ cov: old, refresh: async () => { throw new Error('boom') } })
+    await t.cv.view({ symbol: 'NVDA', userId: 'u1', sessionId: 's1' })
+    await new Promise(res => setImmediate(res)); await new Promise(res => setImmediate(res))
+    assert.deepEqual(t.calls.lines.map(l => l.entry?.text ?? null), ['Analyst · re-modelling coverage on NVDA', null])
+    assert.equal(t.calls.said.length, 0, 'no ending posted')
 })
 
 test('withdrawn past the cooldown / stale: the monitor\'s claim, then one re-model; a lost claim is "being re-modelled", nothing run', async () => {
@@ -81,6 +97,7 @@ test('withdrawn past the cooldown / stale: the monitor\'s claim, then one re-mod
     assert.equal(r.calls.claim.length, 1)
     release(); await r.done(); await new Promise(res => setImmediate(res))
     assert.match(r.calls.said[0].content, /^The analyst re-modelled NVDA/)
+    assert.deepEqual(r.calls.lines.filter(l => l.sessionId === 's1').map(l => l.entry?.text ?? null), ['Analyst · re-modelling coverage on NVDA', null, null], 'set, cleared with the ending, and once more as it finishes (harmless)')
 
     const lost = rig({ cov: old, claim: false })
     const l = await lost.cv.view({ symbol: 'NVDA' })
@@ -113,7 +130,7 @@ test('a part that cannot be read says so; a bad symbol is refused; kick:false on
 })
 
 test('no coverage after the run: Axl says WHY — a pass, or the model failing (prod 2026-11-21: TSLA said "could not build" and nothing else)', async () => {
-    for (const [reason, re] of [['no_edge', /passed: no edge/], ['model_failed', /failed twice .* not a judgment on the stock/]]) {
+    for (const [reason, re] of [['no_edge', /passed: he could not defend a target on what he could verify/], ['model_failed', /failed twice .* not a judgment on the stock/], ['malformed_coverage', /malformed twice .* not a judgment on the stock/]]) {
         const r = rig()
 
         await r.cv.view({ symbol: 'TSLA', userId: 'u1', sessionId: 's1' })
@@ -158,4 +175,14 @@ test('the company read carries the forecast, first in what Axl reads; a failed f
     assert.ok(text.indexOf("THE HOUSE'S FORECAST ON QUBT") < text.indexOf("THE ANALYST'S COVERAGE"), 'the forecast first')
     const bad = await makeCompanyView({ coverageOf: async () => null, profile: async () => null, forecast: async () => { throw new Error('down') }, now: () => NOW }).view({ symbol: 'QUBT', kick: false })
     assert.match(formatCompanyView(bad), /THE HOUSE'S FORECAST: could not be read \(down\)/)
+})
+
+test("a pass quotes the analyst's own reason (Roy, 2026-12-03) — never \"at this price\"", async () => {
+    const r = rig()
+    await r.cv.view({ symbol: 'QBTS', userId: 'u1', sessionId: 's1' })
+    await r.settleWith({ results: [{ symbol: 'QBTS', outcome: 'passed', reason: 'no_edge', detail: 'I could not verify FY2027 revenue, cash or diluted shares.' }] })
+    await new Promise(res => setImmediate(res))
+    const said = r.calls.said.at(-1).content
+    assert.match(said, /^The analyst could not build coverage on QBTS this time — he researched it and passed: "I could not verify FY2027 revenue, cash or diluted shares\." Ask me/)
+    assert.ok(!/at this price/.test(said))
 })

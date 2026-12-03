@@ -251,3 +251,11 @@ test('the analyst\'s prompt: answer the house\'s forecast in every thesis, its b
     assert.match(p, /it never sets your target/)
     assert.match(p, /into `kill_criteria`/)
 })
+
+test('_parseAnalystResponse: a <coverage> block written but unreadable is BROKEN, not a pass (Roy, 2026-12-03)', () => {
+    assert.equal(_parseAnalystResponse('PASS — nothing to defend.').broken, undefined)
+    const bad = _parseAnalystResponse('Here is my view. <coverage>{"symbol": "QBTS", "rating": "hold",</coverage>')
+    assert.deepEqual([bad.coverage, bad.broken], [null, true])
+    const noSym = _parseAnalystResponse('<coverage>{"rating": "hold"}</coverage>')
+    assert.deepEqual([noSym.coverage, noSym.broken], [null, true])
+})

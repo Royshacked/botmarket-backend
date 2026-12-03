@@ -154,6 +154,9 @@ const _deps = {
     // The Forecast view's company read (loaded when first used: the network's modules are heavy).
     forecast: async (s) => (await import('./situation/forecast.js')).companyStory(s),
     say: ({ sessionId, userId, content }) => sessionService.append({ sessionId, userId, message: { agent: 'axl', role: 'assistant', content } }),
+    // THE LINE UNDER THE PROMPT BOX while the analyst builds (Roy, 2026-12-03: "coverage is under build — but I don't see
+    // the pulsing building"): a session's waiting entry with a `text` is drawn there (the client's readWaiting.behindLines).
+    building: (args) => sessionService.setWaiting(args),
     now: () => Date.now(),
 }
 
@@ -163,7 +166,14 @@ export function makeCompanyView(deps = {}) {
     const asked = new Map()              // symbol → [{ sessionId, userId }] — who gets the "ready" line for a NEW coverage
     let subscribed = false
 
-    const tell = (who, content) => Promise.all(who.filter(w => w.sessionId).map(w => d.say({ ...w, content }).catch(err => logger.warn(LOG, 'ready line not posted', err.message))))
+    // The ending's line in the chat, and the line under the prompt box cleared with it.
+    const tell = (who, sym, content) => Promise.all(who.filter(w => w.sessionId).map(async (w) => {
+        await d.say({ ...w, content }).catch(err => logger.warn(LOG, 'ready line not posted', err.message))
+        await mark([w], sym, null)
+    }))
+    /** The line under the prompt box for `sym` in each asker's session (`text` null clears it). Never fails the work. */
+    const mark = (who, sym, text) => Promise.all(who.filter(w => w.sessionId).map(w => Promise.resolve(d.building({ sessionId: w.sessionId, userId: w.userId, key: `coverage|${sym}`,
+        entry: text ? { text, since: d.now() } : null })).catch(err => logger.warn(LOG, 'building line not set', err.message))))
     const headline = (c) => `${String(c.rating ?? 'unrated').replace('_', ' ')}${fmtPrice(c.price_target?.value) ? `, target ${fmtPrice(c.price_target.value)}` : ''}`
 
     // A run settled: each name asked for that now has coverage gets its line; one no longer in line and still uncovered failed.
@@ -173,7 +183,12 @@ export function makeCompanyView(deps = {}) {
         const why = (sym) => {
             const r = [...(run?.results ?? [])].reverse().find(x => x?.symbol === sym)
             if (!r) return ''
-            if (r.reason === 'no_edge') return ' — he researched it and passed: no edge he could stand behind at this price. Ask me and I can say what the news and the numbers show.'
+            // His own words when he wrote them (Roy, 2026-12-03); a pass is about defending a number, never "at this price".
+            if (r.reason === 'no_edge') return r.detail
+                ? ` — he researched it and passed: "${String(r.detail).slice(0, 400)}" Ask me and I can say what the news and the numbers show.`
+                : ' — he researched it and passed: he could not defend a target on what he could verify. Ask me and I can say what the news and the numbers show.'
+            if (r.reason === 'malformed_coverage') return ' — his answer came back malformed twice (the coverage could not be read), not a judgment on the stock. Ask again and it is queued once more.'
+
             if (r.reason === 'model_failed') return ' — the research turn failed twice (the model wrote nothing usable), not a judgment on the stock. Ask again and it is queued once more.'
             if (r.reason === 'horizon_off_book') return ' — his view did not fit the horizon it was asked for.'
             return r.reason ? ` (${String(r.reason).replace(/_/g, ' ')}).` : ''
@@ -182,13 +197,13 @@ export function makeCompanyView(deps = {}) {
             const c = await d.coverageOf(sym).catch(() => null)
             if (c && c.status !== 'retired' && c.status !== 'watchlist') {
                 asked.delete(sym)
-                await tell(who, `The analyst's coverage on ${sym} is ready — ${headline(c)}. Ask me about it.`)
+                await tell(who, sym, `The analyst's coverage on ${sym} is ready — ${headline(c)}. Ask me about it.`)
                 continue
             }
             const rows = await d.waiting(sym).catch(() => null)
             if (Array.isArray(rows) && !rows.length) {
                 asked.delete(sym)
-                await tell(who, `The analyst could not build coverage on ${sym} this time${why(sym) || '.'}`)
+                await tell(who, sym, `The analyst could not build coverage on ${sym} this time${why(sym) || '.'}`)
             }
         }
     }
@@ -201,6 +216,7 @@ export function makeCompanyView(deps = {}) {
         return Promise.resolve(d.enqueue({ symbol: sym, source: 'axl', requestedBy: userId ? String(userId) : 'house', context: { axl: true, ...(reinit ? { reinit: true } : {}) } }))
             .then(async (q) => {
                 if (!q?.ok) { logger.warn(LOG, 'coverage not queued', { symbol: sym, reason: q?.reason ?? null }); return false }
+                await mark([{ sessionId, userId }], sym, `Analyst · building coverage on ${sym}`)
                 // The house runs it (userId null); a run already going takes it in line, and its settle starts the next.
                 const started = await d.startRun({ userId: null, symbols: [sym] })
                 if (!started?.ok && started?.reason !== 'already_running') logger.warn(LOG, 'coverage run not started', { symbol: sym, reason: started?.reason ?? null })
@@ -216,21 +232,23 @@ export function makeCompanyView(deps = {}) {
         // line goes to whoever asked for it, not here.
         if (!won) return true
         remodelling.add(cov.symbol)
+        const who = [{ sessionId, userId }]
+        await mark(who, cov.symbol, `Analyst · re-modelling coverage on ${cov.symbol}`)
         // Fire and forget: minutes. The house's run (userId null — the monitor's rule: its card goes to the admins).
         Promise.resolve(d.refresh({ userId: null, ticker: cov.symbol, trigger: 'axl' }))
             .then(async (r) => {
-                const who = [{ sessionId, userId }]
                 if (r?.ok) {
                     const c = await d.coverageOf(cov.symbol).catch(() => null)
-                    await tell(who, `The analyst re-modelled ${cov.symbol}${c ? ` — ${headline(c)}` : ''}. Ask me about it.`)
+                    await tell(who, cov.symbol, `The analyst re-modelled ${cov.symbol}${c ? ` — ${headline(c)}` : ''}. Ask me about it.`)
                 } else if (r?.reason === 'pass') {
-                    await tell(who, `The analyst re-modelled ${cov.symbol} and still cannot stand behind a target: ${String(r.pass ?? '').slice(0, 300)}`)
+                    await tell(who, cov.symbol, `The analyst re-modelled ${cov.symbol} and still cannot stand behind a target: ${String(r.pass ?? '').slice(0, 300)}`)
                 } else {
-                    await tell(who, `The analyst's re-model of ${cov.symbol} did not finish this time — the last view stands.`)
+                    await tell(who, cov.symbol, `The analyst's re-model of ${cov.symbol} did not finish this time — the last view stands.`)
                 }
             })
             .catch(err => logger.warn(LOG, 're-model failed', { symbol: cov.symbol, error: err.message }))
-            .finally(() => remodelling.delete(cov.symbol))
+            // A re-model that threw posts no ending: its line is cleared all the same (a told one is cleared already).
+            .finally(() => { remodelling.delete(cov.symbol); mark(who, cov.symbol, null) })
         return true
     }
 

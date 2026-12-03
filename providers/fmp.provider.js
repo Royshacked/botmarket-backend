@@ -476,7 +476,7 @@ export async function getFundamentals(ticker) {
     if (!symbol) return 'No ticker provided.'
 
     const cached = await _fundamentals.read(symbol)
-    if (cached) return cached.text
+    if (cached) return _withSnapshot(symbol, cached.text)
 
     const profileArr = await _fmpGet(`/profile?symbol=${symbol}`)
     const p = Array.isArray(profileArr) ? profileArr[0] : null
@@ -505,7 +505,76 @@ export async function getFundamentals(ticker) {
     const asOf = new Date().toISOString()
     await _fundamentals.write(symbol, { text, asOf })
     logger.info(LOG, 'fundamentals fetched', { symbol, isEtf: !!(p.isEtf || p.isFund) })
-    return text
+    return p.isEtf || p.isFund ? text : _withSnapshot(symbol, text)
+}
+
+// ─── The latest quarters and the balance sheet (Roy, 2026-12-03) ─────────────
+// The analyst passed on QBTS because he "couldn't verify the latest year-to-date results, cash and diluted shares" — the
+// fundamentals were ratios only. ONE fetch (three statements) serves the fundamentals' read and compute_valuation's
+// equity bridge (shares and net debt), cached per symbol for half a day.
+const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000
+const _snapCache = createTtlCache({ ttlMs: SNAPSHOT_TTL_MS, max: 300 })
+const QUARTERS_SHOWN = 4
+
+/**
+ * The statements' rows → `{ as_of, quarters: [{ label, date, revenue, net_income }] (newest first), ytd: { fy, revenue,
+ * net_income, quarters }, ttm: { revenue, net_income } | null, cash (cash + short-term investments), debt, net_debt
+ * (debt − cash), shares_diluted, fcf_q }` or null with no quarter. Pure.
+ */
+export function financialSnapshot(income = [], balance = [], cashflow = []) {
+    const q = (Array.isArray(income) ? income : []).filter(r => r?.date).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, QUARTERS_SHOWN)
+    if (!q.length) return null
+    const b = (Array.isArray(balance) ? balance : []).filter(r => r?.date).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0] ?? null
+    const c = (Array.isArray(cashflow) ? cashflow : []).filter(r => r?.date).sort((x, y) => String(y.date).localeCompare(String(x.date)))[0] ?? null
+    const quarters = q.map(r => ({ label: `${r.period ?? 'Q?'} FY${r.fiscalYear ?? String(r.date).slice(0, 4)}`, date: r.date, revenue: _n(r.revenue), net_income: _n(r.netIncome) }))
+    const fy = q[0].fiscalYear ?? String(q[0].date).slice(0, 4)
+    const inFy = q.filter(r => String(r.fiscalYear ?? String(r.date).slice(0, 4)) === String(fy))
+    const sum = (rows, k) => (rows.every(r => _n(r[k]) != null) ? rows.reduce((s, r) => s + _n(r[k]), 0) : null)
+    const cash = b ? _n(b.cashAndShortTermInvestments) ?? _n(b.cashAndCashEquivalents) : null
+    const debt = b ? _n(b.totalDebt) : null
+    return {
+        as_of: q[0].date, quarters,
+        ytd: { fy: String(fy), revenue: sum(inFy, 'revenue'), net_income: sum(inFy, 'netIncome'), quarters: inFy.length },
+        ttm: q.length === QUARTERS_SHOWN ? { revenue: sum(q, 'revenue'), net_income: sum(q, 'netIncome') } : null,
+        cash, debt, net_debt: cash != null && debt != null ? debt - cash : null,
+        shares_diluted: _n(q[0].weightedAverageShsOutDil), fcf_q: c ? _n(c.freeCashFlow) : null,
+    }
+}
+
+/** The latest quarters and balance sheet for a company → financialSnapshot's object, or null (an ETF, no statements). Never throws. */
+export async function getFinancialSnapshot(ticker) {
+    const sym = String(ticker || '').toUpperCase().trim()
+    if (!sym) return null
+    const hit = _snapCache.get(sym)
+    if (hit !== undefined) return hit
+    const get = (path) => _fmpGet(path).catch(e => { logger.warn(LOG, `statements ${sym} ${path.split('?')[0]}`, e.message); return [] })
+    const [inc, bal, cf] = await Promise.all([
+        get(`/income-statement?symbol=${sym}&period=quarter&limit=${QUARTERS_SHOWN}`),
+        get(`/balance-sheet-statement?symbol=${sym}&period=quarter&limit=1`),
+        get(`/cash-flow-statement?symbol=${sym}&period=quarter&limit=1`),
+    ])
+    const snap = financialSnapshot(inc, bal, cf)
+    _snapCache.set(sym, snap)
+    return snap
+}
+
+/** The snapshot as the fundamentals' section, in plain lines. Pure. */
+export function formatFinancialSnapshot(s) {
+    if (!s) return ''
+    const m = (v) => (v == null ? 'n/a' : compactMoney(v))
+    return ['', `— Latest quarters (as of ${s.as_of}) —`,
+        ...s.quarters.map(q => `${q.label} (${q.date}): revenue ${m(q.revenue)}, net income ${m(q.net_income)}`),
+        `Year to date FY${s.ytd.fy} (${s.ytd.quarters} quarter${s.ytd.quarters === 1 ? '' : 's'}): revenue ${m(s.ytd.revenue)}, net income ${m(s.ytd.net_income)}`,
+        s.ttm ? `Trailing 12 months: revenue ${m(s.ttm.revenue)}, net income ${m(s.ttm.net_income)}` : null,
+        '— Balance sheet (latest quarter) —',
+        `Cash + short-term investments: ${m(s.cash)} · Total debt: ${m(s.debt)} · Net debt: ${m(s.net_debt)}${s.net_debt != null && s.net_debt < 0 ? ' (net cash)' : ''}`,
+        `Diluted shares: ${s.shares_diluted == null ? 'n/a' : `${(s.shares_diluted / 1e6).toFixed(1)}M`}${s.fcf_q != null ? ` · Free cash flow last quarter: ${m(s.fcf_q)}` : ''}`,
+    ].filter(x => x !== null).join('\n')
+}
+
+async function _withSnapshot(symbol, text) {
+    const s = await getFinancialSnapshot(symbol).catch(() => null)
+    return s ? `${text}${formatFinancialSnapshot(s)}` : text
 }
 
 // ─── Screener (cross-universe discovery) ────────────────────────────────────
@@ -1011,9 +1080,26 @@ export async function getAnalystEstimates(ticker) {
     // Selecting on the date, not the year, avoids picking an already-ended off-calendar fiscal year.
     const today = new Date().toISOString().slice(0, 10)
     const next  = rows.find(r => r.date > today) ?? rows[rows.length - 1] ?? null
-    const out   = { rows, next }
+    const out   = { rows, next, ntm: ntmOf(rows, today) }
     _estCache.set(sym, out)
     return out
+}
+
+const NTM_FIELDS = ['eps', 'revenue', 'ebitda', 'net_income']
+/**
+ * THE NEXT TWELVE MONTHS from the annual estimates (Roy, 2026-12-03: on Dec 3 the "forward" year was FY2026, four weeks
+ * left, and a 12-month target was valued on it) — the fiscal year ending next, weighted by the part of it still ahead, and
+ * the one after for the rest → `{ fy0, fy1, w0, days_left, eps, revenue, ebitda, net_income }`, or the year ending next
+ * alone when there is no year after it; null with none. Pure.
+ */
+export function ntmOf(rows = [], today = new Date().toISOString().slice(0, 10)) {
+    const i = rows.findIndex(r => r.date > today)
+    if (i < 0) return null
+    const a = rows[i], b = rows[i + 1] ?? null
+    const days = Math.max(0, Math.round((Date.parse(a.date) - Date.parse(today)) / 86400000))
+    const w0 = b ? Math.min(1, days / 365) : 1
+    const mix = (k) => (a[k] == null ? null : b?.[k] == null || w0 === 1 ? a[k] : a[k] * w0 + b[k] * (1 - w0))
+    return { fy0: a.fy, fy1: b?.fy ?? null, w0: Math.round(w0 * 100) / 100, days_left: days, ...Object.fromEntries(NTM_FIELDS.map(k => [k, mix(k)])) }
 }
 
 /** Consensus price target { consensus, high, low, median }, or null. */

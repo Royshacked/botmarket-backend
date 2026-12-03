@@ -134,15 +134,15 @@ async function chatStream({
         reasoningEffort, signal, onToken, tagCaptures, onToolStart, onReasoning, onChart, onSpend,
     })
 
-    const { reply, coverage } = _parseAnalystResponse(raw)
-    logger.info(LOG, 'chatStream done', { replyLength: reply.length, hasCoverage: Boolean(coverage), mode, phase: phase.get() })
+    const { reply, coverage, broken } = _parseAnalystResponse(raw)
+    logger.info(LOG, 'chatStream done', { replyLength: reply.length, hasCoverage: Boolean(coverage), ...(broken ? { coverageBroken: true } : {}), mode, phase: phase.get() })
     const routing = route.result()   // { route, routeSymbol, opening, edit } — the controller validates
     // A horizon view never rewrites the coverage: its <horizon_view> is what comes back, any <coverage> dropped.
     if (mode === MODES.HORIZON) return { reply, phase: phase.get(), horizonView: _parseHorizonView(raw), ...routing }
     // An answer never drafts: what it says is the reply, any <coverage> dropped.
     if (mode === MODES.ANSWER) return { reply, phase: null, ...routing }
     // The coverage is a DRAFT — returned for preview, NOT saved. Initiating persists it (P1).
-    return { reply, phase: phase.get(), ...(coverage ? { coverage } : {}), ...routing }
+    return { reply, phase: phase.get(), ...(coverage ? { coverage } : {}), ...(broken ? { coverageBroken: true } : {}), ...routing }
 }
 
 // ─── Coverage extraction (pure) ───────────────────────────────────────────────
@@ -151,7 +151,11 @@ async function chatStream({
 export function _parseAnalystResponse(raw) {
     const text  = raw ?? ''
     const reply = cleanReply(text)
-    return { reply, coverage: _cleanDraft(parseEmitBlock(text, 'coverage', LOG)) }
+    const coverage = _cleanDraft(parseEmitBlock(text, 'coverage', LOG))
+    // A block WRITTEN but unreadable (bad JSON, no symbol) is a broken answer, never his pass (Roy, 2026-12-03: a Hold lost
+    // to a formatting slip read as "no edge"). The caller asks once more.
+    const broken = !coverage && /<coverage\b/i.test(text)
+    return { reply, coverage, ...(broken ? { broken: true } : {}) }
 }
 
 const _txt = (v, n = 600) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null)

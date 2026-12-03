@@ -229,6 +229,11 @@ async function _loop(run, queued, covered, { userId, audience, model, signal }, 
                     continue
                 }
             }
+            // A coverage block written but unreadable: asked ONCE more (a formatting slip must not cost a Hold).
+            if (!run.stop && !view && result?.coverageBroken) {
+                logger.warn(LOG, `${symbol}: the coverage block could not be read — asking once more`)
+                result = await ask()
+            }
             const { coverage } = result ?? {}
             if (run.stop) { await leave({ reason: 'stopped' }); _settle(run, { symbol, outcome: 'stopped', cost_usd: priced() }); break }   // aborted mid-turn: row stays in_research
             await leave()
@@ -257,9 +262,20 @@ async function _loop(run, queued, covered, { userId, audience, model, signal }, 
             }
 
             if (!coverage) {
-                await deps.reject(item.id, 'no_edge')
-                _settle(run, { symbol, outcome: 'passed', reason: 'no_edge', cost_usd: priced() })
-                run.passed++
+                // His PASS is an answer (kept 30 days, PASS_REASONS) and carries his words; a broken block is a failure,
+                // asked again the next time.
+                const why = whyNoCoverage(result)
+                const detail = why.text ? { detail: why.text } : {}
+                if (why.kind === 'pass') {
+                    await deps.reject(item.id, 'no_edge', detail)
+                    _settle(run, { symbol, outcome: 'passed', reason: 'no_edge', ...detail, cost_usd: priced() })
+                    run.passed++
+                } else {
+                    const reason = 'malformed_coverage'
+                    await deps.reject(item.id, reason, detail)
+                    _settle(run, { symbol, outcome: 'failed', reason, ...detail, cost_usd: priced() })
+                    run.failed++
+                }
                 continue
             }
 
@@ -371,6 +387,23 @@ export function silentTurn(result) {
     if (!result) return true
     if (result.coverage || result.horizonView) return false
     return !String(result.reply ?? '').trim()
+}
+
+/**
+ * WHY A TURN WROTE NO COVERAGE (Roy, 2026-12-03: QBTS read "no edge … at this price" — every empty turn was `no_edge`, his
+ * reason thrown away) → `{ kind, text }`:
+ *   broken  a <coverage> block written but unreadable: a malformed answer, never a pass;
+ *   pass    anything else he wrote (an empty turn never gets here: silentTurn) — his decision, his words kept as the reason:
+ *           from his `PASS —` (the prompt's form) when he wrote one, else the whole reply (he does not always use it).
+ * Pure.
+ */
+export const PASS_TEXT_MAX = 600
+export function whyNoCoverage(result) {
+    const reply = String(result?.reply ?? '')
+    const flat = (t) => t.replace(/\s+/g, ' ').trim().slice(0, PASS_TEXT_MAX) || null
+    if (result?.coverageBroken) return { kind: 'broken', text: flat(reply) }
+    const at = reply.search(/\bPASS\s*[—–-]/)
+    return { kind: 'pass', text: flat(at >= 0 ? reply.slice(at).replace(/^PASS\s*[—–-]\s*/, '') : reply) }
 }
 
 /** A Mentor row asking for a covered name's OTHER horizon (`context.view`: 'swing' | 'long_term'). Pure. */

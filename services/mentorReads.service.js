@@ -207,7 +207,7 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
         const passed = mine.filter(r => r.status === 'rejected' && PASS_REASONS.has(r.reason) && Date.parse(r.updated_at ?? r.created_at) >= since).pop()
         if (passed) {
             return { kind, state: 'passed', against: true,
-                facts: `The analyst researched ${sym} on ${String(passed.updated_at ?? passed.created_at).slice(0, 10)} and passed — ${String(passed.reason).replace(/_/g, ' ')}; no coverage` }
+                facts: `The analyst researched ${sym} on ${String(passed.updated_at ?? passed.created_at).slice(0, 10)} and passed — ${passed.detail ? `"${String(passed.detail).slice(0, 400)}"` : String(passed.reason).replace(/_/g, ' ')}; no coverage` }
         }
         const failedAt = sessionId ? _failed.get(`${sessionId}|${sym}|${kind}`) : null
         if (failedAt && deps.now() - failedAt < FAILED_HOLD_MS) return { kind, state: 'failed', at: failedAt, ...(need ? { need } : {}) }

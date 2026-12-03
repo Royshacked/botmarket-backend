@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert   from 'node:assert/strict'
 
-import { startRun, stopRun, getRun, researchOpening, isRunFatal, silentTurn } from '../../services/researchRun.service.js'
+import { startRun, stopRun, getRun, researchOpening, isRunFatal, silentTurn, whyNoCoverage } from '../../services/researchRun.service.js'
 import { cleanReply } from '../../services/agentUtils.js'
 
 // ─── researchRun ──────────────────────────────────────────────────────────────
@@ -20,7 +20,7 @@ function makeDeps({ queued = [], covered = [], answers = {}, initiate } = {}) {
         coveredSymbols: async () => new Set(covered),
         startResearch:  async (id) => { calls.started.push(id); return { ok: true } },
         markDone:       async (id) => { calls.done.push(id); return { ok: true } },
-        reject:         async (id, reason) => { calls.rejected.push([id, reason]); return { ok: true } },
+        reject:         async (id, reason, extra) => { calls.rejected.push([id, reason]); calls.rejectedExtra = [...(calls.rejectedExtra ?? []), extra ?? null]; return { ok: true } },
         requeue:        async (id) => { calls.backInLine.push(id); return { ok: true } },
         research:       async ({ symbol, opening }) => {
             calls.researched.push({ symbol, opening })
@@ -342,4 +342,34 @@ test('cleanReply: a channel leak and its stray words leave nothing; prose beside
     assert.equal(cleanReply('Erotiske\n马会assistant to=functions.get_trading_context? no.'), '')
     assert.equal(cleanReply('TSLA trades at 345. The coverage needs one answer.\nassistant to=functions.get_quote'), 'TSLA trades at 345. The coverage needs one answer.')
     assert.equal(cleanReply('Send it to=someone, please, today.'), 'Send it to=someone, please, today.')
+})
+
+test("whyNoCoverage (Roy, 2026-12-03): a broken block is not a pass; a pass keeps his words — from his PASS — when he wrote one", () => {
+    assert.deepEqual(whyNoCoverage({ reply: 'Some text', coverageBroken: true }), { kind: 'broken', text: 'Some text' })
+    assert.deepEqual(whyNoCoverage({ reply: 'Valuation done.\nPASS — I cannot verify\n cash or shares.' }), { kind: 'pass', text: 'I cannot verify cash or shares.' })
+    assert.deepEqual(whyNoCoverage({ reply: 'No edge — the margin story is priced in.' }), { kind: 'pass', text: 'No edge — the margin story is priced in.' })
+    assert.equal(whyNoCoverage({ reply: 'x'.repeat(900) }).text.length, 600)
+})
+
+test('researchRun: a pass carries his reason onto the row and the result; a broken coverage block is asked once more, then failed malformed_coverage', async () => {
+    const d = makeDeps({ queued: [q('QBTS')], answers: { QBTS: { reply: 'PASS — I could not verify FY2027 revenue.', coverage: null } } })
+    await startRun({ userId: 'u1' }, d)
+    const run = await settled()
+    assert.deepEqual(d.calls.rejected, [['rq_QBTS', 'no_edge']])
+    assert.deepEqual(d.calls.rejectedExtra, [{ detail: 'I could not verify FY2027 revenue.' }])
+    assert.equal(run.results[0].detail, 'I could not verify FY2027 revenue.')
+    // Broken twice → a failure, never a pass (and not kept as one: not in PASS_REASONS).
+    let n = 0
+    const b = makeDeps({ queued: [q('AAA')], answers: { AAA: () => { n++; return { reply: 'Here it is.', coverage: null, coverageBroken: true } } } })
+    await startRun({ userId: 'u1' }, b)
+    const r2 = await settled()
+    assert.equal(n, 2, 'asked once more')
+    assert.deepEqual(b.calls.rejected, [['rq_AAA', 'malformed_coverage']])
+    assert.deepEqual([r2.failed, r2.passed], [1, 0])
+    // Broken once, then a readable block: covered.
+    let m = 0
+    const c = makeDeps({ queued: [q('BBB')], answers: { BBB: () => (++m === 1 ? { reply: '', coverage: null, coverageBroken: true } : { reply: 'ok', coverage: { symbol: 'BBB', rating: 'hold' } }) } })
+    await startRun({ userId: 'u1' }, c)
+    await settled()
+    assert.deepEqual([m, c.calls.rejected.length, c.calls.initiated], [2, 0, ['BBB']])
 })

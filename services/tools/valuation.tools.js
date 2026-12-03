@@ -4,7 +4,7 @@
 // GAP vs the Street. The agent supplies the judgment (which multiple, whose estimate); these tools
 // supply the data + the math. Pure formatters are exported for tests.
 
-import { getAnalystEstimates, getPriceTargetConsensus, getGradesConsensus, getGradesHistorical, getHistoricalMultiples } from '../../providers/fmp.provider.js'
+import { getAnalystEstimates, getPriceTargetConsensus, getGradesConsensus, getGradesHistorical, getHistoricalMultiples, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { computeValuation, computeEventDelta, VALUATION_METHODS } from '../valuation.engine.js'
 import { fetchLastPrice } from '../lastPrice.service.js'
 import { makeToolHandler } from '../agentUtils.js'
@@ -39,10 +39,17 @@ function _revisionTrend(gradesHist) {
 export function formatConsensus(sym, { estimates, pt, grades, gradesHist } = {}) {
     const S = String(sym || '').toUpperCase().trim()
     const lines = [`Street consensus for ${S}:`]
+    // The years AHEAD, not one (Roy, 2026-12-03: in December FY2026 — four weeks left — was the only year shown) and the
+    // next twelve months the valuation runs on.
     const next = estimates?.next
+    const bits = (r) => [r.eps != null ? `EPS ${_r2(r.eps)}` : null, r.revenue != null ? `Revenue ${_money(r.revenue)}` : null, r.ebitda != null ? `EBITDA ${_money(r.ebitda)}` : null].filter(Boolean).join(', ') || 'n/a'
     if (next) {
-        const bits = [next.eps != null ? `EPS ${next.eps}` : null, next.revenue != null ? `Revenue ${_money(next.revenue)}` : null, next.ebitda != null ? `EBITDA ${_money(next.ebitda)}` : null].filter(Boolean)
-        lines.push(`- Estimates (FY${next.fy}): ${bits.join(', ') || 'n/a'}${next.num_analysts ? ` [${next.num_analysts} analysts]` : ''}`)
+        const listed = (estimates.rows ?? []).filter(r => r.date >= next.date).slice(0, ESTIMATE_YEARS)
+        const ahead = listed.length ? listed : [next]
+        const ntm = estimates.ntm
+        lines.push('- Estimates by fiscal year:')
+        for (const r of ahead) lines.push(`  - FY${r.fy}${r === next && ntm?.days_left != null ? ` (ends in ${ntm.days_left} days)` : ''}: ${bits(r)}${r.num_analysts ? ` [${r.num_analysts} analysts]` : ''}`)
+        if (ntm && ntm.fy1) lines.push(`  - Next 12 months (${Math.round(ntm.w0 * 100)}% FY${ntm.fy0} + ${100 - Math.round(ntm.w0 * 100)}% FY${ntm.fy1}): ${bits(ntm)} — what compute_valuation uses`)
     } else lines.push('- Estimates: none available')
     lines.push(pt && pt.consensus != null ? `- Price target: consensus ${pt.consensus}${pt.low != null && pt.high != null ? ` (range ${pt.low}–${pt.high})` : ''}` : '- Price target: none')
     if (grades?.rating) {
@@ -52,6 +59,12 @@ export function formatConsensus(sym, { estimates, pt, grades, gradesHist } = {})
     lines.push(`- Revision trend: ${_revisionTrend(gradesHist)}`)
     return lines.join('\n')
 }
+
+/** The fiscal years of estimates get_consensus shows (the year ending next and the ones after). */
+export const ESTIMATE_YEARS = 3
+const _r2 = (v) => (Number.isFinite(v) ? Math.round(v * 100) / 100 : v)
+/** The forward label: the next twelve months' blend, or the fiscal year. Pure. */
+export const fwdLabel = (ntm, next) => (ntm?.fy1 ? `next 12 months, ${Math.round(ntm.w0 * 100)}% FY${ntm.fy0} + ${100 - Math.round(ntm.w0 * 100)}% FY${ntm.fy1}` : next?.fy ? `FY${next.fy}` : null)
 
 /** Render a computeValuation() result as an LLM-ready read. `meta` carries {fy, consensusMetric}. */
 export function valuationReadText(sym, method, result, meta = {}) {
@@ -100,14 +113,15 @@ export function valuationReadText(sym, method, result, meta = {}) {
     return [
         `Our ${result.method.toUpperCase()} valuation of ${S}:`,
         `- Multiple: ${m.used}x (${m.basis}; range ${m.low}–${m.high}x)${ctx.length ? ` — ${ctx.join(', ')}` : ''}`,
-        `- Forward metric: ${result.forward_metric} (${fwdSrc}${meta.fy ? `, FY${meta.fy}` : ''})`,
+        `- Forward metric: ${result.forward_metric} (${fwdSrc}${meta.fwd ? `, ${meta.fwd}` : meta.fy ? `, FY${meta.fy}` : ''})`,
+        meta.bridge ? `- Equity bridge (latest quarter, filled in): ${meta.bridge}` : null,
         `- OUR price target: ${result.our_pt} (bear ${pt.bear} / base ${pt.base} / bull ${pt.bull})`,
         bandLine,
         `- Street consensus PT: ${result.consensus_pt ?? 'n/a'}`,
         `- THE GAP: ${gapLine}`,
         `- Edge: ${edge}`,
         marketLine,
-    ].join('\n')
+    ].filter(x => x !== null).join('\n')
 }
 
 /**
@@ -172,11 +186,21 @@ async function _computeValuation({ ticker, method = 'pe', multiple, forward_metr
     // simply didn't pass it got a valuation measured only against the Street — no implied return, no
     // way to see that its target sat on the wrong side of the market. That is not an optional field:
     // the rating depends on it. The agent's own number still wins when it passes one.
-    const [est, ptc, hist, spot] = await Promise.all([
+    const needsBridge = m !== 'pe' && (!Number.isFinite(Number(shares_out)) || !Number.isFinite(Number(net_debt)))
+    const [est, ptc, hist, spot, snap] = await Promise.all([
         getAnalystEstimates(sym), getPriceTargetConsensus(sym), getHistoricalMultiples(sym, m),
         Number.isFinite(Number(current_price)) ? Number(current_price) : fetchLastPrice(sym).catch(() => null),
+        needsBridge ? getFinancialSnapshot(sym).catch(() => null) : null,
     ])
-    const consensusFwd = est?.next ? est.next[_FWD_FIELD[m]] : null
+    // The forward metric is the NEXT TWELVE MONTHS (a 12-month target), not the fiscal year that ends next — in December
+    // that year has weeks left (Roy, 2026-12-03). The year alone when there is no year after it.
+    const consensusFwd = est?.ntm?.[_FWD_FIELD[m]] ?? (est?.next ? est.next[_FWD_FIELD[m]] : null)
+    // THE EQUITY BRIDGE from the latest quarter when the agent gave none: an EV method needs it, and no tool gave it to him.
+    const filled = []
+    if (needsBridge && snap) {
+        if (!Number.isFinite(Number(shares_out)) && snap.shares_diluted) { shares_out = snap.shares_diluted; filled.push(`diluted shares ${(snap.shares_diluted / 1e6).toFixed(1)}M`) }
+        if (!Number.isFinite(Number(net_debt)) && snap.net_debt != null) { net_debt = snap.net_debt; filled.push(`net debt ${_money(snap.net_debt)} (debt ${_money(snap.debt)} − cash ${_money(snap.cash)})`) }
+    }
     const usingConsensus = !Number.isFinite(Number(forward_metric))
     const fwd = usingConsensus ? consensusFwd : Number(forward_metric)
 
@@ -191,7 +215,8 @@ async function _computeValuation({ ticker, method = 'pe', multiple, forward_metr
         net_debt,
         scenarios,
     })
-    return valuationReadText(sym, m, result, { fy: est?.next?.fy, consensusMetric: usingConsensus })
+    return valuationReadText(sym, m, result, { fy: est?.next?.fy, fwd: usingConsensus ? fwdLabel(est?.ntm, est?.next) : null, consensusMetric: usingConsensus,
+        bridge: filled.length ? `${filled.join(', ')} as of ${snap.as_of}` : null })
 }
 
 async function _computeEventDelta({ ticker, exposed_revenue_pct, shock_pct, shock_low, shock_high, incremental_margin, persistence_quarters, moved_pct }) {
