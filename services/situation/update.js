@@ -18,13 +18,14 @@ import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, isFollowUp, askedOn } from './model.js'
-import { propagate, resolve, anchorFor, dropOrphans } from './propagate.js'
+import { resolve, dropOrphans } from './propagate.js'
+import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
 import { fetchNews, fetchSectorNews, articleLines } from './news.js'
 import { buildExposures } from './exposure.js'
-import { mapBranches, scoreIndustries, wouldBeEntries, fillDegrees, marketOnlyWide, addEffects } from './industries.js'
+import { mapBranches, wouldBeEntries, fillDegrees, marketOnlyWide, addEffects } from './industries.js'
 import { effectsFromNodes } from './build.js'
 import { NO_SIGNPOST, linksFor } from './network.js'
-import { capOut, capDrop, promote, anchorLinks, withMacroScores } from './layers.js'
+import { capOut, capDrop, promote } from './layers.js'
 import { mapByLayer } from './build.js'
 import { macroBackdrop, sectorPriceItems, rewriteSectorState } from './sectorState.js'
 import { rewriteState } from './state.js'
@@ -62,6 +63,8 @@ export const REVIEW_MOVE = 0.10
 
 const _io = {
     latest: () => latestRun(), read: (id) => readRun(id),
+    // The company questions the spread and the scores read beside the network (companyNet.js; never throws).
+    companies: () => readCompanyNet(),
     news: (days, asOf) => fetchNews({ days, asOf }),
     call: (args) => callAnthropicStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
@@ -672,15 +675,16 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             linksAdded = fresh.length
             links = [...links, ...fresh]
         }
-        // Anchors for every node whose numbers were set this update; a new link into any other node counts from now. Then spread.
-        nodes = nodes.map(n => (applied.rejudged.has(n.node_id) ? { ...n, anchor: anchorFor(nodes, links, n.node_id, asOf) } : n))
-        nodes = anchorLinks(nodes, links)
-        const spread = propagate(nodes, links)
+        // Anchors for every node whose numbers were set this update; a new link into any other node counts from now. Then spread
+        // — with the company questions beside the network as fixed sources (companyNet.js, layers §8.9): a company question
+        // that moved since a main node's anchor pushes it along their link.
+        const co = await _io.companies()
+        const spread = spreadSide(nodes, links, co.nodes, co.links, { anchorIds: [...applied.rejudged], asOf })
         nodes = spread.nodes
         // Industries re-scored over every path (and over the macro layer alone); early warnings beside the scores.
         const inds = targetsOf(exp?.industries?.length ? exp.industries : (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level, ...(r.level === 'theme' ? { theme: r.theme } : {}) })))
         const effects = effectsFromNodes(nodes)
-        const scored = withMacroScores(scoreIndustries(nodes, links, effects, inds, { asOf }), nodes, links, effects, inds, { asOf })
+        const scored = scoreWithCompanies(nodes, links, co, effects, inds, { asOf })
         const early = applied.woken.map(w => {
             const n = nodes.find(x => x.node_id === w.node_id), o = n?.options.find(x => x.key === w.option)
             return { node_id: w.node_id, option: w.option, question: n?.question, label: o?.label, p: o?.p, evidence: w.evidence,

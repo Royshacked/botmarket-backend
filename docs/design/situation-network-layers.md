@@ -546,7 +546,8 @@ as worded; only what a branch ADDS) and mapped "nothing happens" answers — 26 
 fall") 8 → 1; single-company parts had no branches (now their basket's paths). Seen once: a whole part's odds uniform —
 the shared odds combiner (network.combineRuns) gave equal odds to a run whose keys match none; fixed (Roy, 2026-11-28):
 such a run counts as no answer, and a question no run answers is dropped. Up-links are kept but NOT yet applied to the
-main network's odds (§8.3 says they should; left for later, Roy).
+main network's odds (§8.3 says they should; left for later, Roy). *(Replaced 2026-12-03 by §8.9: links to every live
+question, applied both ways.)*
 
 **5d BUILT 2026-11-28** (`companyParts.reviewPart`, `closeVerdict`, `dropFallen`; `runParts` is the week; on the
 company tick after the triage, inside what is left of the builds' ceiling, its cost counted there). The weekly of a part
@@ -787,6 +788,69 @@ question (beats 50% / in line 37% / misses 13%); Mortgage REITs (10 live) grew 4
 story question: AGNC's Q4 economic return) plus AGNC's EPS question, and ended 6 answers with reasons; **$0.12 for the
 two**. Not yet seen: a follow-up under an ANSWERED company question (none answered on dev yet), an EPS question
 answered by code on real data (the first reports fall in January).
+
+### 8.9 One network across the company layer (Roy, 2026-12-03; BUILT)
+
+Roy: "I want links to be possible between companies paths and all other branches." His choice: **all ways, applied**.
+Until now a part's questions were linked only to the few main questions behind the part, and those links moved the
+company scores alone; on dev, 2026-12-03, 83 part links held ONE between a company question and the main network.
+
+1. **The candidates: every live question.** A company question is linked when it is written (the build, the weekly
+   follow-ups, the contract, a user's company question) against EVERY live main question and every live question of the
+   other parts (`companyParts.linkCandidates`) — the network's links call, both directions. A main question written later
+   is linked to the company questions once, in the company tick (`companyParts.linkNewMain`: the live main questions no
+   part links to and never asked — recorded in `situation_company_mainlinks` — the newest first, at most 40 a week
+   (MAIN_LINK_CAP: after a full build all ~300 are new, and one call cannot answer them all), one call, only a link with
+   exactly one company end kept). A link stays with the part holding its
+   company end (`part.links`); a run never holds a link to a company question.
+2. **Applied both ways** (`services/situation/companyNet.js`). Each side moves only its OWN nodes and reads the other as
+   fixed sources (anchors stripped; propagate leaves a node with no anchor as it is):
+   - the MAIN side — the weekly update, Roy's override and reopen, a theme added now, a user's question saved — spreads
+     its nodes with the running parts' questions beside them (`spreadSide`), so a company question that moved since a
+     main node's anchor pushes it along the link (propagate's rule, unchanged); and scores the industries with the company
+     questions DRAWN beside the network (`scoreWithCompanies`): drawn FIRST (the sampler walks the nodes in order, and a
+     link acts in a sample only when its source was drawn before its target) and from their OWN random stream (`beside`),
+     so with no link the scores are exactly the old ones; their own effects are on `C_` codes and never reach an
+     industry; the macro layer's scores stay over the main network alone;
+   - the COMPANY side — `runParts`, after the reviews, the follow-ups, the new parts and the main links — spreads the
+     parts' questions with the main network fixed (5g): a main branch, or another part's question, that moved since a
+     company question's anchor pushes it. A company question is anchored when its numbers are set (a review's move, a new
+     question) and, once, when it has no anchor (none had one before).
+   A link counts from the next anchor of its target (layers.anchorLinks: from NOW for a link the anchor does not know), so
+   switching this on moved nothing on the day (dev: 0 changes). A loop through both sides closes one step a week.
+3. **What it costs and what it changes.** The links call reads ~415 questions (dev: 296 main + 119 company) — **$0.11 a
+   call** on Sonnet (QUBT's dry run), against a few cents before; one a new part, one a grown part a week, one for the
+   week's new main questions. On dev's run, with the company questions drawn beside it, 0 of 162 rows differ (the first
+   cut shared the random stream: noise of median 0.6 points, one near call flipped on the 60% line — fixed by `beside`).
+   Seen, not changed (older than this): the sampler orders by parent only, so a link between two main questions acts in
+   the sampling only when its source comes first in the run's node order (propagate, which moves the odds, is not
+   affected).
+4. **Where it does not reach:** a full build (new node ids; the parts' questions are unhung, `dropFallen`), the scenario
+   read (scenario.js scores the head alone), the Forecast view's reads (they show the run as saved).
+
+### 8.10 The company contract: up and down for every picked company (Roy, 2026-12-03; BUILT)
+
+Roy: "I want the up and down questions in companies" — for **every picked company**. The coverage contract
+(situation-network-coverage.md) one level down (`services/situation/companyContract.js`, prompts/situation_company_contract.md):
+
+1. **The places.** Every company a part picks holds four: a path that can make it WIN and one that can make it LOSE against
+   its own industry, by a MEDIUM or LARGE effect, NEAR (starts within 6 months) and FAR (6–24). A path is a live question
+   of the part, or a main branch mapped onto it (`part.network`). Its odds do not matter: what is ASKED.
+2. **One pass** (`fillCompanyContract`) at a part's build (after the mapping, before the links) and at its weekly grow
+   (after the follow-ups, so what they fill is not asked twice): nothing empty → no call; else ONE Sonnet call answers every
+   empty place — an EXISTING question of the part, a NEW one, or QUIET with a reason; the new questions get the network's
+   odds (their chain shown), nodes and the company mapping (`mapPart`, relative to the industry); a claim the mapping did
+   not bear out is MAPPED SMALLER, held while that mapping holds (coverage.heldSmaller).
+3. **Beside the limit.** Contract questions are marked `contract: true` and sit beside the part's own limit, as the EPS
+   question does (`ownLive` leaves them out): at most 4–6 a pass (CONTRACT_NEW) and 8–12 live (CONTRACT_LIVE).
+4. **Quiet is held 28 days** (QUIET_DAYS) — a departure from the network's contract, which asks a quiet place again every
+   weekly: a part's weekly would pay a call a week for the same honest quiet. **Confirmed by Roy, 2026-12-03.**
+5. **The record** on the part: `contract: { on, places, filled, empty, quiet, smaller }`.
+
+Dry run on dev, 2026-12-03 (co:QUBT, 4 picked: QUBT, ANET, DELL, HPE; Sonnet; nothing saved): 12 of 16 places empty → 3 new
+questions (a QUBT financing above $100M by Dec 2027; two hyperscalers raising 2027 capex; Dell's AI-server margin above 8%),
+2 places filled, 10 judged smaller by the mapping; **$0.056, 28 s**. Found and fixed in it: the model wrote `about` as the
+places' codes ("C_QUBT"), so every question was dropped — now read as symbols, and the prompt says so.
 
 ## 9. Training
 

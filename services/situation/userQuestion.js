@@ -23,6 +23,13 @@
 // PROD WRITES TO DEV (§5): the saves go through sourceDb.situationWriteDb — on a reader the source, writable, for this
 // path only.
 //
+// CONFIRM'S TIME (Roy, 2026-12-03: the QUBT Confirm "failed because of exceeded timeout" — it had saved; the screen's 30 s
+// ran out first). From the laptop to dev's database the company look read WHOLE was 140 s (2,788 documents, 12 MB), a whole
+// run 12 s, the head's fresh read 13 s, and the Confirm did all three. Now: the look is read for the names it needs only
+// (the company and its basket at the build, the picked ones at the save); the run is read KEPT; the Confirm re-scores only
+// when the head moved since the build (else the build's rows stand); and the head view is told to read afresh WITHOUT
+// waiting for it (the next reader pays it).
+//
 //   buildUserQuestion({ question, by, check, userId })  → `{ ok: true, draft, summary, cost_usd }` or `{ ok: false, reason }`
 //   saveUserQuestion(draft)                             → `{ ok: true, run_id }` or `{ ok: false, reason }`
 // Neither throws.
@@ -32,19 +39,19 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { shapeQuestion, nodesAsQuestions } from './grow.js'
 import { giveOdds, toNodes, mapTrees } from './odds.js'
 import { linksFor } from './network.js'
-import { propagate, anchorFor } from './propagate.js'
 import { effectsFromNodes } from './build.js'
-import { scoreIndustries, wouldBeEntries } from './industries.js'
-import { withMacroScores, anchorLinks, userOut, withDescendants, capDrop } from './layers.js'
+import { wouldBeEntries } from './industries.js'
+import { userOut, withDescendants, capDrop } from './layers.js'
 import { growText } from './update.js'
 import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
-import { latestRun, readRun, saveRun, getBusy } from './store.js'
+import { latestRun, readRunKept, saveRun, getBusy } from './store.js'
 import { carriedStats } from './model.js'
 import { buildPart, scoreParts, PARTS, CNODES } from './companyParts.js'
 import { LOOK } from './companyLook.js'
 import { readHead } from './networkView.js'
 import { situationWriteDb, situationDb } from './sourceDb.js'
+import { readCompanyNet, spreadSide, scoreWithCompanies, EMPTY_NET } from './companyNet.js'
 import { USER_CAP } from './layers.js'
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
@@ -91,14 +98,16 @@ export function framePrompt(question, by, asOf, targets) {
 }
 
 const _deps = {
-    // The save writes through the narrow write (on prod: dev's network).
-    latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b, { db: () => situationWriteDb(), now: () => new Date().toISOString() }), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
+    // The save writes through the narrow write (on prod: dev's network). A run is read KEPT (store.readRunKept): a whole
+    // run is ~12 s from prod to dev's database, and the build and its Confirm read the same one (CONFIRM'S TIME, below).
+    latest: () => latestRun(), read: (id) => readRunKept(id), save: (b) => saveRun(b, { db: () => situationWriteDb(), now: () => new Date().toISOString() }), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
     readDb: () => situationDb(), writeDb: () => situationWriteDb(), buildPart: (part, o) => buildPart(part, o), fresh: () => readHead(undefined, { fresh: true }),
     call: (args) => callAnthropicStructured(args), odds: (args) => giveOdds(args), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
     links: (nodes, ids) => linksFor(nodes, ids, []),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     now: () => today(),
+    companies: () => readCompanyNet(),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -110,9 +119,10 @@ export function targetsOf(run) {
 /**
  * The latest run with the user's question in it → `{ nodes, links, industries, userDrops, spread }`. The question (and
  * its links to nodes still live) added; users' questions past USER_CAP out, the oldest first, with what hangs under them;
- * the new node anchored, everything spread and re-scored on the run's date. Pure.
+ * the new node anchored, everything spread and re-scored on the run's date, the company questions (`co`) beside the
+ * network as fixed sources. Pure.
  */
-export function applyQuestion(prev, draft) {
+export function applyQuestion(prev, draft, co = EMPTY_NET) {
     const asOf = prev.run.as_of
     let nodes = [...(prev.nodes ?? []).filter(n => n.node_id !== draft.node.node_id), draft.node]
     const out = new Set(withDescendants(nodes, [...userOut(nodes).keys()]))
@@ -120,14 +130,13 @@ export function applyQuestion(prev, draft) {
     nodes = nodes.filter(n => !out.has(n.node_id))
     const ids = new Set(nodes.map(n => n.node_id))
     let links = [...(prev.links ?? []), ...(draft.links ?? [])].filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id))
-    if (ids.has(draft.node.node_id)) nodes = nodes.map(n => (n.node_id === draft.node.node_id ? { ...n, anchor: anchorFor(nodes, links, n.node_id, asOf) } : n))
-    nodes = anchorLinks(nodes, links)
-    const spread = propagate(nodes, links)
+    // Spread with the company questions beside the network (`co`: companyNet.readCompanyNet's; layers §8.9).
+    const spread = spreadSide(nodes, links, co.nodes, co.links, { anchorIds: ids.has(draft.node.node_id) ? [draft.node.node_id] : [], asOf })
     nodes = spread.nodes
     const inds = targetsOf(prev)
     const effects = effectsFromNodes(nodes)
     const prevRow = new Map((prev.industries ?? []).map(r => [String(r.code), r]))
-    const industries = withMacroScores(scoreIndustries(nodes, links, effects, inds, { asOf }), nodes, links, effects, inds, { asOf })
+    const industries = scoreWithCompanies(nodes, links, co, effects, inds, { asOf })
         .map(r => ({ ...r, early_warning: prevRow.get(String(r.code))?.early_warning ?? [] }))
     return { nodes, links, industries, userDrops, spread }
 }
@@ -202,7 +211,7 @@ async function buildEvent({ question, by, userId }, deps) {
     cost += nl.cost_usd ?? 0
     const draft = { kind: 'event', node, links: nl.links ?? [], forecasts: made.forecasts, head_run_id: head.run_id, cost_usd: cost }
     // 4. What it changes.
-    const applied = applyQuestion(prev, draft)
+    const applied = applyQuestion(prev, draft, await deps.companies())
     const after = applied.nodes.find(n => n.node_id === node.node_id) ?? node
     return { ok: true, draft, summary: summaryText(after, callMoves(prev.industries, applied.industries), names), cost_usd: cost }
 }
@@ -223,32 +232,51 @@ async function buildCompany({ symbol, question, userId }, deps) {
     if (!head) return { ok: false, reason: 'the house has no forecast yet' }
     const prev = await deps.read(head.run_id)
     const db = await deps.readDb()
-    const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
-    const me = looks.find(d => d.symbol === sym)
+    // The company's look, then its basket's — the shortlist's whole need (companyParts.shortlist: it and its largest peers).
+    const me = await db.collection(LOOK).findOne({ symbol: sym }, { projection: { _id: 0 } })
     if (!me || me.illiquid) return { ok: false, reason: `the house reads single companies only when they trade enough (a market cap of $300M or more and $1M a day) — ${sym} is not among them; its industry's and themes' calls are its read` }
     const key = `co:${sym}`
     if (await db.collection(PARTS).findOne({ key, status: 'open' })) return { ok: false, reason: `the house already reads ${sym} on its own — ask me about it in chat` }
+    const looks = me.basket ? await db.collection(LOOK).find({ basket: me.basket }, { projection: { _id: 0 } }).toArray() : [me]
+    if (!looks.some(d => d.symbol === sym)) looks.push(me)
     const on = deps.now()
     const names = new Map((prev.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
     const part = { key, kind: 'co', symbol: sym, basket: me.basket, name: me.name, source: 'user',
         event: { why: `A USER asked: "${String(question).slice(0, 300)}" — read the company for it` },
         paths: (prev.industries ?? []).find(r => `${r.level}:${r.code}` === me.basket)?.paths ?? [] }
     // A company whose EPS question lives in a house part is not asked again (one report, one question; layers §8.8).
-    let taken = new Set()
-    try { taken = epsTaken(await db.collection(CNODES).find({ status: 'live', 'earnings.kind': 'eps' }, { projection: { _id: 0 } }).toArray()) } catch { /* none known: the build writes its own */ }
+    // Every live company question: the links' candidates beside the network's (layers §8.9), and the EPS ones taken.
+    let taken = new Set(), others = []
+    try {
+        others = await db.collection(CNODES).find({ status: 'live' }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray()
+        taken = epsTaken(others.filter(n => n.earnings?.kind === 'eps'))
+    } catch { /* none known: the build writes its own, linked to the network alone */ }
     // ONE RETRY when the odds come back empty (dev, 2026-11-29: 2 of 4 RKLB builds — the odds answer named no asked question).
-    let r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken })
+    let r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken, others })
     if (!r?.ok && /no odds/.test(String(r?.reason ?? ''))) {
         const spent = r.cost_usd ?? 0
-        r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken })
+        r = await deps.buildPart(part, { asOf: on, head: prev, looks, flags: null, names, taken, others })
         if (r) r.cost_usd = (r.cost_usd ?? 0) + spent
     }
     if (!r?.ok) return { ok: false, reason: String(r?.reason ?? 'it could not be built').replace(/^co:[A-Z0-9.-]+: /, ''), cost_usd: r?.cost_usd ?? 0 }
     const record = { ...r.part, asked_by: { user: String(userId ?? 'unknown'), on }, links: r.links ?? [], reviewed_on: on, quiet_weeks: 0 }
     const coNames = new Map(looks.map(d => [d.symbol, d.name]))
     const rows = scoreParts(prev, [record], r.nodes, record.links, coNames).get(key) ?? []
-    const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, cost_usd: r.cost_usd ?? 0 }
+    // The rows are kept on the draft: a Confirm on the same head saves them as they are (no run read, no re-score).
+    const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, rows, cost_usd: r.cost_usd ?? 0 }
     return { ok: true, draft, summary: companySummary(sym, me.name, rows.find(x => x.symbol === sym), r.nodes), cost_usd: r.cost_usd ?? 0 }
+}
+
+/**
+ * A company part's rows at its Confirm: the build's, when the head is the one it was built on; else re-scored on the new
+ * head (its run read, the picked companies' names only from the look).
+ */
+async function rowsAtSave(draft, head, db, deps) {
+    if (head.run_id === draft.head_run_id && Array.isArray(draft.rows)) return draft.rows
+    const prev = await deps.read(head.run_id)
+    const syms = (draft.part.picked ?? []).map(c => c.symbol)
+    const looks = await db.collection(LOOK).find({ symbol: { $in: syms } }, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()
+    return scoreParts(prev, [draft.part], draft.nodes, draft.part.links ?? [], new Map(looks.map(d => [d.symbol, d.name]))).get(draft.part.key) ?? []
 }
 
 async function saveCompany(draft, deps) {
@@ -257,17 +285,16 @@ async function saveCompany(draft, deps) {
     if (await db.collection(PARTS).findOne({ key, status: 'open' })) return { ok: false, reason: 'already_tracked' }
     const head = await deps.latest()
     if (!head) return { ok: false, reason: 'not_built' }
-    const prev = await deps.read(head.run_id)
     const on = deps.now()
     // The users' places beside CAPS.co: the oldest of them closed first (its questions run on until they are answered).
     const users = await db.collection(PARTS).find({ status: 'open', asked_by: { $exists: true } }, { projection: { _id: 0, key: 1, asked_by: 1 } }).toArray()
     const oldest = users.sort((a, b) => String(a.asked_by?.on ?? '').localeCompare(String(b.asked_by?.on ?? ''))).slice(0, Math.max(0, users.length - USER_CAP + 1))
     for (const p of oldest) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: on, closed_why: "the users' places were full (the oldest goes first)" } })
-    const looks = await db.collection(LOOK).find({}, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()
-    const rows = scoreParts(prev, [draft.part], draft.nodes, draft.part.links ?? [], new Map(looks.map(d => [d.symbol, d.name]))).get(key) ?? []
+    const rows = await rowsAtSave(draft, head, db, deps)
     await db.collection(PARTS).updateOne({ key }, { $set: { ...draft.part, status: 'open', opened_on: on, scores: { as_of: on, head: head.run_id, rows } }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
     if (draft.nodes?.length) await db.collection(CNODES).insertMany(draft.nodes.map(n => ({ ...n })))
-    await Promise.resolve(deps.fresh()).catch(() => {})
+    // The head view reads afresh — NOT waited for: it re-reads the whole run, and the user's Confirm is answered now.
+    Promise.resolve().then(() => deps.fresh()).catch(err => logger.warn(LOG, "the head view's fresh read failed (the part is saved)", err?.message))
     logger.info(LOG, "a user's company part saved", { key, questions: draft.nodes?.length ?? 0 })
     return { ok: true, part: key }
 }
@@ -298,7 +325,7 @@ export async function saveUserQuestion(draft, deps = _deps) {
         if (!head) return { ok: false, reason: 'not_built' }
         const prev = await deps.read(head.run_id)
         if ((prev.nodes ?? []).some(n => n.status === 'live' && (n.node_id === draft.node.node_id || n.question.trim().toLowerCase() === draft.node.question.trim().toLowerCase()))) return { ok: false, reason: 'already_tracked' }
-        const applied = applyQuestion(prev, draft)
+        const applied = applyQuestion(prev, draft, await deps.companies())
         const asOf = prev.run.as_of
         const live = applied.nodes.filter(n => n.status === 'live')
         const prevDropped = prev.dropped ?? {}

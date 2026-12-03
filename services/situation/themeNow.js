@@ -12,14 +12,13 @@ import { latestRun, readRun, saveRun, getBusy, setBusy, clearBusy } from './stor
 import { listThemes, themeTargets, withThemes } from './themes.js'
 import { mapTrees } from './odds.js'
 import { linksFor } from './network.js'
-import { addEffects, scoreIndustries, wouldBeEntries } from './industries.js'
+import { addEffects, wouldBeEntries } from './industries.js'
 import { fillContract, asScored } from './contract.js'
 import { growText, growWeekly } from './update.js'
 import { buildExposures } from './exposure.js'
 import { withMarket, withSectors } from './market.js'
 import { effectsFromNodes } from './build.js'
-import { withMacroScores, anchorLinks } from './layers.js'
-import { anchorFor, propagate } from './propagate.js'
+import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
 import { storyRoots } from './trees.js'
 import { carriedStats } from './model.js'
 import { longStatus } from './horizon.js'
@@ -31,7 +30,7 @@ const LOG = '[situation.themeNow]'
 const _io = {
     // The save writes through the narrow write, as a user's question does (userQuestion: on prod, dev's network).
     latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b, { db: () => situationWriteDb(), now: () => new Date().toISOString() }), busy: () => getBusy(),
-    themes: () => listThemes({ status: 'live' }), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra), contract: (o) => fillContract(o),
+    themes: () => listThemes({ status: 'live' }), companies: () => readCompanyNet(), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra), contract: (o) => fillContract(o),
     exposures: (names) => buildExposures(names), grow: (o) => growWeekly(o), links: (nodes, ids) => linksFor(nodes, ids),
     // THE BUSY FLAG the scheduler respects (watch.isBusy), set through the narrow write: a weekly that started while this ran
     // would find the head moved at its save and throw its whole paid run away.
@@ -96,12 +95,12 @@ async function scoreLocked(code) {
             links = [...links, ...(lk.links ?? []).filter(l => root.get(l.from.node_id) !== root.get(l.to.node_id))]
         }
         nodes = asScored(nodes)
-        nodes = nodes.map(n => (added.has(n.node_id) ? { ...n, anchor: anchorFor(nodes, links, n.node_id, asOf) } : n))
-        nodes = anchorLinks(nodes, links)
-        const spread = propagate(nodes, links)
+        // With the company questions beside the network (companyNet.js, layers §8.9), as the weekly does.
+        const co = await _io.companies()
+        const spread = spreadSide(nodes, links, co.nodes, co.links, { anchorIds: [...added], asOf })
         nodes = spread.nodes
         const effects = effectsFromNodes(nodes)
-        const industries = withMacroScores(scoreIndustries(nodes, links, effects, targets, { asOf }), nodes, links, effects, targets, { asOf })
+        const industries = scoreWithCompanies(nodes, links, co, effects, targets, { asOf })
         const carried = carriedStats(prev.run?.stats ?? {})
         const live = nodes.filter(n => n.status === 'live'), prevDropped = prev.dropped ?? {}
         const dropped = { ...prevDropped, open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length,

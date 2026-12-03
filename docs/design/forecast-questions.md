@@ -136,3 +136,11 @@ The weekly update then treats it like any question: moved by news, resolved on i
    0% → 85% on one question; Roy chose (a)): the framer names the answer that means nothing changes, and its effects are
    cleared. Dev preview after it: $0.19 on the test model, the recession branch (17%) moves the exposed names ~15 points.
 5. Drive it on dev (an event question, a company question, a duplicate, the cap), measure the cost, then prod.
+
+**The Confirm's time (Roy, 2026-12-03: QUBT's Confirm "failed because of exceeded timeout" — it HAD saved; the screen's
+30 s gave up first).** From the laptop to dev's database the Confirm read the company look WHOLE (2,788 documents, 12 MB:
+140 s), a whole run (12 s) and then waited for the head view's fresh read (13 s). Now: the look is read for the names it
+needs only (the company and its basket at the build, the picked ones at a re-score); runs are read KEPT
+(store.readRunKept); a company Confirm on the head it was built on saves the build's rows (no run read, no re-score); the
+head view's fresh read is started, never waited for. And every desk commit (`act`) waits 180 s on the client (COMMIT_MS,
+session.service.remote.js): a commit is a write, and a 30 s cut-off reports a save that lands as a failure.

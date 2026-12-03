@@ -1302,11 +1302,22 @@ services/
                             company question hangs under them → part.network), links, scores; the weekly (reviewPart: update.js's call on the part's
                             questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
                             situation_company_parts, situation_company_nodes. runParts = the week (EPS answered by code,
-                            review, follow-ups via companyGrow before closing, closing, new parts, scores). listParts = the
+                            review, follow-ups via companyGrow before closing, closing, new parts, main questions linked
+                            to the company questions (linkNewMain: ≤40 a week, asked once — situation_company_mainlinks),
+                            the company side's spread (companyNet.spreadSide), scores). listParts = the
                             board's Companies tab (GET /api/situation/companies, allow-listed).
   situation/companyGrow.js  THE COMPANY FOLLOW-UPS (layers §8.8): growPart = a part's weekly grow — answered questions
                             first, then live answers, ≤2 an answer, in the part's limit; one Sonnet call
-                            (prompts/situation_company_grow.md), then odds, mapPart, links. Called by runParts before closing.
+                            (prompts/situation_company_grow.md), then odds, mapPart; then the contract (companyContract)
+                            and ONE links call for everything new against every live question. Called by runParts before closing.
+  situation/companyContract.js THE COMPANY CONTRACT (layers §8.10): every picked company's win / lose × near / far,
+                            fillCompanyContract — one Sonnet call (prompts/situation_company_contract.md) on the empty
+                            places, odds, mapPart; quiet held 28 days, mapped-smaller held; `contract: true` beside the limit.
+                            Called by buildPart and growPart.
+  situation/companyNet.js   ONE NETWORK ACROSS THE COMPANY LAYER (layers §8.9): joinSides / spreadSide (one side moved, the
+                            other fixed) / scoreWithCompanies — used by update.js, review.js, themeNow.js, userQuestion.js
+                            (main side) and runParts (company side). The read is companyNetDb.js (readCompanyNet; a light
+                            module the test setup stubs).
   situation/companyEarnings.js THE EARNINGS QUESTION (layers §8.8): every open part keeps a live one — EPS vs the FMP
                             consensus written (neededEps) and answered (resolveEps) by CODE, beside the part's limit;
                             `story` ones (segment, margin, guidance) are the model's, answered by the review. One report,

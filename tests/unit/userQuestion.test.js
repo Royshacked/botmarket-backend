@@ -58,7 +58,7 @@ const deps = (over = {}) => {
     const saved = []
     return { saved, d: {
         latest: async () => ({ run_id: 'r1', as_of: '2026-11-28' }), read: async () => PREV, busy: async () => null, themes: async () => [],
-        save: async (b) => { saved.push(b); return { ok: true, run_id: 'r2' } }, now: () => '2026-11-29', payer: async () => null, record: async () => {},
+        save: async (b) => { saved.push(b); return { ok: true, run_id: 'r2' } }, now: () => '2026-11-29', payer: async () => null, record: async () => {}, companies: async () => ({ nodes: [], links: [] }),
         call: async () => ({ data: { refuse: null, question: 'Does the US enter a recession in 2027?', layer: 'macro', options: [{ key: 'yes', label: 'Yes', rough: 30 }, { key: 'no', label: 'No', rough: 70 }], status_quo: 'no',
             impact: 'high', uncertainty: 'high', why: 'It moves rates and earnings.', industries: ['40101010', 'NOPE'], months: 13 } }),
         odds: async ({ only }) => ({ ok: true, odds: new Map([[[...only][0], { p: [0.3, 0.7], signposts: {}, resolve_by: '2027-12-31', reasoning: 'Growth is strong.', confidence: 'medium', lag: null }]]), cost_usd: 1.5 }),
@@ -165,4 +165,25 @@ test('chooseParts: a user\'s part keeps its own place beside CAPS.co — the hou
     const open = [...Array.from({ length: 5 }, (_, i) => ({ key: `co:U${i}`, kind: 'co', asked_by: { user: 'x' } })), { key: 'co:H1', kind: 'co' }]
     const { open: fresh } = chooseParts([{ key: 'co:N1', kind: 'co' }, { key: 'co:N2', kind: 'co' }], open)
     assert.deepEqual(fresh.map(p => p.key), ['co:N1', 'co:N2'], 'only the one house part counts against the five')
+})
+
+test("Confirm's time (2026-12-03): on the build's head no run is read (the build's rows saved); a moved head re-scores; the head view's fresh read is never waited for", async () => {
+    const { d, db } = await coDeps()
+    const built = await buildUserQuestion({ question: 'Is QUBT good?', check: { verdict: 'company', company: 'QUBT' }, userId: 'u1' }, d)
+    assert.equal(built.draft.head_run_id, 'r1')
+    assert.ok(Array.isArray(built.draft.rows))
+    let reads = 0
+    const never = new Promise(() => {})
+    const r = await saveUserQuestion(built.draft, { ...d, read: async () => { reads++; return PREV }, fresh: () => never })
+    assert.deepEqual(r, { ok: true, part: 'co:QUBT' }, 'a fresh read that never ends does not hold the Confirm')
+    assert.equal(reads, 0, 'the same head: no run read')
+    assert.deepEqual((await db.collection(PARTS).findOne({ key: 'co:QUBT' })).scores.rows, built.draft.rows)
+    // The head moved since the build: re-scored on the new one.
+    const other = await coDeps()
+    const b2 = await buildUserQuestion({ question: 'Is QUBT good?', check: { verdict: 'company', company: 'QUBT' }, userId: 'u1' }, other.d)
+    let reads2 = 0
+    const r2 = await saveUserQuestion(b2.draft, { ...other.d, latest: async () => ({ run_id: 'r2' }), read: async () => { reads2++; return PREV } })
+    assert.equal(r2.ok, true)
+    assert.equal(reads2, 1)
+    assert.equal((await other.db.collection(PARTS).findOne({ key: 'co:QUBT' })).scores.head, 'r2')
 })

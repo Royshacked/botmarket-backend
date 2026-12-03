@@ -8,10 +8,9 @@
 
 import { postCard } from '../notifyCard.js'
 import { readRun, latestRun, saveRun, getBusy, ungradeForecasts, lastOdds } from './store.js'
-import { anchorFor, propagate } from './propagate.js'
-import { scoreIndustries, wouldBeEntries, isCall } from './industries.js'
+import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
+import { wouldBeEntries, isCall } from './industries.js'
 import { effectsFromNodes } from './build.js'
-import { withMacroScores } from './layers.js'
 import { layerOf, originOf, layerName } from './sectors.js'
 import { canSeeSituation } from './access.js'
 import { isFollowUp, withKind, carriedStats } from './model.js'
@@ -21,6 +20,7 @@ const LOG = '[situation.review]'
 
 const _io = {
     read: (id) => readRun(id), latest: () => latestRun(), save: (b) => saveRun(b), busy: () => getBusy(),
+    companies: () => readCompanyNet(),
     post: (card, ctx) => postCard(card, ctx),
     roy: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     now: () => new Date(),
@@ -138,11 +138,12 @@ export async function overrideNode(node_id, p, userId) {
         ...x, set_by: 'roy', options: x.options.map((o, i) => ({ ...o, p: xs[i] / sum })),
         review: { on: asOf, p: Object.fromEntries(x.options.map((o, i) => [o.key, xs[i] / sum])) },
     }))
-    nodes = nodes.map(x => (x.node_id === node_id ? { ...x, anchor: anchorFor(nodes, prev.links, node_id, asOf) } : x))
-    const spread = propagate(nodes, prev.links)
+    // Spread and scored with the company questions beside the network (companyNet.js, layers §8.9), as the weekly does.
+    const co = await _io.companies()
+    const spread = spreadSide(nodes, prev.links, co.nodes, co.links, { anchorIds: [node_id], asOf })
     const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level }))
     const effects = effectsFromNodes(spread.nodes)
-    const industries = withMacroScores(scoreIndustries(spread.nodes, prev.links, effects, inds, { asOf }), spread.nodes, prev.links, effects, inds, { asOf })
+    const industries = scoreWithCompanies(spread.nodes, prev.links, co, effects, inds, { asOf })
     const forecasts = n.options.map((o, i) => ({ node_id, option: o.key, p: xs[i] / sum, set_by: 'roy', llm_p: o.p, resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
     // The network must still be where this override started from.
     if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and re-enter your numbers' }
@@ -185,11 +186,12 @@ export async function reopenNode(node_id, reason, userId) {
         review: { on: asOf, p: Object.fromEntries(n.options.map((o, i) => [o.key, p[i]])) },
     })
     let nodes = prev.nodes.map(x => (x.node_id === node_id ? reopened : x))
-    nodes = nodes.map(x => (x.node_id === node_id ? { ...x, anchor: anchorFor(nodes, prev.links, node_id, asOf) } : x))
-    const spread = propagate(nodes, prev.links)
+    // Spread and scored with the company questions beside the network (companyNet.js, layers §8.9), as the weekly does.
+    const co = await _io.companies()
+    const spread = spreadSide(nodes, prev.links, co.nodes, co.links, { anchorIds: [node_id], asOf })
     const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level }))
     const effects = effectsFromNodes(spread.nodes)
-    const industries = withMacroScores(scoreIndustries(spread.nodes, prev.links, effects, inds, { asOf }), spread.nodes, prev.links, effects, inds, { asOf })
+    const industries = scoreWithCompanies(spread.nodes, prev.links, co, effects, inds, { asOf })
     // Its odds are logged again, to be graded when it really resolves.
     const forecasts = reopened.options.map(o => ({ node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
     if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and reopen it then' }

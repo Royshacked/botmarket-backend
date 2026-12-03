@@ -43,13 +43,15 @@ import { dropOrphans } from './propagate.js'
 import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
 import { neededEps, resolveEps, isEps, epsDue, epsTaken, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
+import { PARTS, CNODES, spreadSide } from './companyNet.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _readingPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_company_reading.md'), LOG)
 const _mapPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_company_map.md'), LOG)
 
-export const PARTS = 'situation_company_parts', CNODES = 'situation_company_nodes'
+// The collections' names live with the joined network (companyNet.js), which reads them for the main side too.
+export { PARTS, CNODES } from './companyNet.js'
 /** Parts open at once, by kind (layers §8.5 6). */
 export const CAPS = Object.freeze({ ind: 6, theme: 5, co: 5 })
 export const SHORTLIST = 15, PICK = 8, PEERS = 6
@@ -79,6 +81,10 @@ const _deps = {
     basketNames: () => readBasketNames(),
     // The weekly follow-ups (companyGrow.js imports this file, so it is loaded when first used).
     grow: async (part, nodes, o) => (await import('./companyGrow.js')).growPart(part, nodes, o),
+    // The company contract (companyContract.js imports this file too).
+    contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
+    // The week's NEW main questions linked to the company questions (layers §8.9).
+    mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),
 }
 /** Tests: `earningsRows` reaches companyEarnings.js (FMP's earnings rows for a symbol). */
 export function _setDeps(d) { const { earningsRows, ...rest } = d; Object.assign(_deps, rest); if (earningsRows) _setEarningsDeps({ rows: earningsRows }) }
@@ -276,8 +282,11 @@ export const asksEps = (text) => /\bEPS\b|earnings per share/i.test(String(text 
 /** The picked companies, a single company's own first (its EPS question is about it, not a peer). Pure. */
 export const ownFirst = (picked, part) => [...(picked ?? [])].sort((a, b) => Number(b.symbol === part.symbol) - Number(a.symbol === part.symbol))
 
-/** The part's own live questions against its limit: the code-written EPS one left out (it sits beside the limit). Pure. */
-export const ownLive = (nodes, key) => nodes.filter(n => n.part === key && n.status === 'live' && !isEps(n)).length
+/**
+ * The part's own live questions against its limit: the code-written EPS one and the contract's (companyContract.js) left
+ * out — they sit beside the limit. Pure.
+ */
+export const ownLive = (nodes, key) => nodes.filter(n => n.part === key && n.status === 'live' && !isEps(n) && n.contract !== true).length
 
 /**
  * The text the odds read for a part's questions: what opened it (`opening`: openerText at the build, the stored `why`
@@ -325,7 +334,7 @@ export function ancestors(questions, head) {
  * chain above each question shown), the mapping onto the picked companies (MAP_RUNS runs agreed), the links against the
  * main questions it touches. A step that fails fails the part (tried again next week), its cost counted.
  */
-export async function buildPart(part, { asOf, head, looks, flags, names = new Map(), taken = new Set() }) {
+export async function buildPart(part, { asOf, head, looks, flags, names = new Map(), taken = new Set(), others = [] }) {
     let cost = 0, payer = null
     const gaps = []
     try { payer = await _deps.payer() } catch { /* unbooked */ }
@@ -364,16 +373,30 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     const targets = picked.map(p => ({ ...p, ...companies.find(c => c.symbol === p.symbol) }))
     const m = await mapPart(nodes, targets, { head, above, branches, names, onUsage })
     if (!m.ok) return { ok: false, reason: `${part.key}: ${m.reason}`, cost_usd: cost }
-    const mapped = m.nodes, network = m.network
-    // The links: the part's questions against the main questions it touches (its branches' and their ancestors').
-    const touched = new Map([...above, ...branches.map(b => head.nodes.find(n => n.node_id === b.node_id)).filter(Boolean)].map(n => [n.node_id, n]))
-    const l = await _deps.links(mapped, [...touched.values()])
+    const why = openerText(part, names)
+    // THE CONTRACT (layers §8.10, Roy 2026-12-03): every picked company's up and down, near and far — asked where empty.
+    const ct = await _deps.contract({ ...part, why, network: m.network }, m.nodes, { asOf, head, companies: targets, docs: new Map(list.map(d => [d.symbol, d])), names, onUsage })
+    cost += ct.extra_usd ?? 0
+    gaps.push(...(ct.gaps ?? []), ...(ct.ok ? [] : [ct.reason]))
+    const mapped = [...m.nodes, ...(ct.added ?? [])], network = m.network
+    // The links: the part's questions against EVERY live question — the main network's and every other part's (layers
+    // §8.9, Roy 2026-12-03: "links possible between companies paths and all other branches").
+    const l = await _deps.links(mapped, linkCandidates(head, others))
     cost += l.cost_usd ?? 0
     if (!l.ok) gaps.push(`${part.key}: the links call failed; the part has none`)
     const record = { key: part.key, kind: part.kind, source: part.source, opened_on: asOf, status: 'open', name: part.name ?? null, basket: part.basket ?? null, symbol: part.symbol ?? null, code: part.code ?? null,
-        why: openerText(part, names), shortlist: list.map(d => d.symbol), picked, network, cost_usd: cost, dropped: built.dropped.length }
+        why, shortlist: list.map(d => d.symbol), picked, network, contract: ct.contract ?? null, cost_usd: cost, dropped: built.dropped.length }
     for (const n of mapped.filter(isEps)) taken.add(n.earnings.symbol)
     return { ok: true, part: record, nodes: mapped, links: l.links ?? [], cost_usd: cost, gaps }
+}
+
+/**
+ * What a part's new questions may be linked to (layers §8.9): every live main question and every live question of the
+ * other parts (`others`), once each. Pure.
+ */
+export function linkCandidates(head, others = []) {
+    const seen = new Set()
+    return [...(head?.nodes ?? []), ...others].filter(n => n.status === 'live' && !seen.has(n.node_id) && seen.add(n.node_id))
 }
 
 /**
@@ -430,6 +453,49 @@ export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
     const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null })
     const byCode = new Map(rows.map(r => [r.code, r]))
     return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: r.code.slice(2), call: callSide(r) }))]))
+}
+
+// ─── 5g: one network across the layer (layers §8.9, Roy 2026-12-03) ───
+export const MAIN_LINK_NOTE = 'The questions whose story name starts with ind_, theme_ or co_ are COMPANY questions (one company part each). '
+    + 'Give ONLY links between a NEW question and a company question, either way: which options of one raise or lower which options of the other.'
+
+/** The main questions asked to be linked to the company questions in one call, at most (the newest first). */
+export const MAIN_LINK_CAP = 40
+/** The main questions already asked once (`_id` the node id): never asked again. */
+export const MAINLINKS = 'situation_company_mainlinks'
+
+/**
+ * THE MAIN QUESTIONS linked to the company questions → `{ byPart: Map(part key → links), count, asked: [node_id],
+ * cost_usd }`. The live main questions no part links to yet and never asked (`tried`), the newest first, at most
+ * MAIN_LINK_CAP — after a full build all of them are new, and the rest follow in the weeks after — against every live
+ * question of `parts`, in ONE links call; only a link with exactly one company end is kept, on the part that holds that
+ * end. A failed call is a `failed` row, never a stop (and nothing counts as asked).
+ */
+export async function linkNewMain(head, cnodes, parts, tried = new Set(), failed = []) {
+    const out = { byPart: new Map(), count: 0, asked: [], cost_usd: 0 }
+    const keys = new Set(parts.map(p => p.key))
+    const co = cnodes.filter(n => n.status === 'live' && keys.has(n.part))
+    if (!co.length) return out
+    const linked = new Set(parts.flatMap(p => (p.links ?? []).flatMap(l => [l.from?.node_id, l.to?.node_id])))
+    const main = (head?.nodes ?? []).filter(n => n.status === 'live')
+    const fresh = main.filter(n => !linked.has(n.node_id) && !tried.has(n.node_id) && !n.part)
+        .sort((a, b) => String(b.asked_on ?? '').localeCompare(String(a.asked_on ?? ''))).slice(0, MAIN_LINK_CAP)
+    if (!fresh.length) return out
+    const home = new Map(co.map(n => [n.node_id, n.part]))
+    const r = await _deps.mainLinks([...main, ...co], fresh.map(n => n.node_id), MAIN_LINK_NOTE)
+    out.cost_usd = r?.cost_usd ?? 0
+    if (!r?.ok) { failed.push({ key: 'main_links', reason: "the links call for the week's new main questions failed", cost_usd: out.cost_usd }); return out }
+    out.asked = fresh.map(n => n.node_id)
+    for (const l of r.links ?? []) {
+        const a = home.get(l.from.node_id), b = home.get(l.to.node_id)
+        if (Boolean(a) === Boolean(b)) continue   // main ↔ main is the weekly's own; company ↔ company is the parts'
+        const key = a ?? b
+        if (!out.byPart.has(key)) out.byPart.set(key, [])
+        out.byPart.get(key).push(l)
+        out.count++
+    }
+    logger.info(LOG, `the week's new main questions: ${fresh.length} linked to the company questions — ${out.count} link(s)`, { cost_usd: out.cost_usd.toFixed(3) })
+    return out
 }
 
 // ─── 5d: the weekly review and closing ───
@@ -600,6 +666,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const codeNames = new Map(looks.map(d => [companyCode(d.symbol), d.name]))
     let cost = 0
     const failed = [], reviewed = []
+    // The questions whose numbers were SET this week (reviewed moves, new ones): fresh anchors before the spread (5g).
+    const setNow = new Set()
 
     // 1. The weekly.
     let cnodes = stored.length ? await db.collection(CNODES).find({ part: { $in: stored.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
@@ -621,6 +689,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         if (!r.ok) { failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd }); continue }
         const got = new Map(r.nodes.map(n => [n.node_id, n]))
         cnodes = cnodes.map(n => got.get(n.node_id) ?? n)
+        for (const id of r.moved ?? []) setNow.add(id)
         p.reviewed_on = today
         reviewed.push({ key: p.key, articles: r.articles, moved: r.moved, resolved: r.resolved.map(x => ({ node_id: x.node_id, option: x.option, unforeseen: x.unforeseen })), refused: r.refused.length, skipped: r.skipped, gap: r.gap, cost_usd: r.cost_usd })
         logger.info(LOG, `${p.key}: reviewed — ${r.articles} articles, ${r.moved.length} moved, ${r.resolved.length} answered${r.skipped.length ? `, ${r.skipped.length} new question(s)/option(s) not applied (the review writes none)` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
@@ -639,13 +708,16 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         if (closeVerdict(p, { candidateKeys, liveThemes, liveCount: 1 }).close || (p.grown_on && p.grown_on >= weekAgo)) continue
         // The follow-ups take at most GROW_SHARE of the budget: the rest is kept for the week's new parts.
         if (cost >= budget * GROW_SHARE) { missed.add(p.key); failed.push({ key: p.key, reason: `the follow-ups' share of the budget ($${(budget * GROW_SHARE).toFixed(2)}) is spent: not grown` }); continue }
-        const r = await _deps.grow(p, cnodes.filter(n => n.part === p.key), { asOf: today, head, looks, names, coNames: codeNames, taken })
+        const others = cnodes.filter(n => n.part !== p.key && n.status === 'live')
+        const r = await _deps.grow(p, cnodes.filter(n => n.part === p.key), { asOf: today, head, looks, names, coNames: codeNames, taken, others })
         cost += r.cost_usd ?? 0
         if (!r.ok) { missed.add(p.key); failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd }); continue }
         const got = new Map(r.nodes.map(n => [n.node_id, n]))
         cnodes = [...cnodes.map(n => got.get(n.node_id) ?? n), ...r.added]
         p.grown_on = today
         p.links = [...(p.links ?? []), ...(r.links ?? [])]
+        if (r.contract) p.contract = r.contract
+        for (const n of r.added) setNow.add(n.node_id)
         grown.push({ key: p.key, added: r.added.map(n => n.node_id), ended: r.ended ?? 0, eps: r.eps ?? null, gaps: r.gaps ?? [], cost_usd: r.cost_usd ?? 0 })
         logger.info(LOG, `${p.key}: grown — ${r.added.length} new question(s), ${r.ended ?? 0} answer(s) ended${r.eps ? `, EPS question on ${r.eps}` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
     }
@@ -668,14 +740,38 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const built = []
     for (const p of open) {
         if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
-        const r = await buildPart(p, { asOf: today, head, looks, flags, names, taken })
+        const others = [...cnodes, ...built.flatMap(b => b.nodes)].filter(n => n.status === 'live')
+        const r = await buildPart(p, { asOf: today, head, looks, flags, names, taken, others })
         cost += r.cost_usd ?? 0
         if (r.ok) built.push(r); else failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd })
         logger.info(LOG, `${p.key}: ${r.ok ? `built — ${r.part.picked.length} companies, ${r.nodes.length} questions, ${r.links.length} links` : `failed — ${r.reason}`}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
     }
 
+    // 3b. THE WEEK'S NEW MAIN QUESTIONS linked to the company questions (layers §8.9): a company question is linked to the
+    // network when it is written; a main question written after it is linked to the company questions here, once.
+    const goneKeys = new Set(gone.map(p => p.key))
+    const linkHome = [...stored.filter(p => !goneKeys.has(p.key)), ...built.map(b => b.part)]
+    const tried = save ? new Set((await db.collection(MAINLINKS).find({}, { projection: { _id: 1 } }).toArray()).map(d => String(d._id))) : new Set()
+    const mainNew = await linkNewMain(head, [...cnodes, ...built.flatMap(b => b.nodes)], linkHome, tried, failed)
+    cost += mainNew.cost_usd
+    for (const b of built) b.links = [...b.links, ...(mainNew.byPart.get(b.part.key) ?? [])]
+    for (const p of stored) if (mainNew.byPart.has(p.key)) p.links = [...(p.links ?? []), ...mainNew.byPart.get(p.key)]
+
+    // 3c. THE COMPANY SIDE SPREAD (5g, layers §8.9): the parts' questions moved along their links by what moved since their
+    // anchors — a main branch, another part's question — the main network fixed beside them. A question whose numbers were
+    // set this week, or that has no anchor yet, is anchored now.
+    const running = [...stored.filter(p => !goneKeys.has(p.key)), ...built.map(b => ({ ...b.part, links: b.links }))]
+    const runningKeys = new Set(running.map(p => p.key))
+    for (const b of built) for (const n of b.nodes) setNow.add(n.node_id)
+    const side = [...cnodes.filter(n => runningKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
+    const anchorIds = side.filter(n => n.status === 'live' && (setNow.has(n.node_id) || !n.anchor)).map(n => n.node_id)
+    const spread = spreadSide(side, running.flatMap(p => p.links ?? []), head.nodes ?? [], head.links ?? [], { anchorIds, asOf: today })
+    const moved = new Map(spread.nodes.map(n => [n.node_id, n]))
+    cnodes = cnodes.map(n => moved.get(n.node_id) ?? n)
+    for (const b of built) b.nodes = b.nodes.map(n => moved.get(n.node_id) ?? n)
+
     // 4. The scores of the open parts.
-    const parts = [...keep, ...built.map(b => ({ ...b.part, reviewed_on: today, links: b.links }))]
+    const parts = [...keep.map(p => ({ ...p, links: stored.find(x => x.key === p.key)?.links ?? p.links })), ...built.map(b => ({ ...b.part, reviewed_on: today, links: b.links }))]
     const openKeys = new Set(parts.map(p => p.key))
     const scored = [...cnodes.filter(n => openKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
     const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames)
@@ -684,7 +780,10 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
         // Upsert: the follow-ups grown this week are new nodes.
         for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n }, { upsert: true })
-        for (const g of grown) { const p = stored.find(x => x.key === g.key); await db.collection(PARTS).updateOne({ key: g.key }, { $set: { grown_on: today, links: p.links } }) }
+        for (const g of grown) { const p = stored.find(x => x.key === g.key); await db.collection(PARTS).updateOne({ key: g.key }, { $set: { grown_on: today, links: p.links, ...(p.contract ? { contract: p.contract } : {}) } }) }
+        for (const id of mainNew.asked) await db.collection(MAINLINKS).updateOne({ _id: id }, { $set: { on: today } }, { upsert: true })
+        // The week's new main questions' links, on the parts that hold their company end (a grown part's were set above).
+        for (const p of stored) if (mainNew.byPart.has(p.key) && !grown.some(g => g.key === p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { links: p.links } })
         for (const b of built) {
             await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, reviewed_on: today, quiet_weeks: 0, links: b.links }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
             if (b.nodes.length) await db.collection(CNODES).insertMany(b.nodes.map(n => ({ ...n })))
@@ -699,6 +798,6 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })
         grades = { frozen: frozen.length, ...(await _deps.grade(today)) }
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, grown, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, grown, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
 }
 

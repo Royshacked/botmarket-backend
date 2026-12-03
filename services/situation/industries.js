@@ -269,7 +269,7 @@ export function walkOrder(nodes) {
  * `asOf`, a resolved question's effect that has ended (horizon.js) no longer counts, and each effect counts in one window: the
  * row's own numbers are the NEAR window's (0–6 months) and `far` holds the far one's (6–24); without it all is near. Pure.
  */
-export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null } = {}) {
+export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null } = {}) {
     const order = walkOrder(nodes)
     const map = new Map(nodes.map(n => [n.node_id, n]))
     const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (effects.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
@@ -298,6 +298,9 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
         contrib: new Map(codes.map(c => [c, new Map()])) })   // contrib: code → "node|option" → signed weight × count
     const sums = { near: tally(), far: tally() }
     const rand = rng(seed)
+    // `beside` (a Set of node ids): nodes drawn BESIDE the network (the company questions, companyNet.scoreWithCompanies)
+    // take their own random stream, so the network's draws are the same as without them — only a link moves them.
+    const randBeside = rng(seed + 7919)
     for (let s = 0; s < samples; s++) {
         const drawn = new Map()   // node_id → option
         for (const n of order) {
@@ -311,7 +314,7 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             }
             const w = n.options.map(o => Math.max(1e-9, o.p) * Math.exp(push.get(o.key)))
             const tot = w.reduce((a, b) => a + b, 0)
-            let r = rand() * tot, pick = n.options.at(-1).key
+            let r = (beside?.has(n.node_id) ? randBeside : rand)() * tot, pick = n.options.at(-1).key
             for (let i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) { pick = n.options[i].key; break } }
             drawn.set(n.node_id, pick)
         }

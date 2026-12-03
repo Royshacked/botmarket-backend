@@ -106,6 +106,7 @@ function deps(overrides = {}) {
     _setDeps({
         payer: async () => null, profile: async (s) => ({ description: `${s} does things` }), readingSystem: () => 'R', mapSystem: () => 'M',
         earningsRows: async () => [], grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }),
+        contract: async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
         call: async (a) => {
             calls.push(a.systemPrompt)
             if (a.systemPrompt === 'R') return { data: { picked: [{ symbol: 'AGNC', exposure: 'all agency MBS' }], questions: [{ question: 'Does AGNC cut its dividend by March 31, 2027?', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }], under: 1, about: ['AGNC'], impact: 'high', months: 4, why: 'w' }] } }
@@ -266,6 +267,7 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     const reviewed = []
     _setDeps({ head: async () => ({ ...head, industries: [] }), flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }],
         earningsRows: async () => [], grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }),
+        contract: async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
         db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }), grade: async () => ({ graded: 3, lost: 0 }),
         call: async (a) => { reviewed.push(a.user); return { data: { events: [], signposts_fired: [], due: [] } } } })
     const r = await runParts({ asOf: AS_OF, save: true })

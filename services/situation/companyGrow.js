@@ -7,7 +7,11 @@
 //      and the model asked for a STORY one (what else the next report shows) when it has none live and there is room;
 //   3. ONE Sonnet call (prompts/situation_company_grow.md) writes the follow-ups or ends each branch;
 //   4. the part's usual chain after it: the network's odds on the new questions only (their chain shown), the mapping
-//      onto the part's companies (companyParts.mapPart, relative to their industry), the links to what they touch.
+//      onto the part's companies (companyParts.mapPart, relative to their industry);
+//   5. THE CONTRACT (companyContract.js, Roy 2026-12-03): every picked company's up and down, near and far, asked where
+//      empty — after the follow-ups, so what they fill is not asked twice;
+//   6. ONE links call for everything new, against EVERY live question — the main network's and the other parts'
+//      (`others`; layers §8.9).
 // Nothing is saved here: companyParts.runParts saves what it returns.
 
 import { fileURLToPath } from 'url'
@@ -21,8 +25,9 @@ import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions, loneAnswered } from './grow.js'
 import { sameQuestion } from './trees.js'
 import { LEVELS } from './state.js'
-import { MAX_QUESTIONS, PART_MODEL, PART_EFFORT, ancestors, factLine, mapPart, ownLive, partLayer, partText, shapeCompanyQuestion, withWritten } from './companyParts.js'
+import { MAX_QUESTIONS, PART_MODEL, PART_EFFORT, ancestors, factLine, mapPart, ownLive, partLayer, partText, shapeCompanyQuestion, withWritten, linkCandidates } from './companyParts.js'
 import { neededEps, isEps } from './companyEarnings.js'
+import { fillCompanyContract } from './companyContract.js'
 
 const LOG = '[situation.companyGrow]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -38,6 +43,7 @@ const IMPACT = Object.freeze({ low: 1, medium: 2, high: 3 })
 
 const _deps = {
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
+    contract: (part, nodes, o) => fillCompanyContract(part, nodes, o),
     odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -101,21 +107,58 @@ export function growPrompt(part, { asOf, companies, nodes, branches, byId, room,
         `At most ${room} new questions in all, at most ${PER_ANSWER} under one branch. Handle every branch: follow-ups, or an entry in \`ends\`.`].filter(x => x !== null).join('\n')
 }
 
+/** The part's picked companies as its calls read them, most exposed first, a single company's own first. Pure. */
+export function companiesOf(part, docs, coNames, asOf) {
+    const picked = [...(part.picked ?? [])].sort((a, b) => Number(b.symbol === part.symbol) - Number(a.symbol === part.symbol))
+    return picked.map(p => { const d = docs.get(p.symbol); return { symbol: p.symbol, name: d?.name ?? coNames.get(`C_${p.symbol}`) ?? null, basket: d?.basket ?? null, exposure: p.exposure, fact: d ? factLine(d, asOf) : p.symbol } })
+}
+
 /**
- * Grow ONE part → `{ ok, nodes (existing nodes whose answers ended), added (new nodes), links, ended, eps (its symbol
- * when an EPS question was written), gaps, cost_usd }` or `{ ok: false, reason, cost_usd }`. `nodes` the part's
- * (live and answered). Nothing to grow and nothing missing: no call. Never throws.
+ * Grow ONE part → `{ ok, nodes (existing nodes whose answers ended), added (new nodes: follow-ups and the contract's),
+ * links, ended, eps (its symbol when an EPS question was written), contract (the part's contract record, or null), gaps,
+ * cost_usd }` or `{ ok: false, reason, cost_usd }`. `nodes` the part's (live and answered); `others` every other part's
+ * live questions (the links' candidates). Never throws.
  */
-export async function growPart(part, nodes, { asOf, head, looks = [], names = new Map(), coNames = new Map(), taken = new Set() }) {
+export async function growPart(part, nodes, o) {
+    const f = await growFollowUps(part, nodes, o)
+    if (!f.ok) return f
+    const { asOf, head, looks = [], names = new Map(), coNames = new Map(), others = [] } = o
+    let cost = f.cost_usd ?? 0, payer = null
+    const gaps = [...(f.gaps ?? [])]
+    try { payer = await _deps.payer() } catch { /* unbooked */ }
+    const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
+    try {
+        const docs = new Map(looks.map(d => [d.symbol, d]))
+        const got = new Map(f.nodes.map(n => [n.node_id, n]))
+        const cur = [...nodes.map(n => got.get(n.node_id) ?? n), ...f.added]
+        const ct = await _deps.contract(part, cur, { asOf, head, companies: companiesOf(part, docs, coNames, asOf), docs, names, onUsage })
+        cost += ct.extra_usd ?? 0
+        gaps.push(...(ct.gaps ?? []), ...(ct.ok ? [] : [ct.reason]))
+        const added = [...f.added, ...(ct.added ?? [])]
+        let links = []
+        if (added.length) {
+            const fresh = new Set(added.map(n => n.node_id))
+            const l = await _deps.links(added, linkCandidates(head, [...others, ...cur.filter(n => !fresh.has(n.node_id))]))
+            cost += l.cost_usd ?? 0
+            if (!l.ok) gaps.push(`${part.key}: the new questions' links call failed; they have none`)
+            links = l.links ?? []
+        }
+        return { ...f, added, links, contract: ct.contract ?? part.contract ?? null, gaps, cost_usd: cost }
+    } catch (err) {
+        logger.warn(LOG, `${part.key}: the contract or links after the grow failed`, { error: err.message })
+        return { ...f, links: [], contract: part.contract ?? null, gaps: [...gaps, `${part.key}: the contract or links failed: ${err.message}`], cost_usd: cost }
+    }
+}
+
+/** The follow-ups and the earnings questions of ONE part, mapped, not linked (growPart links everything new at once). */
+async function growFollowUps(part, nodes, { asOf, head, looks = [], names = new Map(), coNames = new Map(), taken = new Set() }) {
     let cost = 0, payer = null
     const gaps = []
     try { payer = await _deps.payer() } catch { /* unbooked */ }
     const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
     try {
         const docs = new Map(looks.map(d => [d.symbol, d]))
-        // The picked companies, most exposed first; a single company's own first.
-        const picked = [...(part.picked ?? [])].sort((a, b) => Number(b.symbol === part.symbol) - Number(a.symbol === part.symbol))
-        const companies = picked.map(p => { const d = docs.get(p.symbol); return { symbol: p.symbol, name: d?.name ?? coNames.get(`C_${p.symbol}`) ?? null, basket: d?.basket ?? null, exposure: p.exposure, fact: d ? factLine(d, asOf) : p.symbol } })
+        const companies = companiesOf(part, docs, coNames, asOf)
         const layer = partLayer(part, companies)
         const room = Math.max(0, MAX_QUESTIONS[part.kind] - ownLive(nodes, part.key))
         const live = nodes.filter(n => n.status === 'live')
@@ -176,12 +219,9 @@ export async function growPart(part, nodes, { asOf, head, looks = [], names = ne
         const fresh = withWritten(made.nodes, asked, part.key)
         const m = await mapPart(fresh, companies, { head, above: shown, branches: [], names, onUsage })
         if (!m.ok) return { ok: false, reason: `${part.key}: the follow-ups were not mapped (${m.reason})`, cost_usd: cost }
-        const l = await _deps.links(m.nodes, shown.filter(n => n.status === 'live'))
-        cost += l.cost_usd ?? 0
-        if (!l.ok) gaps.push(`${part.key}: the follow-ups' links call failed; they have none`)
         const eps = m.nodes.find(isEps)?.earnings.symbol ?? null
         if (eps) taken.add(eps)
-        return { ok: true, nodes: changedOnly(nodes, cur), added: m.nodes, links: l.links ?? [], ended: ends.length, eps, gaps, cost_usd: cost }
+        return { ok: true, nodes: changedOnly(nodes, cur), added: m.nodes, links: [], ended: ends.length, eps, gaps, cost_usd: cost }
     } catch (err) {
         logger.warn(LOG, `${part.key}: the grow failed`, { error: err.message })
         return { ok: false, reason: `${part.key}: the grow failed: ${err.message}`, cost_usd: cost }
