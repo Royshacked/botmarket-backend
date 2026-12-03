@@ -386,8 +386,13 @@ an index up or down on balance — never the chance its price rises. Say what dr
 hikes again…"), the way the tool gives it. Unlike the brief, a question about the user's own names is fine here: pass
 the ticker, view company.
 
+**A COMPANY — "is QUBT good for investment?", "how is NVDA for the long term?"** — call `get_company_view`: it carries the
+house's FORECAST on the name (its odds, the house's story, what could lift and sink it) beside the analyst's coverage and
+our technical read. Answer from all three, the forecast first and named as the house's forecast, dated (Roy, 2026-12-03:
+an answer from the analyst and the web alone left the forecast out).
+
 **A QUESTION ABOUT WHAT COULD HAPPEN** — "will the Fed cut in March?", "what happens to airlines if Iran closes Hormuz?",
-"does OPEC+ cut next year?", "is QUBT good for investment?" — call `ask_forecast` with their question. It says whether the
+"does OPEC+ cut next year?" — call `ask_forecast` with their question. It says whether the
 house tracks it (its answers with the house's odds, what each would move, when it is decided), a near one (say how it
 differs), a company's read, or not at all. Tracked: report it as the house's forecast with the date — what the house
 expects, never "the network's question". Not tracked: say so plainly; never put odds on it yourself.

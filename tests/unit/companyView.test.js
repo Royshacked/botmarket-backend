@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { coverageVerdict, formatCompanyView, makeCompanyView } from '../../services/companyView.service.js'
+import { coverageVerdict, formatCompanyView, formatForecast, makeCompanyView } from '../../services/companyView.service.js'
 
 // Axl's company view (docs/design/axl-one-voice.md §2–§4, Roy 2026-11-21): the house's coverage and technical profile,
 // each with a verdict code decides, and the background work a missing or invalid coverage needs.
@@ -41,6 +41,7 @@ function rig({ cov = null, claim = true, refresh = async () => ({ ok: true }), e
     let settle = null
     let refreshed = null
     const cv = makeCompanyView({
+        forecast: async () => null,
         coverageOf: async () => cov,
         claimRemodel: async (id, o) => { calls.claim.push({ id, ...o }); return claim },
         refresh: (a) => { calls.refresh.push(a); refreshed = refresh(a); return refreshed },
@@ -102,7 +103,7 @@ test('withdrawn inside the cooldown: read, said withdrawn, NOT re-run; valid: re
 
 test('a part that cannot be read says so; a bad symbol is refused; kick:false only reads', async () => {
     const r = rig()
-    const v = await makeCompanyView({ coverageOf: async () => { throw new Error('db down') }, profile: async () => { throw new Error('DAILY_UNAVAILABLE') }, now: () => NOW }).view({ symbol: 'NVDA' })
+    const v = await makeCompanyView({ coverageOf: async () => { throw new Error('db down') }, profile: async () => { throw new Error('DAILY_UNAVAILABLE') }, forecast: async () => { throw new Error('network down') }, now: () => NOW }).view({ symbol: 'NVDA' })
     assert.match(v.coverage.error, /db down/)
     assert.equal(v.technicals.error, 'DAILY_UNAVAILABLE')
     assert.match(formatCompanyView(v), /OUR TECHNICAL PROFILE: not available \(DAILY_UNAVAILABLE\)/)
@@ -121,4 +122,40 @@ test('no coverage after the run: Axl says WHY — a pass, or the model failing (
         assert.match(r.calls.said.at(-1).content, re, reason)
         assert.match(r.calls.said.at(-1).content, /^The analyst could not build coverage on TSLA this time/)
     }
+})
+
+// THE HOUSE'S FORECAST in the company read (Roy, 2026-12-03: "how is QUBT for investment?" was answered from the analyst and
+// the web, the forecast never looked at).
+const FC = {
+    symbol: 'QUBT', run: { as_of: '2026-12-01' },
+    odds: { near: { on: 'industry', name: 'Technology Hardware', call: 'lose', p_win: 0.28, p_lose: 0.65 }, far: { on: 'company', name: 'QUBT', call: null, p_win: 0, p_lose: 0.56 } },
+    story: { text: 'QUBT is a small quantum firm.', written_on: '2026-12-03',
+        up: [{ answer: 'Above $1.0M', question: 'Does QUBT report revenue above $1.0M?', p: 0.55, size: 'small', window: 'near', decided_by: '2027-03-05', why: 'shows traction' },
+            { answer: 'Yes', question: 'A contract above $5M?', p: 0.15, size: 'large', window: 'far', decided_by: null, why: null },
+            { answer: 'a', question: 'q3', p: 0.1, size: 'small', window: 'near' }, { answer: 'b', question: 'q4 — never shown', p: 0.1, size: 'small', window: 'near' }],
+        down: [{ answer: 'Yes', question: 'A peer raises $300M+?', p: 0.55, size: 'small', window: 'far', decided_by: '2027-06-30', why: 'dilution' }] },
+}
+
+test('formatForecast: the odds near and far (on what), the house\'s story, three ways up and down with chance, size, timing, date and why — said as a forecast in test', () => {
+    const t = formatForecast(FC)
+    assert.match(t, /^THE HOUSE'S FORECAST ON QUBT \(2026-12-01; a forecast in TEST, untested/)
+    assert.match(t, /Next 6 months: called to LOSE — win 28%, lose 65%, on its industry Technology Hardware\. 6–24 months: no call — win 0%, lose 56%, on the company itself\./)
+    assert.match(t, /The house's story \(2026-12-03\): QUBT is a small quantum firm\./)
+    assert.match(t, /What could lift it:\n {2}- Above \$1\.0M — Does QUBT report revenue above \$1\.0M\? \(55% likely, a small move, within 6 months, decided by 2027-03-05\): shows traction/)
+    assert.match(t, /- Yes — A contract above \$5M\? \(15% likely, a large move, 6–24 months out\)\n/)
+    assert.ok(!t.includes('never shown'), 'three a side')
+    assert.match(t, /What could sink it:\n {2}- Yes — A peer raises \$300M\+\?/)
+    assert.match(formatForecast({ ...FC, story: null }), /No company-level questions on it/)
+    assert.match(formatForecast(null), /has no read on this company/)
+    assert.match(formatForecast({ error: 'boom' }), /could not be read \(boom\)/)
+})
+
+test('the company read carries the forecast, first in what Axl reads; a failed forecast read is said, the rest stands', async () => {
+    const cv = makeCompanyView({ coverageOf: async () => null, profile: async () => null, forecast: async (s) => ({ ...FC, symbol: s }), now: () => NOW, enqueue: async () => ({ ok: false }) })
+    const v = await cv.view({ symbol: 'qubt', kick: false })
+    assert.equal(v.forecast.symbol, 'QUBT')
+    const text = formatCompanyView(v)
+    assert.ok(text.indexOf("THE HOUSE'S FORECAST ON QUBT") < text.indexOf("THE ANALYST'S COVERAGE"), 'the forecast first')
+    const bad = await makeCompanyView({ coverageOf: async () => null, profile: async () => null, forecast: async () => { throw new Error('down') }, now: () => NOW }).view({ symbol: 'QUBT', kick: false })
+    assert.match(formatCompanyView(bad), /THE HOUSE'S FORECAST: could not be read \(down\)/)
 })

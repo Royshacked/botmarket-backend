@@ -204,6 +204,25 @@ analyst (Axl's subagent), his pipeline and loops, Mentor's Echo hand-off, the ev
 readers (`services/situation/intake.js`) and `sectorEtf` (`services/situation/market.js`, Prometheus's calls). Old chat
 rows from Echo still render (the frontend keeps his name and glyph). Data: `scripts/delete-echo.mjs`.
 
+## 8e. Industry photos and company logos (Roy, 2026-12-03; DECIDED, not built)
+
+**Heat-map tiles:** a real photo per industry behind each tile — greyscale at 45% UNDER the tile's own heat colour (the
+green / red stay exactly as they are), tiles 10% taller (58 → 64 px), the name and numbers brighter (white with a dark
+shadow on black; black with a light halo on white). Chosen from a mock of Energy and IT on 2026-12-03 (Wikimedia
+Commons photos). The photos are found and stored ONCE with the app (~160, licence + author kept), each one checked by
+eye — the first search for "Oil & Gas Equipment & Services" returned the Deepwater Horizon fire.
+
+**Company logos — the order (Roy, 2026-12-03):**
+1. **FMP** `https://financialmodelingprep.com/image-stock/<TICKER>.png` — no key, so outside our ~300 / min key budget
+   (inferred, not documented); 404 when it has none.
+2. **Massive** ticker details → `branding.icon_url` (square) — keyed, TWO calls a company, out of the budget the candles
+   share (live stops, Talos): only for FMP's gaps, never in a burst (on demand, or a slow night backfill).
+3. **Brandfetch** — free (1M / month), by ticker, no attribution; its terms require HOTLINKING from its CDN (no caching,
+   no server fetching), so it is the BROWSER's fallback only, with a public client ID Roy registers.
+4. The ticker's first letter.
+1–2 go through ONE backend pass-through (`/api/logo/:symbol`): fetched once, kept in memory, sent with a 30-day browser
+cache; nothing stored in the database (the M0's 512 MB). First: a free FMP coverage count over the company universe.
+
 ## 9. Open, for Roy
 
 None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia

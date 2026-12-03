@@ -8,6 +8,10 @@
  *               session that asked when the work lands.
  *   technicals  the stored profile's swing and long-term scales, or built now (code only, one daily fetch, seconds) —
  *               stockProfile.profileFor. The day scale is Mentor's (a day trade); a company question is not one.
+ *   forecast    THE HOUSE'S FORECAST on the name (Roy, 2026-12-03: Axl answered "how is QUBT for investment?" from the
+ *               analyst and the web and never looked at the forecast) — the Forecast view's own company read
+ *               (situation/forecast.companyStory): the call and odds near and far, the week's written story, what could
+ *               lift it and what could sink it. Read only, no model.
  *   (`events` — the event analyst's mapped events reaching the name — went with Echo, 2026-11-30.)
  *
  * Shared mechanism, one home each: the queue, the run, the claim, the re-model and the profile are the existing services;
@@ -99,13 +103,38 @@ export function formatCompanyView(v) {
             cov.verdict.state === 'withdrawn' && !cov.verdict.rerun && !cov.building ? `  Not re-run: the pass is under ${VERDICT_COOLDOWN_DAYS} days old — it is the answer until then.` : null,
             formatCoverage(cov.doc),
         ].filter(Boolean).join('\n')
+    const fc = formatForecast(v.forecast)
     const tech = v.technicals.profile
         ? `OUR TECHNICAL PROFILE (measured from the candles, ${day(v.technicals.profile.built?.swing) ?? 'recent'}):\n${profileBrief(v.technicals.profile, { scales: TECH_SCALES })}`
         : `OUR TECHNICAL PROFILE: not available${v.technicals.error ? ` (${v.technicals.error})` : ''}.`
     return [
-        `THE HOUSE'S WORK ON ${v.symbol} — say each part as the house's (the analyst's / our technical read), dated; your own reading (news, web, knowledge) as yours, never blurred into it.`,
-        covBlock, tech,
+        `THE HOUSE'S WORK ON ${v.symbol} — say each part as the house's (the house's forecast / the analyst's / our technical read), dated; your own reading (news, web, knowledge) as yours, never blurred into it.`,
+        fc, covBlock, tech,
     ].join('\n\n')
+}
+
+const pctOf = (p) => (typeof p === 'number' ? `${Math.round(p * 100)}%` : 'n/a')
+const WHEN = { near: 'within 6 months', far: '6–24 months out', later: 'later' }
+/** The paths shown on each side of the forecast block. */
+export const FORECAST_PATHS = 3
+
+/**
+ * The house's forecast on the company (forecast.companyStory's read) → Axl's text. Pure — exported for testing. A
+ * forecast in TEST: the block says so, and that it is never a reason to buy or sell.
+ */
+export function formatForecast(f) {
+    if (f?.error) return `THE HOUSE'S FORECAST: could not be read (${f.error}).`
+    if (!f) return "THE HOUSE'S FORECAST: the house's forecast has no read on this company or its industry yet."
+    const odds = (o) => (!o ? 'no read' : `${o.call ? `called to ${o.call.toUpperCase()}` : 'no call'} — win ${pctOf(o.p_win)}, lose ${pctOf(o.p_lose)}, on ${o.on === 'company' ? 'the company itself' : `its ${o.on} ${o.name}`}`)
+    const line = (l) => `  - ${l.answer} — ${l.question} (${pctOf(l.p)} likely, a ${l.size} move, ${WHEN[l.window] ?? l.window}${l.decided_by ? `, decided by ${l.decided_by}` : ''})${l.why ? `: ${l.why}` : ''}`
+    const s = f.story
+    return [`THE HOUSE'S FORECAST ON ${f.symbol} (${f.run?.as_of ?? 'latest run'}; a forecast in TEST, untested — give its numbers as the house's, dated, never as a reason to buy or sell):`,
+        `  Next 6 months: ${odds(f.odds?.near)}. 6–24 months: ${odds(f.odds?.far)}.`,
+        s?.text ? `  The house's story (${s.written_on ?? 'this week'}): ${s.text}` : null,
+        s?.up?.length ? `  What could lift it:\n${s.up.slice(0, FORECAST_PATHS).map(line).join('\n')}` : null,
+        s?.down?.length ? `  What could sink it:\n${s.down.slice(0, FORECAST_PATHS).map(line).join('\n')}` : null,
+        s ? null : '  (No company-level questions on it: the read above is its industry\'s / themes\'.)',
+    ].filter(Boolean).join('\n')
 }
 
 /** The scales a company question reads (proteus-v2 §5): a swing and long term. */
@@ -122,6 +151,8 @@ const _deps = {
     startRun: (args) => startRun(args),
     onRunSettled,
     profile: (s) => profileFor(s, { scales: TECH_SCALES }),
+    // The Forecast view's company read (loaded when first used: the network's modules are heavy).
+    forecast: async (s) => (await import('./situation/forecast.js')).companyStory(s),
     say: ({ sessionId, userId, content }) => sessionService.append({ sessionId, userId, message: { agent: 'axl', role: 'assistant', content } }),
     now: () => Date.now(),
 }
@@ -210,9 +241,10 @@ export function makeCompanyView(deps = {}) {
     async function view({ symbol, userId = null, sessionId = null, kick = true }) {
         const sym = String(symbol ?? '').trim().toUpperCase()
         if (!SYMBOL.test(sym)) return { symbol: sym, invalid: true }
-        const [covDoc, profile] = await Promise.all([
+        const [covDoc, profile, forecast] = await Promise.all([
             d.coverageOf(sym).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
+            Promise.resolve().then(() => d.forecast(sym)).catch(err => ({ error: err.message })),
         ])
         const coverage = { doc: null, verdict: null, building: false, error: null }
         if (covDoc?._error) coverage.error = `could not read the coverage: ${covDoc._error}`
@@ -229,6 +261,7 @@ export function makeCompanyView(deps = {}) {
         return {
             symbol: sym, coverage,
             technicals: profile?._error ? { profile: null, error: profile._error } : { profile: profile ?? null, error: null },
+            forecast: forecast ?? null,
         }
     }
 
