@@ -32,7 +32,7 @@ import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, sc
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
-import { LOOK, ITEMS, readBasketNames } from './companyLook.js'
+import { LOOK, itemLabel, readBasketNames } from './companyLook.js'
 import { readFlags, signalName } from './companyFlags.js'
 import { MACRO, SECTORS } from './sectors.js'
 import { LEVELS } from './state.js'
@@ -171,15 +171,16 @@ export function shortlist(part, looks, flags) {
 export function factLine(doc, asOf) {
     const p = doc.price, e = doc.eps, ins = doc.insider
     const year = String(Number(asOf.slice(0, 4)) - 1) + asOf.slice(4)
+    // Each item as what it IS — a read 3.01 says transfer / notice / delisted (companyLook.itemLabel), counted per label.
     const items = {}
-    for (const f of (doc.k8 ?? []).filter(f => f.day > year)) for (const c of f.items) if (c !== '2.02') items[c] = (items[c] ?? 0) + 1
+    for (const f of (doc.k8 ?? []).filter(f => f.day > year)) for (const c of f.items) if (c !== '2.02') { const k = `${c} ${itemLabel(c, f)}`; items[k] = (items[k] ?? 0) + 1 }
     return [
         `${doc.symbol} ${clean(doc.name, 60)} (cap $${((doc.cap ?? 0) / 1e9).toFixed(1)}B)`,
         p ? `5 days vs its industry ${pct(p.rel5)}${p.z != null ? ` (${p.z.toFixed(1)}σ of its own weeks)` : ''}` : 'no price reading',
         e?.last ? `last EPS ${e.last.date}: ${e.last.surprise >= 0 ? 'beat' : 'missed'} by ${Math.abs(e.last.surprise) > 1 ? 'over 100%' : `${Math.abs(e.last.surprise * 100).toFixed(0)}%`}${e.next ? `, next ${e.next}` : ''}` : 'no EPS reading',
         doc.guidance ? `guidance in its ${doc.guidance.release} release: ${doc.guidance.direction}` : null,
         ins ? `insider buys in 90 days: ${ins.buys_90d}${ins.last_buy ? ` (last ${ins.last_buy})` : ''}` : null,
-        Object.keys(items).length ? `8-Ks in the last year: ${Object.entries(items).map(([c, n]) => `${c} ${ITEMS[c]}${n > 1 ? ` ×${n}` : ''}`).join(', ')}` : null,
+        Object.keys(items).length ? `8-Ks in the last year: ${Object.entries(items).map(([k, n]) => `${k}${n > 1 ? ` ×${n}` : ''}`).join(', ')}` : null,
     ].filter(Boolean).join('; ')
 }
 

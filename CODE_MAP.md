@@ -1297,6 +1297,8 @@ services/
   situation/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
                             code only — price vs its basket (z), EPS surprise (dated), guidance from the release, 5 years of
                             8-K items, insiders (FMP feed) → situation_company_look; in pieces (lookPiece), FMP paced 450 ms.
+                            Item 3.01 READ (2026-12-03; listingRead → transfer / notice / delisted / unclear, with the
+                            exchanges) once per filing of the last 2 years; itemLabel says it truthfully in factLine.
   situation/companyFlags.js THE FLAGS (step 3): from below (top 5% of the basket's own history +1 company, 3+ showing), big
                             events (4.01 / 1.01 read; takeover vs merger; moves from 4σ), surprises → situation_company_flags.
   situation/companyTriage.js THE TRIAGE (step 4): ≤20 surprises, headlines + filing words + one web search for unexplained

@@ -157,3 +157,60 @@ test('a company with a gap is looked at again the next day, not the same day', a
     await lookPiece({ asOf: '2026-11-27' })
     assert.deepEqual(written, ['A'])
 })
+
+// ── THE LISTING ITEM READ (Roy, 2026-12-03: item 3.01 was labelled "delisting notice"; QBTS's move from the NYSE to Nasdaq
+// became "regain NYSE compliance" in the network — 18 of 28 sampled 3.01s were voluntary transfers) ──
+const HEAD = 'Item 3.01 Notice of Delisting or Failure to Satisfy a Continued Listing Rule or Standard; Transfer of Listing. '
+
+test('listingRead: a transfer (and its exchanges), a notice, a delisting, or unclear — read AFTER the heading, which names every case', async () => {
+    const { listingRead } = await import('../../services/situation/companyLook.js')
+    assert.deepEqual(listingRead(`${HEAD}On July 14, 2026, D-Wave notified the New York Stock Exchange (the "NYSE") of its intention to voluntarily withdraw the listing of its common stock, par value $0.0001 per share, from the NYSE and transfer the listing to The Nasdaq Stock Market LLC ("Nasdaq"). Item 7.01 Regulation FD`),
+        { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' })
+    assert.deepEqual(listingRead(`${HEAD}On October 2, 2024, the Company was notified by the New York Stock Exchange that it is not in compliance with Section 802.01C because the average closing price was less than $1.00.`), { kind: 'notice', from: 'NYSE', to: null })
+    assert.equal(listingRead(`${HEAD}The Company notified The Nasdaq Stock Market LLC that its Audit Committee has two members and the Company is not compliant with Nasdaq Listing Rule 5605(c)(2)(A).`).kind, 'notice')
+    assert.deepEqual(listingRead(`${HEAD}Trading in the common stock was suspended and the Nasdaq determined to delist it.`), { kind: 'delisted', from: 'Nasdaq', to: null })
+    assert.equal(listingRead(`${HEAD}The disclosure set forth in Item 8.01 below with respect to the issuance of the Warrants is incorporated by reference. Item 8.01 Other Events. The planned expiration of public warrants.`).kind, 'unclear')
+    assert.equal(listingRead(HEAD).kind, 'unclear', 'the heading alone says nothing')
+    assert.equal(listingRead('no item here').kind, 'unclear')
+})
+
+test('itemLabel / itemsOf: a read 3.01 says what it is, an unread one claims nothing; the 3.01 keeps its filing address', async () => {
+    const { itemLabel, ITEMS } = await import('../../services/situation/companyLook.js')
+    assert.equal(ITEMS['3.01'], 'listing notice or transfer')
+    assert.equal(itemLabel('3.01', { listing: { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' } }), 'listing transfer from NYSE to Nasdaq (voluntary — not a compliance problem)')
+    assert.equal(itemLabel('3.01', { listing: { kind: 'notice', from: 'NYSE' } }), 'listing notice from NYSE (fails a continued-listing standard)')
+    assert.equal(itemLabel('3.01', { listing: { kind: 'unclear' } }), 'listing notice or transfer')
+    assert.equal(itemLabel('3.01', null), 'listing notice or transfer')
+    assert.equal(itemLabel('1.01', { listing: { kind: 'transfer' } }), 'material agreement')
+    assert.deepEqual(itemsOf([{ day: '2026-07-14', items: '3.01,7.01', url: 'u301' }, { day: '2026-08-01', items: '1.01', url: 'u101' }]),
+        [{ day: '2026-07-14', items: ['3.01'], url: 'u301' }, { day: '2026-08-01', items: ['1.01'] }])
+})
+
+test('lookOne reads each recent 3.01 once; one held from before (no address) is found again from its day; an old one is left', async () => {
+    const reads = [], asks = []
+    _setDeps({
+        k8: async (s, since) => { asks.push(since); return { filings: [{ day: '2026-07-14', items: '3.01', url: 'https://x/qbts-0714.htm' }] } },
+        filing: async (url) => { reads.push(url); return `${HEAD}…voluntarily withdraw the listing from the NYSE and transfer the listing to The Nasdaq Stock Market.` },
+        earnings: async () => [], insiders: async () => [], release: async () => null,
+    })
+    const co = { symbol: 'QBTS', name: 'D-Wave', cap: 3e9, basket: 'sub_industry:45202030' }
+    // Held from before the address was kept: 2026-07-14 (recent, unread) and 2023-06-01 (older than two years).
+    const prev = { k8: [{ day: '2023-06-01', items: ['3.01'] }, { day: '2026-07-14', items: ['3.01'] }], insider: { last_buy: null }, eps: { next: '2027-03-01', history: [] } }
+    const a = await lookOne(co, { asOf: '2026-12-03', prev, feed: new Map() })
+    assert.deepEqual(reads, ['https://x/qbts-0714.htm'])
+    assert.ok(asks.includes('2026-07-14'), 'found again from its day')
+    const held = a.k8.find(f => f.day === '2026-07-14')
+    assert.deepEqual(held.listing, { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' })
+    assert.equal(a.k8.find(f => f.day === '2023-06-01').listing, undefined, 'older than LISTING_READ_DAYS: not read')
+    reads.length = 0
+    await lookOne(co, { asOf: '2026-12-10', prev: a, feed: new Map() })
+    assert.equal(reads.length, 0, 'read once')
+})
+
+test('factLine: the model reads the 3.01 as what it is', async () => {
+    const { factLine } = await import('../../services/situation/companyParts.js')
+    const doc = { symbol: 'QBTS', name: 'D-Wave', cap: 3.9e9, k8: [{ day: '2026-07-14', items: ['3.01'], listing: { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' } }, { day: '2026-09-08', items: ['1.01'] }] }
+    const line = factLine(doc, '2026-12-03')
+    assert.match(line, /8-Ks in the last year: 3\.01 listing transfer from NYSE to Nasdaq \(voluntary — not a compliance problem\), 1\.01 material agreement/)
+    assert.ok(!/delisting notice/.test(line))
+})
