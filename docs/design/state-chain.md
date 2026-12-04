@@ -1,6 +1,6 @@
 # The state chain: from the world to the position (2026-12-04)
 
-Status: CONCEPT — agreed with Roy in conversation on 2026-12-03/04; nothing built. His calls and the one open point are
+Status: CONCEPT — agreed with Roy in conversation on 2026-12-03/04; nothing built. His calls are
 in §9. This doc is the
 concept only; each layer gets its own build doc when it is picked up. Existing pieces it stands on are named in §8.
 
@@ -61,6 +61,9 @@ for a company is the company's STATE: every question that leads to it from above
 direction, size and window.
 
 ### 4.2 Prometheus — the company layer (the network's continuation)
+Spec and build plan: **prometheus-company-layer.md** (2026-12-04) — it supersedes the sketch below where they differ
+(the target from the VALUATION weighted by the odds, σ only for the band; BUY · HOLD · SELL per horizon, short allowed;
+his odds, calibrated; Luna; the revision triggers incl. analyst actions and a 30-day maximum).
 - **Input:** the company state (§4.1) + fundamentals + the web + filings and reports + past and coming events.
 - **Asks:** the company's own questions — the events of the business (a guide, a contract, a launch, a filing, a print).
 - **Writes them into the network**, linked sideways (peers, suppliers, customers) and up (its industry, its themes). They
@@ -165,8 +168,13 @@ learning, kept apart and shown to the user.
    network's company parts stop writing their own when he is built. Mentor's place below the trade: later.
 4. **Order of building — as proposed:** the layer contract, then Prometheus (the hinge — everything below needs the
    trade), run on PAPER and graded beside what works today; nothing changes on live until a layer's grades earn it.
-5. **OPEN — learning (1) and (4) on their own** once the counts are met (they are arithmetic), with only (3) waiting for
-   Roy?
+5. **Learning (1) and (4) apply on their own** once the counts are met — they are arithmetic, logged and reversible
+   (Roy, 2026-12-04; prometheus-company-layer.md §10); only (3) waits for Roy.
+6. **Prometheus's spec — agreed** (prometheus-company-layer.md): input adds the Street's short- and long-term targets
+   and analyst actions; questions = what can make it go up or down; PT from the valuation; BUY / HOLD / SELL (short
+   allowed); his odds with calibration; Luna; revised on events — incl. the network's paths and the calendar changing
+   the company's state — at most 30 days apart. LIVE and measured from day one, not a shadow run (this replaces "on
+   PAPER" in point 4 for Prometheus).
 
 ## 10. What exists to build on
 

@@ -1,0 +1,235 @@
+# Prometheus — the company layer: from the company's state to THE TRADE (2026-12-04)
+
+Status: SPEC + BUILD PLAN — agreed with Roy in conversation on 2026-12-04; nothing built; nothing open (§10). The first layer built under
+the state chain (state-chain.md §4.2, §9.4). **LIVE and measured from day one** (Roy: "he is usable and measurable right
+away") — not a shadow run: his trades are what users see, his questions are the network's, and the grading starts
+with his first trade. Open points for Roy are in §10.
+
+Roy's aim: Prometheus is the network's continuation. His input is a company and every question that leads to it; he asks
+what can make it go up or down; his output is THE TRADE — is there one, on which horizons, which way, to what price.
+"Predict the event, not the price": his questions are events, and the price targets follow from the company's value
+moved by those events' odds.
+
+## 1. Input — the company's state
+
+| part | what | from (today) |
+|---|---|---|
+| The network's questions | every question leading to the company, from ABOVE (macro, sector, industry, theme) and from the SIDES (peers, suppliers, customers), with answers, odds, direction, size, window | the network's latest run + company parts, `C_<symbol>` effects (services/situation/*) |
+| The company's own | fundamentals, earnings (the prints and the next date), events and catalysts, filings and reports, news | get_fundamentals, get_earnings, get_sec_filings, FMP stock news |
+| The Street | ratings, short- and long-term price targets, recent rating and target actions | get_consensus, get_analyst_actions |
+| His past on the name | his last trade, his questions and how they resolved, his graded record on it | prometheus_calls; the new trade store (§6) |
+| Price and σ | the price now, the stock's σ on each scale | stock_profiles (Proteus v2) |
+| What changed | since his last trade on the name: paths that reached the company, paths gone, odds and effects that moved, calendar events added, moved or cancelled (§7) | code — the state diff (§7.1) |
+
+What he reads from the network is its STATE, not its verdict: the network's call on the company is one line of the input,
+and he may disagree with it — saying why. The state is never static: the network's paths grow, close and re-odds every
+run, and the calendar fills and shifts — so a re-model sees what MOVED, not only where things stand.
+
+## 2. Tools
+
+- **Kept:** web_search, get_fundamentals, get_sec_filings, get_earnings, get_consensus, get_analyst_actions,
+  get_stock_peers, get_options_context, get_short_interest, compute_event_delta, consult.
+- **Changed — `compute_valuation` takes scenarios that carry ODDS.** Each scenario (any number, not only bear / bull) has
+  its own multiple and/or forward metric, and the answers it rests on. Code prices each one and weights the prices by the
+  odds (§5). The model supplies the judgment (which multiple, which number, which answers); code does the arithmetic.
+- **New:**
+  - `read_filing` — the text of a filing or an earnings call, by section (today he sees filing lists, not their words);
+  - `get_company_news` — the name's headlines in a window (fetchStockNews, already used by the company parts);
+  - `get_events` — the company's dated calendar: the next print, the meeting, the investor day, a PDUFA, a lock-up, a
+    court date, an index event;
+  - `read_company_state` — the network's state for this or a neighbouring company (§1, first row);
+  - `find_question` — does the network already ask it (services/situation/questionCheck.js's matching, reused);
+  - `write_question` — a new question, its answers and his odds, linked sideways and up (§3).
+- **Dropped from him:** macro and sector snapshots (the network's), check_broker_symbol and get_market_hours (Mentor's
+  and Talos's), remember_about_user (the book's), get_forecast (its content is his input now).
+
+## 3. His questions — what can make it go up or down
+
+The same kind as the company layer's questions today (companyParts' readings, companyEarnings):
+
+- the PRINT and the GUIDE (the EPS question stays code's — companyEarnings `eps`);
+- the business's own drivers (a segment, a margin, orders, a contract, a launch, a trial);
+- capital and corporate events (a raise, a buyback, M&A, a spin, an index change);
+- regulatory and legal;
+- how the world reaches it (a network question above, priced for this company);
+- suppliers, customers and peers (from the sides, and his own questions going out sideways).
+
+Rules:
+- **Events only, never a price.** Each question is DATED (decided by), names its SOURCE (who will say how it ended — the
+  company's release, an agency, a court), and has 2–4 answers with HIS odds.
+- **Every horizon has at least one path up and one path down**, or he says the horizon is QUIET and why.
+- **One question, once:** `find_question` first; a question the network already asks is linked, not written again.
+- **His odds, calibrated (Roy).** Raw odds are stored; once his graded questions pass the minimum count, code corrects
+  new odds by his record ("his 70% came true 55%") before they pass down — both numbers kept (state-chain.md §8.1).
+- They go into the network linked sideways and up, and are resolved and graded like every network question.
+
+## 4. Output — THE TRADE
+
+1. **Is there a trade?** "No trade" is an answer with a reason, never a PASS. No trade = every horizon HOLD.
+2. **The horizons — set by him for THIS company** (Roy): each one ends on a date tied to what decides it (the print after
+   next, the trial readout, a twelve-month cycle). Between 1 and 24 months; usually one to three.
+3. **Per horizon:**
+   - **BUY · HOLD · SELL** — a SELL is a short trade (Roy: "like the analysts' verdict today"). The verdict comes from the
+     target's implied move against SPY in the stock's σ, by CODE (the bands of today's coverage, rating-bands-sigma);
+   - **a price target from the VALUATION** (§5), shown with its σ band — σ never MAKES the target;
+   - the ANSWERS it rests on, with their odds;
+   - CONVICTION, and WHAT BREAKS IT (the answer that, if it lands, ends this horizon's call).
+4. **Each horizon is frozen and graded on its own** (§8).
+
+5. **THE STORY** — the company's whole story in words: what could lift it, what could sink it, the odds and the dates,
+   what the trade is and what breaks it. HIS, rewritten at every revision (§7) — it replaces the network's weekly
+   company story (situation/companyStory.js writeStories), which stops when he is built.
+
+The trade is a STATE (state-chain.md §5): it names the company state it read, the questions it rests on and his earlier
+trade on the name, so Proteus, the book and Talos below know why.
+
+### One name, one story (Roy, 2026-12-04)
+- **Covered = in the network.** A name the network holds has his trade and his story; a name it does not hold is not
+  covered, and there is no other kind of coverage.
+- **A name enters two ways only:** the network names it (§9.6), or a USER ASKS THE FORECAST about it (the Forecast
+  mode, forecast-questions.md §3) — the ask is a run of his, and from that run the name is in the network and covered.
+  The state of a name new to the network is built from above: its sector's, industry's and themes' paths mapped onto it;
+  it has no sideways links until his questions write them.
+- **Axl reads his story.** Asked about a covered name, Axl answers from Prometheus's trade and story — no research of
+  his own on it. Asked about a name that is not covered, he says so and offers to ask the forecast.
+- **The trade and the story are the house's** — shared by every user and workspace; the second user to ask reads it
+  at once.
+
+## 5. The price target — from the valuation, moved by the odds
+
+```
+  scenario_i  = a path: the answers it needs + its multiple × its forward metric         (model: the judgment)
+  price_i     = compute_valuation(scenario_i)                                             (code)
+  odds_i      = the joint odds of its answers, from the questions' odds (calibrated)       (code)
+  PT(horizon) = Σ odds_i × price_i over the scenarios that settle on that horizon          (code)
+  band        = PT ± the stock's σ over that horizon                                      (code)
+```
+
+The scenarios' odds must sum to 1 per horizon (code checks; a gap is a "rest of the world" scenario at today's value).
+Because the target is ARITHMETIC on stored odds, a change of odds moves it without a model call (§7, the light update).
+
+## 6. What is stored
+
+- **`prometheus_trades`** — one document per trade state: symbol, made_at, model, the input it read (run ids, the
+  network's call, the Street at the time, price, σ, and a snapshot of the paths and calendar events it read — what the
+  state diff compares against, §7.1), the horizons (end date, verdict, PT, band, scenarios with their
+  answers and odds, conviction, what breaks it), `prev` (the trade it revised), `why_revised` (the trigger, §7).
+- **His questions** — in the network's own records (a company part of HIS, source `prometheus`), so the network's
+  resolution, grading and links apply unchanged, and they move the network's scores like any company question.
+- **The grades** — per horizon, beside `prometheus_calls` (§8).
+
+## 7. Revision — when he looks again
+
+### 7.1 The state diff (code)
+After every network run, every company-part update and every calendar refresh, code compares the company's state now
+with the state his trade was made on (stored in the trade, §6):
+
+- **paths** — a new path reaching the company (a new question above, a follow-up grown, a new link from a peer, a
+  supplier or a customer); a path gone (dropped, closed, resolved); a path's odds or its effect on the company moved;
+- **the calendar** — an event added (a print dated, an investor day, a PDUFA, a court date, a lock-up, an index
+  change), MOVED (a print pulled forward or delayed) or CANCELLED; an event his trade rests on coming due.
+
+Each change is sorted into one of three:
+
+| change | what happens |
+|---|---|
+| odds moved on a path ALREADY in his scenarios | the LIGHT UPDATE — code reprices (below) |
+| a path new or gone, or a calendar event added / moved / cancelled, that is MATERIAL | a FULL RE-MODEL — his scenarios do not hold it; only he can price it |
+| anything smaller | listed, and read at his next run ("what changed", §1) |
+
+**Material** = it could move a horizon's target by ≥ ¼ of the stock's σ on that horizon, or flip a verdict; for a path,
+judged from its mapped effect on the company × its odds; for a calendar event, an event on a horizon's decisive date or
+one his scenarios name. The thresholds are logged and reviewed with the first month's runs.
+
+### 7.2 The triggers
+
+**A full re-model (Luna)** on any of:
+
+1. a question his trade rests on RESOLVES;
+2. the company's own events — an earnings print, a material 8-K, a guidance change;
+3. **an analyst action** — an upgrade or a downgrade, or a firm's price target moving 10% or more (Roy: "event also
+   include analyst rates");
+4. a network call on the company FLIPS;
+5. **the network's paths change materially** (§7.1) — a path new or gone (Roy: "networks paths grow and change and
+   effect state of the company — Prometheus should know about it");
+6. **the calendar changes materially** (§7.1) — an event added, moved or cancelled (Roy: "calendar events can change
+   current state");
+7. the price REACHES a target;
+8. a 2σ move AGAINST the trade with no question explaining it (something he does not know about);
+9. a horizon ENDS;
+10. **30 days** with none of the above (Roy: "one month max is ok").
+
+**A light update (code only):** when the odds behind a target move (a network run, a re-odds), code recomputes the PT
+and the verdict from the stored scenarios. A verdict that CHANGES this way is an event and flows down; a PT that moves
+inside its band is not.
+
+**Guards:** at most one full re-model per company per day (triggers on the same day are read together); a name the
+network names again while its trade is under 7 days old and nothing above has fired is not re-run.
+
+Every revision is a new trade state with `prev`; the layers below are re-judged (state-chain.md §6).
+
+## 8. Grading (from his first trade)
+
+| claim | graded by | when |
+|---|---|---|
+| his questions' odds | resolution — Brier vs equal odds, calibration per 20-point bucket (the network's scorecard, filtered to his) | as they resolve — weeks |
+| each horizon's verdict | the stock vs SPY from the call to the horizon's end, in the verdict's direction (a SELL is right when it lags) | at the horizon's end |
+| each horizon's PT | reached at the end; touched on the way | at the horizon's end |
+| the baseline | today's coverage calls already in prometheus_calls — what he must beat | the same marks |
+
+Declared before the start, nothing tuned to the results. The first signal is the questions' calibration (weeks); the
+trade's own grade needs horizons to end (months).
+
+## 9. Build plan — step by step, live
+
+Each step: tests, the QA / bug-hunt / conflict cycle, a drive or a live run, then the next. Steps 1–5 build him beside
+today's coverage without switching anything; step 6 is the switch.
+
+1. **The trade state and its store** — the schema (§4, §6), `prometheus_trades`, its checker (as situation/model.js
+   checks the network's records). No model.
+2. **The input gatherer (code)** — one function that builds the company state (§1) for a symbol: the network's
+   questions above and sideways with odds and effects, the company's facts and calendar, the Street, his past, price and
+   σ. Run it on ten names and read the ten by hand before going on (sample before building).
+3. **compute_valuation with odds-carrying scenarios + the PT arithmetic (§5)** — pure code, tested on fixed numbers.
+4. **The new tools** — read_filing, get_company_news, get_events, read_company_state, find_question, write_question
+   (writing into a company part of his own, mapped by the network's mapping step).
+5. **The prompt and the run** — `prompts/prometheus_trade.md`, Luna, the tool set of §2; one run per name returning
+   the trade state and his questions. Run on the same ten names; Roy reads them before the switch.
+6. **THE SWITCH — he is the company layer:**
+   - every name the network names (situation/feed.js) is a run of his, LOSE calls as well as WIN (Roy, 2026-12-04);
+   - a user's company question in the Forecast mode is a run of his (in place of today's on-demand company part);
+   - his story replaces the network's weekly company story; Axl's company view reads his trade and story;
+   - his trade is what users see where coverage shows today — the Forecast view's company page, Axl
+     (get_company_view), the Book — and what Mentor builds from until Proteus's setup exists;
+   - his questions count in the network's scores; the company parts stop writing their own;
+   - cost measured on the first week, and the feed's cap set from it (§10.1).
+7. **The state diff and the revision watcher (§7)** — the diff after every network run, company-part update and
+   calendar refresh; a daily pass over open trades for the other triggers; the guards; the light update.
+8. **Grading (§8)** — the per-horizon grades, his questions in the scorecard, against the prometheus_calls baseline; a
+   read in the admin's view.
+9. **The review with Roy** — after the first month: calibration, cost, the diff's thresholds, what he wrote. Then the
+   next layer (Proteus on his trades).
+
+## 10. Decided and open
+
+Decided (Roy, 2026-12-04):
+- **Live from day one**, not a shadow run (Status; §9.6).
+- **The feed sends LOSE calls too**, so his SELLs are made and graded (§9.6).
+- **The state is live:** the network's paths and the calendar re-judge him when they change materially (§7.1).
+- **Covered = in the network; a user's way in is the Forecast; Axl reads his story** (§4, one name, one story).
+- **Names below the liquidity floor** ($300M cap, $1M a day) are run like any other; the trade is MARKED illiquid and
+  nothing more — no block: "they can be traded if the chain leads to it at the end" (the book and Mentor see the mark).
+- **No limit on user-asked runs for now** ("it's only me and Marcello now"); revisit when there are more users.
+
+- **The feed:** no skipping (the revision rules handle a name he already holds); a cap only as a cost guard, sized
+  from the first week's measured cost; over it, the strongest calls first and the rest wait, logged.
+- **Calibration and skill weighing apply on their own** once the counts are met — arithmetic on the graded record
+  (Platt scaling, shrunk while the count is small, recent cases weighted more; weights by Brier against equal odds),
+  every correction logged, shown and reversible, Roy told; prompt and rule changes always wait for him.
+- **The Coverage mode leaves the prompt box** — asking the Forecast about a company IS covering it.
+- **Axl on a name that is not covered:** plain facts only (what it does, the price, the next print), no view, and the
+  offer to ask the forecast.
+- **Today's covered names and company parts at the switch:** one run of his each, spread over days; until its run a
+  name shows what it has today.
+
+Nothing is open.
