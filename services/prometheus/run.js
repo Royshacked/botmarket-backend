@@ -1,0 +1,183 @@
+// ONE RUN OF PROMETHEUS ON ONE COMPANY (docs/design/prometheus-company-layer.md §2–§6; build step 5). Headless: no one
+// is at a desk. The company's state is read (state.js), he works it with his tools (tools.js) on the house's research
+// model, and hands in THE TRADE (submit_trade); code completes it (pricing.js), writes his new questions into the network
+// (questions.js) and saves it (store.js). → `{ ok, trade, cost_usd, questions, attempts, reply }` or `{ ok: false, reason }`.
+//
+//   runTrade(symbol, { trigger: { kind, detail }, context, changes }, deps)
+//     trigger   what made the run — named / asked / switch, or a §7.2 revision (prev is then the live trade)
+//     context   what the caller says about the name (the network's call that named it; the user's question)
+//     changes   what changed since his last trade, in words (diff.js), for a revision
+//
+// ONE RUN A NAME AT A TIME (in this process): a second run on a name mid-run is refused (`busy`). Across processes the
+// store's claim decides — a revision of a trade another run already revised is `stale`, refused, never two live trades.
+//
+// THE HAND-IN (onSubmit), in order — each refusal is said back to him, to fix and submit again:
+//   1. the draft completed DRY against the run's questions (his pending `pq` ids included) — a shape, a price, an odds error;
+//   2. his pending questions committed into the network (once; their ids are kept, so a resubmission may still say pq1);
+//   3. the draft's pq ids turned into the network's node ids, completed for real, and saved (stale → the run ends).
+
+import { fileURLToPath } from 'url'
+import { dirname, join } from 'path'
+import { makePromptLoader } from '../agentUtils.js'
+import { resolveStreamFn } from '../llmModels.js'
+import { recordUsage, calcCost } from '../tokenUsage.service.js'
+import { situationDb } from '../situation/sourceDb.js'
+import { latestRun, readRunKept } from '../situation/store.js'
+import { CNODES } from '../situation/companyNetDb.js'
+import { companyState, stateText } from './state.js'
+import { valuationBase, completeTrade } from './pricing.js'
+import { questionBook, commitQuestions } from './questions.js'
+import { loadCalibration } from './calibration.js'
+import { saveTrade } from './store.js'
+import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
+import { TRIGGERS, REVISION_TRIGGERS } from './model.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[prometheusRun]'
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const _prompt = makePromptLoader(join(__dirname, '../../prompts/prometheus_trade.md'), LOG)
+
+/** The house's research model for his runs (Roy, 2026-12-04: Luna). */
+export const RUN_MODEL = 'gpt-6-luna'
+/** Tool rounds a run may take (his reads, his questions, his pricing, a refused hand-in or two). */
+export const MAX_ROUNDS = 40
+/** Hand-ins a run may make before it is stopped. */
+export const MAX_SUBMITS = 4
+/** The ledger's row for his runs. */
+export const AGENT = 'prometheus'
+
+const _busy = new Set()
+
+const _deps = {
+    state: (s) => companyState(s),
+    head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
+    cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+    base: (s, price) => valuationBase(s, price),
+    calibration: () => loadCalibration(),
+    commit: (pending, o) => commitQuestions(pending, o),
+    save: (t) => saveTrade(t),
+    stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
+    system: () => _prompt(),
+    payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
+    record: (payer, model, usage) => recordUsage(payer, model, usage, AGENT, { monitor: true }),
+    now: () => new Date(),
+}
+/** Test seam. */
+export function _setDeps(d) { Object.assign(_deps, d) }
+/** Test seam: forget the names mid-run. */
+export function _resetBusy() { _busy.clear() }
+
+/** The run's first message: why he is looking, what changed, the state, today's valuation base. Pure. */
+export function openingText({ state, trigger, context = null, changes = null, base, today }) {
+    const why = {
+        named: 'The network named this company — its call reached it.', asked: 'A user asked the forecast about this company.',
+        switch: 'You take over this company\'s coverage: your first trade on it.',
+    }[trigger.kind] ?? `A revision of your live trade: ${trigger.kind.replace(/_/g, ' ')}.`
+    const fwd = base?.fwd ?? {}
+    return [`TODAY: ${today}. COMPANY: ${state.symbol}${state.name ? ` (${state.name})` : ''}.`,
+        `WHY THIS RUN: ${why}${trigger.detail ? ` ${trigger.detail}` : ''}`,
+        context ? `WHAT THE CALLER SAYS: ${context}` : null,
+        changes ? `\nWHAT CHANGED SINCE YOUR LAST TRADE:\n${changes}` : null,
+        `\nTODAY'S VALUATION BASE (what a scenario leaves out): the Street's ${base?.fwd_label ?? 'forward numbers'} — EPS ${fwd.pe ?? 'n/a'}, revenue ${fwd.ev_sales ?? 'n/a'}, EBITDA ${fwd.ev_ebitda ?? 'n/a'}; diluted shares ${base?.shares ?? 'n/a'}, net debt ${base?.net_debt ?? 'n/a'}.`,
+        '', stateText(state), '',
+        'Work the company, then hand in the trade with submit_trade.'].filter(x => x !== null).join('\n')
+}
+
+/** A draft with his pq ids turned into the network's node ids (`idOf`); an unknown pq is left (completeTrade refuses it). Pure. */
+export function translateDraft(draft, idOf) {
+    const t = (id) => idOf.get(id) ?? id
+    return {
+        ...draft,
+        questions: (draft.questions ?? []).map(t),
+        horizons: (draft.horizons ?? []).map(h => ({ ...h, scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })) })),
+    }
+}
+
+/** The saved trade in one line, as he is told. Pure. */
+export const savedLine = (t) => `Saved: ${t.symbol} — ${t.has_trade ? 'a trade' : 'no trade'}: ${t.horizons.map(h => `${h.ends_on} ${h.verdict.toUpperCase()}${h.pt ? ` PT $${h.pt}` : ' (quiet)'}`).join(' · ')}. Your work is done — end with one line.`
+
+/**
+ * ONE RUN on `symbol` (the top of this file). Never throws.
+ */
+export async function runTrade(symbol, { trigger = { kind: 'named' }, context = null, changes = null } = {}, deps = _deps) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    if (!sym) return { ok: false, reason: 'no symbol' }
+    if (!TRIGGERS.includes(trigger?.kind)) return { ok: false, reason: `unknown trigger ${trigger?.kind}` }
+    if (_busy.has(sym)) return { ok: false, reason: 'busy' }
+    _busy.add(sym)
+    let cost = 0, payer = null
+    const started = deps.now()
+    try {
+        try { payer = await deps.payer() } catch { /* unbooked */ }
+        const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
+        await deps.calibration()
+        const state = await deps.state(sym)
+        if (!state) return { ok: false, reason: 'the house cannot read the company (no price)', cost_usd: 0 }
+        const prev = state.past?.live?.id ?? null
+        if (REVISION_TRIGGERS.includes(trigger.kind) && !prev) return { ok: false, reason: `a ${trigger.kind} revision needs a live trade — there is none`, cost_usd: 0 }
+        const today = started.toISOString().slice(0, 10)
+        const [head, cnodes, base] = await Promise.all([
+            deps.head().catch(() => null), Promise.resolve(deps.cnodes()).catch(() => []), deps.base(sym, state.price),
+        ])
+        const allNodes = [...(head?.nodes ?? []), ...cnodes]
+        const book = questionBook(allNodes)
+        const out = { trade: null, submits: 0, idOf: new Map(), written: [], dropped: [], fatal: null }
+
+        const onSubmit = async (draft) => {
+            if (out.trade) return 'Already saved — your work is done.'
+            if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
+            const made_at = deps.now().toISOString()
+            const ctx = { symbol: sym, today, made_at, model: RUN_MODEL, trigger, prev, state, base }
+            // 1. Dry, against his pending questions too.
+            const dry = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k) })
+            if (!dry.ok) return `Refused: ${dry.reason}`
+            // 2. His questions into the network — once.
+            if (book.pending.length) {
+                const c = await deps.commit(book.pending.splice(0), { symbol: sym, today, onUsage })
+                cost += c.cost_usd ?? 0
+                if (!c.ok) { out.fatal = `his questions could not be written: ${c.reason}`; return `Not saved: your questions could not be written into the network (${c.reason}). End now.` }
+                for (const [k, v] of c.idOf) out.idOf.set(k, v)
+                out.written.push(...c.nodes.map(n => n.node_id))
+                allNodes.push(...c.nodes)
+                out.dropped = c.dropped ?? []
+            }
+            // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
+            const real = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => questionBook(allNodes).oddsOf(id, k) })
+            if (!real.ok) {
+                const note = out.dropped?.length ? ` Your questions are in the network (${[...out.idOf].map(([a, b]) => `${a} = ${b}`).join(', ') || 'none kept'}); dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
+                return `Refused: ${real.reason}.${note}`
+            }
+            const saved = await deps.save(real.value)
+            if (!saved.ok) {
+                if (String(saved.reason).startsWith('stale')) { out.fatal = saved.reason; return 'Not saved: another run revised this company meanwhile. End now.' }
+                return `Refused: ${saved.reason}`
+            }
+            out.trade = saved.value
+            return savedLine(saved.value)
+        }
+
+        const handlers = makeRunHandlers({ symbol: sym, today, state, base, book, network: { run: head, cnodes }, onSubmit })
+        let reply = ''
+        try {
+            reply = await deps.stream({
+                promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today }) }],
+                systemPrompt: deps.system(), tools: RUN_TOOL_SPECS, toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
+            })
+        } catch (err) {
+            logger.warn(LOG, 'the run broke off', { symbol: sym, error: err.message, saved: Boolean(out.trade) })
+            if (!out.trade) return { ok: false, reason: `the run broke off: ${err.message}`, cost_usd: cost, questions: out.written }
+        }
+        const secs = Math.round((deps.now() - started) / 1000)
+        if (!out.trade) {
+            logger.warn(LOG, 'no trade saved', { symbol: sym, trigger: trigger.kind, submits: out.submits, fatal: out.fatal, cost_usd: cost.toFixed(3), secs })
+            return { ok: false, reason: out.fatal ?? (out.submits ? 'every hand-in was refused' : 'he handed in no trade'), cost_usd: cost, questions: out.written, attempts: out.submits, reply }
+        }
+        logger.info(LOG, 'run done', { symbol: sym, trigger: trigger.kind, trade: out.trade.id, has_trade: out.trade.has_trade, questions: out.written.length, submits: out.submits, cost_usd: cost.toFixed(3), secs })
+        return { ok: true, trade: out.trade, cost_usd: cost, questions: out.written, attempts: out.submits, reply }
+    } catch (err) {
+        logger.warn(LOG, 'the run failed', { symbol: sym, error: err.message })
+        return { ok: false, reason: err.message, cost_usd: cost }
+    } finally {
+        _busy.delete(sym)
+    }
+}
