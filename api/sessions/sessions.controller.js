@@ -44,7 +44,8 @@ export const getActiveSession = handle('getActiveSession', async (req, res) => {
 // AN OPEN BUILD (M20 — Roy, 2026-12-02): refused `build_open` in the builder's own words — "Finish the open setup build
 // first — Generate or Dismiss it" — with the builder (`agent`) so the client can open its pane. One override for every
 // route that raises it.
-const openBuildReason = (out, base = {}) => ({ ...base, build_open: [409, buildOpenMessage(out?.agent)] })
+// The refusal's own line when it carries one (a draft in the way names its name and its buttons), else the builder's.
+const openBuildReason = (out, base = {}) => ({ ...base, build_open: [409, out?.message ?? buildOpenMessage(out?.agent)] })
 
 export const startNewSession = handle('startNewSession', async (req, res) => {
     const scope = _scopeOf(req, req.body?.scope)

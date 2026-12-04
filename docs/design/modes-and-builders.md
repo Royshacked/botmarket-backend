@@ -312,6 +312,12 @@ Each step ships on its own, with tests and a drive.
   own running turn (`build_<id>_…`), and every build turn carries `input.buildId`: a queued turn of a dismissed build is
   dropped unrun, a running one's result is not written back (sessionTurn), and `settle` / `ready` / `carry` act only on
   that build; a sleeve names its build and a dismissed build's sleeve hands nothing back (chain runner).
+  (d) THE TRADER'S UNSAVED SETUP BUILT IN WORDS (Roy, 2026-12-04): the user typed over the card, so no `build` was
+  started, but the pane holds a draft with Generate / Discard. A hand-off or a route's opening of ANOTHER name onto it is
+  refused `build_open` — "Finish the open LLY setup first — Generate or Discard it" (`openBuild.draftInTheWay`; the
+  client's twin in `buildStatus.js`). The same name carries on. And a hand-off onto a CARD left open is a new ask, like
+  a route's opening: the old card is set aside and a fresh one asks about the new name (sessionTurn). Before both, the
+  trader carried the two names and told the user a made-up "LLY is queued next" (the drive of 2026-12-04).
 
 ## 7. Open
 

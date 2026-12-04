@@ -30,7 +30,7 @@ import { sealing as defaultSealing } from './seal.js'
 import { asking as defaultAsking } from './asking.js'
 import { needsQuestions } from './questions.js'
 import { buildLines, buildTitle, builds as defaultBuilds } from './builds.js'
-import { isBuildOpen, buildOpenMessage } from './openBuild.js'
+import { isBuildOpen, buildOpenMessage, draftInTheWay, draftOpenMessage } from './openBuild.js'
 
 // The build's first turn when a talk-first conversation ends in "build" (atlas-on-network.md §4).
 export const TALK_BUILD = 'Build it now, from the mandate and the preferences we settled in our talk. Ask me only for a choice they do not settle.'
@@ -145,6 +145,8 @@ export function makeSessionTurn({
         // and the builder's state is left alone (onRouted would reset it — the open build with it). Its opening is refused
         // `build_open`, which says "finish the open build first" and opens its pane.
         if (entry.agent !== agent && isBuildOpen(session.agentState?.[entry.agent], entry.agent)) return agent
+        // The same for the trader's unsaved setup of another name (openBuild.draftInTheWay — Roy, 2026-12-04).
+        if (entry.agent !== agent && draftInTheWay(session.agentState?.[entry.agent], entry.agent, routing.routeSymbol)) return agent
         const landing = desks[entry.agent]
         const theirs  = entry.agent === agent ? next : (session.agentState?.[entry.agent] ?? null)
         // `hints`: what the routing desk knows about the landing (Axl's adopt — the user already owns this book).
@@ -190,6 +192,10 @@ export function makeSessionTurn({
         if (!input?.buildId && !input?.answered && (origin === 'opening' || input?.seed) && isBuildOpen(session.agentState?.[agent], agent)) {
             return { reason: 'build_open', agent, message: buildOpenMessage(agent) }
         }
+        // The same for the trader's unsaved setup built in words, when the name handed over is another (openBuild.js).
+        const handed = input?.seed?.ticker ?? (origin === 'opening' ? input?.routeSymbol : null)
+        const inTheWay = !input?.buildId && !input?.answered && (origin === 'opening' || input?.seed) ? draftInTheWay(session.agentState?.[agent], agent, handed) : null
+        if (inTheWay) return { reason: 'build_open', agent, message: draftOpenMessage(inTheWay) }
 
         // A chain turn has no user message: the hand-off the runner appended (addressed to this agent, in its
         // segment as a user turn) IS its prompt.
@@ -220,7 +226,10 @@ export function makeSessionTurn({
         // new ask: the old card is set aside and a fresh one, with the route's name, is posted. Prod, 2026-11-24: the parked
         // analyst card made the research route's opening a plain CHAT with the analyst, and the user then talked with
         // him — the design has no such chat (modes-and-builders.md §2: a question is Axl's subagent call, research is the card).
-        if (origin === 'opening' && state?.asking && !prepared?.answered && needsQuestions(agent, { ...state, asking: null }, origin, prepared)) {
+        // A HAND-OFF (a name handed over — it carries a seed) onto a card left open is the same new ask (2026-12-04: LLY handed
+        // off the Book over PWR's open card set PWR's card aside as if the user had typed over it, and the trader built PWR in
+        // words while reading LLY — the card never asked about LLY).
+        if ((origin === 'opening' || prepared?.seed?.ticker) && state?.asking && !prepared?.answered && needsQuestions(agent, { ...state, asking: null }, origin, prepared)) {
             state = await asks.setAside({ user, sessionId, agent, state })
         }
         if (needsQuestions(agent, state, origin, prepared)) {

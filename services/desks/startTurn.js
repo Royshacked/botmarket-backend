@@ -19,7 +19,7 @@ import { withSessionLock, laneKey, trackTurn, sessionDepth } from './turnLock.js
 import { sessionTurn as defaultSessionTurn, canSpeak } from './sessionTurn.js'
 import { framePayload } from './index.js'
 import { builds as defaultBuilds } from './builds.js'
-import { isBuildOpen, buildOpenMessage } from './openBuild.js'
+import { isBuildOpen, buildOpenMessage, draftInTheWay, draftOpenMessage } from './openBuild.js'
 import { isSubagent, deskOf } from './registry.js'
 import { logger } from '../logger.service.js'
 
@@ -109,6 +109,9 @@ export function makeStartTurn({
         // A HAND-OFF (a name handed to a builder — it carries a seed) onto a builder whose build is open is a NEW build over
         // it: refused at once, with the builder named (M20 — Roy, 2026-12-02). Talking to the builder about its build is not.
         if (input?.seed && isBuildOpen(session.agentState?.[who], who)) return { reason: 'build_open', agent: who, message: buildOpenMessage(who) }
+        // The trader's unsaved setup of another name, the same (openBuild.draftInTheWay — Roy, 2026-12-04).
+        const inTheWay = input?.seed ? draftInTheWay(session.agentState?.[who], who, input.seed.ticker) : null
+        if (inTheWay) return { reason: 'build_open', agent: who, message: draftOpenMessage(inTheWay) }
         if (who !== 'axl') await onUserTurn({ user, sessionId })
         const id = typeof turnId === 'string' && turnId ? turnId : `turn_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         runQueued({ user, sessionId, agent: who, text: mention ? mention.text || text : text, input, turnId: id })

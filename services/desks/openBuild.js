@@ -25,6 +25,25 @@ export function openBuilds(agentState) {
     return GUARDED.filter(a => isBuildOpen(agentState?.[a], a))
 }
 
+/**
+ * AN UNSAVED SETUP IN THE WAY (Roy, 2026-12-04 — M20 holds for it): the trader's draft built IN WORDS (the user typed
+ * over the card, so no `build` was started) is open work all the same — the pane shows it with Generate / Discard. A
+ * hand-off or a route's opening of ANOTHER name onto it is refused like an open build; the trader had carried both and
+ * told the user "LLY is queued next" — a queue that does not exist. The same name carries on. → the draft's name, or
+ * null. Pure.
+ */
+export function draftInTheWay(state, agent, ticker) {
+    if (agent !== 'mentor' || state?.build) return null
+    const on = String(state?.draft?.asset ?? '').toUpperCase().trim()
+    const t = String(ticker ?? '').toUpperCase().trim()
+    return on && t && on !== t ? on : null
+}
+
+/** The refusal for a draft in the way: its own buttons named. Pure. */
+export function draftOpenMessage(name) {
+    return `Finish the open ${name} setup first — Generate or Discard it`
+}
+
 /** The plain refusal: "Finish the open setup build first — Generate or Dismiss it". Pure. */
 export function buildOpenMessage(agent) {
     return `Finish the open ${WHAT[agent] ?? 'build'} build first — Generate or Dismiss it`

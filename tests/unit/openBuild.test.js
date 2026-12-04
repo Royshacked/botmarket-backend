@@ -194,6 +194,27 @@ test("a route's opening or a hand-off onto a builder with an open build is refus
     assert.equal(ran, 2)
 })
 
+test("the trader's unsaved setup built in words is open too: a hand-off or a route of ANOTHER name is refused, naming it; the same name carries on (Roy, 2026-12-04)", async () => {
+    const r = rig()
+    const s = await r.sessions.getActive({ userId: 'u1' })
+    let ran = 0
+    const mentor = { agent: 'mentor', run: async () => { ran++; return { reply: 'ok' } }, done: (x) => ({ reply: x.reply }), nextState: (p) => p }
+    const turn = turnWith(r, { mentor })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { asked: true, active_asset: 'PWR', draft: { asset: 'PWR' } } })
+    const refused = await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'I want to work on a LLY trade', origin: 'user', input: { seed: { ticker: 'LLY' } } })
+    assert.deepEqual(refused, { reason: 'build_open', agent: 'mentor', message: 'Finish the open PWR setup first — Generate or Discard it' })
+    assert.equal((await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'trade LLY', origin: 'opening', input: { routeSymbol: 'LLY' } })).reason, 'build_open')
+    assert.equal(ran, 0)
+    assert.equal((await allRows(r.sessions, s)).length, 0, 'nothing written')
+    // The same name, and talking about the draft: they run.
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'PWR again', origin: 'user', input: { seed: { ticker: 'PWR' } } })
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'what about LLY instead?', origin: 'user' })
+    assert.equal(ran, 2)
+    // startTurn refuses it at once, nothing queued.
+    const { startTurn } = makeStartTurn({ sessions: r.sessions, sessionTurn: async () => { throw new Error('not queued') }, emitterFor: () => ({ emit: () => {}, status: () => {}, end: () => {} }) })
+    assert.deepEqual(await startTurn({ user, sessionId: s.sessionId, text: 'LLY', agent: 'mentor', input: { seed: { ticker: 'LLY' } } }), { reason: 'build_open', agent: 'mentor', message: 'Finish the open PWR setup first — Generate or Discard it' })
+})
+
 test('startTurn refuses a hand-off (a seed) onto an open build at once, naming the builder — nothing queued', async () => {
     const { db } = memDb()
     const sessions = makeSessionService({ getDb: async () => db })

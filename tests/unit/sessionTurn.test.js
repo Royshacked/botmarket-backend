@@ -439,6 +439,30 @@ test("a NEW build's first turn posts the question card instead of running the bu
     assert.equal(ran.length, 2, 'talking on with the builder never brings the card back')
 })
 
+test("a HAND-OFF onto a card left open asks about the new name: the old card set aside, a fresh card on it (the drive, 2026-12-04)", async () => {
+    const { makeAsking } = await import('../../services/desks/asking.js')
+    const { db } = memDb()
+    const sessions = makeSessionService({ getDb: async () => db })
+    const contexts = makeAgentContextService({ getDb: async () => db })
+    const ran = []
+    const mentor = { agent: 'mentor', run: async (ctx) => { ran.push(ctx.state); return { reply: 'building' } }, done: (r) => ({ reply: r.reply }), nextState: (p) => p }
+    const asks = makeAsking({ sessions, profiles: NO_PROFILE, runTurn: async () => {} })
+    const turn = makeSessionTurn({ sessions, contexts, desks: { mentor }, experience: async () => 'novice', profiles: NO_PROFILE, summarize: async () => 'S', asks })
+    const s = await sessions.getActive({ userId: 'u1' })
+
+    // PWR handed off the Book (a user turn with a seed): its card, left unanswered.
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'I want to work on a PWR trade', origin: 'user', input: { seed: { ticker: 'PWR' } } })
+    // Then LLY handed off: not "typed over the card" — a new ask about LLY.
+    const out = await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'I want to work on a LLY trade', origin: 'user', input: { seed: { ticker: 'LLY' } } })
+    assert.deepEqual(out.payload, { reply: '', questions: true })
+    assert.equal(ran.length, 0, 'the trader did not build PWR in words')
+    const cards = (await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })).filter(r => r.kind === 'questions')
+    assert.deepEqual(cards.map(c => [c.ref.state, c.ref.questions[0].options[0].label]), [['set_aside', 'PWR'], ['open', 'LLY']])
+    const st = (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.mentor
+    assert.equal(st.asking.seq, cards[1].seq)
+    assert.equal(st.asking.input.seed.ticker, 'LLY')
+})
+
 test("an Axl turn leaves a desk's chain alone — it is the builder's (lanes, step 5a)", async () => {
     const { makeChainRunner } = await import('../../services/chain/runner.js')
     const { db } = memDb()
