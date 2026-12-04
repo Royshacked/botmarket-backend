@@ -172,7 +172,14 @@ export function completeTrade(draft, ctx) {
             const answers = []
             for (const a of s.answers) {
                 const p = ctx.oddsOf(a.node_id, a.option)
-                if (typeof p !== 'number') return bad(`${at}, scenario "${s.key}": the network has no question ${a.node_id} with an answer "${a.option}" — name a question from the state (its {node_id / option}), or write it first (write_question) and use the id it gives`)
+                if (typeof p !== 'number') {
+                    // Which is wrong — the question or the answer — said apart, with the answers it has (ASTS, 2026-12-04:
+                    // one message for both, and he could not tell which to fix).
+                    const keys = ctx.answersOf?.(a.node_id) ?? null
+                    return bad(keys
+                        ? `${at}, scenario "${s.key}": question ${a.node_id} has no answer "${a.option}" — its answers are ${keys.map(k => `"${k}"`).join(', ')}`
+                        : `${at}, scenario "${s.key}": there is no live question ${a.node_id} — name one from the state or find_question (N1, N2, …), or write it first (write_question) and use the pq id it gives`)
+                }
                 answers.push({ ...a, p: r4(p) })
             }
             const priced = priceScenario(s, ctx.base, `${at}, scenario "${s.key}"`)

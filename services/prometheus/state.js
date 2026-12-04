@@ -121,6 +121,28 @@ export function pathsAbove(baskets, nodes, asOf) {
 }
 
 /**
+ * EVERY QUESTION HIS LINES CITE, once, with EVERY live answer (Roy, 2026-12-04: "fix but not plaster"). A path line
+ * names the one answer that moves a basket; a scenario often rests on the OTHER side of that question ("at or below
+ * $45B", "no") — an answer the lines never show, whose key he then guessed ("yes"; ASTS's run refused five times).
+ * `lines`: the above + company lines; `nodes`: every node they may come from (the run's and the company parts').
+ * → `[{ node_id, question, decided_by, options: [{ key, label, p }] }]` in the order first cited. Pure.
+ */
+export function questionsOf(lines, nodes) {
+    const byId = new Map(nodes.map(n => [n.node_id, n]))
+    const out = [], seen = new Set()
+    for (const l of lines) {
+        const n = byId.get(l?.node_id)
+        if (!n || seen.has(n.node_id) || n.status !== 'live') continue
+        seen.add(n.node_id)
+        out.push({
+            node_id: n.node_id, question: clean(n.question, 300), decided_by: n.resolve_by ?? null,
+            options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: clean(o.label, 160), p: r3(marginal(nodes, n.node_id, o.key, byId)) })),
+        })
+    }
+    return out
+}
+
+/**
  * The dated events ahead → `[{ date, kind, what }]`, soonest first, from today on: the next print (the look's), and the
  * dates the questions he reads are decided by (one entry per question). At most MAX_CALENDAR. Pure.
  */
@@ -172,14 +194,18 @@ export function illiquidOf(company, facts) {
 
 const pct = (p) => (typeof p === 'number' ? `${Math.round(p * 100)}%` : '?')
 const money = (v) => (typeof v === 'number' ? (v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(0)}M` : `$${v.toFixed(2)}`) : 'n/a')
-const pathLine = (l) => `- ${l.direction === 'up' ? '▲' : '▼'} ${pct(l.p)} · ${l.size} · ${l.window} — "${l.question}" → ${l.answer}${l.on ? ` [via ${l.on.level} ${l.on.name}]` : ''}${l.decided_by ? ` (decided by ${l.decided_by})` : ''}${l.why ? `\n    why: ${l.why}` : ''}${l.under ? `\n    ${l.under}` : ''}  {${l.node_id} / ${l.option ?? '?'}}`
+const pathLineOf = (l, name) => `- ${l.direction === 'up' ? '▲' : '▼'} ${pct(l.p)} · ${l.size} · ${l.window} — "${l.question}" → ${l.answer}${l.on ? ` [via ${l.on.level} ${l.on.name}]` : ''}${l.decided_by ? ` (decided by ${l.decided_by})` : ''}${l.why ? `\n    why: ${l.why}` : ''}${l.under ? `\n    ${l.under}` : ''}  {${name(l.node_id)} / ${l.option ?? '?'}}`
 
 /**
  * The state in words — what he reads (step 5's user turn) and what Roy reads in the sample. Every path names its
- * question and option (`{node_id / option}`) so a scenario can cite it. Pure.
+ * question and option (`{N3 / option}`), and every question they cite is listed once with ALL its answers, so a scenario
+ * can rest on either side. `handle`: the run's names for the network's questions (handles.makeHandles().of); without
+ * one (the sample report), the network's own ids. Pure.
  */
-export function stateText(st) {
+export function stateText(st, { handle = (id) => id } = {}) {
     if (!st) return ''
+    const name = handle
+    const pathLine = (l) => pathLineOf(l, name)
     const L = []
     L.push(`# ${st.symbol}${st.name ? ` — ${st.name}` : ''} (state as of ${st.as_of})`)
     L.push(`Price ${money(st.price)} · σ day ${pct(st.sigma?.day)} · swing (a month) ${pct(st.sigma?.swing)} · long ${pct(st.sigma?.long)}${st.illiquid ? ' · ILLIQUID (a mark, not a block)' : ''}`)
@@ -203,6 +229,11 @@ export function stateText(st) {
     for (const a of st.company?.about ?? []) L.push(`- part ${a.part}${a.name ? ` (${a.name})` : ''}: ${a.exposure ?? ''}${a.opened ? ` — opened: ${a.opened}` : ''}`)
     const own = [...(st.company?.up ?? []).map(l => ({ ...l, direction: 'up' })), ...(st.company?.down ?? []).map(l => ({ ...l, direction: 'down' }))]
     L.push(...(own.length ? own.map(l => pathLine({ ...l, on: null })) : ['none']))
+    L.push('')
+    L.push(`## The questions above, each once with EVERY answer (${(st.questions ?? []).length}) — rest a scenario on any of them as { node_id: "<name>", option: "<key>" }`)
+    L.push(...((st.questions ?? []).length
+        ? st.questions.map(q => `- ${name(q.node_id)} "${q.question}"${q.decided_by ? ` (decided by ${q.decided_by})` : ''}: ${q.options.map(o => `${o.key} "${o.label}" ${pct(o.p)}`).join(' · ')}`)
+        : ['none']))
     L.push('')
     L.push('## Calendar')
     L.push(...(st.calendar.length ? st.calendar.map(e => `- ${e.date} ${e.kind}: ${e.what}`) : ['nothing dated']))
@@ -320,6 +351,7 @@ export async function companyState(symbol, deps = _deps) {
         network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company) } : null,
         new_to_network: net.parts.length === 0,
         above, company: company_paths,
+        questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], [...(run?.nodes ?? []), ...net.cnodes]),
         calendar: calendarOf({ look, above, company: company_paths, today }),
         street: streetOf({ pt, grades, actions }, today),
         facts,

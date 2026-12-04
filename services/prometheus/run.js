@@ -31,6 +31,7 @@ import { loadCalibration } from './calibration.js'
 import { saveTrade } from './store.js'
 import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
 import { TRIGGERS, REVISION_TRIGGERS } from './model.js'
+import { makeHandles } from './handles.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusRun]'
@@ -68,24 +69,30 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 export function _resetBusy() { _busy.clear() }
 
 /** The run's first message: why he is looking, what changed, the state, today's valuation base. Pure. */
-export function openingText({ state, trigger, context = null, changes = null, base, today }) {
+export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null }) {
     const why = {
         named: 'The network named this company — its call reached it.', asked: 'A user asked the forecast about this company.',
         switch: 'You take over this company\'s coverage: your first trade on it.',
     }[trigger.kind] ?? `A revision of your live trade: ${trigger.kind.replace(/_/g, ' ')}.`
     const fwd = base?.fwd ?? {}
+    // The state first: it names the questions (N1, N2, …), so what changed — written before it — can be said in those names.
+    const st = stateText(state, handles ? { handle: (id) => handles.of(id) } : {})
+    const say = (text) => (handles ? handles.speak(text) : text)
     return [`TODAY: ${today}. COMPANY: ${state.symbol}${state.name ? ` (${state.name})` : ''}.`,
-        `WHY THIS RUN: ${why}${trigger.detail ? ` ${trigger.detail}` : ''}`,
+        `WHY THIS RUN: ${why}${trigger.detail ? ` ${say(trigger.detail)}` : ''}`,
         context ? `WHAT THE CALLER SAYS: ${context}` : null,
-        changes ? `\nWHAT CHANGED SINCE YOUR LAST TRADE:\n${changes}` : null,
+        changes ? `\nWHAT CHANGED SINCE YOUR LAST TRADE:\n${say(changes)}` : null,
         `\nTODAY'S VALUATION BASE (what a scenario leaves out): the Street's ${base?.fwd_label ?? 'forward numbers'} — EPS ${fwd.pe ?? 'n/a'}, revenue ${fwd.ev_sales ?? 'n/a'}, EBITDA ${fwd.ev_ebitda ?? 'n/a'}; diluted shares ${base?.shares ?? 'n/a'}, net debt ${base?.net_debt ?? 'n/a'}.`,
-        '', stateText(state), '',
+        '', st, '',
         'Work the company, then hand in the trade with submit_trade.'].filter(x => x !== null).join('\n')
 }
 
-/** A draft with his pq ids turned into the network's node ids (`idOf`); an unknown pq is left (completeTrade refuses it). Pure. */
-export function translateDraft(draft, idOf) {
-    const t = (id) => idOf.get(id) ?? id
+/**
+ * A draft in the network's node ids: his pq ids through `idOf` (once committed), the network's questions through his
+ * names for them (`handles`: N1, N2, …); anything else is left (completeTrade refuses an unknown one). Pure.
+ */
+export function translateDraft(draft, idOf, handles = null) {
+    const t = (id) => idOf.get(id) ?? handles?.id(id) ?? id
     return {
         ...draft,
         questions: (draft.questions ?? []).map(t),
@@ -122,6 +129,10 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         const allNodes = [...(head?.nodes ?? []), ...cnodes]
         const book = questionBook(allNodes)
         const out = { trade: null, submits: 0, idOf: new Map(), written: [], dropped: [], fatal: null }
+        // His names for the network's questions (handles.js): he never copies a node id; a refusal is said in his names
+        // (his own questions, once in the network, still by their pq ids).
+        const handles = makeHandles()
+        const say = (text) => { let t = String(text ?? ''); for (const [pq, id] of out.idOf) t = t.split(id).join(pq); return handles.speak(t) }
 
         const onSubmit = async (draft) => {
             if (out.trade) return 'Already saved — your work is done.'
@@ -129,8 +140,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             const made_at = deps.now().toISOString()
             const ctx = { symbol: sym, today, made_at, model: RUN_MODEL, trigger, prev, state, base }
             // 1. Dry, against his pending questions too.
-            const dry = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k) })
-            if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${dry.reason}` }
+            const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
+            if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${say(dry.reason)}` }
             // 2. His questions into the network — once.
             if (book.pending.length) {
                 const c = await deps.commit(book.pending.splice(0), { symbol: sym, today, onUsage })
@@ -142,11 +153,12 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 out.dropped = c.dropped ?? []
             }
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
-            const real = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => questionBook(allNodes).oddsOf(id, k) })
+            const now = questionBook(allNodes)
+            const real = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })
             if (!real.ok) {
-                const note = out.dropped?.length ? ` Your questions are in the network (${[...out.idOf].map(([a, b]) => `${a} = ${b}`).join(', ') || 'none kept'}); dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
+                const note = out.dropped?.length ? ` Your questions in the network: ${[...out.idOf.keys()].join(', ') || 'none kept'}; dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
                 logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: real.reason })
-                return `Refused: ${real.reason}.${note}`
+                return `Refused: ${say(real.reason)}.${note}`
             }
             const saved = await deps.save(real.value)
             if (!saved.ok) {
@@ -157,11 +169,11 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             return savedLine(saved.value)
         }
 
-        const handlers = makeRunHandlers({ symbol: sym, today, state, base, book, network: { run: head, cnodes }, onSubmit })
+        const handlers = makeRunHandlers({ symbol: sym, today, state, base, book, handles, network: { run: head, cnodes }, onSubmit })
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today, handles }) }],
                 systemPrompt: deps.system(), tools: RUN_TOOL_SPECS, toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

@@ -123,7 +123,14 @@ test('a scenario on a question the network does not ask is refused, with the way
     const d = draft({ horizons: [horizon({ scenarios: [sc('a', 'up', 0.5, { answers: [{ node_id: 'n_new', option: 'yes' }] }), sc('b', 'down', 0.5, { answers: [{ node_id: 'n_print', option: 'miss' }] })] })] })
     const r = completeTrade(d, ctx())
     assert.equal(r.ok, false)
-    assert.match(r.reason, /no question n_new.*write_question/)
+    assert.match(r.reason, /no live question n_new.*write_question/)
+})
+
+test('a WRONG ANSWER on a question it does ask is said apart, with the answers that question has (ASTS, 2026-12-04)', () => {
+    const d = draft({ horizons: [horizon({ scenarios: [sc('a', 'up', 0.5, { answers: [{ node_id: 'n_print', option: 'yes' }] }), sc('b', 'down', 0.5, { answers: [{ node_id: 'n_print', option: 'miss' }] })] })] })
+    const r = completeTrade(d, ctx({ answersOf: (id) => (id === 'n_print' ? ['beat', 'miss'] : null) }))
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /question n_print has no answer "yes" — its answers are "beat", "miss"/)
 })
 
 test('a quiet horizon is a hold with no PT; a draft that fails its own check is said back', () => {

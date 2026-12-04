@@ -1078,6 +1078,10 @@ services/
   prometheus/diff.js        THE STATE DIFF (§7.1; step 7), pure: diffState (the state now vs a trade's `input` → light (odds on
                             his paths) / material (a path or a calendar event that could move a target ¼σ, or his
                             scenarios name it) / minor; a path's weight = BUCKET_PCT[effect] × odds), restsOn, diffText
+  prometheus/handles.js     HIS NAMES FOR THE NETWORK'S QUESTIONS (2026-12-04, "fix but not plaster"), pure: makeHandles
+                            → of(id) N1, N2 … / id(handle) / speak(text). One map a run: the state, a neighbour's state,
+                            find_question and write_question's `under` name questions by it; run.translateDraft maps
+                            back; a refusal is said in it. He never copies a node id (PWR, ASTS garbled one)
   prometheus/grading.js     HIS GRADES (§8; step 8): gradeHorizon (at its end vs SPY in the verdict's way, PT at the end /
                             touched), questionRows (his resolved questions on `first_p` and `p_raw` → scorecard.nodeScores),
                             horizonSummary, baselineOf (prometheus_calls on the same names); gradePass (daily from layer's
@@ -1123,7 +1127,8 @@ services/
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
                             sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past, price,
-                            σ (profileFor), the illiquid mark, `gaps`, and `input` (the snapshot a trade keeps); stateText
+                            σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every question the lines cite, once,
+                            with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades
   prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or

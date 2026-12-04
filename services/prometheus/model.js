@@ -68,7 +68,7 @@ export const newTradeId = () => `trd_${randomUUID()}`
 function checkAnswer(a = {}, where, { stored = false } = {}) {
     const node_id = text(a.node_id, 80)
     if (!node_id) return bad(`${where}: an answer needs its question (node_id)`)
-    if (!KEY.test(String(a.option ?? ''))) return bad(`${where}: answer on ${node_id} needs its option key (lower_snake)`)
+    if (!KEY.test(String(a.option ?? ''))) return bad(`${where}: answer on ${node_id} needs one of that question's answer KEYS as listed (lower_snake), not its words`)
     if (!stored) return ok({ node_id, option: a.option })
     // Stored: the chance the answer had when the scenario was priced (pricing.js) — the light update rescales from it (§7).
     if (a.p != null && !isProb(a.p)) return bad(`${where}: answer on ${node_id}: p must be a probability 0–1`)

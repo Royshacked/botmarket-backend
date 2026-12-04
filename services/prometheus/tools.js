@@ -50,13 +50,13 @@ const DRAFT_SCHEMA = {
             scenarios: { type: 'array', description: '2–8 paths, odds summing to 1, at least one up and one down', items: { type: 'object', properties: {
                 key: { type: 'string', description: 'lower_snake' }, label: { type: 'string', description: 'the path in words' },
                 direction: { type: 'string', enum: ['up', 'down', 'flat'] }, p: { type: 'number', description: 'your odds for this path, 0–1' },
-                answers: { type: 'array', description: 'the answers it rests on: { node_id, option } from the state, find_question, or write_question (its pq id). An up or down path rests on at least one.', items: { type: 'object', properties: { node_id: { type: 'string' }, option: { type: 'string' } }, required: ['node_id', 'option'] } },
+                answers: { type: 'array', description: 'the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.', items: { type: 'object', properties: { node_id: { type: 'string' }, option: { type: 'string' } }, required: ['node_id', 'option'] } },
                 method: { type: 'string', enum: ['pe', 'ev_sales', 'ev_ebitda'] },
                 multiple: { type: 'number', description: 'the multiple on this path; omit for today\'s' },
                 forward_metric: { type: 'number', description: 'EPS / revenue / EBITDA on this path (per method); omit for the Street\'s next twelve months' },
             }, required: ['key', 'label', 'direction', 'p', 'answers'] } },
         }, required: ['ends_on', 'decided_by'] } },
-        questions: { type: 'array', items: { type: 'string' }, description: 'the node_ids (or pq ids) of every question the trade rests on' },
+        questions: { type: 'array', items: { type: 'string' }, description: 'the names (N1, N2, …, or pq ids) of every question the trade rests on' },
         why: { type: 'string', description: 'one line: the trade, or why there is none' },
         story: { type: 'string', description: 'the company\'s whole story in words: what could lift it, what could sink it, the odds and the dates, what the trade is and what breaks it' },
     },
@@ -105,17 +105,17 @@ export const RUN_TOOL_SPECS = [
     },
     {
         name: 'read_company_state',
-        description: 'The network\'s STATE for a company: its call, every answer from above that moves its baskets and every company question on it (with their {node_id / option}), its calendar, the Street, its facts. Your own company\'s is in your first message; use this for a NEIGHBOUR — a peer, a supplier, a customer — whose questions may reach yours.',
+        description: 'The network\'s STATE for a company: its call, every answer from above that moves its baskets and every company question on it (named N1, N2, … with every answer key), its calendar, the Street, its facts. Your own company\'s is in your first message; use this for a NEIGHBOUR — a peer, a supplier, a customer — whose questions may reach yours.',
         input_schema: { type: 'object', properties: { ticker: { type: 'string' } }, required: ['ticker'] },
     },
     {
         name: 'find_question',
-        description: 'Does the network ALREADY ask it? Your question in words → the network\'s nearest live questions (its own and the company parts\'), each with its node_id, answers (option keys) and odds. A question it asks is LINKED (rest a scenario on its node_id / option), never written again.',
+        description: 'Does the network ALREADY ask it? Your question in words → the network\'s nearest live questions (its own and the company parts\'), each with its name (N…), answers (option keys) and odds. A question it asks is LINKED (rest a scenario on its name / option key), never written again.',
         input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] },
     },
     {
         name: 'write_question',
-        description: 'Write a NEW question into the network — only after find_question found nothing like it. An EVENT, never a price: dated (decided_by), who will say how it ended (source), 2–4 answers that cover what can happen, each with YOUR odds and what to watch. About your company, or going out sideways to a peer, a supplier or a customer (about). It may hang under a network answer (under: { node_id, option }) when it only matters on that branch. Returns its id (pq1, pq2, …) — rest a scenario on it with that id.',
+        description: 'Write a NEW question into the network — only after find_question found nothing like it. An EVENT, never a price: dated (decided_by), who will say how it ended (source), 2–4 answers that cover what can happen, each with YOUR odds and what to watch. About your company, or going out sideways to a peer, a supplier or a customer (about). It may hang under a network answer (under: { node_id: its name N…, option }) when it only matters on that branch. Returns its id (pq1, pq2, …) — rest a scenario on it with that id.',
         input_schema: { type: 'object', properties: {
             question: { type: 'string', description: 'one event, decided by a date ("Does the FDA approve X for Y by 2027-06-30?")' },
             decided_by: { type: 'string', description: 'YYYY-MM-DD' },
@@ -184,15 +184,18 @@ export function readText(label, text, { find = null, offset = 0 } = {}) {
         text.slice(from, from + FILING_WINDOW)].filter(x => x !== null).join('\n')
 }
 
-/** The network's nearest live questions to `question` → words. `network`: { run, cnodes }. Pure. */
-export function foundText(question, network, oddsOf) {
+/**
+ * The network's nearest live questions to `question` → words. `network`: { run, cnodes }; `name`: the run's name for a
+ * question (handles.makeHandles().of — N1, N2, …; without one, the node id). Pure.
+ */
+export function foundText(question, network, oddsOf, name = (id) => id) {
     const list = liveQuestions(network?.run, network?.cnodes ?? [])
     const found = rankCandidates(question, list, FOUND_SHOWN)
     if (!found.length) return 'The network has no live question near it — write_question it.'
-    return [`The network's nearest live questions (${found.length}) — link one by its node_id and option key, or write yours if none is the same:`,
+    return [`The network's nearest live questions (${found.length}) — link one by its name (N…) and an answer key from its list, or write yours if none is the same:`,
         ...found.map(q => {
             const id = q.ref.slice(2)
-            return `- ${id}${q.part ? ` [company part ${q.part}]` : ''}: ${q.question}${q.resolve_by ? ` (decided by ${q.resolve_by})` : ''}${q.given ? ` [only if "${q.given.question}" → ${q.given.answer}]` : ''}\n    ${(network.run?.nodes ?? []).concat(network.cnodes ?? []).find(n => n.node_id === id)?.options?.filter(o => !o.dormant).map(o => `${o.key} "${o.label}" ${pct(oddsOf(id, o.key))}`).join(' · ') ?? ''}`
+            return `- ${name(id)}${q.part ? ` [company part ${q.part}]` : ''}: ${q.question}${q.resolve_by ? ` (decided by ${q.resolve_by})` : ''}${q.given ? ` [only if "${q.given.question}" → ${q.given.answer}]` : ''}\n    ${(network.run?.nodes ?? []).concat(network.cnodes ?? []).find(n => n.node_id === id)?.options?.filter(o => !o.dormant).map(o => `${o.key} "${o.label}" ${pct(oddsOf(id, o.key))}`).join(' · ') ?? ''}`
         })].join('\n')
 }
 
@@ -273,16 +276,20 @@ export function makeRunHandlers(ctx, io = _io) {
         }, 'read the calendar'),
         read_company_state: h('read_company_state', async ({ ticker }) => {
             const t = up(ticker)
-            if (t === sym) return stateText(ctx.state)
+            const named = ctx.handles ? { handle: (id) => ctx.handles.of(id) } : {}
+            if (t === sym) return stateText(ctx.state, named)
             const st = await io.state(t)
-            return st ? stateText(st) : `${t}: the house cannot read it (no price).`
+            return st ? stateText(st, named) : `${t}: the house cannot read it (no price).`
         }, 'read the state'),
-        find_question: h('find_question', ({ question }) => foundText(question, ctx.network, (id, k) => ctx.book.oddsOf(id, k)), 'search the network'),
-        write_question: h('write_question', (q) => {
+        find_question: h('find_question', ({ question }) => foundText(question, ctx.network, (id, k) => ctx.book.oddsOf(id, k), ctx.handles ? (id) => ctx.handles.of(id) : undefined), 'search the network'),
+        write_question: h('write_question', (raw) => {
+            // `under` names a network answer by his name for it (N3): the network's id behind it.
+            const say = (text) => (ctx.handles ? ctx.handles.speak(text) : text)
+            const q = raw?.under?.node_id && ctx.handles?.id(raw.under.node_id) ? { ...raw, under: { ...raw.under, node_id: ctx.handles.id(raw.under.node_id) } } : raw
             const c = checkQuestion(q, { symbol: sym, today: ctx.today })
-            if (!c.ok) return `Not written: ${c.reason}`
+            if (!c.ok) return `Not written: ${say(c.reason)}`
             const added = ctx.book.add(c.value)
-            if (!added.ok) return `Not written: ${added.reason}`
+            if (!added.ok) return `Not written: ${say(added.reason)}`
             const v = added.value
             return `Written (held for the run; it goes into the network with your trade): ${v.id} — "${v.question}" decided by ${v.decided_by} (${v.source}). Answers: ${v.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(v.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(v.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${v.id}", option: "<key>" }.`
         }, 'write the question'),

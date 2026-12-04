@@ -92,6 +92,13 @@ export function questionBook(nodes = []) {
         pending,
         known: (id) => byId.has(id) || pending.some(q => q.id === id),
         option: (id, key) => (byId.get(id)?.options ?? pending.find(q => q.id === id)?.options ?? []).some(o => o.key === key),
+        /** A question's answer keys he can rest on (a live network question's, or his pending one's), or null — no such question. */
+        answersOf(id) {
+            const q = pending.find(x => x.id === id)
+            if (q) return q.options.map(o => o.key)
+            const n = byId.get(id)
+            return n && n.status === 'live' ? (n.options ?? []).filter(o => !o.dormant).map(o => o.key) : null
+        },
         add(q) {
             if (pending.length >= MAX_PER_RUN) return bad(`at most ${MAX_PER_RUN} questions a run — rest the rest of the trade on the network's`)
             if (pending.some(x => x.question.toLowerCase() === q.question.toLowerCase())) return bad('you wrote that question already this run')
