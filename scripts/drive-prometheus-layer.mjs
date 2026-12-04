@@ -3,7 +3,8 @@
 // things the switch waits on, with PROMETHEUS_LAYER=true on the dev backend (restarted):
 //   1. the Forecast view's company page shows the house's trade and its story, not the old coverage;
 //   2. the Book (Covered) reads his trades — the origin says the house's analyst;
-//   3. "Build a … setup" hands the name to Mentor, who builds from his trade.
+//   3. "Build a … setup" hands the name to Mentor, who builds from his trade — the card answered in full, the build
+//      awaited in the background (a clean session first: the test user's drafts and builds put away, New session).
 //
 //   node scripts/drive-prometheus-layer.mjs [baseUrl] [outDir] [--no-mentor]
 //
@@ -51,6 +52,22 @@ try {
     if (await notNow.count()) { await notNow.first().click(); await page.waitForTimeout(1000); console.log('  an open builder card put away') }
     // Discard asks through window.confirm: yes.
     page.on('dialog', d => d.accept())
+    // A CLEAN SESSION for the trader's build (the trader reads the session's history, and an open build or draft holds
+    // him — M20): drafts discarded, open builds dismissed, then New session. The test user's own, nothing else.
+    if (MENTOR) {
+        for (const [tab, button] of [['Trader', /^Discard$/i], ['Trader', /^Dismiss$/i], ['Portfolio', /^Dismiss$/i], ['Analyst', /^Dismiss$/i]]) {
+            const t = page.getByText(tab, { exact: true })
+            if (await t.count()) await t.first().click().catch(() => {})
+            // By the button's own TEXT: a toast's × is aria-labelled "Dismiss" too.
+            const b = page.locator('button:visible').filter({ hasText: button })
+            if (await b.count()) { await b.first().click({ timeout: 5000 }).catch(() => {}); await page.waitForTimeout(3000); console.log(`  ${tab}: cleared`) }
+        }
+        await page.getByRole('button', { name: 'New session' }).first().click()
+        await page.waitForTimeout(4000)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.locator('.chat-timeline').waitFor({ timeout: 20000 })
+        await page.waitForTimeout(2000)
+    }
 
     // The Book: Covered reads his trades.
     await page.getByRole('button', { name: /Forecast view/ }).first().click()
@@ -65,6 +82,17 @@ try {
     // The company page: his trade and story.
     const pick = his.find(r => /buy/i.test(r.cov)) ?? his[0]
     if (!pick) throw new Error('no trade of his in Covered')
+    // A BUY of his is on its list (Swing or Long term) — the list the timing read and the trader's hand-off start from.
+    if (/buy/i.test(pick.cov)) {
+        const list = /Long term/.test(pick.cov) ? 'Long term' : 'Swing'
+        await page.getByRole('tab', { name: list, exact: true }).click()
+        await page.waitForTimeout(3000)
+        const listed = await page.locator('body').innerText()
+        check(`${pick.symbol}: his BUY is on the ${list} list`, new RegExp(`\\b${pick.symbol}\\b`).test(listed.split(list).slice(1).join(list)))
+        await shot(page, '1b-list')
+        await page.getByRole('tab', { name: 'Covered', exact: true }).click()
+        await page.waitForSelector('ul[aria-label="Covered companies"] li', { timeout: 90000 }).catch(() => {})
+    } else console.log('  NO BUY of his in Covered: the list and a BUY build are not driven')
     await page.locator('ul[aria-label="Covered companies"] button.fm-co', { hasText: pick.symbol }).first().click()
     await page.getByText('The house’s trade').waitFor({ timeout: 30000 })
     const panel = page.locator('.fm-industry').first()
@@ -92,16 +120,42 @@ try {
             const card = await page.getByText('A few questions before I build it.').waitFor({ timeout: 20000 }).then(() => true, () => false)
             if (card) {
                 await shot(page, '4-card')
-                // The card's choices are options, not plain buttons: by their words.
-                await page.getByText('The name you came with').first().click()
-                // The rest only while the card stays (the size and risk may already be known: the name alone sends it).
-                const soft = (loc) => loc.first().click({ timeout: 3000 }).catch(() => {})
-                await soft(page.getByText(/^Paper$/))
-                await soft(page.getByText(/^As last time/))
-                await soft(page.getByText(/^1% of the account$/))
+                // EVERY question answered (2026-12-04: four answered left Build it shut, and the "reply" read was the
+                // card). An option TOGGLES and the card pre-selects some (the name, the account, the size): a question is
+                // pressed only when none of its options is on — the preferred label, else its first option. In the page.
+                const PREFER = ['The name you came with', 'Paper', 'As last time', '1% of the account', '2', 'Both (recommended)', 'Redraw it', 'Decide for me']
+                const pressed = await page.evaluate((prefer) => {
+                    const out = []
+                    for (const g of document.querySelectorAll('.question-card__options')) {
+                        const opts = [...g.querySelectorAll('.question-card__option')]
+                        if (!opts.length || opts.some(o => o.getAttribute('aria-checked') === 'true')) continue
+                        const text = (o) => o.innerText.trim()
+                        const pick = opts.find(o => prefer.some(p => text(o).split('\n').some(line => line.trim() === p))) ?? opts[0]
+                        pick.click()
+                        out.push(text(pick).split('\n')[0])
+                    }
+                    return out
+                }, PREFER)
+                console.log(`  answered: ${pressed.join(' · ') || '(all pre-set)'}`)
                 await page.waitForTimeout(500)
                 await shot(page, '4-card-answered')
-                await soft(page.getByText(/^Build it$/))
+                const buildIt = page.getByRole('button', { name: /^Build it$/ }).first()
+                if (await buildIt.isDisabled()) {
+                    console.log(`  Build it is still shut — the card:\n${(await page.locator('body').innerText()).split('A few questions before I build it.')[1]?.split('Not now')[0]?.slice(0, 1500)}`)
+                }
+                await buildIt.click({ timeout: 5000 })
+                // The build runs in the BACKGROUND (M7): its words are in the trader's pane, not the chat. Ready, passed
+                // or failed — up to 8 minutes (a thesis build runs 20-odd tools).
+                const t0 = Date.now()
+                const done = /is ready\. Review it here|did not finish — Retry or Dismiss|was not built|passed on/
+                let body = ''
+                while (Date.now() - t0 < 480_000) {
+                    await page.waitForTimeout(10000)
+                    body = await page.locator('body').innerText()
+                    if (done.test(body)) break
+                }
+                console.log(`  the build (${Math.round((Date.now() - t0) / 1000)}s): ${(body.match(done) ?? ['still at work'])[0]}`)
+                return { built: /is ready\. Review it here/.test(body), body }
             } else console.log('  no question card: the hand-off went straight to the trader')
             // The trader's reply: the timeline after the hand-off's own line, until it has stood still for 15 s.
             const t0 = Date.now()
@@ -119,26 +173,20 @@ try {
             return reply
         }
         const BLOCKED = /(still|remains) (first|the active build)|before moving on to|is queued|queued next/i
-        let reply = await handOff(build)
-        // A build left open by an earlier drive holds the trader (Roy, 2026-12-02: no new build meanwhile): discard it in
-        // the pane, come back to the page and hand the name off again.
-        const discard = page.getByRole('button', { name: /^Discard$/i })
-        if (BLOCKED.test(reply) && await discard.count()) {
-            await discard.first().click()
-            await page.getByText(/Discarded/).first().waitFor({ timeout: 30000 }).catch(() => {})
-            console.log('  an open build discarded; handing off again')
-            await page.waitForTimeout(3000)
-            await page.getByRole('button', { name: /Forecast view/ }).first().click()
-            const again = page.locator('.fm-industry').first().getByRole('button', { name: /^Build a .* setup$/ })
-            await again.waitFor({ timeout: 20000 }).catch(async () => {
-                await page.getByRole('tab', { name: 'Covered', exact: true }).click()
-                await page.locator('ul[aria-label="Covered companies"] button.fm-co', { hasText: pick.symbol }).first().click()
-                await again.waitFor({ timeout: 30000 })
-            })
-            reply = await handOff(again)
+        const out = await handOff(build)
+        if (typeof out === 'string') {
+            check(`${pick.symbol}: Mentor answered the hand-off on ${pick.symbol}`, out.length > 150 && out.includes(pick.symbol) && !BLOCKED.test(out))
+            check('no internal names in what Mentor said', !/\b(Prometheus|Pythia|Argus)\b/.test(out))
+        } else {
+            // The card was answered: the build ran in the background, on the name handed off.
+            check(`${pick.symbol}: the trader built a setup from the hand-off`, out.built, out.built ? '' : (out.body.match(/[^\n]*(did not finish|was not built|passed on)[^\n]*/) ?? ['no result in 8 minutes'])[0])
+            const t = page.getByText('Trader', { exact: true })
+            if (await t.count()) await t.first().click().catch(() => {})
+            await page.waitForTimeout(1500)
+            const pane = await page.locator('body').innerText()
+            check(`${pick.symbol}: the setup is on ${pick.symbol}`, new RegExp(`\\b${pick.symbol}\\b`).test(pane))
+            check('no internal names on the screen', !/\b(Prometheus|Pythia|Argus)\b/.test(pane))
         }
-        check(`${pick.symbol}: Mentor answered the hand-off on ${pick.symbol}`, reply.length > 150 && reply.includes(pick.symbol) && !BLOCKED.test(reply))
-        check('no internal names in what Mentor said', !/\b(Prometheus|Pythia|Argus)\b/.test(reply))
         await shot(page, '5-mentor')
     }
     await ctx.close()
