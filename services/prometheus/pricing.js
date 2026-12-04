@@ -140,7 +140,10 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
     const pt_low = sig ? r2(pt * Math.max(BAND_FLOOR, 1 - sig)) : pt
     const pt_high = sig ? r2(pt * (1 + sig)) : pt
     const b = stickyBand(ratingBand({ target: pt, price, sigma_pct, conviction, months }), prevBand, { conviction })
-    const band = b?.rating ?? 'hold'
+    // AGAINST THE COMPANY'S OWN PRICE TOO (Roy, 2026-12-04, on the sample's COST: a SELL on a +1.3% target): the band is
+    // judged against SPY, and a BUY must also see the stock RISE (PT above today's price), a SELL see it FALL — else HOLD.
+    const side = VERDICT_OF[b?.rating ?? 'hold']
+    const band = (side === 'buy' && !(pt > price)) || (side === 'sell' && !(pt < price)) ? 'hold' : b?.rating ?? 'hold'
     return { pt, pt_low, pt_high, sigma_pct, implied_pct: b?.implied_pct ?? 0, band, verdict: VERDICT_OF[band] }
 }
 

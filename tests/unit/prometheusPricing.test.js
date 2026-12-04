@@ -85,6 +85,12 @@ test('the horizon: PT = Σ odds × price, its σ band, the verdict against SPY i
     assert.equal(up.band, 'buy', 'a strong buy on low conviction is capped')
     const down = horizonNumbers([{ p: 1, price: 85 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' })
     assert.equal(down.verdict, 'sell')
+    // Against the stock's own price too (Roy, 2026-12-04, the sample's COST): +1% lags SPY's +6.7% enough for the SELL
+    // band, but a SELL needs the stock to fall — a HOLD. Below today's price it stays a SELL.
+    const lagging = { price: 100, months: 10, sigma: { swing: 0.174 / Math.sqrt(10) }, conviction: 'low' }
+    assert.equal(ratingBand({ target: 101, price: 100, sigma_pct: 17.4, conviction: 'low', months: 10 }).rating, 'sell')
+    assert.deepEqual([horizonNumbers([{ p: 1, price: 101 }], lagging).band, horizonNumbers([{ p: 1, price: 101 }], lagging).verdict], ['hold', 'hold'])
+    assert.equal(horizonNumbers([{ p: 1, price: 99 }], lagging).verdict, 'sell')
     const flat = horizonNumbers([{ p: 1, price: 100 }], { price: 100, months: 6, sigma: null, conviction: 'high' })
     assert.equal(flat.sigma_pct, null)
     assert.equal(flat.pt_low, 100)
