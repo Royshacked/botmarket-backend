@@ -223,7 +223,8 @@ today's coverage without switching anything; step 6 is the switch.
 7. **The state diff and the revision watcher (§7)** — BUILT 2026-12-04: services/prometheus/diff.js, revision.js
    (BUCKET_PCT small 3% / medium 8% / large 15% — a first guess, to review); a trade keeps `modeled_at`. — the diff after every network run, company-part update and
    calendar refresh; a daily pass over open trades for the other triggers; the guards; the light update.
-8. **Grading (§8)** — the per-horizon grades, his questions in the scorecard, against the prometheus_calls baseline; a
+8. **Grading (§8)** — BUILT 2026-12-04: services/prometheus/grading.js (`prometheus_trade_grades`, daily from his tick
+   with the calibration's refit; GET /api/situation/prometheus/grades, admin; no client view yet). — the per-horizon grades, his questions in the scorecard, against the prometheus_calls baseline; a
    read in the admin's view.
 9. **The review with Roy** — after the first month: calibration, cost, the diff's thresholds, what he wrote. Then the
    next layer (Proteus on his trades).

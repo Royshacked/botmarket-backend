@@ -1071,6 +1071,11 @@ services/
   prometheus/diff.js        THE STATE DIFF (§7.1; step 7), pure: diffState (the state now vs a trade's `input` → light (odds on
                             his paths) / material (a path or a calendar event that could move a target ¼σ, or his
                             scenarios name it) / minor; a path's weight = BUCKET_PCT[effect] × odds), restsOn, diffText
+  prometheus/grading.js     HIS GRADES (§8; step 8): gradeHorizon (at its end vs SPY in the verdict's way, PT at the end /
+                            touched), questionRows (his resolved questions on `first_p` and `p_raw` → scorecard.nodeScores),
+                            horizonSummary, baselineOf (prometheus_calls on the same names); gradePass (daily from layer's
+                            tick: `prometheus_trade_grades`, code repricings not graded, then refitCalibration);
+                            gradesCard → GET /api/situation/prometheus/grades (admin)
   prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true: queueFeed (every name the network calls, WIN
                             or LOSE, into `prometheus_queue`; a live trade's name is the watcher's), drainQueue (a few runs
                             a tick, strongest first, a day's $ ceiling, MAX_TRIES), askCompany (the Forecast mode), queueName

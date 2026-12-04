@@ -11,7 +11,8 @@
 //   THE RUNS (drainQueue, every tick) — at most RUNS_PER_TICK names a tick, the strongest call first, under the day's
 //     ceiling (MAX_USD_DAY, PROMETHEUS_DAILY_USD); the rest wait, logged. A failed run is tried again the next day, up
 //     to MAX_TRIES.
-//   THE REVISIONS (revision.revisePass) — once a day, after the runs of the hour.
+//   THE REVISIONS (revision.revisePass) — once a day, after the runs of the hour; then his GRADES and his calibration's
+//     refit (grading.gradePass).
 //
 // A user's company question in the Forecast mode is a run of his (askCompany), on the same queue's guard.
 // Never throws.
@@ -24,6 +25,7 @@ import { industryCandidates } from '../houseScan.candidates.js'
 import { liveTrades } from './store.js'
 import { runTrade } from './run.js'
 import { revisePass } from './revision.js'
+import { gradePass } from './grading.js'
 import { behindOf } from '../situation/feed.js'
 import { logger } from '../logger.service.js'
 
@@ -98,6 +100,7 @@ const _deps = {
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
     revise: () => revisePass(),
+    grade: () => gradePass(),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
@@ -201,12 +204,14 @@ export async function prometheusTick(deps = _deps) {
     if (!deps.on()) return { off: true }
     const runs = await drainQueue({}, deps)
     const now = deps.now()
-    let revised = null
+    let revised = null, graded = null
     if (now.getUTCHours() >= REVISE_HOUR_UTC && _reviseDay !== day(now)) {
         _reviseDay = day(now)
         revised = await deps.revise().catch(err => ({ ok: false, reason: err.message }))
+        // His grades and his calibration's refit, once a day after the revisions (grading.js, §8).
+        graded = await Promise.resolve(deps.grade?.()).catch(err => ({ ok: false, reason: err.message })) ?? null
     }
-    return { runs, revised }
+    return { runs, revised, graded }
 }
 /** Test seam. */
 export function _resetDay() { _reviseDay = null }
