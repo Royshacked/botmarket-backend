@@ -190,7 +190,8 @@ today's coverage without switching anything; step 6 is the switch.
 
 1. **The trade state and its store** — BUILT 2026-12-04: services/prometheus/model.js (the draft and the stored trade,
    their checks) and store.js (`situation_trades`). No model.
-2. **The input gatherer (code)** — one function that builds the company state (§1) for a symbol: the network's
+2. **The input gatherer (code)** — BUILT 2026-12-04: services/prometheus/state.js (companyState, stateText); sampled on
+   ten names on axl_dev. — one function that builds the company state (§1) for a symbol: the network's
    questions above and sideways with odds and effects, the company's facts and calendar, the Street, his past, price and
    σ. Run it on ten names and read the ten by hand before going on (sample before building).
 3. **compute_valuation with odds-carrying scenarios + the PT arithmetic (§5)** — pure code, tested on fixed numbers.

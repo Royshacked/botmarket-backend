@@ -1072,6 +1072,10 @@ services/
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
                             the band's side, has_trade, trigger + prev, the input snapshot the state diff reads)
+  prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
+                            the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
+                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past, price,
+                            σ (profileFor), the illiquid mark, `gaps`, and `input` (the snapshot a trade keeps); stateText
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades
   prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or
