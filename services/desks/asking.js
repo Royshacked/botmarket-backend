@@ -140,12 +140,23 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         return { seq: row.message.seq }
     }
 
-    /** The user typed instead of answering: the card is set aside, and the build goes on in words. Caller holds the lock. */
-    async function setAside({ user, sessionId, agent, state }) {
+    /** The user's turn that opened the card at `seq` (the last of theirs to this builder just before it) → marked superseded. */
+    async function markOpener({ user, sessionId, agent, seq }) {
+        const rows = await sessions.messagesSince({ sessionId, userId: user._id, afterSeq: Math.max(0, seq - 5), limit: 4 })
+        const opener = (rows ?? []).filter(r => r.seq < seq && r.role === 'user' && r.agent === agent && (r.kind ?? 'msg') === 'msg').at(-1)
+        if (opener) await sessions.updateRef({ sessionId, userId: user._id, seq: opener.seq, ref: { ...(opener.ref ?? {}), superseded: true } })
+    }
+
+    /** The user typed instead of answering: the card is set aside, and the build goes on in words. Caller holds the lock. `superseded`: a new ask replaced it. */
+    async function setAside({ user, sessionId, agent, state, superseded = false }) {
         const seq = state?.asking?.seq
         if (!Number.isFinite(seq)) return state
         const card = (await sessions.messagesSince({ sessionId, userId: user._id, afterSeq: seq - 1, limit: 1 }))?.[0]
         if (card?.kind === 'questions') await sessions.updateRef({ sessionId, userId: user._id, seq, ref: { ...card.ref, state: 'set_aside' }, match: { 'ref.state': 'open' } }).catch(() => {})
+        // SUPERSEDED (a new ask replaced the card — another name handed over, a route's opening): the words that opened it
+        // are dropped from the builder's history (context.js). Kept, the trader read both hand-offs and said "PWR remains to
+        // work on after LLY" (the drive of 2026-12-04). Typed over, the card's ask is still the subject: kept.
+        if (superseded && card?.kind === 'questions') await markOpener({ user, sessionId, agent, seq }).catch(() => {})
         const { asking: _gone, ...rest } = state
         return { ...rest, asked: true }
     }

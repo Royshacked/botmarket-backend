@@ -36,6 +36,8 @@ export function buildConversation({ messages, agent, summary = null, sealed = nu
     let trace = []
     for (const m of segmentOf(messages, agent)) {
         if (Number.isFinite(m.seq) && m.seq <= through) continue
+        // A hand-off a new ask replaced before it was answered (asking.setAside `superseded`): not the work any more.
+        if (m.ref?.superseded && m.role === 'user') continue
         const role = contextRole(m, agent)
         if (role === 'assistant') {
             // A specialist's answer inside this agent's turn: its words, said as the role's (subagent.js).

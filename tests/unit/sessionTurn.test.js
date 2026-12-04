@@ -461,6 +461,17 @@ test("a HAND-OFF onto a card left open asks about the new name: the old card set
     const st = (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState.mentor
     assert.equal(st.asking.seq, cards[1].seq)
     assert.equal(st.asking.input.seed.ticker, 'LLY')
+
+    // The user types over LLY's card: the trader reads LLY's hand-off (typed over — still the subject), never PWR's
+    // (replaced — he said "PWR remains to work on after LLY").
+    const seen = []
+    mentor.run = async (ctx) => { ran.push(ctx.state); seen.push(ctx.common.messages.map(m => m.content).join(' | ')); return { reply: 'building' } }
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'long, 1% risk, go', origin: 'user' })
+    assert.equal(ran.length, 1)
+    assert.match(seen[0], /LLY trade/)
+    assert.doesNotMatch(seen[0], /PWR/)
+    const rows = await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
+    assert.deepEqual(rows.filter(r => r.role === 'user').map(r => !!r.ref?.superseded), [true, false, false], 'only the replaced hand-off is marked')
 })
 
 test("an Axl turn leaves a desk's chain alone — it is the builder's (lanes, step 5a)", async () => {

@@ -72,17 +72,23 @@ try {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await page.locator('.chat-timeline').waitFor({ timeout: 20000 })
     await page.waitForTimeout(2000)
-    // A clean table: an open card put away, an open build or draft discarded (its pane comes up on a refused hand-off).
+    // A CLEAN SESSION (the trader reads the session's history — an old run's words would be read as this one's): the
+    // trader's draft discarded, any open build dismissed (New session waits on one — M20), then New session.
     const notNow = page.getByRole('button', { name: 'Not now' })
-    if (!REFUSE_ONLY && await notNow.count()) await notNow.first().click()
-    if (!REFUSE_ONLY) await handOff(A)
-    const discard = page.getByRole('button', { name: /^Discard$/i })
-    if (!REFUSE_ONLY && await discard.count()) {
-        await discard.first().click()
-        await page.getByText(/Discarded/).first().waitFor({ timeout: 30000 }).catch(() => {})
-        console.log('  the table cleared')
-        await page.waitForTimeout(2000)
+    if (!REFUSE_ONLY) {
         if (await notNow.count()) await notNow.first().click()
+        for (const [tab, button] of [['Trader', /^Discard$/i], ['Portfolio', /^Dismiss$/i], ['Analyst', /^Dismiss$/i]]) {
+            const t = page.getByText(tab, { exact: true })
+            if (await t.count()) await t.first().click().catch(() => {})
+            const b = page.getByRole('button', { name: button })
+            if (await b.count()) { await b.first().click(); await page.waitForTimeout(3000); console.log(`  ${tab}: cleared`) }
+        }
+        await page.getByRole('button', { name: 'New session' }).first().click()
+        await page.waitForTimeout(4000)
+        await page.reload({ waitUntil: 'domcontentloaded' })
+        await page.locator('.chat-timeline').waitFor({ timeout: 20000 })
+        await page.waitForTimeout(2000)
+        check('a new session', !(await page.locator('.chat-timeline').innerText()).includes('I want to work on'))
         await handOff(A)
     }
 
@@ -108,6 +114,11 @@ try {
     }
     check(`typed over the card: the trader builds ${B} in words, its draft in the pane`, drafted, `${Math.round((Date.now() - t0) / 1000)}s`)
     await shot('3-draft-b')
+    // The trader's reply reads B alone: A's hand-off was replaced, it is not his work (asking.setAside `superseded`).
+    await page.waitForTimeout(3000)
+    const chat = await page.locator('.chat-timeline').innerText()
+    const reply = chat.slice(chat.lastIndexOf(`Build ${B} long`))
+    check(`the trader's reply on ${B} never mentions ${A}`, reply.length > 40 && !new RegExp(`\\b${A}\\b`).test(reply), reply.slice(-160).replace(/\s+/g, ' '))
     }
     // Then A handed off: refused, the draft named.
     page.on('console', () => {})

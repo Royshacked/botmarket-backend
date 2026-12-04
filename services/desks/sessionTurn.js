@@ -230,7 +230,7 @@ export function makeSessionTurn({
         // off the Book over PWR's open card set PWR's card aside as if the user had typed over it, and the trader built PWR in
         // words while reading LLY — the card never asked about LLY).
         if ((origin === 'opening' || prepared?.seed?.ticker) && state?.asking && !prepared?.answered && needsQuestions(agent, { ...state, asking: null }, origin, prepared)) {
-            state = await asks.setAside({ user, sessionId, agent, state })
+            state = await asks.setAside({ user, sessionId, agent, state, superseded: true })
         }
         if (needsQuestions(agent, state, origin, prepared)) {
             const posted = await asks.post({ user, sessionId, agent, state, input: prepared })
