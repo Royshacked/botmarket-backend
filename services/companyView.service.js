@@ -95,7 +95,10 @@ const VERDICT_WORDS = {
 /** His trade (PROMETHEUS_LAYER), in the coverage's place. Pure — exported for testing. */
 export function prometheusBlock(p) {
     if (p.trade) return `THE HOUSE'S TRADE (the house's analyst's trade on the company, dated; give its targets as the house's, never as advice; its story is the forecast's, above):\n${tradeText(p.trade, { story: false })}`
-    return `THE HOUSE'S TRADE: none yet.${p.building ? " The house's analyst is working it up now, in the background (within the next quarter of an hour) — say so; ask again after." : p.error ? ` (${p.error})` : ''}`
+    // Not covered (prometheus-company-layer.md §10; Roy, 2026-12-04: "Axl offers"): plain facts, no view, and the offer —
+    // nothing is queued from here.
+    if (p.error) return `THE HOUSE'S TRADE: could not be read just now (${p.error}) — say so; do not call the name uncovered.`
+    return "THE HOUSE'S TRADE: none — the house's analyst has not worked this company up. Give plain facts only (what it does, the price, the next print), no view of the house's, and OFFER to ask the forecast about it (the Forecast mode in the prompt box) for the analyst's work-up. Never say it is being worked up."
 }
 
 /** The view → the text Axl reads. Pure — exported for testing. */
@@ -167,10 +170,9 @@ const _deps = {
     building: (args) => sessionService.setWaiting(args),
     now: () => Date.now(),
     // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): his live trade is the house's
-    // read on the company, in the analyst's coverage's place; a name with none is put in his queue (run within the tick).
+    // read on the company, in the analyst's coverage's place; a name with none is OFFERED the forecast (§10), never queued from here.
     layer: async () => (await import('./prometheus/layer.js')).layerOn(),
     trade: async (s) => (await import('./prometheus/store.js')).liveTrade(s),
-    queueName: async (s) => (await import('./prometheus/layer.js')).queueName(s),
 }
 
 export function makeCompanyView(deps = {}) {
@@ -272,7 +274,7 @@ export function makeCompanyView(deps = {}) {
     async function view({ symbol, userId = null, sessionId = null, kick = true }) {
         const sym = String(symbol ?? '').trim().toUpperCase()
         if (!SYMBOL.test(sym)) return { symbol: sym, invalid: true }
-        if (await Promise.resolve(d.layer()).catch(() => false)) return prometheusView({ sym, kick })
+        if (await Promise.resolve(d.layer()).catch(() => false)) return prometheusView({ sym })
         const [covDoc, profile, forecast] = await Promise.all([
             d.coverageOf(sym).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
@@ -298,14 +300,13 @@ export function makeCompanyView(deps = {}) {
     }
 
     /** The view with HIS trade in the coverage's place. */
-    async function prometheusView({ sym, kick }) {
+    async function prometheusView({ sym }) {
         const [trade, profile, forecast] = await Promise.all([
             Promise.resolve().then(() => d.trade(sym)).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.forecast(sym)).catch(err => ({ error: err.message })),
         ])
-        const prometheus = { trade: trade?._error ? null : trade ?? null, building: false, error: trade?._error ?? null }
-        if (!prometheus.trade && !prometheus.error && kick) prometheus.building = (await Promise.resolve(d.queueName(sym)).catch(() => ({ ok: false }))).ok === true
+        const prometheus = { trade: trade?._error ? null : trade ?? null, error: trade?._error ?? null }
         return {
             symbol: sym, prometheus,
             technicals: profile?._error ? { profile: null, error: profile._error } : { profile: profile ?? null, error: null },

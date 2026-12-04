@@ -1,6 +1,9 @@
 # Prometheus — the company layer: from the company's state to THE TRADE (2026-12-04)
 
-Status: SPEC + BUILD PLAN — agreed with Roy in conversation on 2026-12-04; nothing built; nothing open (§10). The first layer built under
+Status: SPEC + BUILD PLAN — agreed with Roy in conversation on 2026-12-04. Steps 1–8 BUILT on 2026-12-04 (branch
+prometheus-company-layer, not merged) behind PROMETHEUS_LAYER, off until Roy drives it; the QA / CR cycle of that day
+is in §9.6. NOT BUILT yet (§9.6 lists them): the price-target trigger, the event-driven diff, the switch-day seeding,
+the Coverage mode leaving the prompt box, his graded record in his state. The first layer built under
 the state chain (state-chain.md §4.2, §9.4). **LIVE and measured from day one** (Roy: "he is usable and measurable right
 away") — not a shadow run: his trades are what users see, his questions are the network's, and the grading starts
 with his first trade.
@@ -208,7 +211,7 @@ today's coverage without switching anything; step 6 is the switch.
    scripts/prometheus-sample.mjs (dry runs into a report; the sample of 2026-12-04 is in scratch/). — `prompts/prometheus_trade.md`, Luna, the tool set of §2; one run per name returning
    the trade state and his questions. Run on the same ten names; Roy reads them before the switch.
 6. **THE SWITCH — he is the company layer:** — BUILT IN CODE 2026-12-04 behind PROMETHEUS_LAYER (unset = today's chain):
-   services/prometheus/layer.js (his queue `prometheus_queue`, the runs a tick, the day's revision pass), view.js; the
+   services/prometheus/layer.js (his queue `situation_prometheus_queue`, the runs a tick, the day's revision pass), view.js; the
    company parts open, grow and write stories no more (companyParts, the flag); companyWatch's feed goes to his queue;
    forecast.companyStory carries `trade` and his story; Axl's get_company_view reads his trade (companyView); the
    Forecast mode's company question is a run of his. And (2026-12-04, Roy: "Go") the three it waited on, through ONE
@@ -219,6 +222,22 @@ today's coverage without switching anything; step 6 is the switch.
    build's book — a missing one waits in HIS queue with the build's session, his run settles it — and bookSeed reads his
    horizon on the column. Driven with scripts/drive-prometheus-layer.mjs. Left on coverage (by scope): Atlas, the
    watchlist, an order's research basis. The flag waits for Roy's drive.
+   **The QA / CR cycle (2026-12-04; two reviewers, Roy "Yes")** fixed: his queue, grades and calibration are
+   `situation_` collections (on prod, a reader, they had opened on prod's own database — a name queued there never ran;
+   scripts/rename-prometheus-collections.mjs moved dev's); a reader's tick only hands the trader's waiting reads on;
+   his tick has the company layer's gate (SITUATION_NETWORK + SITUATION_COMPANY) and CLAIMS a queue row (one process
+   runs it), one queued row a name; the light update keeps today's joint (it compounded on unchanged odds) and the
+   modelled input stays the baseline (the reprice beside, `repriced`); a committed question is known to the next
+   hand-in's dry check and pq numbers are never reused; the timing read reads a name on both lists once, on the swing,
+   with that horizon's "what breaks it"; the Forecast mode's run is under the day's ceiling; a failed trade read is said
+   as one; his parts' wording has no internal name. **Decided in it (Roy):** (a) **PROMETHEUS_DAILY_USD="0" writes
+   NOTHING of his** — no run (the Forecast question's neither), no light update, no grade, no queue row; (b) **a name
+   with no trade: the trader's build queues his run (the user asked, by building), Axl OFFERS the forecast (§10)** — the
+   built version had Axl queue a paid run for any name asked about.
+   **Not built yet** (the doc above has them; each waits its turn): §7.2 trigger 3 (a firm's PT moving 10% or more —
+   `streetOf` keeps rating actions only); §7.1 the diff after every network run, company-part update and calendar
+   refresh (only the daily pass runs it); §10 the switch-day seeding (today's covered names, one run each over days);
+   §10 the Coverage mode leaving the prompt box; §1 "his past" with his graded record and his questions' resolutions.
    - every name the network names (situation/feed.js) is a run of his, LOSE calls as well as WIN (Roy, 2026-12-04);
    - a user's company question in the Forecast mode is a run of his (in place of today's on-demand company part);
    - his story replaces the network's weekly company story; Axl's company view reads his trade and story;
@@ -227,9 +246,10 @@ today's coverage without switching anything; step 6 is the switch.
    - his questions count in the network's scores; the company parts stop writing their own;
    - cost measured on the first week, and the feed's cap set from it (§10.1).
 7. **The state diff and the revision watcher (§7)** — BUILT 2026-12-04: services/prometheus/diff.js, revision.js
-   (BUCKET_PCT small 3% / medium 8% / large 15% — a first guess, to review); a trade keeps `modeled_at`. — the diff after every network run, company-part update and
+   (BUCKET_PCT small 3% / medium 8% / large 15% — a first guess, to review); a trade keeps `modeled_at`; the daily pass
+   only so far (the event-driven runs: not built). — the diff after every network run, company-part update and
    calendar refresh; a daily pass over open trades for the other triggers; the guards; the light update.
-8. **Grading (§8)** — BUILT 2026-12-04: services/prometheus/grading.js (`prometheus_trade_grades`, daily from his tick
+8. **Grading (§8)** — BUILT 2026-12-04: services/prometheus/grading.js (`situation_prometheus_trade_grades`, daily from his tick
    with the calibration's refit; GET /api/situation/prometheus/grades, admin; no client view yet). — the per-horizon grades, his questions in the scorecard, against the prometheus_calls baseline; a
    read in the admin's view.
 9. **The review with Roy** — after the first month: calibration, cost, the diff's thresholds, what he wrote. Then the

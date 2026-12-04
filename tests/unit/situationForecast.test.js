@@ -158,6 +158,13 @@ test('companyStory: the network\'s line and leads, the branches behind its own c
     const bac = await companyStory('BAC', d)
     assert.deepEqual([bac.paths.on, bac.paths.name], ['industry', 'Banks'])
     assert.equal(await companyStory('X', deps({ view: async () => null }).d), null)
+    // With the company layer: no trade is `trade: null`; a FAILED read says so (trade_unread) — never "he has not looked"
+    // (CR 2026-12-04).
+    const none = await companyStory('JPM', deps({ layer: async () => true, trade: async () => null }).d)
+    assert.equal(none.trade, null)
+    assert.equal(none.trade_unread, undefined)
+    const down = await companyStory('JPM', deps({ layer: async () => true, trade: async () => { throw new Error('db down') } }).d)
+    assert.deepEqual([down.trade, down.trade_unread], [null, true])
 })
 
 // THE NOTE AS STORYLINES (Roy, 2026-11-29): the world's readings, the questions, the calls, the company layer with the

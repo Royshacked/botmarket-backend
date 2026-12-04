@@ -272,6 +272,8 @@ export function checkTrade(t = {}) {
         prev, status: t.status, superseded_at: t.status === 'superseded' ? t.superseded_at : null,
         illiquid: t.illiquid === true,
         input: input.value, horizons, has_trade: has,
+        // A light update's reprice (revision.lightRevision): the input above stays what he modelled.
+        repriced: t.repriced && !Number.isNaN(Date.parse(t.repriced.at ?? '')) && t.repriced.price > 0 ? { at: t.repriced.at, price: t.repriced.price } : null,
         questions: draft.value.questions, why: draft.value.why, story: draft.value.story,
     })
 }

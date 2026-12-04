@@ -1,6 +1,6 @@
-// WHEN HE LOOKS AGAIN (docs/design/prometheus-company-layer.md §7.2; build step 7). A pass over every LIVE trade — after
-// the network's runs and the company layer's week, and once a day (the triggers below are mostly daily facts) — that
-// decides, per name, one of:
+// WHEN HE LOOKS AGAIN (docs/design/prometheus-company-layer.md §7.2; build step 7). A pass over every LIVE trade, ONCE A
+// DAY from his tick (the triggers below are mostly daily facts; the design's runs after each network run, part update and
+// calendar refresh are NOT built yet — §9.6) — that decides, per name, one of:
 //
 //   FULL   a re-model (a run of his, run.runTrade) on the FIRST trigger that fired, in the design's order:
 //            question_resolved   a question his trade rests on is answered
@@ -130,7 +130,10 @@ export function lightRevision(trade, state, oddsOf, now) {
     return {
         ...trade, id: newTradeId(), made_at: now, modeled_at: trade.modeled_at ?? trade.made_at, model: 'code', prev: trade.id, status: 'live', superseded_at: null,
         trigger: { kind: 'odds_moved', detail: u.changed.length ? u.changed.map(c => `${c.ends_on}: ${c.from} → ${c.to}`).join('; ') : 'a target left its band' },
-        input: state.input, horizons: u.horizons, has_trade: u.horizons.some(h => h.verdict !== 'hold'),
+        // The MODELLED input stays the baseline (CR 2026-12-04): the diff, a call's flip and the adverse move are measured
+        // against what he modelled, never against a code reprice — else what a light save absorbed never re-models.
+        input: trade.input, repriced: { at: now, price: state.price },
+        horizons: u.horizons, has_trade: u.horizons.some(h => h.verdict !== 'hold'),
     }
 }
 

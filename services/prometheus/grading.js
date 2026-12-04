@@ -24,7 +24,7 @@ import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusGrades]'
-export const GRADES = 'prometheus_trade_grades'
+export const GRADES = 'situation_prometheus_trade_grades'
 /** A horizon still unpriced this many days after its end is closed `unpriced`. */
 export const GIVE_UP_DAYS = 10
 const DAY_MS = 86_400_000

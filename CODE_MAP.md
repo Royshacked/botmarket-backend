@@ -324,7 +324,9 @@ services/
                               is its mode, anyone else General; setMode moves the floor in Axl's lane (POST /mode)
       questions.js · asking.js  QUESTIONS UP FRONT (step 4): the trader's and the portfolio manager's cards built by code,
                               needsQuestions (a NEW build only), checkAnswers, answersText · post / setAside / answer
-                              (POST /answers) — incl. a build's mid card and the pick card. The portfolio card's
+                              (POST /answers) — incl. a build's mid card and the pick card. A hand-off onto an open card
+                              is a new ask (sessionTurn): setAside({ superseded }) marks the turn that opened the old card
+                              (markOpener, `ref.superseded`) and context.js leaves it out of the builder's history. The portfolio card's
                               Preferences "Let's discuss it first" = TALK FIRST (atlas-on-network.md step 4): state
                               talkFirst, Atlas talks on the floor, his <build/> starts the build (sessionTurn → builds.begin)
       builds.js               THE BUILD IN THE BACKGROUND (steps 5–9): on the builder's state — start / startNext (one at a
@@ -339,7 +341,10 @@ services/
                               (any status), openBuilds, buildOpenMessage — the ONE helper behind `build_open` (sessionTurn:
                               a route opening / seed; startTurn: a seeded hand-off; seal.openForEdit; act.editState's
                               replacing edit; session.service startNew guardBuilds = the user's New session) and act's
-                              discard of a build with nothing on the table. Client twin: SidePane/buildStatus.js openBuildOf
+                              discard of a build with nothing on the table. Client twin: SidePane/buildStatus.js openBuildOf.
+                              draftInTheWay / draftOpenMessage (M20 (d), 2026-12-04): the trader's unsaved setup built in
+                              words (no build) refuses a hand-off / route opening / seeded start of ANOTHER name, naming it
+                              (client twin buildStatus.draftInTheWay / draftOpenNotice)
       candidates.js           "FIND ONE FOR ME" (step 8): the stock picker headless → <argus_candidates> → a pick card
       subagent.js             AXL'S SUBAGENTS (modes-and-builders.md §3, 2026-11-20): makeAskSpecialist → the
                               `ask_specialist` handler for one Axl turn — the role's question appended hidden to its
@@ -369,7 +374,8 @@ services/
       markers.js              keepMarkers (editing / chainId survive a fold, an edit, Atlas's onRouted). (scannerMode.js,
                               Argus's mode, was deleted with him on 2026-11-28.)
       context.js              buildConversation — what ONE agent reads: sealed context when editing, its
-                              summary, its own segment (a hand-off to it reads as the user; a subagent's answer in its
+                              summary, its own segment (a hand-off to it reads as the user; a hand-off a new ask replaced,
+                              `ref.superseded`, is left out; a subagent's answer in its
                               turn — session.util isAnswerFor — labelled as the role's). The turn after a reply
                               that carries `tools` opens with toolNote — the app's note naming the calls that reply
                               was written from (2026-11-13: the history holds text, never the calls, so a desk
@@ -1085,17 +1091,25 @@ services/
   prometheus/grading.js     HIS GRADES (§8; step 8): gradeHorizon (at its end vs SPY in the verdict's way, PT at the end /
                             touched), questionRows (his resolved questions on `first_p` and `p_raw` → scorecard.nodeScores),
                             horizonSummary, baselineOf (prometheus_calls on the same names); gradePass (daily from layer's
-                            tick: `prometheus_trade_grades`, code repricings not graded, then refitCalibration);
+                            tick: `situation_prometheus_trade_grades`, code repricings not graded, then refitCalibration);
                             gradesCard → GET /api/situation/prometheus/grades (admin)
-  prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true: queueFeed (every name the network calls, WIN
-                            or LOSE, into `prometheus_queue`; a live trade's name is the watcher's), drainQueue (a few runs
-                            a tick, strongest first, a day's $ ceiling, MAX_TRIES), askCompany (the Forecast mode), queueName
-                            (Axl's read of a name with no trade; Mentor's build session on the row), queueState /
-                            waitingSessions (Mentor's waiting reads; drainQueue settles them after its runs),
-                            prometheusTick (the runs + the day's revisePass) — on the network monitor's own loop.
-                            PROMETHEUS_DAILY_USD the day's ceiling ("0": his model runs off — light revisions only)
+  prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true on a process that runs the company layer
+                            (SITUATION_NETWORK + SITUATION_COMPANY, not a reader): queueFeed (every name the network calls,
+                            WIN or LOSE, into `situation_prometheus_queue` — a situation_ collection, so a reader's reads and
+                            queueing reach the SOURCE's; one queued row a name, unique index), drainQueue (a few runs a tick,
+                            each row CLAIMED (claimed_at, stale after CLAIM_STALE_MS), strongest first, a day's $ ceiling,
+                            MAX_TRIES, tried_at for the failure hold), askCompany (the Forecast mode: under the same ceiling,
+                            its spend on a queue row, the name's queued row done by it; a name MODELLED in 7 days answers),
+                            queueName (Mentor's read of a name with no trade, its build session on the row — Axl's company
+                            view OFFERS the forecast instead, §10), queueState / waitingSessions, prometheusTick (the runs +
+                            the day's revisePass + gradePass; on a READER it only settles the trader's waiting reads) — on
+                            the network monitor's own loop. PROMETHEUS_DAILY_USD the day's ceiling; "0" (writesOff): NOTHING
+                            of his written — no run, no light update, no grade, no queue row (Roy, 2026-12-04).
+                            scripts/rename-prometheus-collections.mjs moved the old `prometheus_*` names
   prometheus/revision.js    WHEN HE LOOKS AGAIN (§7.2; step 7): triggersFor (the ten, in order), changesText, lightRevision
-                            (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band),
+                            (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band; the
+                            modelled `input` stays the baseline, the reprice in `repriced`; the scenarios carry today's
+                            joint so the next update moves on new odds only — pricing.lightUpdate),
                             revisePass (one full re-model a name a day, MAX_FULL / MAX_USD)
   prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state, his
                             tools, the hand-in completed dry → his questions committed once → completed on the network's
@@ -1106,7 +1120,8 @@ services/
                             get_company_view, the Forecast mode) — no question ids
   prometheus/calibration.js HIS ODDS CALIBRATED (§3, §10): Platt scaling on his resolved questions' raw odds (`p_raw`),
                             recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; refit stored in
-                            `prometheus_calibration` (the one before kept, `off: true` stops it); calibrate / loadCalibration
+                            `situation_prometheus_calibration` (the one before kept, `off: true` stops it; a reader loads
+                            the source's); calibrate / loadCalibration
   prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure: checkDraft (his
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
@@ -1119,7 +1134,7 @@ services/
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
   prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
                             what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
-                            through the branch above), commitQuestions (into his part `pro:<SYM>`, source prometheus:
+                            through the branch above; absorb(nodes) after a commit, pq numbers never reused), commitQuestions (into his part `pro:<SYM>`, source prometheus:
                             toNodes on his calibrated odds, `p_raw` kept, companyParts.mapPart, storyLinks, upsert + insert)
   prometheus/tools.js       HIS TOOLS (§2; step 4): RUN_TOOL_SPECS (kept, his compute_valuation, read_filing, get_company_
                             news, get_events, read_company_state, find_question, write_question, submit_trade) and

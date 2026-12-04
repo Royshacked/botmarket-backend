@@ -212,7 +212,14 @@ export function lightUpdate(trade, { oddsOf, price, sigma, today }) {
     const horizons = trade.horizons.map(h => {
         if (h.quiet || h.ends_on <= today || !h.scenarios?.length) return h
         const ps = movedOdds(h.scenarios, oddsOf)
-        const scenarios = h.scenarios.map((s, i) => ({ ...s, p: ps[i] }))
+        // The scenario's answers and joint TODAY go with its new odds: the next update scales from them. Left at the
+        // modelled joint, each saved light update applied the same move again (0.4 → 0.48 → 0.58 → 0.69 on unchanged
+        // odds — the CR of 2026-12-04).
+        const scenarios = h.scenarios.map((s, i) => {
+            const answers = (s.answers ?? []).map(a => { const p = oddsOf(a.node_id, a.option); return typeof p === 'number' && Number.isFinite(p) ? { ...a, p: r4(p) } : a })
+            const j = jointOdds(s.answers, oddsOf)
+            return { ...s, answers, ...(j != null ? { joint: r4(j) } : {}), p: ps[i] }
+        })
         const n = horizonNumbers(scenarios, { price, months: monthsTo(today, h.ends_on), sigma, conviction: h.conviction, prevBand: h.band })
         if (n.pt !== h.pt) moved = true
         if (n.verdict !== h.verdict) changed.push({ key: h.key, ends_on: h.ends_on, from: h.verdict, to: n.verdict })

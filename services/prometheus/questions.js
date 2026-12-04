@@ -88,8 +88,14 @@ export function checkQuestion(q = {}, { symbol, today }) {
 export function questionBook(nodes = []) {
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const pending = []
+    // His pq numbers run on across a commit (pq1 stays the committed one's in the run's idOf — CR 2026-12-04).
+    let written = 0
     return {
         pending,
+        /** His questions as the network took them (a commit): known by their node ids from now on. */
+        absorb(list = []) {
+            for (const n of list) { byId.set(n.node_id, n); if (!nodes.includes(n)) nodes.push(n) }
+        },
         known: (id) => byId.has(id) || pending.some(q => q.id === id),
         option: (id, key) => (byId.get(id)?.options ?? pending.find(q => q.id === id)?.options ?? []).some(o => o.key === key),
         /** A question's answer keys he can rest on (a live network question's, or his pending one's), or null — no such question. */
@@ -100,10 +106,10 @@ export function questionBook(nodes = []) {
             return n && n.status === 'live' ? (n.options ?? []).filter(o => !o.dormant).map(o => o.key) : null
         },
         add(q) {
-            if (pending.length >= MAX_PER_RUN) return bad(`at most ${MAX_PER_RUN} questions a run — rest the rest of the trade on the network's`)
+            if (written >= MAX_PER_RUN) return bad(`at most ${MAX_PER_RUN} questions a run — rest the rest of the trade on the network's`)
             if (pending.some(x => x.question.toLowerCase() === q.question.toLowerCase())) return bad('you wrote that question already this run')
             if (q.under && !(byId.has(q.under.node_id) && byId.get(q.under.node_id).status === 'live' && this.option(q.under.node_id, q.under.option))) return bad(`under: no live network answer ${q.under.node_id} / ${q.under.option}`)
-            const value = { id: `pq${pending.length + 1}`, ...q }
+            const value = { id: `pq${++written}`, ...q }
             pending.push(value)
             return ok(value)
         },
@@ -160,8 +166,8 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         const basket = stored?.basket ?? me?.basket ?? null
         const names = new Map((head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name]))
         // The picked: his company first, then every side a question of his goes out to.
-        const picked = [...(stored?.picked ?? [{ symbol: sym, exposure: 'the company Prometheus covers' }])]
-        for (const s of syms) if (!picked.some(p => p.symbol === s)) picked.push({ symbol: s, exposure: `a side of ${sym}: a question of Prometheus's goes out to it` })
+        const picked = [...(stored?.picked ?? [{ symbol: sym, exposure: 'the company the house covers' }])]
+        for (const s of syms) if (!picked.some(p => p.symbol === s)) picked.push({ symbol: s, exposure: `a side of ${sym} the house's analyst asks about` })
         const part = { key, kind: 'co', source: SOURCE, symbol: sym, basket, name: me?.name ?? stored?.name ?? sym,
             paths: (head.industries ?? []).find(r => `${r.level}:${r.code}` === basket)?.paths ?? [] }
         const branches = partBranches(part, head)

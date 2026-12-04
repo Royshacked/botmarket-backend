@@ -34,6 +34,8 @@ import { companyPaths } from './companyStory.js'
 import { tradeView } from '../prometheus/view.js'
 
 const LOG = '[situation.forecast]'
+/** A trade read that FAILED (companyStory) — not "no trade". */
+const UNREAD = Symbol('trade unread')
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_forecast.md'), LOG)
 
@@ -347,7 +349,7 @@ export async function companyStory(symbol, deps = _deps) {
             : ind ? { on: 'industry', name: ind.name, near: pathsOf(ind.paths, run?.nodes, ind.code), far: pathsOf(ind.far?.paths, run?.nodes, ind.code) } : null
         const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
         const [entry, rowLines, cov, trade] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
-            layer ? null : Promise.resolve(deps.coverage?.(sym)).catch(() => null), layer ? Promise.resolve(deps.trade(sym)).catch(() => null) : null])
+            layer ? null : Promise.resolve(deps.coverage?.(sym)).catch(() => null), layer ? Promise.resolve(deps.trade(sym)).catch(err => { logger.warn(LOG, 'his trade could not be read', { symbol: sym, error: err.message }); return UNREAD }) : null])
         const story = await storyOf(sym, run, view.as_of, deps)
         const measured = entry && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(entry, s)?.bottom?.text ?? null])) : null
         return {
@@ -360,7 +362,8 @@ export async function companyStory(symbol, deps = _deps) {
             // The analyst's live thesis — the client's own coverage list may not have loaded yet (the drive of 2026-11-28).
             coverage: cov && cov.status !== 'retired' ? cov : null,
             // His trade (PROMETHEUS_LAYER on): the horizons, their targets and odds, the story — null with the layer off.
-            ...(layer ? { trade: tradeView(trade) } : {}),
+            // A failed read is said as one (trade_unread), never as "he has not looked" (CR 2026-12-04).
+            ...(layer ? (trade === UNREAD ? { trade: null, trade_unread: true } : { trade: tradeView(trade) }) : {}),
             // THE STORY (Roy, 2026-12-03; forecast-view.md §2b): what could lift it, what could sink it, the open questions,
             // and the week's written paragraph — from the company parts that read it; null when none does.
             // With his trade the paragraph is his story (one name, one story, §4).

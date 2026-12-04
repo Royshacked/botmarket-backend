@@ -194,6 +194,21 @@ test('the light update: odds move → PT and verdict recomputed; a verdict that 
     assert.equal(ended.moved, false)
 })
 
+test('a light update APPLIED AGAIN on unchanged odds moves nothing: the scenarios carry today\'s joint (CR 2026-12-04: 0.4 → 0.48 → 0.58 → 0.69)', () => {
+    const t = completeTrade(draft(), ctx()).value
+    const moved = (id, o) => ({ 'n_print|beat': 0.75, 'n_print|miss': 0.25 })[`${id}|${o}`]
+    const once = lightUpdate(t, { oddsOf: moved, price: 100, sigma: SIGMA, today: TODAY })
+    assert.equal(once.moved, true)
+    const s0 = once.horizons[0].scenarios[0]
+    assert.equal(s0.joint, 0.75, 'the base the next update scales from')
+    assert.equal(s0.answers[0].p, 0.75)
+    // Saved, then the next pass on the same odds: nothing moves, the PT stays.
+    const again = lightUpdate({ ...t, horizons: once.horizons }, { oddsOf: moved, price: 100, sigma: SIGMA, today: TODAY })
+    assert.equal(again.moved, false)
+    assert.deepEqual(again.horizons[0].scenarios.map(s => s.p), once.horizons[0].scenarios.map(s => s.p))
+    assert.equal(again.horizons[0].pt, once.horizons[0].pt)
+})
+
 test('the valuation base: the next twelve months and the equity bridge; a failed read is null', async () => {
     const b = await valuationBase('ACME', 100, {
         estimates: async () => ({ ntm: { fy0: '2026', fy1: '2027', eps: 5, revenue: 10e9, ebitda: 2e9 }, next: { fy: '2026' } }),

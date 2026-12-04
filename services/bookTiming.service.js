@@ -110,9 +110,13 @@ export function weekOf(ms) {
 
 /** The book rows a timing read is for: on a list, live, rated buy. Pure. `book` is houseBook()'s answer. */
 export function readable(book) {
+    // ONE READ A NAME (CR 2026-12-04): a name a BUY on both lists (his trade's swing and long-term horizons) is read once,
+    // on the nearer list — the current read is kept by symbol, and two reads of it overwrote each other.
+    const seen = new Set()
     return ['swing', 'long_term'].flatMap(b => (book?.[b] ?? [])
         .filter(r => r.list === 'on' && r.state === 'live' && BUY_RATINGS.includes(r.rating))
         .map(r => ({ ...r, book: b })))
+        .filter(r => !seen.has(r.symbol) && seen.add(r.symbol))
 }
 
 /** The rows due a read this week: none stored for `week`, or the target re-set since the stored one. Pure. */
@@ -273,7 +277,9 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
     const stats = statsDay?.day
         ? await db.collection(STATS).find({ day: statsDay.day, symbol: { $in: symbols } }, { projection: { _id: 0, closes20: 0 } }).toArray()
         : []
-    const covBy = new Map(covs.map(c => [c.symbol, c])), statsBy = new Map(stats.map(s => [s.symbol, s]))
+    // His trades give a coverage a list (asCoverage `book`): the row's own horizon's "what breaks it", not the other list's.
+    const covBy = new Map(covs.map(c => [c.book ? `${c.symbol}|${c.book}` : c.symbol, c])), statsBy = new Map(stats.map(s => [s.symbol, s]))
+    const covOf = (r) => covBy.get(`${r.symbol}|${r.book}`) ?? covBy.get(r.symbol)
     const spy = await _spyClose(db, statsDay?.day)
     for (const s of symbols) _triedAt.set(s, nowMs)
     // A name with no chart tonight (outside the screener's universe, or no bar) is not read: timing is a chart question
@@ -294,7 +300,7 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
     if (toMentor.length) {
         const proteus = await Promise.all(toMentor.map(({ r }) => Promise.resolve(deps.profile(r.symbol, scaleOf(r.book === 'long_term' ? 'long term' : 'swing'))).catch(() => null)))
         const today = _etDay(nowMs)
-        const userText = `NAMES (${toMentor.length}):\n${toMentor.map(({ r }, i) => nameText(r, covBy.get(r.symbol), statsBy.get(r.symbol),
+        const userText = `NAMES (${toMentor.length}):\n${toMentor.map(({ r }, i) => nameText(r, covOf(r), statsBy.get(r.symbol),
             { today, network: viewLine(views?.[r.symbol]) || null, proteus: proteusLine(proteus[i], r.book) })).join('\n')}`
         const ledger = await Promise.resolve(deps.ledger()).catch(() => null)
         const onUsage = (usage) => {

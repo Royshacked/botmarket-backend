@@ -18,7 +18,7 @@ import { CNODES } from '../situation/companyNetDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusCalibration]'
-export const COLLECTION = 'prometheus_calibration'
+export const COLLECTION = 'situation_prometheus_calibration'
 const DOC_ID = 'questions'
 /** Resolved questions of his before a correction applies. */
 export const MIN_QUESTIONS = 40
@@ -103,7 +103,8 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 /** The correction in force, read once a run → sets it for calibrate() and returns it (null: none, off, or unread). Never throws. */
 export async function loadCalibration(deps = _deps) {
     try {
-        const doc = await (await deps.own()).collection(COLLECTION).findOne({ _id: DOC_ID })
+        // From the NETWORK's database (a `situation_` collection — sourceDb): a reader runs with the source's correction.
+        const doc = await (await deps.net()).collection(COLLECTION).findOne({ _id: DOC_ID })
         _params = doc && !doc.off && doc.applies ? { a: doc.a, b: doc.b, n: doc.n } : null
     } catch (err) {
         logger.warn(LOG, 'the correction could not be read: his odds pass as written this run', err.message)

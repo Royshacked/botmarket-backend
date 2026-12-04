@@ -57,7 +57,9 @@ function fakeDbs(nodes = [], doc = null) {
         findOne: async () => structuredClone(docs[0] ?? null),
         updateOne: async (q, u) => { if (docs[0]) Object.assign(docs[0], u.$set); else docs.push({ _id: q._id, ...u.$set }) },
     } } }
-    const net = { collection: () => ({ find: () => ({ toArray: async () => structuredClone(nodes) }) }) }
+    // The network's database: his resolved questions, and (a `situation_` collection) the correction a run loads — a
+    // reader loads the source's.
+    const net = { collection: (n) => (n === COLLECTION ? own.collection(n) : { find: () => ({ toArray: async () => structuredClone(nodes) }) }) }
     return { deps: { own: async () => own, net: async () => net, today: () => TODAY }, docs }
 }
 

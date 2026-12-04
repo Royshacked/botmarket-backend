@@ -544,7 +544,11 @@ switched by the picker in the prompt box (`POST /api/sessions/:id/mode`), and sw
   (a phone's sheet may be lowered); on its own floor a ready / declined / failed build's are the chat's bar instead. A
   new build of that builder (a route's opening, a hand-off, a reopen) and New session are refused `build_open` —
   "Finish the open … build first — Generate or Dismiss it" — and the pane opens on it. Dismiss works with nothing on the
-  table yet, and a turn of a dismissed build that ends later is dropped by its build id.
+  table yet, and a turn of a dismissed build that ends later is dropped by its build id. **The trader's unsaved setup
+  built in words** (no build — the user typed over the card) holds the same way for ANOTHER name: a hand-off or route of
+  one is refused "Finish the open LLY setup first — Generate or Discard it" (M20 (d), 2026-12-04). A hand-off onto a
+  question card left open asks about the new name: the old card is set aside and its hand-off is left out of the
+  trader's history.
 - **Axl knows the builds** (their lines in his turn) and points a change to the builder's mode.
 - **Coverage is every user's to save** (M17, 2026-11-20): Initiate and Update are no longer admin-only; a coverage any user
   saves is the house's.
@@ -795,6 +799,21 @@ is deferred.
   macro call's "outside" story names its sectors and is routed to those sectors' calls (the macro call runs first).
   A network built before the layer gets it added (a `sectors` run). The board filters by layer.
 - **The app**: `/api/situation` (`/access` for everyone; the rest gated), Axl's `get_situation`, the Floor's Situation board.
+
+### The house's analyst as the company layer — behind PROMETHEUS_LAYER (2026-12-04)
+
+**Design** [docs/design/prometheus-company-layer.md](docs/design/prometheus-company-layer.md). Built on branch
+prometheus-company-layer, OFF until Roy drives it (`PROMETHEUS_LAYER` unset = today's chain: feed → research queue →
+coverage). On (a process that runs the company layer), the network's named names — win and lose — go to his queue and
+each becomes a TRADE: 1–4 dated horizons, scenarios priced in code on the network's questions (and his own, written into
+it), a PT, a band, BUY · HOLD · SELL, a story. Users see it where coverage showed: the Forecast view's company page, the
+Book (Covered, Swing, Long term; a SELL handed to the trader is a short), Axl's company view, and the trader's reads. A
+name with no trade: the trader's build queues his run; **Axl offers to ask the forecast** (no run of its own); a
+Forecast-mode company question is a run under the day's ceiling. He looks again on triggers (revision.js, daily), and is
+graded at each horizon's end against SPY (`GET /api/situation/prometheus/grades`, admin). `PROMETHEUS_DAILY_USD` is
+the day's ceiling; **"0" writes nothing of his at all** (Roy, 2026-12-04 — local drives run on the network prod reads).
+A reader (prod) runs none of it: its tick only hands the trader's waiting reads on; his queue, grades and calibration
+are `situation_` collections, so they are the source's.
 
 ### Off-hours: nothing executes while the venue is shut
 

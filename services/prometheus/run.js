@@ -150,6 +150,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 for (const [k, v] of c.idOf) out.idOf.set(k, v)
                 out.written.push(...c.nodes.map(n => n.node_id))
                 allNodes.push(...c.nodes)
+                // The dry check of the next hand-in knows them (a refused step 3, resubmitted on pq ids, was refused "no live question").
+                book.absorb(c.nodes)
                 out.dropped = c.dropped ?? []
             }
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).

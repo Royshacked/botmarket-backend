@@ -100,7 +100,9 @@ async function run({ state, common }, deps = _deps) {
     // 1b. A company, with Prometheus as the company layer: his trade.
     if (check.verdict === 'company' && check.company && await Promise.resolve(deps.layer?.()).catch(() => false)) {
         const r = await deps.ask(check.company, q.text).catch(err => ({ ok: false, reason: err.message }))
-        if (!r?.ok) return { reply: `${NOT_BUILT} the house's analyst could not work ${check.company} up just now${r?.reason === 'busy' ? ' — he is on it already; ask again in a few minutes' : r?.reason ? ` (${r.reason})` : ''}.`, question: asked }
+        // Refused by the layer's guards (askCompany): said in the user's words, never as a code.
+        const why = { busy: ' — he is on it already; ask again in a few minutes', ceiling: " — he has done the day's work-ups; ask again tomorrow", off: ' — he is not taking new names just now' }
+        if (!r?.ok) return { reply: `${NOT_BUILT} the house's analyst could not work ${check.company} up just now${why[r?.reason] ?? (r?.reason ? ` (${r.reason})` : '')}.`, question: asked }
         const head = r.fresh ? `**The house's trade on ${check.company}** — from its latest look.` : `**The house's analyst has worked ${check.company} up just now.**`
         return { reply: [head, '', await deps.tradeText(r.trade)].join('\n'), draft: { kind: 'answer', verdict: 'company', trade: r.trade.id }, question: asked }
     }

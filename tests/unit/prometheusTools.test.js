@@ -57,6 +57,22 @@ test('the run\'s question book: his pending questions and the network\'s, odds t
     assert.match(book.add(checkQuestion(q({ question: 'One question too many, does it happen?' }), { symbol: 'ACME', today: TODAY }).value).reason, /at most/)
 })
 
+test('after a COMMIT the book knows his questions by their node ids, and pq numbers run on (CR 2026-12-04: a resubmit was refused "no live question")', () => {
+    _setParams(null)
+    const nodes = [...NODES]
+    const book = questionBook(nodes)
+    book.add(checkQuestion(q(), { symbol: 'ACME', today: TODAY }).value)
+    const committed = book.pending.splice(0).map((p, i) => ({ node_id: `n_his${i + 1}`, status: 'live', question: p.question, options: p.options }))
+    book.absorb(committed)
+    assert.equal(book.oddsOf('n_his1', 'approved'), 0.65, 'his committed question, by its node id')
+    assert.deepEqual(book.answersOf('n_his1'), ['approved', 'rejected'])
+    assert.equal(nodes.filter(n => n.node_id === 'n_his1').length, 1, 'into the run\'s nodes once')
+    book.absorb(committed)
+    assert.equal(nodes.filter(n => n.node_id === 'n_his1').length, 1, 'absorbing twice adds nothing')
+    const next = book.add(checkQuestion(q({ question: 'Does Acme sign the second contract by 2027?' }), { symbol: 'ACME', today: TODAY }).value)
+    assert.equal(next.value.id, 'pq2', 'never pq1 again — that name is the committed question\'s')
+})
+
 test('calibrated odds: his correction applied, renormalised over the answers', () => {
     const opts = [{ key: 'a', p: 0.7 }, { key: 'b', p: 0.3 }]
     assert.equal(calibrated(opts, 'a', (p) => p), 0.7)

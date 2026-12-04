@@ -130,6 +130,11 @@ test('the light revision: saved only when a verdict changes or a PT leaves its b
     assert.equal(l.story, t.story)
     const c = checkTrade(l)
     assert.equal(c.ok, true, c.reason)
+    // The MODELLED input stays the baseline (CR 2026-12-04); the reprice is kept beside it, through the store's check.
+    const moved = lightRevision(t, state({ price: 104 }), sure, `${later(2)}T00:00:00.000Z`)
+    assert.deepEqual(moved.input, t.input)
+    assert.deepEqual(checkTrade(moved).value.repriced, { at: `${later(2)}T00:00:00.000Z`, price: 104 })
+    assert.deepEqual(checkTrade(moved).value.input, checkTrade(t).value.input)
 })
 
 test('a pass: full re-models first by trigger, under the caps; light saves; a trade made today waits', async () => {

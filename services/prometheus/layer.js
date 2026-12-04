@@ -1,20 +1,28 @@
 // THE SWITCH — PROMETHEUS IS THE COMPANY LAYER (docs/design/prometheus-company-layer.md §9.6; build step 6).
 //
-// PROMETHEUS_LAYER=true turns it on (with the network: SITUATION_COMPANY on a process that runs it, not a reader). Unset,
+// PROMETHEUS_LAYER=true turns it on, on a process that runs the company layer (SITUATION_NETWORK + SITUATION_COMPANY, not a
+// reader — the gate companyWatch's tick has). A READER (prod on dev's network) runs nothing of his: its tick only hands
+// the trader's waiting reads on as his trades land (mentorReads.settlePending). Unset,
 // nothing here runs and today's chain stands (feed → research queue → coverage; the company parts open, grow and write
 // stories). On:
 //
 //   THE FEED (queueFeed, from companyWatch's weekly 'feed' step) — every name the network CALLS, WIN or LOSE (Roy,
 //     2026-12-04), goes into his queue (`prometheus_queue`): the companies its parts call first, then up to PER_BASKET
 //     names of each called industry / theme (the code's order, as the old feed). A name that already has a live trade is
-//     NOT queued — the revision watcher (revision.js) re-judges it; one queued and not run yet keeps its place.
+//     NOT queued — the revision watcher (revision.js) re-judges it; one queued and not run yet keeps its place. The queue
+//     is a `situation_` collection: on a reader it is the SOURCE's (sourceDb's prefix rule) — read there, and a name
+//     queued there through the narrow write, so the process that runs him runs it.
 //   THE RUNS (drainQueue, every tick) — at most RUNS_PER_TICK names a tick, the strongest call first, under the day's
 //     ceiling (MAX_USD_DAY, PROMETHEUS_DAILY_USD — "0" turns his runs off); the rest wait, logged. A failed run is tried again the next day, up
 //     to MAX_TRIES.
 //   THE REVISIONS (revision.revisePass) — once a day, after the runs of the hour; then his GRADES and his calibration's
 //     refit (grading.gradePass).
 //
-// A user's company question in the Forecast mode is a run of his (askCompany), on the same queue's guard.
+// A user's company question in the Forecast mode is a run of his (askCompany), under the same day's ceiling.
+//
+// PROMETHEUS_DAILY_USD="0" (Roy, 2026-12-04: "nothing at all"): NOTHING of his is written — no run (the Forecast
+// question's neither), no light update, no grade, no queue row. His trades are read only. A local drive on the network
+// prod reads cannot touch it.
 // Never throws.
 
 import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
@@ -30,7 +38,9 @@ import { behindOf } from '../situation/feed.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusLayer]'
-export const QUEUE = 'prometheus_queue'
+export const QUEUE = 'situation_prometheus_queue'
+/** A claimed row a dead process left is taken again after this long. */
+export const CLAIM_STALE_MS = 30 * 60 * 1000
 /** Names an industry or a theme sends. */
 export const PER_BASKET = 3
 /** Names run in one tick (a run takes a minute or two). */
@@ -43,13 +53,16 @@ export const MAX_TRIES = 3
 export const REVISE_HOUR_UTC = 7
 
 export const layerOn = () => /^(1|true|yes|on)$/i.test(String(process.env.PROMETHEUS_LAYER ?? '').trim())
-// PROMETHEUS_DAILY_USD="0": his model runs are OFF (a local drive on a network prod reads: nothing of his is written into
-// it) — the queue waits and the revisions are light (code) only. Unset or not a number: MAX_USD_DAY.
+// PROMETHEUS_DAILY_USD: the day's ceiling on his runs, $. "0": nothing of his is written at all (the top of this file).
+// Unset or not a number: MAX_USD_DAY.
 export const dailyUsd = () => {
     const raw = process.env.PROMETHEUS_DAILY_USD
     const v = Number(raw)
     return raw != null && raw.trim() !== '' && Number.isFinite(v) && v >= 0 ? v : MAX_USD_DAY
 }
+
+/** "0": nothing of his written (the top of this file). */
+export const writesOff = () => dailyUsd() === 0
 
 const up = (s) => String(s ?? '').toUpperCase().trim()
 const day = (d) => d.toISOString().slice(0, 10)
@@ -99,7 +112,11 @@ const _deps = {
     db: () => situationDb(), now: () => new Date(),
     // A reader (prod) queues a name on the SOURCE's network through the narrow write (store.js's rule).
     wdb: () => situationWriteDb(),
-    on: () => layerOn() && !readsElsewhere(),
+    // The company layer's own gate (companyWatch): a process that runs the network's companies, not a reader.
+    on: async () => layerOn() && !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
+    reader: () => readsElsewhere(),
+    layer: () => layerOn(),
+    off: () => writesOff(),
     head: () => readHead(undefined, { fresh: true }),
     members: async (code, level, c) => {
         if (level === THEME_LEVEL) { const head = await readHead(); return head?.themes.find(t => String(t.code) === code)?.members ?? [] }
@@ -107,7 +124,7 @@ const _deps = {
     },
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
-    revise: () => revisePass(dailyUsd() === 0 ? { maxFull: 0 } : {}),
+    revise: () => revisePass(),
     settled: async () => (await import('../mentorReads.service.js')).settlePending(),
     grade: () => gradePass(),
 }
@@ -119,6 +136,7 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * when the layer is on. Never throws.
  */
 export async function queueFeed(deps = _deps) {
+    if (deps.off?.()) return { ok: false, reason: 'off (PROMETHEUS_DAILY_USD=0)', queued: [] }
     try {
         const head = await deps.head()
         if (!head) return { ok: false, reason: 'no run', queued: [] }
@@ -142,6 +160,17 @@ export async function queueFeed(deps = _deps) {
     }
 }
 
+let _indexed = false
+/** One queued row a name (CR 2026-12-04: two queueing at once could insert two). A failure is logged, not fatal. */
+async function ensureQueueIndex(coll) {
+    if (_indexed) return
+    _indexed = true
+    await coll.createIndex({ symbol: 1 }, { unique: true, partialFilterExpression: { status: 'queued' }, name: 'one_queued_a_name' })
+        .catch(err => logger.warn(LOG, 'the queue\'s one-a-name index was not made', err.message))
+}
+/** Test seam. */
+export function _resetIndexed() { _indexed = false }
+
 /** The day's spend on new names' runs, kept on the queue's rows. */
 async function spentToday(coll, today) {
     const rows = await coll.find({ ran_on: today }, { projection: { _id: 0, ran_cost_usd: 1 } }).toArray()
@@ -157,18 +186,24 @@ export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
     try {
         const now = deps.now(), today = day(now)
         const coll = (await deps.db()).collection(QUEUE)
+        await ensureQueueIndex(coll)
         const rows = await coll.find({ status: 'queued', $or: [{ tried_on: { $exists: false } }, { tried_on: { $ne: today } }] }).sort({ p: -1, queued_at: 1 }).toArray()
         out.left = rows.length
         for (const r of rows) {
             if (out.ran.length >= max) break
             if ((await spentToday(coll, today)) >= dailyUsd()) { out.waiting_on = `the day's ceiling ($${dailyUsd()})`; break }
+            // THE CLAIM (CR 2026-12-04): one process runs a row. The row stays `queued` — a waiter added meanwhile rides on it.
+            const stale = new Date(now.getTime() - CLAIM_STALE_MS).toISOString()
+            const claim = await coll.updateOne({ _id: r._id, status: 'queued', $or: [{ claimed_at: null }, { claimed_at: { $lt: stale } }] }, { $set: { claimed_at: now.toISOString() } })
+            if (!claim.modifiedCount) continue
             const res = await deps.run(r.symbol, { trigger: { kind: r.from === 'user' ? 'asked' : 'named', detail: r.from === 'company' || r.from === 'user' ? null : `via ${r.from}` }, context: r.context })
-            if (res.reason === 'busy') continue
+            if (res.reason === 'busy') { await coll.updateOne({ _id: r._id }, { $set: { claimed_at: null } }); continue }
             const tries = (r.tries ?? 0) + 1
-            const set = { ran_on: today, tried_on: today, tries, ran_cost_usd: res.cost_usd ?? 0, cost_usd: (r.cost_usd ?? 0) + (res.cost_usd ?? 0) }
+            // `tried_at`: when this try ended — a failure's day hold counts from it (mentorReads), not from the queueing.
+            const set = { ran_on: today, tried_on: today, tried_at: now.toISOString(), tries, claimed_at: null, ran_cost_usd: res.cost_usd ?? 0, cost_usd: (r.cost_usd ?? 0) + (res.cost_usd ?? 0) }
             if (res.ok) Object.assign(set, { status: 'done', trade: res.trade.id, done_at: now.toISOString() })
             else Object.assign(set, { last_error: res.reason, ...(tries >= MAX_TRIES ? { status: 'failed' } : {}) })
-            await coll.updateOne({ symbol: r.symbol, status: 'queued' }, { $set: set })
+            await coll.updateOne({ _id: r._id }, { $set: set })
             out.ran.push({ symbol: r.symbol, ok: res.ok, ...(res.ok ? {} : { reason: res.reason }) })
             out.left--
         }
@@ -184,15 +219,35 @@ export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
 }
 
 /**
- * A USER'S COMPANY QUESTION (the Forecast mode): a run of his now, the question as the caller's words. A name with a live
- * trade made in the last 7 days is answered from it (no run). → runTrade's result, or `{ ok: true, trade, fresh: true }`.
+ * A USER'S COMPANY QUESTION (the Forecast mode): a run of his now, the question as the caller's words. A name he MODELLED
+ * in the last 7 days is answered from its trade (no run; a code reprice is no look of his). Under the day's ceiling, with
+ * the queue's runs (its spend goes on a queue row); "0": none. The name's queued row, if any, is done by it. → runTrade's
+ * result, `{ ok: true, trade, fresh: true }`, or `{ ok: false, reason: 'off' | 'ceiling' }`.
  */
 export async function askCompany(symbol, question, deps = { ..._deps, liveOf: async (s) => (await import('./store.js')).liveTrade(s) }) {
     const s = up(symbol)
     const live = await deps.liveOf(s).catch(() => null)
-    if (live && deps.now() - Date.parse(live.made_at) < 7 * 86_400_000) return { ok: true, trade: live, fresh: true, cost_usd: 0 }
+    if (live && deps.now() - Date.parse(live.modeled_at ?? live.made_at) < 7 * 86_400_000) return { ok: true, trade: live, fresh: true, cost_usd: 0 }
+    if (deps.off?.()) return { ok: false, reason: 'off' }
+    const coll = (await (deps.wdb ?? deps.db)()).collection(QUEUE)
+    const now = deps.now(), today = day(now)
+    if ((await spentToday(coll, today)) >= dailyUsd()) return { ok: false, reason: 'ceiling' }
     // 'asked' either way: with a live trade the run revises it (run.js reads `prev` from the state).
-    return deps.run(s, { trigger: { kind: 'asked', ...(live ? { detail: 'a user asked about it' } : {}) }, context: question })
+    const res = await deps.run(s, { trigger: { kind: 'asked', ...(live ? { detail: 'a user asked about it' } : {}) }, context: question })
+    if (res?.reason === 'busy') return res
+    const spent = { ran_on: today, ran_cost_usd: res?.cost_usd ?? 0 }
+    try {
+        if (res?.ok) {
+            const done = { status: 'done', trade: res.trade.id, done_at: now.toISOString(), claimed_at: null, ...spent }
+            const r = await coll.updateOne({ symbol: s, status: 'queued' }, { $set: done })
+            if (!r.matchedCount) await coll.insertOne({ symbol: s, from: 'asked', queued_at: now.toISOString(), tries: 1, ...done })
+            // A trader's build waiting on the name gets its read now.
+            if (r.matchedCount) await Promise.resolve(deps.settled?.()).catch(() => {})
+        } else {
+            await coll.insertOne({ symbol: s, from: 'asked', status: 'failed', queued_at: now.toISOString(), tried_at: now.toISOString(), last_error: res?.reason ?? null, ...spent })
+        }
+    } catch (err) { logger.warn(LOG, 'an asked run\'s spend was not kept', { symbol: s, error: err.message }) }
+    return res
 }
 
 /**
@@ -201,11 +256,15 @@ export async function askCompany(symbol, question, deps = { ..._deps, liveOf: as
  * (mentorReads.resumePending). → `{ ok, queued: boolean }` (false: already in line). Never throws.
  */
 export async function queueName(symbol, context = 'A user asked about this company.', { sessionId = null, userId = null, horizon = null } = {}, deps = _deps) {
+    if (deps.off?.()) return { ok: false, reason: 'off' }
     try {
         const s = up(symbol), at = deps.now().toISOString()
-        const r = await (await (deps.wdb ?? deps.db)()).collection(QUEUE).updateOne({ symbol: s, status: 'queued' },
+        const coll = (await (deps.wdb ?? deps.db)()).collection(QUEUE)
+        const put = () => coll.updateOne({ symbol: s, status: 'queued' },
             { $setOnInsert: { symbol: s, status: 'queued', queued_at: at, tries: 0, from: 'user', context }, $set: { p: 1 },
                 ...(sessionId ? { $addToSet: { mentor: { sessionId: String(sessionId), userId: userId ? String(userId) : null, horizon: horizon ?? null } } } : {}) }, { upsert: true })
+        // Two at once: the one-a-name index refuses the second insert — it then joins the row the first made.
+        const r = await put().catch(err => (err?.code === 11000 ? put() : Promise.reject(err)))
         return { ok: true, queued: Boolean(r.upsertedCount) }
     } catch (err) {
         logger.warn(LOG, 'a name could not be queued', { symbol, error: err.message })
@@ -223,7 +282,7 @@ export async function queueState(symbol, deps = _deps) {
     const r = rows[0]
     if (!r) return null
     const ahead = r.status === 'queued' ? (await coll.find({ status: 'queued' }).sort({ p: -1, queued_at: 1 }).toArray()).findIndex(x => x.symbol === r.symbol) : 0
-    return { status: r.status, ahead: Math.max(0, ahead), at: r.done_at ?? r.queued_at ?? null, error: r.last_error ?? null }
+    return { status: r.status, ahead: Math.max(0, ahead), at: r.done_at ?? r.tried_at ?? r.queued_at ?? null, error: r.last_error ?? null }
 }
 
 /** The Mentor builds waiting on his queue (resumePending at boot) → `[{ symbol, sessionId, userId }]`. */
@@ -235,7 +294,13 @@ export async function waitingSessions(deps = _deps) {
 let _reviseDay = null
 /** THE TICK (the company loop's, every CHECK_INTERVAL): the runs, then the day's revision pass. Never throws. */
 export async function prometheusTick(deps = _deps) {
-    if (!deps.on()) return { off: true }
+    // A READER runs nothing of his; the trader's builds waiting there get their reads as his trades land on the source.
+    if (deps.layer?.() && deps.reader?.()) {
+        await Promise.resolve(deps.settled?.()).catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
+        return { off: true, reader: true }
+    }
+    if (!(await deps.on())) return { off: true }
+    if (deps.off?.()) return { off: true, reason: 'PROMETHEUS_DAILY_USD=0' }
     const runs = await drainQueue({}, deps)
     const now = deps.now()
     let revised = null, graded = null

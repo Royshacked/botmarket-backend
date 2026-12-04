@@ -31,6 +31,10 @@ test('read: the buys on a list, live — not a desk name, a name that left, a ho
         long_term: [row('E', { rating: 'strong_buy' }), row('F', { state: 'hit' })] }
     assert.deepEqual(readable(book).map(r => `${r.symbol}:${r.book}`), ['A:swing', 'E:long_term'])
     assert.deepEqual(readable(null), [])
+    // A name a BUY on both lists (his trade's swing and long-term horizons): read ONCE, on the nearer list (CR 2026-12-04 —
+    // the current read is kept by symbol, and two reads of it overwrote each other).
+    const both = { swing: [row('A')], long_term: [row('A', { rating: 'strong_buy' }), row('E', { rating: 'strong_buy' })] }
+    assert.deepEqual(readable(both).map(r => `${r.symbol}:${r.book}`), ['A:swing', 'E:long_term'])
 })
 
 test('due: no read, last week\'s, or a target re-set since — not this week\'s on the same target', () => {
@@ -140,6 +144,22 @@ function harness({ rows, reply, now = MON, chartless = [], views = null } = {}) 
     return { db, rows: memRows, deps, sent, booked, tick: (ms) => { clock += ms } }
 }
 const answerAll = (args) => JSON.stringify({ reads: [...args.userText.matchAll(/^([A-Z]+) — /gm)].map(m => ({ symbol: m[1], verdict: 'now', wrong_if: 'w', why: 'y' })) })
+
+test('with the company layer: a name a BUY on both lists is read once, on the swing, with the SWING horizon\'s "what breaks it" (CR 2026-12-04)', async () => {
+    const h = harness({ rows: [row('A')], reply: answerAll })
+    const trade = { id: 'trd_a', symbol: 'A', made_at: '2026-10-20T00:00:00Z', story: 'the story', why: 'why',
+        horizons: [{ key: 'h1', ends_on: '2027-02-01', band: 'buy', verdict: 'buy', pt: 120, breaks: 'SWING BREAKS IT' },
+            { key: 'h2', ends_on: '2028-06-01', band: 'buy', verdict: 'buy', pt: 150, breaks: 'LONG TERM BREAKS IT' }] }
+    const deps = { ...h.deps, layer: async () => true, trades: async () => [trade],
+        book: async () => ({ swing: [row('A')], long_term: [row('A', { rating: 'strong_buy' })] }) }
+    const r = await runTiming({ deps })
+    assert.equal(r.read, 1)
+    assert.equal(h.sent.length, 1)
+    assert.equal([...h.sent[0].userText.matchAll(/^A — /gm)].length, 1, 'the name once in the prompt')
+    assert.match(h.sent[0].userText, /SWING BREAKS IT/)
+    assert.doesNotMatch(h.sent[0].userText, /LONG TERM BREAKS IT/)
+    assert.equal((await h.db.collection(COLLECTION).findOne({ _id: 'A' })).book, 'swing')
+})
 
 test('a run reads the due names in batches, stores one read per symbol and the history, books the spend to the house ledger', async () => {
     const rows = Array.from({ length: BATCH * BATCHES_PER_RUN + 3 }, (_, i) => row(`S${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`))

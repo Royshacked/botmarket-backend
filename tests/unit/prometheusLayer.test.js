@@ -1,37 +1,52 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, layerOn, MAX_TRIES, dailyUsd, MAX_USD_DAY } from '../../services/prometheus/layer.js'
+import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, _resetIndexed, layerOn, MAX_TRIES, dailyUsd, MAX_USD_DAY, writesOff, QUEUE } from '../../services/prometheus/layer.js'
 import { tradeView, tradeText } from '../../services/prometheus/view.js'
 import { makeCompanyView, prometheusBlock } from '../../services/companyView.service.js'
 import { _run as forecastRun } from '../../services/desks/forecast.desk.js'
 
 // THE SWITCH (prometheus-company-layer.md §9.6; step 6): his queue, his runs, the reads that show his trade.
 
-/** A tiny collection: upsert on { symbol, status }, find by status (+ tried_on / ran_on), sorted by p desc. */
+/** A tiny collection: upsert on { symbol, status }, find by status (+ tried_on / ran_on), sorted by p desc; ids, $lt, null. */
 function fakeDb() {
     const rows = []
+    let n = 0
+    const id = (r) => { r._id ??= `r${++n}`; return r }
     const match = (r, q) => Object.entries(q).every(([k, v]) => {
         if (k === '$or') return v.some(x => match(r, x))
         if (v && typeof v === 'object' && '$exists' in v) return (k in r) === v.$exists
         if (v && typeof v === 'object' && '$ne' in v) return r[k] !== v.$ne
+        if (v && typeof v === 'object' && '$lt' in v) return r[k] != null && r[k] < v.$lt
+        if (v === null) return r[k] == null
         return r[k] === v
     })
     const coll = {
         rows,
+        createIndex: async () => 'ok',
+        insertOne: async (d) => { rows.push(id({ ...d })); return { insertedId: d._id } },
         updateOne: async (q, u, o = {}) => {
+            rows.forEach(id)
             const r = rows.find(x => match(x, q))
-            if (r) { Object.assign(r, u.$set ?? {}); return { upsertedCount: 0, matchedCount: 1 } }
-            if (!o.upsert) return { upsertedCount: 0, matchedCount: 0 }
-            rows.push({ ...q, ...(u.$setOnInsert ?? {}), ...(u.$set ?? {}) })
-            return { upsertedCount: 1 }
+            if (r) { Object.assign(r, u.$set ?? {}); return { upsertedCount: 0, matchedCount: 1, modifiedCount: 1 } }
+            if (!o.upsert) return { upsertedCount: 0, matchedCount: 0, modifiedCount: 0 }
+            rows.push(id({ ...q, ...(u.$setOnInsert ?? {}), ...(u.$set ?? {}) }))
+            return { upsertedCount: 1, matchedCount: 0, modifiedCount: 0 }
         },
         find: (q) => ({
-            sort: () => ({ toArray: async () => rows.filter(r => match(r, q)).sort((a, b) => (b.p ?? 0) - (a.p ?? 0)) }),
-            toArray: async () => rows.filter(r => match(r, q)),
+            sort: () => ({ toArray: async () => rows.map(id).filter(r => match(r, q)).sort((a, b) => (b.p ?? 0) - (a.p ?? 0)) }),
+            toArray: async () => rows.map(id).filter(r => match(r, q)),
         }),
     }
     return { coll, db: async () => ({ collection: () => coll }) }
+}
+
+/** PROMETHEUS_DAILY_USD for the body, restored after. */
+async function withDaily(v, body) {
+    const was = process.env.PROMETHEUS_DAILY_USD
+    try { if (v == null) delete process.env.PROMETHEUS_DAILY_USD; else process.env.PROMETHEUS_DAILY_USD = v; return await body() } finally {
+        if (was === undefined) delete process.env.PROMETHEUS_DAILY_USD; else process.env.PROMETHEUS_DAILY_USD = was
+    }
 }
 
 const row = (over) => ({ p_win: 0.2, p_lose: 0.2, paths: [], ...over })
@@ -108,11 +123,25 @@ test('PROMETHEUS_DAILY_USD: unset or junk is the default, a number the ceiling, 
         assert.equal(dailyUsd(), 2.5)
         process.env.PROMETHEUS_DAILY_USD = '0'
         assert.equal(dailyUsd(), 0)
+        assert.equal(writesOff(), true)
+        // "0" — NOTHING of his written (Roy, 2026-12-04): no run, no queue row, no feed, the tick does nothing (no light
+        // update, no grade) — the Forecast question's run neither.
         const f = fakeDb()
         f.coll.rows.push({ symbol: 'ANY', status: 'queued', p: 0.9, tries: 0 })
-        const r = await drainQueue({}, { db: f.db, now: () => new Date('2026-12-07T08:00:00Z'), run: async () => { throw new Error('no run with "0"') } })
+        const now = () => new Date('2026-12-07T08:00:00Z')
+        const never = async () => { throw new Error('nothing with "0"') }
+        const off = { db: f.db, wdb: f.db, now, run: never, revise: never, grade: never, head: never, off: () => writesOff(), on: () => true }
+        const r = await drainQueue({}, off)
         assert.equal(r.ran.length, 0)
         assert.match(r.waiting_on, /ceiling \(\$0\)/)
+        _resetDay()
+        assert.deepEqual(await prometheusTick(off), { off: true, reason: 'PROMETHEUS_DAILY_USD=0' })
+        assert.deepEqual(await queueName('NEW', 'asked', {}, off), { ok: false, reason: 'off' })
+        assert.deepEqual(await askCompany('NEW', 'is it a buy?', { ...off, liveOf: async () => null }), { ok: false, reason: 'off' })
+        assert.equal((await queueFeed(off)).ok, false)
+        assert.deepEqual(f.coll.rows.map(x => x.symbol), ['ANY'], 'nothing written')
+        // A trade he modelled in the week still answers (a read).
+        assert.equal((await askCompany('OLD', 'q', { ...off, liveOf: async () => ({ id: 'x', made_at: '2026-12-06T00:00:00Z' }) })).fresh, true)
     } finally {
         if (was === undefined) delete process.env.PROMETHEUS_DAILY_USD
         else process.env.PROMETHEUS_DAILY_USD = was
@@ -122,13 +151,25 @@ test('PROMETHEUS_DAILY_USD: unset or junk is the default, a number the ceiling, 
 test('a user\'s ask: a trade under 7 days answers it; else a run (a revision when one is live)', async () => {
     const now = () => new Date('2026-12-07T08:00:00Z')
     const runs = []
-    const run = async (s, o) => { runs.push([s, o.trigger.kind, o.context]); return { ok: true, trade: { id: 'new' }, cost_usd: 0.3 } }
-    const fresh = await askCompany('aaa', 'is it a buy?', { now, run, liveOf: async () => ({ id: 'x', made_at: '2026-12-05T00:00:00Z' }) })
+    const run = async (s, o) => { runs.push([s, o.trigger.kind, o.context]); return { ok: true, trade: { id: `trd_${s}` }, cost_usd: 0.3 } }
+    const q = fakeDb()
+    let settled = 0
+    const ask = { now, run, db: q.db, wdb: q.db, settled: () => { settled++ } }
+    const fresh = await askCompany('aaa', 'is it a buy?', { ...ask, liveOf: async () => ({ id: 'x', made_at: '2026-12-05T00:00:00Z' }) })
     assert.equal(fresh.fresh, true)
     assert.equal(runs.length, 0)
-    await askCompany('aaa', 'is it a buy?', { now, run, liveOf: async () => ({ id: 'x', made_at: '2026-11-20T00:00:00Z' }) })
-    await askCompany('bbb', 'and this?', { now, run, liveOf: async () => null })
+    // A code reprice yesterday is no look of his: modelled 3 weeks ago, it is run.
+    await askCompany('aaa', 'is it a buy?', { ...ask, liveOf: async () => ({ id: 'x', made_at: '2026-12-06T00:00:00Z', modeled_at: '2026-11-15T00:00:00Z' }) })
+    // A name waiting in his queue: the asked run does it — the row done, the build waiting on it told.
+    q.coll.rows.push({ symbol: 'BBB', status: 'queued', p: 1, tries: 0, mentor: [{ sessionId: 's1' }] })
+    await askCompany('bbb', 'and this?', { ...ask, liveOf: async () => null })
     assert.deepEqual(runs, [['AAA', 'asked', 'is it a buy?'], ['BBB', 'asked', 'and this?']])
+    assert.equal(q.coll.rows.find(r => r.symbol === 'BBB').status, 'done')
+    assert.equal(settled, 1)
+    // Its spend counts toward the day's ceiling: AAA's row and BBB's, $0.60 — a $0.5 ceiling refuses the next.
+    assert.equal(q.coll.rows.filter(r => r.ran_on === '2026-12-07').reduce((t, r) => t + r.ran_cost_usd, 0), 0.6)
+    await withDaily('0.5', async () => assert.deepEqual(await askCompany('ccc', 'q', { ...ask, liveOf: async () => null }), { ok: false, reason: 'ceiling' }))
+    assert.equal(runs.length, 2)
     const f = fakeDb()
     assert.deepEqual(await queueName('zzz', 'asked', {}, { db: f.db, now }), { ok: true, queued: true })
     assert.deepEqual(await queueName('ZZZ', 'asked', {}, { db: f.db, now }), { ok: true, queued: false })
@@ -154,6 +195,30 @@ test('the tick: off without the flag; the runs every tick, the revisions once a 
     _resetDay()
 })
 
+test('a READER runs nothing of his: its tick only hands the waiting reads on; his queue is a situation_ collection (the source\'s on a reader)', async () => {
+    assert.match(QUEUE, /^situation_/, 'sourceDb routes situation_* to the source')
+    let settled = 0
+    const never = async () => { throw new Error('a reader runs nothing') }
+    const out = await prometheusTick({ layer: () => true, reader: () => true, on: never, run: never, revise: never, settled: () => { settled++ } })
+    assert.deepEqual(out, { off: true, reader: true })
+    assert.equal(settled, 1)
+    assert.deepEqual(await prometheusTick({ layer: () => false, reader: () => true, on: () => false }), { off: true }, 'no flag: not even that')
+})
+
+test('the runs CLAIM a row: one process runs it; a claim a dead process left is taken again after CLAIM_STALE_MS', async () => {
+    _resetIndexed()
+    const f = fakeDb()
+    const now = new Date('2026-12-07T08:00:00Z')
+    f.coll.rows.push({ symbol: 'HELD', status: 'queued', p: 0.9, tries: 0, claimed_at: new Date(now.getTime() - 60_000).toISOString() },
+        { symbol: 'DEAD', status: 'queued', p: 0.8, tries: 0, claimed_at: new Date(now.getTime() - 3_600_000).toISOString() })
+    const ran = []
+    await withDaily(null, () => drainQueue({ max: 5 }, { db: f.db, now: () => now, run: async (s) => { ran.push(s); return { ok: false, reason: 'x', cost_usd: 0 } } }))
+    assert.deepEqual(ran, ['DEAD'], 'HELD is another process\'s')
+    const dead = f.coll.rows.find(r => r.symbol === 'DEAD')
+    assert.equal(dead.claimed_at, null, 'released after its try')
+    assert.equal(dead.tried_at, now.toISOString(), 'the failure hold counts from the try')
+})
+
 const TRADE = {
     id: 'trd_1', symbol: 'AAA', made_at: '2026-12-07T08:00:00.000Z', model: 'gpt-6-luna', has_trade: true, why: 'the print should beat', story: 'AAA waits on its print.',
     trigger: { kind: 'named' }, questions: ['n1'],
@@ -174,19 +239,22 @@ test('the view and the text: no question ids, the targets, the story', () => {
     assert.equal(tradeView(null), null)
 })
 
-test('Axl\'s company view with the layer on: his trade in the coverage\'s place; none → queued, said', async () => {
-    let queued = null
+test('Axl\'s company view with the layer on: his trade in the coverage\'s place; none → the OFFER, nothing queued (§10, Roy 2026-12-04)', async () => {
     const base = { layer: async () => true, profile: async () => null, forecast: async () => null, coverageOf: async () => { throw new Error('not read') } }
     const withTrade = await makeCompanyView({ ...base, trade: async () => TRADE, queueName: async () => ({ ok: true }) }).view({ symbol: 'aaa' })
     assert.equal(withTrade.prometheus.trade.id, 'trd_1')
     assert.match(prometheusBlock(withTrade.prometheus), /THE HOUSE'S TRADE \(the house's analyst's trade[\s\S]*THE HOUSE'S TRADE ON AAA/)
     assert.doesNotMatch(prometheusBlock(withTrade.prometheus), /Prometheus/)
     assert.doesNotMatch(prometheusBlock(withTrade.prometheus), /waits on its print/, 'the story once: the forecast block has it')
-    const none = await makeCompanyView({ ...base, trade: async () => null, queueName: async (s) => { queued = s; return { ok: true } } }).view({ symbol: 'zzz' })
-    assert.equal(queued, 'ZZZ')
-    assert.match(prometheusBlock(none.prometheus), /none yet\. The house's analyst is working it up/)
-    const quiet = await makeCompanyView({ ...base, trade: async () => null, queueName: async () => { throw new Error('x') } }).view({ symbol: 'zzz', kick: false })
-    assert.equal(quiet.prometheus.building, false)
+    // Not covered: plain facts and the offer to ask the forecast — no paid run started from a question to Axl.
+    const none = await makeCompanyView({ ...base, trade: async () => null, queueName: async () => { throw new Error('Axl queues nothing') } }).view({ symbol: 'zzz' })
+    const said = prometheusBlock(none.prometheus)
+    assert.match(said, /none — the house's analyst has not worked this company up/)
+    assert.match(said, /OFFER to ask the forecast/)
+    assert.doesNotMatch(said, /working it up now/)
+    // A read that failed is said as one, never as "not covered".
+    const down = await makeCompanyView({ ...base, trade: async () => { throw new Error('db down') } }).view({ symbol: 'zzz' })
+    assert.match(prometheusBlock(down.prometheus), /could not be read just now \(db down\)/)
 })
 
 test('the Forecast mode with the layer on: a company question is his trade, the week\'s question kept', async () => {
@@ -202,4 +270,10 @@ test('the Forecast mode with the layer on: a company question is his trade, the 
     assert.equal(spent, false)
     const busy = await forecastRun({ state: { question: { text: 'is AAA a buy?' } }, common: {} }, { ...deps, ask: async () => ({ ok: false, reason: 'busy' }) })
     assert.match(busy.reply, /^NOT BUILT — .*he is on it already/)
+    // The layer's guards in the user's words, never a code.
+    const ceiling = await forecastRun({ state: { question: { text: 'is AAA a buy?' } }, common: {} }, { ...deps, ask: async () => ({ ok: false, reason: 'ceiling' }) })
+    assert.match(ceiling.reply, /done the day's work-ups; ask again tomorrow/)
+    const off = await forecastRun({ state: { question: { text: 'is AAA a buy?' } }, common: {} }, { ...deps, ask: async () => ({ ok: false, reason: 'off' }) })
+    assert.match(off.reply, /not taking new names just now/)
+    assert.doesNotMatch(`${ceiling.reply} ${off.reply}`, /\((off|ceiling)\)/)
 })
