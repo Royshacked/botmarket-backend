@@ -416,6 +416,27 @@ export async function getEarningsRowsRaw(ticker, limit = 12) {
     return Array.isArray(arr) ? arr : []
 }
 
+// ─── Earnings-call transcripts (Prometheus's read_filing, 2026-12-04) ────────
+// `/stable/earning-call-transcript-dates?symbol=` lists the calls held ({ quarter, fiscalYear, date }), newest first;
+// `/stable/earning-call-transcript?symbol&year&quarter` is one call's words ([{ content, date }]). Plan-gated at FMP:
+// a refused read throws, and the caller says so.
+
+/** A company's latest earnings call (or the one for `year` + `quarter`) → `{ year, quarter, date, text }`, or null. Throws on a failed read. */
+export async function getEarningsCallTranscript(ticker, { year = null, quarter = null } = {}) {
+    const sym = String(ticker || '').toUpperCase().trim()
+    if (!sym) return null
+    let y = year, q = quarter
+    if (!y || !q) {
+        const dates = await _fmpGet(`/earning-call-transcript-dates?symbol=${sym}`)
+        const last = Array.isArray(dates) ? dates[0] : null
+        if (!last) return null
+        y = last.fiscalYear ?? last.year; q = last.quarter
+    }
+    const rows = await _fmpGet(`/earning-call-transcript?symbol=${sym}&year=${y}&quarter=${q}`)
+    const row = Array.isArray(rows) ? rows[0] : null
+    return row?.content ? { year: y, quarter: q, date: String(row.date ?? '').slice(0, 10) || null, text: String(row.content) } : null
+}
+
 // ─── Stock splits (2026-11-22 — services/corporateActions.service) ───────────
 // `/stable/splits-calendar?from&to` → every split in the window, `{ symbol, date, numerator, denominator, splitType }`:
 // 8-for-1 is numerator 8 / denominator 1, a 1-for-5 reverse split 1 / 5. One request covers every name.

@@ -198,8 +198,12 @@ today's coverage without switching anything; step 6 is the switch.
    pricing.js (priceScenario, completeTrade, movedOdds + lightUpdate, valuationBase); ratingBand takes a horizon's own
    `months`. A scenario leaves out what holds TODAY (the Street's NTM metric, today's multiple); a stored scenario keeps
    its answers' odds and their joint, so the light update scales his odds by joint now / then (flat takes the rest).
-4. **The new tools** — read_filing, get_company_news, get_events, read_company_state, find_question, write_question
-   (writing into a company part of his own, mapped by the network's mapping step).
+4. **The new tools** — BUILT 2026-12-04: services/prometheus/tools.js (his tool set; read_filing reads EDGAR documents
+   and FMP's earnings calls — plan-gated, refused in words), questions.js (write_question holds a question for the run;
+   at the hand-in commitQuestions writes the run's into his part `pro:<SYM>`: his calibrated odds, the raw kept, mapped by
+   companyParts.mapPart, linked by storyLinks) and calibration.js (§10's correction, off until 40 resolved questions).
+   His parts sit beside the co cap, are not grown by the weekly and get no network story (companyParts). consult is
+   not in his set (it needs a desk's context).
 5. **The prompt and the run** — `prompts/prometheus_trade.md`, Luna, the tool set of §2; one run per name returning
    the trade state and his questions. Run on the same ten names; Roy reads them before the switch.
 6. **THE SWITCH — he is the company layer:**

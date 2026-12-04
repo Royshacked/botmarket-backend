@@ -1068,6 +1068,9 @@ services/
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
                             targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
+  prometheus/calibration.js HIS ODDS CALIBRATED (§3, §10): Platt scaling on his resolved questions' raw odds (`p_raw`),
+                            recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; refit stored in
+                            `prometheus_calibration` (the one before kept, `off: true` stops it); calibrate / loadCalibration
   prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure: checkDraft (his
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
@@ -1078,6 +1081,13 @@ services/
                             PT = Σ odds × price, σ band, verdict by ratingBand on the horizon's own `months`),
                             movedOdds + lightUpdate (§7: scenario odds × joint now / then, flat takes the rest, stickyBand),
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
+  prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
+                            what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
+                            through the branch above), commitQuestions (into his part `pro:<SYM>`, source prometheus:
+                            toNodes on his calibrated odds, `p_raw` kept, companyParts.mapPart, storyLinks, upsert + insert)
+  prometheus/tools.js       HIS TOOLS (§2; step 4): RUN_TOOL_SPECS (kept, his compute_valuation, read_filing, get_company_
+                            news, get_events, read_company_state, find_question, write_question, submit_trade) and
+                            makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
                             sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past, price,

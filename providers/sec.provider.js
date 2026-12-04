@@ -234,11 +234,20 @@ export function htmlToText(html) {
 
 /** A filer's latest annual report (10-K, else 20-F / 40-F) — `{ form, date, url }` or null. Throws on a failed read. */
 export async function latestAnnualReport(ticker) {
+    return latestFiling(ticker, ['10-K', '20-F', '40-F'])
+}
+
+/**
+ * A filer's latest filing of any of `forms` (EDGAR's recent list, newest first) — `{ form, date, url, items }` or null.
+ * Throws on a failed read.
+ */
+export async function latestFiling(ticker, forms) {
     const entry = await cikFor(ticker)
     if (!entry) return null
+    const want = new Set(forms)
     const rec = (await _getSubmissions(entry.cik))?.filings?.recent
-    const i = (rec?.form ?? []).findIndex(f => f === '10-K' || f === '20-F' || f === '40-F')
+    const i = (rec?.form ?? []).findIndex(f => want.has(f))
     if (i < 0) return null
     const acc = String(rec.accessionNumber[i]).replace(/-/g, '')
-    return { form: rec.form[i], date: rec.filingDate[i], url: `https://www.sec.gov/Archives/edgar/data/${Number(entry.cik)}/${acc}/${rec.primaryDocument[i]}` }
+    return { form: rec.form[i], date: rec.filingDate[i], items: rec.items?.[i] ?? '', url: `https://www.sec.gov/Archives/edgar/data/${Number(entry.cik)}/${acc}/${rec.primaryDocument[i]}` }
 }

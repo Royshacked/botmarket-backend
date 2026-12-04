@@ -61,6 +61,8 @@ export const PART_MODEL = 'claude-sonnet-5-5', PART_EFFORT = 'medium'
 /** The main branches a reading is shown to hang its questions under. */
 export const BRANCHES_SHOWN = 16
 export const COMPANY_LEVEL = 'company'
+/** The source of Prometheus's own parts (services/prometheus/questions.js — the string is his; a constant here, no import cycle). */
+export const PROMETHEUS = 'prometheus'
 export const companyCode = (symbol) => `C_${String(symbol).toUpperCase()}`
 export const isCompanyCode = (code) => /^C_[A-Z0-9.-]+$/.test(String(code ?? ''))
 
@@ -135,8 +137,9 @@ export function chooseParts(candidates, openParts = []) {
     const openKeys = new Set(openParts.map(p => p.key))
     const keep = openParts.slice(), fresh = []
     for (const kind of Object.keys(CAPS)) {
-        // A user's part (forecast-questions.md §6 2, Roy 2026-11-29: "same") keeps its own place beside the caps.
-        let free = CAPS[kind] - openParts.filter(p => p.kind === kind && !p.asked_by).length
+        // A user's part (forecast-questions.md §6 2, Roy 2026-11-29: "same") keeps its own place beside the caps; so does
+        // Prometheus's (source `prometheus`, prometheus-company-layer.md §6) — a company he covers is never capped out.
+        let free = CAPS[kind] - openParts.filter(p => p.kind === kind && !p.asked_by && p.source !== PROMETHEUS).length
         for (const c of candidates.filter(x => x.kind === kind && !openKeys.has(x.key))) { if (free <= 0) break; fresh.push(c); free-- }
     }
     return { keep, open: fresh }
@@ -707,7 +710,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     // its room — and keeps its EPS question. Before the closing, so a single company whose questions are all answered
     // grows what comes next or closes (the lone-question rule, one level down).
     const grown = [], missed = new Set()
-    for (const p of stored.filter(x => x.status === 'open')) {
+    // Prometheus's parts are not grown: he writes their follow-ups himself, at his revisions (prometheus-company-layer.md §7).
+    for (const p of stored.filter(x => x.status === 'open' && x.source !== PROMETHEUS)) {
         if (closeVerdict(p, { candidateKeys, liveThemes, liveCount: 1 }).close || (p.grown_on && p.grown_on >= weekAgo)) continue
         // The follow-ups take at most GROW_SHARE of the budget: the rest is kept for the week's new parts.
         if (cost >= budget * GROW_SHARE) { missed.add(p.key); failed.push({ key: p.key, reason: `the follow-ups' share of the budget ($${(budget * GROW_SHARE).toFixed(2)}) is spent: not grown` }); continue }
@@ -799,7 +803,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         let payer = null
         try { payer = await _deps.payer() } catch { /* unbooked */ }
         const storyUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
-        for (const p of parts) {
+        // Prometheus's parts have no network story: the story of a company he covers is his, in his trade.
+        for (const p of parts.filter(x => x.source !== PROMETHEUS)) {
             if (cost >= budget) { failed.push({ key: p.key, reason: 'the budget is spent: its stories not written' }); continue }
             const w = await _deps.stories(p, scored.filter(n => n.part === p.key), head, today, { onUsage: storyUsage })
             if (w.ok) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { stories: w.stories } })

@@ -38,6 +38,14 @@ test('chooseParts: open parts keep their places; new ones take the free places u
     assert.equal(r.keep.length + r.open.length, CAPS.ind)
 })
 
+test("chooseParts: Prometheus's own parts keep their places beside the co cap (prometheus-company-layer.md §6)", () => {
+    const cands = Array.from({ length: 9 }, (_, i) => ({ key: `co:${i}`, kind: 'co' }))
+    const his = Array.from({ length: 7 }, (_, i) => ({ key: `pro:S${i}`, kind: 'co', source: 'prometheus' }))
+    const r = chooseParts(cands, his)
+    assert.equal(r.keep.length, 7)
+    assert.equal(r.open.length, CAPS.co, 'his parts take none of the free places')
+})
+
 test('shortlist: an industry marked first then the largest; a single company and its largest peers; a theme its members', () => {
     const B = 'sub_industry:1', looks = [look('BIG', B, 9e10), look('MID', B, 5e10), look('SMALL', B, 1e9), look('ILL', B, 8e10, { illiquid: true }), look('OUT', 'sub_industry:2', 1e11)]
     const flags = { surprising: [{ symbol: 'SMALL' }] }
