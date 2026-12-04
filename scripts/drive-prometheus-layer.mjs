@@ -174,6 +174,10 @@ try {
         }
         const BLOCKED = /(still|remains) (first|the active build)|before moving on to|is queued|queued next/i
         const out = await handOff(build)
+        // The hand-off says the verdict the header shows (2026-12-04: SPCX's header said BUY, its hand-off "rated hold").
+        const said = (await page.locator('.chat-timeline').innerText()).match(new RegExp(`I want to work on a ${pick.symbol} trade[^\\n]*rated (strong buy|buy|hold|sell|strong sell)`))
+        const head = (meta.match(/(strong buy|buy|hold|strong sell|sell)\s*until/i) ?? [])[1]
+        check(`${pick.symbol}: the hand-off says the header's verdict`, Boolean(said && head && said[1].toLowerCase() === head.toLowerCase()), `header ${head ?? '?'}, hand-off ${said?.[1] ?? '?'}`)
         if (typeof out === 'string') {
             check(`${pick.symbol}: Mentor answered the hand-off on ${pick.symbol}`, out.length > 150 && out.includes(pick.symbol) && !BLOCKED.test(out))
             check('no internal names in what Mentor said', !/\b(Prometheus|Pythia|Argus)\b/.test(out))
