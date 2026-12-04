@@ -1068,6 +1068,12 @@ services/
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
                             targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
+  prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure: checkDraft (his
+                            draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
+                            and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
+                            the band's side, has_trade, trigger + prev, the input snapshot the state diff reads)
+  prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
+                            claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades
   prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or
                             horizon) FROZEN in `prometheus_calls` when made — coverage.service logs it on initiate /
                             update (loaded lazily: a static import is a cycle via houseBook) — graded vs SPY at

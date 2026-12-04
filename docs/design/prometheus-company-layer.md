@@ -110,10 +110,13 @@ Because the target is ARITHMETIC on stored odds, a change of odds moves it witho
 
 ## 6. What is stored
 
-- **`prometheus_trades`** — one document per trade state: symbol, made_at, model, the input it read (run ids, the
+- **`situation_trades`** (services/prometheus/store.js; built 2026-12-04) — beside the network's records and under its
+  database rule (sourceDb.js: a reader process reads the source's trades and saves through the narrow write a Forecast
+  question uses). One document per trade state, never rewritten; one LIVE per name (a unique index), a revision CLAIMS
+  the live one atomically or is refused as stale: symbol, made_at, model, the input it read (run ids, the
   network's call, the Street at the time, price, σ, and a snapshot of the paths and calendar events it read — what the
   state diff compares against, §7.1), the horizons (end date, verdict, PT, band, scenarios with their
-  answers and odds, conviction, what breaks it), `prev` (the trade it revised), `why_revised` (the trigger, §7).
+  answers and odds, conviction, what breaks it), `prev` (the trade it revised), `trigger` (what made it: named / asked / switch, or a §7.2 revision).
 - **His questions** — in the network's own records (a company part of HIS, source `prometheus`), so the network's
   resolution, grading and links apply unchanged, and they move the network's scores like any company question.
 - **The grades** — per horizon, beside `prometheus_calls` (§8).
@@ -185,8 +188,8 @@ trade's own grade needs horizons to end (months).
 Each step: tests, the QA / bug-hunt / conflict cycle, a drive or a live run, then the next. Steps 1–5 build him beside
 today's coverage without switching anything; step 6 is the switch.
 
-1. **The trade state and its store** — the schema (§4, §6), `prometheus_trades`, its checker (as situation/model.js
-   checks the network's records). No model.
+1. **The trade state and its store** — BUILT 2026-12-04: services/prometheus/model.js (the draft and the stored trade,
+   their checks) and store.js (`situation_trades`). No model.
 2. **The input gatherer (code)** — one function that builds the company state (§1) for a symbol: the network's
    questions above and sideways with odds and effects, the company's facts and calendar, the Street, his past, price and
    σ. Run it on ten names and read the ten by hand before going on (sample before building).
