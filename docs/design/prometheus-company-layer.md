@@ -3,7 +3,7 @@
 Status: SPEC + BUILD PLAN — agreed with Roy in conversation on 2026-12-04; nothing built; nothing open (§10). The first layer built under
 the state chain (state-chain.md §4.2, §9.4). **LIVE and measured from day one** (Roy: "he is usable and measurable right
 away") — not a shadow run: his trades are what users see, his questions are the network's, and the grading starts
-with his first trade. Open points for Roy are in §10.
+with his first trade.
 
 Roy's aim: Prometheus is the network's continuation. His input is a company and every question that leads to it; he asks
 what can make it go up or down; his output is THE TRADE — is there one, on which horizons, which way, to what price.
