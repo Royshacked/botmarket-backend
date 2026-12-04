@@ -54,6 +54,11 @@ const _deps = {
     timingRecord: () => readTimingRecord(),
     // The situation network's calls now, for the names it sent (forecast-view.md §3).
     views: (symbols) => networkViews(symbols),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): the book is his live trades'
+    // horizons (prometheus/asCoverage.js), not the analyst's coverage. Loaded lazily: the network sits above this module.
+    layer: async () => (await import('./prometheus/layer.js')).layerOn(),
+    trades: async () => (await import('./prometheus/store.js')).liveTrades(),
+    trade: async (s) => (await import('./prometheus/store.js')).liveTrade(s),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
@@ -402,12 +407,16 @@ let _indexed = false
 export async function houseBook({ deps = _deps } = {}) {
     const db = await deps.db()
     if (!_indexed) { await db.collection(MARKS).createIndex({ key: 1 }, { unique: true }).catch(() => {}); _indexed = true }
-    const covs = (await db.collection(COVERAGE).find({ status: { $in: ['active', 'target_hit', 'thesis_broken'] } },
+    // With Prometheus as the company layer: his trades' horizons are the rows; every one is the network's (his queue), on
+    // its list when it is a BUY (below); there are no chain picks to list.
+    const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
+    const { tradeCoverages } = layer ? await import('./prometheus/asCoverage.js') : {}
+    const covs = (layer ? tradeCoverages(await deps.trades()) : await db.collection(COVERAGE).find({ status: { $in: ['active', 'target_hit', 'thesis_broken'] } },
         { projection: { _id: 0, symbol: 1, sector: 1, industry: 1, rating: 1, status: 1, conviction: 1, price_target: 1 } }).toArray())
         .filter(c => bookOf(c))
-    const symbols = covs.map(c => c.symbol)
-    const [closes, origins, marks, spyNow, picks] = await Promise.all([_closes(db, symbols), _origins(db, symbols), _marks(db, covs), deps.price('SPY'),
-        _picks(db, deps.now()).catch(err => { logger.warn(LOG, 'the chain\'s picks were not read', { error: err.message }); return null })])
+    const symbols = [...new Set(covs.map(c => c.symbol))]
+    const [closes, origins, marks, spyNow, picks] = await Promise.all([_closes(db, symbols), layer ? new Map() : _origins(db, symbols), _marks(db, covs), deps.price('SPY'),
+        layer ? { swing: [], long_term: [] } : _picks(db, deps.now()).catch(err => { logger.warn(LOG, 'the chain\'s picks were not read', { error: err.message }); return null })])
     const today = _etDay(deps.now())
     const noClose = symbols.filter(s => !closes.by.get(s)?.close)
     let lasts = await _lasts(db, noClose)
@@ -439,17 +448,20 @@ export async function houseBook({ deps = _deps } = {}) {
         // The network's odds on the book's window (swing near, long term far), beside the analyst's upside.
         row.forecast = forecastOf(net?.[String(c.symbol).toUpperCase()] ?? null, BOOK_WINDOW[b] ?? 'near')
         row.timing = timingOf(row, timing.get(c.symbol))
+        if (layer) { row.origin = { source: 'prometheus', why: c.why ?? null, trade: c.trade_id ?? null }; row.illiquid = c.illiquid === true }
         out[b].push(row)
     }
     const order = (a, b) => (isChain(a.origin) ? 0 : 1) - (isChain(b.origin) ? 0 : 1)
         || (b.upside_pct ?? -1e9) - (a.upside_pct ?? -1e9) || a.symbol.localeCompare(b.symbol)
     for (const b of Object.keys(BOOKS)) {
         out[b].sort(order)
-        for (const r of out[b]) r.list = listOf(r, picks?.[b] ?? [])
+        // His BUYs are the list (the lists are Buys); the rest of his book is Covered.
+        for (const r of out[b]) r.list = layer ? (['buy', 'strong_buy'].includes(r.rating) ? 'on' : null) : listOf(r, picks?.[b] ?? [])
         // The record is the LIST's — the names on it, not the whole horizon's book (2026-10-28: it counted the names
         // that had left, and the desk's).
         const onList = out[b].filter(r => r.list === 'on')
-        out.record[b] = bookRecord(onList, await _calls(db, onList.map(r => r.symbol), BOOKS[b]))
+        // His are graded on their own (prometheus/grading.js): with the layer the record counts the rows.
+        out.record[b] = bookRecord(onList, layer ? null : await _calls(db, onList.map(r => r.symbol), BOOKS[b]))
     }
     out.record.timing = await Promise.resolve(deps.timingRecord?.()).catch(() => null) ?? null
     return out
@@ -512,8 +524,18 @@ export function bookFacts(cov, { close = null, origin = null } = {}) {
 export async function bookSeed(ref, deps = _deps) {
     if (!ref?.symbol) return null
     const db = await deps.db()
-    const cov = await db.collection(COVERAGE).findOne({ symbol: ref.symbol, status: { $in: ['active', 'target_hit', 'thesis_broken'] } },
-        { projection: { _id: 0, symbol: 1, rating: 1, conviction: 1, price_target: 1, thesis: 1, kill_criteria: 1 } })
+    // With Prometheus as the company layer: his trade's horizon on the column the user came from (else his first).
+    const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
+    let cov
+    if (layer) {
+        const { horizonOn, coverageOfHorizon, coverageOfTrade } = await import('./prometheus/asCoverage.js')
+        const t = await deps.trade(ref.symbol)
+        const h = t && BOOKS[ref.column] ? horizonOn(t, ref.column) : null
+        cov = t ? (h ? coverageOfHorizon(t, h, ref.column) : coverageOfTrade(t)) : null
+    } else {
+        cov = await db.collection(COVERAGE).findOne({ symbol: ref.symbol, status: { $in: ['active', 'target_hit', 'thesis_broken'] } },
+            { projection: { _id: 0, symbol: 1, rating: 1, conviction: 1, price_target: 1, thesis: 1, kill_criteria: 1 } })
+    }
     const book = bookOf(cov)
     if (!book) return null
     const [closes, origins, lasts] = await Promise.all([_closes(db, [cov.symbol]), _origins(db, [cov.symbol]), _lasts(db, [cov.symbol])])

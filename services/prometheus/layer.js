@@ -9,7 +9,7 @@
 //     names of each called industry / theme (the code's order, as the old feed). A name that already has a live trade is
 //     NOT queued — the revision watcher (revision.js) re-judges it; one queued and not run yet keeps its place.
 //   THE RUNS (drainQueue, every tick) — at most RUNS_PER_TICK names a tick, the strongest call first, under the day's
-//     ceiling (MAX_USD_DAY, PROMETHEUS_DAILY_USD); the rest wait, logged. A failed run is tried again the next day, up
+//     ceiling (MAX_USD_DAY, PROMETHEUS_DAILY_USD — "0" turns his runs off); the rest wait, logged. A failed run is tried again the next day, up
 //     to MAX_TRIES.
 //   THE REVISIONS (revision.revisePass) — once a day, after the runs of the hour; then his GRADES and his calibration's
 //     refit (grading.gradePass).
@@ -43,7 +43,13 @@ export const MAX_TRIES = 3
 export const REVISE_HOUR_UTC = 7
 
 export const layerOn = () => /^(1|true|yes|on)$/i.test(String(process.env.PROMETHEUS_LAYER ?? '').trim())
-const dailyUsd = () => { const v = Number(process.env.PROMETHEUS_DAILY_USD); return v > 0 ? v : MAX_USD_DAY }
+// PROMETHEUS_DAILY_USD="0": his model runs are OFF (a local drive on a network prod reads: nothing of his is written into
+// it) — the queue waits and the revisions are light (code) only. Unset or not a number: MAX_USD_DAY.
+export const dailyUsd = () => {
+    const raw = process.env.PROMETHEUS_DAILY_USD
+    const v = Number(raw)
+    return raw != null && raw.trim() !== '' && Number.isFinite(v) && v >= 0 ? v : MAX_USD_DAY
+}
 
 const up = (s) => String(s ?? '').toUpperCase().trim()
 const day = (d) => d.toISOString().slice(0, 10)
@@ -101,7 +107,8 @@ const _deps = {
     },
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
-    revise: () => revisePass(),
+    revise: () => revisePass(dailyUsd() === 0 ? { maxFull: 0 } : {}),
+    settled: async () => (await import('../mentorReads.service.js')).settlePending(),
     grade: () => gradePass(),
 }
 /** Test seam. */
@@ -165,6 +172,9 @@ export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
             out.ran.push({ symbol: r.symbol, ok: res.ok, ...(res.ok ? {} : { reason: res.reason }) })
             out.left--
         }
+        // A Mentor build waiting on one of these names gets its read now (mentorReads.settlePending — as a research run's
+        // settle did before).
+        if (out.ran.length) await Promise.resolve(deps.settled?.()).catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
         if (out.ran.length || out.waiting_on) logger.info(LOG, 'runs', out)
         return out
     } catch (err) {
@@ -186,19 +196,40 @@ export async function askCompany(symbol, question, deps = { ..._deps, liveOf: as
 }
 
 /**
- * A name a user's read found with NO trade of his (Axl's get_company_view): queued FIRST (`p` 1), run at the next tick.
- * → `{ ok, queued: boolean }` (false: already in line). Never throws.
+ * A name a user's read found with NO trade of his (Axl's get_company_view, a Mentor build): queued FIRST (`p` 1), run at
+ * the next tick. `sessionId` / `userId`: a Mentor build waiting on it — kept on the row, so a restart finds who waits
+ * (mentorReads.resumePending). → `{ ok, queued: boolean }` (false: already in line). Never throws.
  */
-export async function queueName(symbol, context = 'A user asked about this company.', deps = _deps) {
+export async function queueName(symbol, context = 'A user asked about this company.', { sessionId = null, userId = null, horizon = null } = {}, deps = _deps) {
     try {
         const s = up(symbol), at = deps.now().toISOString()
         const r = await (await (deps.wdb ?? deps.db)()).collection(QUEUE).updateOne({ symbol: s, status: 'queued' },
-            { $setOnInsert: { symbol: s, status: 'queued', queued_at: at, tries: 0, from: 'user', context }, $set: { p: 1 } }, { upsert: true })
+            { $setOnInsert: { symbol: s, status: 'queued', queued_at: at, tries: 0, from: 'user', context }, $set: { p: 1 },
+                ...(sessionId ? { $addToSet: { mentor: { sessionId: String(sessionId), userId: userId ? String(userId) : null, horizon: horizon ?? null } } } : {}) }, { upsert: true })
         return { ok: true, queued: Boolean(r.upsertedCount) }
     } catch (err) {
         logger.warn(LOG, 'a name could not be queued', { symbol, error: err.message })
         return { ok: false, reason: err.message }
     }
+}
+
+/**
+ * Where a name stands in his queue → `{ status: 'queued' | 'failed' | 'done', ahead, at, error }` (its latest row), or
+ * null (never queued). `ahead`: the queued names that run before it. Throws on a failed read (the caller says unknown).
+ */
+export async function queueState(symbol, deps = _deps) {
+    const coll = (await deps.db()).collection(QUEUE)
+    const rows = await coll.find({ symbol: up(symbol) }).sort({ queued_at: -1 }).toArray()
+    const r = rows[0]
+    if (!r) return null
+    const ahead = r.status === 'queued' ? (await coll.find({ status: 'queued' }).sort({ p: -1, queued_at: 1 }).toArray()).findIndex(x => x.symbol === r.symbol) : 0
+    return { status: r.status, ahead: Math.max(0, ahead), at: r.done_at ?? r.queued_at ?? null, error: r.last_error ?? null }
+}
+
+/** The Mentor builds waiting on his queue (resumePending at boot) → `[{ symbol, sessionId, userId }]`. */
+export async function waitingSessions(deps = _deps) {
+    const rows = await (await deps.db()).collection(QUEUE).find({ status: 'queued', 'mentor.0': { $exists: true } }).toArray()
+    return rows.flatMap(r => (r.mentor ?? []).map(m => ({ symbol: r.symbol, ...m })))
 }
 
 let _reviseDay = null

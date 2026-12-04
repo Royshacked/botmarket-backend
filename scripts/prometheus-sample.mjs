@@ -4,6 +4,8 @@
 //
 //   node scripts/prometheus-sample.mjs SYM [SYM …] [--save] [--out FILE]
 //     --save   write his questions into the network and save his trades (a real, live run)
+//     --save-clean  dry, but SAVE the trade of a run that wrote no question of his (it rests on the network's alone):
+//                   real trades for a drive, nothing written into the network
 //     --out    the report's path (default: scratch/prometheus-sample-<date>.md — scratch/ is not committed)
 //
 // With no symbols: ten from the network — the companies its open parts picked (by their call's strength), then names of
@@ -16,6 +18,7 @@ import { dirname } from 'path'
 dns.setServers(['8.8.8.8', '1.1.1.1'])
 const args = process.argv.slice(2)
 const save = args.includes('--save')
+const saveClean = args.includes('--save-clean')
 const outAt = args.indexOf('--out')
 const today = new Date().toISOString().slice(0, 10)
 const out = outAt >= 0 ? args[outAt + 1] : `scratch/prometheus-sample-${today}.md`
@@ -36,9 +39,9 @@ if (!symbols.length) {
     console.log(`the sample: ${symbols.join(', ')}`)
 }
 
+const kept = new Map()
 if (!save) {
     // DRY: his questions kept in the run (their pq ids stand), the trade kept in the report.
-    const kept = new Map()
     _setDeps({
         commit: async (pending) => { kept.set('q', pending); return { ok: true, idOf: new Map(), nodes: pending.map(q => ({ node_id: q.id, question: q.question, status: 'live', options: q.options })), dropped: [], cost_usd: 0 } },
         save: async (t) => ({ ok: true, value: t }),
@@ -50,7 +53,13 @@ let spend = 0
 for (const sym of symbols) {
     process.stdout.write(`${sym} … `)
     const t0 = Date.now()
+    if (!save) kept.delete('q')
     const r = await runTrade(sym, { trigger: { kind: 'switch' }, context: 'A sample run for Roy to read before the switch.' })
+    if (saveClean && r.ok && !kept.get('q')?.length) {
+        const { saveTrade } = await import('../services/prometheus/store.js')
+        const s = await saveTrade(r.trade)
+        console.log(s.ok ? `  saved ${r.trade.id}` : `  not saved: ${s.reason}`)
+    } else if (saveClean) console.log(r.ok ? '  not saved: he wrote questions of his own (dry)' : '  not saved: the run failed')
     spend += r.cost_usd ?? 0
     console.log(r.ok ? `${r.trade.has_trade ? 'TRADE' : 'no trade'} ($${(r.cost_usd ?? 0).toFixed(2)}, ${Math.round((Date.now() - t0) / 1000)}s)` : `FAILED: ${r.reason}`)
     L.push(`## ${sym}`, '')

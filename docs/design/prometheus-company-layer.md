@@ -211,8 +211,14 @@ today's coverage without switching anything; step 6 is the switch.
    services/prometheus/layer.js (his queue `prometheus_queue`, the runs a tick, the day's revision pass), view.js; the
    company parts open, grow and write stories no more (companyParts, the flag); companyWatch's feed goes to his queue;
    forecast.companyStory carries `trade` and his story; Axl's get_company_view reads his trade (companyView); the
-   Forecast mode's company question is a run of his. NOT YET: the client's company page and the Book showing `trade`,
-   Mentor building from it — and the flag waits for Roy's read of the sample.
+   Forecast mode's company question is a run of his. And (2026-12-04, Roy: "Go") the three it waited on, through ONE
+   adapter (prometheus/asCoverage.js: a horizon as a coverage-shaped row, ending within 6.5 months of the day set → the
+   swing book): the Forecast view's company page shows his trade and his story in the analyst's place (client
+   HouseTrade.jsx, plain words); the Book (Covered, houseBook) and the timing read (bookTiming — every BUY of his is read,
+   the network gate is his) are his trades, origin `prometheus`; Mentor's reads (mentorReads) are his trade on the
+   build's book — a missing one waits in HIS queue with the build's session, his run settles it — and bookSeed reads his
+   horizon on the column. Driven with scripts/drive-prometheus-layer.mjs. Left on coverage (by scope): Atlas, the
+   watchlist, an order's research basis. The flag waits for Roy's drive.
    - every name the network names (situation/feed.js) is a run of his, LOSE calls as well as WIN (Roy, 2026-12-04);
    - a user's company question in the Forecast mode is a run of his (in place of today's on-demand company part);
    - his story replaces the network's weekly company story; Axl's company view reads his trade and story;

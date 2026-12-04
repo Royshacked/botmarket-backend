@@ -933,6 +933,9 @@ services/
                             still-waiting read's place in line, handed to the runner's readWaiting at each settle
                             A covered name's OTHER horizon (two targets, stage 1): the main target answers its own
                             book; else a <horizon_view> under 30 days; else need 'view'. Retired / watchlist → 'reinit'.
+                            PROMETHEUS_LAYER (§9.6): the read is his live TRADE (tradeRead: the build's book's horizon
+                            via prometheus/asCoverage + all his horizons; against unless a BUY), a missing one waits in
+                            HIS queue (layer.queueName, the session + horizon on the row) — no research run started
                             THE DECIDING READ (horizon null, 2026-11-12, argus-rework.md §2.3): no horizon settled →
                             coverage on any book, fresh (freshness: researchedAt within FRESH_RESEARCH_DAYS 30 and no
                             report since — lastReport) or re-researched ('reinit'); decisionRead adds the views and the
@@ -1068,6 +1071,10 @@ services/
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
                             targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
+  prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6), pure: with PROMETHEUS_LAYER the Book (houseBook,
+                            bookSeed), bookTiming and Mentor's reads read his live trades through it — bookOfHorizon (ends
+                            within SWING_MONTHS 6.5 of the day set → swing, else long term), horizonOn (a book's first
+                            non-HOLD), coverageOfHorizon / tradeCoverages / coverageOfTrade (coverage-shaped docs)
   prometheus/diff.js        THE STATE DIFF (§7.1; step 7), pure: diffState (the state now vs a trade's `input` → light (odds on
                             his paths) / material (a path or a calendar event that could move a target ¼σ, or his
                             scenarios name it) / minor; a path's weight = BUCKET_PCT[effect] × odds), restsOn, diffText
@@ -1079,15 +1086,18 @@ services/
   prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true: queueFeed (every name the network calls, WIN
                             or LOSE, into `prometheus_queue`; a live trade's name is the watcher's), drainQueue (a few runs
                             a tick, strongest first, a day's $ ceiling, MAX_TRIES), askCompany (the Forecast mode), queueName
-                            (Axl's read of a name with no trade), prometheusTick (the runs + the day's revisePass) — on
-                            the network monitor's own loop
+                            (Axl's read of a name with no trade; Mentor's build session on the row), queueState /
+                            waitingSessions (Mentor's waiting reads; drainQueue settles them after its runs),
+                            prometheusTick (the runs + the day's revisePass) — on the network monitor's own loop.
+                            PROMETHEUS_DAILY_USD the day's ceiling ("0": his model runs off — light revisions only)
   prometheus/revision.js    WHEN HE LOOKS AGAIN (§7.2; step 7): triggersFor (the ten, in order), changesText, lightRevision
                             (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band),
                             revisePass (one full re-model a name a day, MAX_FULL / MAX_USD)
   prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state, his
                             tools, the hand-in completed dry → his questions committed once → completed on the network's
                             ids → saved (stale ends it); one run a name at a time. Prompt: prompts/prometheus_trade.md.
-                            scripts/prometheus-sample.mjs runs names DRY (nothing written) into a report
+                            scripts/prometheus-sample.mjs runs names DRY (nothing written) into a report (--save-clean
+                            saves a run that wrote no question; scripts/drive-prometheus-layer.mjs drives the switch)
   prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
                             get_company_view, the Forecast mode) — no question ids
   prometheus/calibration.js HIS ODDS CALIBRATED (§3, §10): Platt scaling on his resolved questions' raw odds (`p_raw`),
@@ -1150,7 +1160,9 @@ services/
                             already_covered / waiting; `picks: null` = the read failed (the list says so). The
                             list is the chain's COVERED names whatever the rating, plus chain picks already
                             covered at the desk. GET /api/hotlist/book. bookSeed — a Mentor hand-off off the lists
-                            (scanSeed `book` ref) resolved from the coverage: horizon + the thesis in numbers
+                            (scanSeed `book` ref) resolved from the coverage: horizon + the thesis in numbers.
+                            PROMETHEUS_LAYER (§9.6): the rows are his live trades (prometheus/asCoverage), origin
+                            `prometheus`, a BUY on the list, no chain picks; bookSeed reads his horizon on the column
   bookTiming.service.js     THE TRADER'S TIMING READ on Swing / Long term (Argus's 2026-11-02 → 2026-11-28;
                             forecast-view.md §6 2): each Buy on a list, weekly. CODE gates on the network (company,
                             else its industry, on the book's window): lose → `against`, no call → `wait_odds`; called

@@ -58,6 +58,13 @@ const _deps = {
     enqueue:      (row) => researchQueueService.enqueue(row),
     requeue:      (id) => researchQueueService.requeue(id),
     startRun:     (args) => researchRunService.startRun(args),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): the read is his live TRADE, and
+    // a missing one waits in HIS queue (prometheus/layer.js), whose runs settle the waiting reads (settlePending).
+    layer:        async () => (await import('./prometheus/layer.js')).layerOn(),
+    trade:        async (s) => (await import('./prometheus/store.js')).liveTrade(s),
+    queueState:   async (s) => (await import('./prometheus/layer.js')).queueState(s),
+    queueName:    async (s, context, who) => (await import('./prometheus/layer.js')).queueName(s, context, who),
+    waitingSessions: async () => (await import('./prometheus/layer.js')).waitingSessions(),
     getRun:       () => getRun(),
     now:          () => Date.now(),
     // The last REPORTED quarter's date (YYYY-MM-DD) or null — a report since the research makes it stale.
@@ -170,6 +177,7 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
     const sym = _sym(symbol)
     if (!kind || !sym) return { kind: null }
     const decide = horizon == null
+    if (await _layer(deps)) return _tradeRead(sym, horizon, kind, deps)
     try {
         const since = deps.now() - PASS_FRESH_DAYS[kind] * DAY_MS
         // What a coverage read NEEDS when it is not ready: `new` (no coverage), `view` (the coverage's target is on the
@@ -214,6 +222,42 @@ export async function readFor(symbol, horizon, deps = _deps, { sessionId = null 
         return { kind, state: 'missing', ...(decide ? { decide: true } : {}), ...(need ? { need } : {}) }
     } catch (err) {
         logger.warn(LOG, 'read check failed', { symbol: sym, horizon, error: err.message })
+        return { kind, state: 'unknown' }
+    }
+}
+
+const _layer = (deps) => Promise.resolve(deps.layer?.()).catch(() => false)
+
+/**
+ * HIS TRADE as Mentor's read → `{ facts, against }`: the horizon on the build's book (`book` null: the deciding read —
+ * his first horizon that is not a HOLD) as the coverage line Mentor knows, then every horizon of his in one line.
+ * Against: that horizon is not a BUY, or the book has no horizon of his. Pure.
+ */
+export function tradeRead(trade, book, { horizonOn, coverageOfHorizon, coverageOfTrade }) {
+    const h = book ? horizonOn(trade, book) : null
+    const cov = h ? coverageOfHorizon(trade, h, book) : book ? null : coverageOfTrade(trade)
+    const all = `his horizons: ${trade.horizons.map(x => `to ${x.ends_on} ${String(x.verdict).toUpperCase()}${x.pt ? ` (target ${Number(x.pt).toFixed(2)})` : ''}`).join('; ')}`
+    if (!cov) return { facts: `the analyst has no ${book === 'long_term' ? 'long-term' : 'swing'} horizon on ${trade.symbol}; ${all}; why: ${trade.why}`, against: true }
+    const base = coverageRead(cov)
+    return { facts: [base.facts, all, trade.illiquid ? 'ILLIQUID: under the liquidity floor' : null].filter(Boolean).join('; '), against: base.against }
+}
+
+/** readFor with the layer on: his trade, else his queue. Never throws. */
+async function _tradeRead(sym, horizon, kind, deps) {
+    const decide = horizon == null
+    try {
+        const t = await deps.trade(sym)
+        if (t) {
+            const ac = await import('./prometheus/asCoverage.js')
+            const book = decide ? null : BOOK_OF_HORIZON[String(horizon).toLowerCase()]
+            return { kind, state: 'ready', ...(decide ? { decide: true, researched: t.modeled_at ?? t.made_at } : {}), ...tradeRead(t, book, ac) }
+        }
+        const q = await deps.queueState(sym)
+        if (q?.status === 'queued') return { kind, state: 'waiting', ...(decide ? { decide: true } : {}), ahead: q.ahead, running: false }
+        if (q?.status === 'failed') return { kind, state: 'failed', at: Date.parse(q.at ?? '') || deps.now() }
+        return { kind, state: 'missing', ...(decide ? { decide: true } : {}) }
+    } catch (err) {
+        logger.warn(LOG, 'read check failed (his trade)', { symbol: sym, horizon, error: err.message })
         return { kind, state: 'unknown' }
     }
 }
@@ -264,6 +308,14 @@ export async function requestRead({ symbol, horizon, sessionId, userId }, deps =
     // A failure is held a day; after it, the name is asked again — its dead claim put back in line, or a new row.
     const retry = before.state === 'failed' && deps.now() - (before.at ?? 0) >= FAILED_HOLD_MS
     if (['ready', 'passed', 'unknown'].includes(before.state) || (before.state === 'failed' && !retry)) return before
+    if (await _layer(deps)) {
+        // His queue: the name first in line, the build's session on the row; his tick runs it and settles the read.
+        const q = await Promise.resolve(deps.queueName(sym, `A trader is building a ${horizon ?? 'new'} trade on ${sym} and needs your view.`, { sessionId, userId, horizon })).catch(() => null)
+        if (!q?.ok) { logger.warn(LOG, 'read not queued (his queue)', { symbol: sym, reason: q?.reason ?? null }); return { kind, state: 'unknown' } }
+        if (sessionId) { _pending.set(`${sessionId}|${sym}|${kind}`, { sessionId, userId: userId ? String(userId) : null, symbol: sym, horizon, kind, at: deps.now() }); _failed.delete(`${sessionId}|${sym}|${kind}`) }
+        logger.info(LOG, 'read asked for (his queue)', { symbol: sym, kind, horizon })
+        return { ...(await readFor(sym, horizon, deps, { sessionId })), asked: before.state === 'missing' || retry }
+    }
     try {
         if (retry && before.rowId) {
             const back = await deps.requeue(before.rowId)
@@ -339,7 +391,8 @@ async function _settleOnce(deps, run) {
             await Promise.resolve(_settledHook?.(p, { kind: r.kind, state: 'failed' })).catch(() => false)
         }
     }
-    if (waiting.length && run?.status === 'done' && deps.getRun()?.status !== 'running') {
+    // With the layer, his tick runs the queue — no research run is started.
+    if (waiting.length && run?.status === 'done' && deps.getRun()?.status !== 'running' && !(await _layer(deps))) {
         await deps.startRun({ userId: null, symbols: [...new Set(waiting)] }).catch(() => null)
     }
 }
@@ -361,6 +414,17 @@ export async function readPending(state, deps = _deps, { sessionId = null } = {}
  * on the row), so they are handed on when they land — and the run is started for them if none is going. Never throws.
  */
 export async function resumePending(deps = _deps) {
+    if (await _layer(deps)) {
+        try {
+            const rows = await deps.waitingSessions()
+            for (const r of rows) _pending.set(`${r.sessionId}|${r.symbol}|coverage`, { sessionId: r.sessionId, userId: r.userId ?? null, symbol: r.symbol, horizon: r.horizon ?? null, kind: 'coverage', at: deps.now() })
+            if (rows.length) logger.info(LOG, 'pending reads resumed after a restart (his queue)', { resumed: rows.length })
+            return { resumed: rows.length }
+        } catch (err) {
+            logger.warn(LOG, 'pending reads not resumed', { error: err.message })
+            return { resumed: 0 }
+        }
+    }
     try {
         const rows = await deps.listQueue({ source: SOURCE, status: ['queued', 'in_research'], limit: 500 })
         let n = 0

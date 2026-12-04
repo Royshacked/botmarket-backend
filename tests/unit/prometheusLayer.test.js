@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, layerOn, MAX_TRIES } from '../../services/prometheus/layer.js'
+import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, layerOn, MAX_TRIES, dailyUsd, MAX_USD_DAY } from '../../services/prometheus/layer.js'
 import { tradeView, tradeText } from '../../services/prometheus/view.js'
 import { makeCompanyView, prometheusBlock } from '../../services/companyView.service.js'
 import { _run as forecastRun } from '../../services/desks/forecast.desk.js'
@@ -97,6 +97,28 @@ test('the runs: strongest first, a few a tick, a failure tried the next day then
     assert.match(capped.waiting_on, /ceiling/)
 })
 
+test('PROMETHEUS_DAILY_USD: unset or junk is the default, a number the ceiling, "0" his runs off', async () => {
+    const was = process.env.PROMETHEUS_DAILY_USD
+    try {
+        delete process.env.PROMETHEUS_DAILY_USD
+        assert.equal(dailyUsd(), MAX_USD_DAY)
+        process.env.PROMETHEUS_DAILY_USD = 'x'
+        assert.equal(dailyUsd(), MAX_USD_DAY)
+        process.env.PROMETHEUS_DAILY_USD = '2.5'
+        assert.equal(dailyUsd(), 2.5)
+        process.env.PROMETHEUS_DAILY_USD = '0'
+        assert.equal(dailyUsd(), 0)
+        const f = fakeDb()
+        f.coll.rows.push({ symbol: 'ANY', status: 'queued', p: 0.9, tries: 0 })
+        const r = await drainQueue({}, { db: f.db, now: () => new Date('2026-12-07T08:00:00Z'), run: async () => { throw new Error('no run with "0"') } })
+        assert.equal(r.ran.length, 0)
+        assert.match(r.waiting_on, /ceiling \(\$0\)/)
+    } finally {
+        if (was === undefined) delete process.env.PROMETHEUS_DAILY_USD
+        else process.env.PROMETHEUS_DAILY_USD = was
+    }
+})
+
 test('a user\'s ask: a trade under 7 days answers it; else a run (a revision when one is live)', async () => {
     const now = () => new Date('2026-12-07T08:00:00Z')
     const runs = []
@@ -108,11 +130,11 @@ test('a user\'s ask: a trade under 7 days answers it; else a run (a revision whe
     await askCompany('bbb', 'and this?', { now, run, liveOf: async () => null })
     assert.deepEqual(runs, [['AAA', 'asked', 'is it a buy?'], ['BBB', 'asked', 'and this?']])
     const f = fakeDb()
-    assert.deepEqual(await queueName('zzz', 'asked', { db: f.db, now }), { ok: true, queued: true })
-    assert.deepEqual(await queueName('ZZZ', 'asked', { db: f.db, now }), { ok: true, queued: false })
+    assert.deepEqual(await queueName('zzz', 'asked', {}, { db: f.db, now }), { ok: true, queued: true })
+    assert.deepEqual(await queueName('ZZZ', 'asked', {}, { db: f.db, now }), { ok: true, queued: false })
     assert.equal(f.coll.rows[0].from, 'user')
     let wrote = null
-    await queueName('W', 'asked', { db: async () => { throw new Error('read handle') }, wdb: async () => { wrote = true; return { collection: () => f.coll } }, now })
+    await queueName('W', 'asked', {}, { db: async () => { throw new Error('read handle') }, wdb: async () => { wrote = true; return { collection: () => f.coll } }, now })
     assert.equal(wrote, true, 'through the write handle')
 })
 

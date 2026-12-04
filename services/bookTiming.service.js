@@ -72,6 +72,10 @@ const _deps = {
     db:      () => getDb(),
     // Imported when used: houseBook reads these reads back (readsFor), so a static import would be a cycle.
     book:    async () => (await import('./houseBook.service.js')).houseBook(),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): a list row is one of his BUYs —
+    // his trade read the network already, so no gate; the thesis and what breaks it are his trade's.
+    layer:   async () => (await import('./prometheus/layer.js')).layerOn(),
+    trades:  async () => (await import('./prometheus/store.js')).liveTrades(),
     enabled: () => config.bookTiming,
     send:    (args) => oneShotText(args),
     model:   async () => { try { return (await getHouseModels()).chatModel || DEFAULT_MODEL } catch { return DEFAULT_MODEL } },
@@ -259,8 +263,10 @@ async function _spyClose(db, day) {
 
 async function _readBatch(db, rows, { week, nowMs, deps }) {
     const symbols = rows.map(r => r.symbol)
+    const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
     const [covs, statsDay, views] = await Promise.all([
-        db.collection(COVERAGE).find({ symbol: { $in: symbols }, status: 'active' }, { projection: { _id: 0, symbol: 1, thesis: 1, kill_criteria: 1 } }).toArray(),
+        layer ? (async () => { const { tradeCoverages } = await import('./prometheus/asCoverage.js'); return tradeCoverages((await deps.trades()).filter(t => symbols.includes(t.symbol))) })()
+            : db.collection(COVERAGE).find({ symbol: { $in: symbols }, status: 'active' }, { projection: { _id: 0, symbol: 1, thesis: 1, kill_criteria: 1 } }).toArray(),
         db.collection(STATS).find({}, { projection: { _id: 0, day: 1 } }).sort({ day: -1 }).limit(1).next(),
         Promise.resolve(deps.views(symbols)).catch(() => ({})),
     ])
@@ -278,7 +284,7 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
     const reads = new Map(), toMentor = []
     for (const r of rows) {
         const gate = networkGate(views?.[r.symbol], r.book, r.origin)
-        if (gate.state === 'win') toMentor.push({ r, gate })
+        if (gate.state === 'win' || layer) toMentor.push({ r, gate })
         else reads.set(r.symbol, { ...gateRead(gate, r.book), by: 'code', odds: gate })
     }
     const coded = reads.size
