@@ -1068,6 +1068,23 @@ services/
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
                             targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
+  prometheus/diff.js        THE STATE DIFF (§7.1; step 7), pure: diffState (the state now vs a trade's `input` → light (odds on
+                            his paths) / material (a path or a calendar event that could move a target ¼σ, or his
+                            scenarios name it) / minor; a path's weight = BUCKET_PCT[effect] × odds), restsOn, diffText
+  prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true: queueFeed (every name the network calls, WIN
+                            or LOSE, into `prometheus_queue`; a live trade's name is the watcher's), drainQueue (a few runs
+                            a tick, strongest first, a day's $ ceiling, MAX_TRIES), askCompany (the Forecast mode), queueName
+                            (Axl's read of a name with no trade), prometheusTick (the runs + the day's revisePass) — on
+                            the network monitor's own loop
+  prometheus/revision.js    WHEN HE LOOKS AGAIN (§7.2; step 7): triggersFor (the ten, in order), changesText, lightRevision
+                            (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band),
+                            revisePass (one full re-model a name a day, MAX_FULL / MAX_USD)
+  prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state, his
+                            tools, the hand-in completed dry → his questions committed once → completed on the network's
+                            ids → saved (stale ends it); one run a name at a time. Prompt: prompts/prometheus_trade.md.
+                            scripts/prometheus-sample.mjs runs names DRY (nothing written) into a report
+  prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
+                            get_company_view, the Forecast mode) — no question ids
   prometheus/calibration.js HIS ODDS CALIBRATED (§3, §10): Platt scaling on his resolved questions' raw odds (`p_raw`),
                             recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; refit stored in
                             `prometheus_calibration` (the one before kept, `off: true` stops it); calibrate / loadCalibration

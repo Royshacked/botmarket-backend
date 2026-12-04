@@ -1,0 +1,212 @@
+// THE SWITCH — PROMETHEUS IS THE COMPANY LAYER (docs/design/prometheus-company-layer.md §9.6; build step 6).
+//
+// PROMETHEUS_LAYER=true turns it on (with the network: SITUATION_COMPANY on a process that runs it, not a reader). Unset,
+// nothing here runs and today's chain stands (feed → research queue → coverage; the company parts open, grow and write
+// stories). On:
+//
+//   THE FEED (queueFeed, from companyWatch's weekly 'feed' step) — every name the network CALLS, WIN or LOSE (Roy,
+//     2026-12-04), goes into his queue (`prometheus_queue`): the companies its parts call first, then up to PER_BASKET
+//     names of each called industry / theme (the code's order, as the old feed). A name that already has a live trade is
+//     NOT queued — the revision watcher (revision.js) re-judges it; one queued and not run yet keeps its place.
+//   THE RUNS (drainQueue, every tick) — at most RUNS_PER_TICK names a tick, the strongest call first, under the day's
+//     ceiling (MAX_USD_DAY, PROMETHEUS_DAILY_USD); the rest wait, logged. A failed run is tried again the next day, up
+//     to MAX_TRIES.
+//   THE REVISIONS (revision.revisePass) — once a day, after the runs of the hour.
+//
+// A user's company question in the Forecast mode is a run of his (askCompany), on the same queue's guard.
+// Never throws.
+
+import { situationDb, readsElsewhere } from '../situation/sourceDb.js'
+import { readHead } from '../situation/networkView.js'
+import { callSide } from '../situation/industries.js'
+import { THEME_LEVEL } from '../situation/themes.js'
+import { industryCandidates } from '../houseScan.candidates.js'
+import { liveTrades } from './store.js'
+import { runTrade } from './run.js'
+import { revisePass } from './revision.js'
+import { behindOf } from '../situation/feed.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[prometheusLayer]'
+export const QUEUE = 'prometheus_queue'
+/** Names an industry or a theme sends. */
+export const PER_BASKET = 3
+/** Names run in one tick (a run takes a minute or two). */
+export const RUNS_PER_TICK = 3
+/** The day's ceiling on new names' runs, $ (the revisions have their own, revision.MAX_USD). Measured in the first week. */
+export const MAX_USD_DAY = 5
+/** A name whose run failed this many times leaves the queue. */
+export const MAX_TRIES = 3
+/** The hour (UTC) after which the day's revision pass runs. */
+export const REVISE_HOUR_UTC = 7
+
+export const layerOn = () => /^(1|true|yes|on)$/i.test(String(process.env.PROMETHEUS_LAYER ?? '').trim())
+const dailyUsd = () => { const v = Number(process.env.PROMETHEUS_DAILY_USD); return v > 0 ? v : MAX_USD_DAY }
+
+const up = (s) => String(s ?? '').toUpperCase().trim()
+const day = (d) => d.toISOString().slice(0, 10)
+
+/** Every window a row is CALLED on (win or lose) → `[{ window, call, p, paths }]`, near first. Pure. */
+export function callsOf(r) {
+    const out = []
+    const near = callSide(r)
+    if (near) out.push({ window: 'near', call: near, p: near === 'win' ? r.p_win : r.p_lose, paths: r.paths ?? [] })
+    const far = r?.far ? callSide(r.far) : null
+    if (far) out.push({ window: 'far', call: far, p: far === 'win' ? r.far.p_win : r.far.p_lose, paths: r.far.paths ?? [] })
+    return out
+}
+
+/** What the run is told about why the network named it. Pure. */
+export function calledText(c, subject) {
+    const behind = behindOf((c.paths ?? []).map(p => ({ ...p, weight: Math.abs(p.weight ?? 0) })))
+    return `The network calls ${subject} to ${c.call.toUpperCase()} (${Math.round(c.p * 100)}%, ${c.window === 'near' ? 'near: 0–6 months' : 'far: 6–24 months'})${behind.length ? ` — behind it: ${behind.map(b => `"${b.question}" → ${b.label}`).join('; ')}` : ''}.`
+}
+
+/**
+ * The week's names from the network's read → `[{ symbol, p, from, context }]`, the strongest first: the companies its
+ * parts call, then each called basket's names (`members(code, level)` → symbols in the code's order). Pure but for
+ * `members`.
+ */
+export async function planNames(head, members, perBasket = PER_BASKET) {
+    if (!head) return []
+    const out = new Map()
+    const add = (symbol, p, from, context) => { const s = up(symbol); if (s && !out.has(s)) out.set(s, { symbol: s, p, from, context }) }
+    const companies = [...head.companies].flatMap(([symbol, r]) => callsOf(r).slice(0, 1).map(c => ({ symbol, c })))
+    for (const { symbol, c } of companies.sort((a, b) => b.c.p - a.c.p)) add(symbol, c.p, 'company', calledText(c, symbol))
+    const baskets = [...head.rows.values()].flatMap(r => callsOf(r).map(c => ({ r, c }))).sort((a, b) => b.c.p - a.c.p)
+    for (const { r, c } of baskets) {
+        let names = []
+        try { names = (await members(String(r.code), r.level, c)) ?? [] } catch (err) { logger.warn(LOG, 'a basket\'s names could not be read', { code: r.code, error: err.message }); continue }
+        let sent = 0
+        const subject = `${r.level === THEME_LEVEL ? 'the theme' : 'the industry'} ${String(r.name ?? r.code).replace(/ \(theme\)$/, '')}`
+        for (const s of names) {
+            if (sent >= perBasket) break
+            if (!out.has(up(s))) { add(s, c.p, String(r.code), `${calledText(c, subject)} ${up(s)} is one of its names.`); sent++ }
+        }
+    }
+    return [...out.values()]
+}
+
+const _deps = {
+    db: () => situationDb(), now: () => new Date(),
+    on: () => layerOn() && !readsElsewhere(),
+    head: () => readHead(undefined, { fresh: true }),
+    members: async (code, level, c) => {
+        if (level === THEME_LEVEL) { const head = await readHead(); return head?.themes.find(t => String(t.code) === code)?.members ?? [] }
+        return ((await industryCandidates({ code }, c.window === 'far' ? 'long_term' : 'swing', { level }))?.rows ?? []).map(r => r.symbol)
+    },
+    live: () => liveTrades(),
+    run: (s, o) => runTrade(s, o),
+    revise: () => revisePass(),
+}
+/** Test seam. */
+export function _setDeps(d) { Object.assign(_deps, d) }
+
+/**
+ * THE FEED → `{ ok, queued: [symbol], held: n (a live trade), waiting: n (already queued) }`. Replaces situation/feed.js's
+ * when the layer is on. Never throws.
+ */
+export async function queueFeed(deps = _deps) {
+    try {
+        const head = await deps.head()
+        if (!head) return { ok: false, reason: 'no run', queued: [] }
+        const names = await planNames(head, deps.members)
+        const held = new Set((await deps.live()).map(t => up(t.symbol)))
+        const coll = (await deps.db()).collection(QUEUE)
+        const queued = []
+        let waiting = 0, heldN = 0
+        const at = deps.now().toISOString()
+        for (const n of names) {
+            if (held.has(n.symbol)) { heldN++; continue }
+            const r = await coll.updateOne({ symbol: n.symbol, status: 'queued' },
+                { $setOnInsert: { symbol: n.symbol, status: 'queued', queued_at: at, tries: 0 }, $set: { p: n.p, from: n.from, context: n.context, run_id: head.run_id ?? null } }, { upsert: true })
+            if (r.upsertedCount) queued.push(n.symbol); else waiting++
+        }
+        logger.info(LOG, 'feed', { named: names.length, queued: queued.length, held: heldN, waiting })
+        return { ok: true, queued, held: heldN, waiting }
+    } catch (err) {
+        logger.warn(LOG, 'the feed failed', err.message)
+        return { ok: false, reason: err.message, queued: [] }
+    }
+}
+
+/** The day's spend on new names' runs, kept on the queue's rows. */
+async function spentToday(coll, today) {
+    const rows = await coll.find({ ran_on: today }, { projection: { _id: 0, cost_usd: 1 } }).toArray()
+    return rows.reduce((s, r) => s + (r.cost_usd ?? 0), 0)
+}
+
+/**
+ * THE RUNS: up to `max` queued names, the strongest call first, under the day's ceiling → `{ ran: [{ symbol, ok }],
+ * left, waiting_on }`. Never throws.
+ */
+export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
+    const out = { ran: [], left: 0, waiting_on: null }
+    try {
+        const now = deps.now(), today = day(now)
+        const coll = (await deps.db()).collection(QUEUE)
+        const rows = await coll.find({ status: 'queued', $or: [{ tried_on: { $exists: false } }, { tried_on: { $ne: today } }] }).sort({ p: -1, queued_at: 1 }).toArray()
+        out.left = rows.length
+        for (const r of rows) {
+            if (out.ran.length >= max) break
+            if ((await spentToday(coll, today)) >= dailyUsd()) { out.waiting_on = `the day's ceiling ($${dailyUsd()})`; break }
+            const res = await deps.run(r.symbol, { trigger: { kind: r.from === 'user' ? 'asked' : 'named', detail: r.from === 'company' || r.from === 'user' ? null : `via ${r.from}` }, context: r.context })
+            if (res.reason === 'busy') continue
+            const tries = (r.tries ?? 0) + 1
+            const set = { ran_on: today, tried_on: today, tries, cost_usd: (r.cost_usd ?? 0) + (res.cost_usd ?? 0) }
+            if (res.ok) Object.assign(set, { status: 'done', trade: res.trade.id, done_at: now.toISOString() })
+            else Object.assign(set, { last_error: res.reason, ...(tries >= MAX_TRIES ? { status: 'failed' } : {}) })
+            await coll.updateOne({ symbol: r.symbol, status: 'queued' }, { $set: set })
+            out.ran.push({ symbol: r.symbol, ok: res.ok, ...(res.ok ? {} : { reason: res.reason }) })
+            out.left--
+        }
+        if (out.ran.length || out.waiting_on) logger.info(LOG, 'runs', out)
+        return out
+    } catch (err) {
+        logger.warn(LOG, 'the runs failed', err.message)
+        return { ...out, error: err.message }
+    }
+}
+
+/**
+ * A USER'S COMPANY QUESTION (the Forecast mode): a run of his now, the question as the caller's words. A name with a live
+ * trade made in the last 7 days is answered from it (no run). → runTrade's result, or `{ ok: true, trade, fresh: true }`.
+ */
+export async function askCompany(symbol, question, deps = { ..._deps, liveOf: async (s) => (await import('./store.js')).liveTrade(s) }) {
+    const s = up(symbol)
+    const live = await deps.liveOf(s).catch(() => null)
+    if (live && deps.now() - Date.parse(live.made_at) < 7 * 86_400_000) return { ok: true, trade: live, fresh: true, cost_usd: 0 }
+    return deps.run(s, { trigger: live ? { kind: 'max_age', detail: 'a user asked about it' } : { kind: 'asked' }, context: question })
+}
+
+/**
+ * A name a user's read found with NO trade of his (Axl's get_company_view): queued FIRST (`p` 1), run at the next tick.
+ * → `{ ok, queued: boolean }` (false: already in line). Never throws.
+ */
+export async function queueName(symbol, context = 'A user asked about this company.', deps = _deps) {
+    try {
+        const s = up(symbol), at = deps.now().toISOString()
+        const r = await (await deps.db()).collection(QUEUE).updateOne({ symbol: s, status: 'queued' },
+            { $setOnInsert: { symbol: s, status: 'queued', queued_at: at, tries: 0, from: 'user', context }, $set: { p: 1 } }, { upsert: true })
+        return { ok: true, queued: Boolean(r.upsertedCount) }
+    } catch (err) {
+        logger.warn(LOG, 'a name could not be queued', { symbol, error: err.message })
+        return { ok: false, reason: err.message }
+    }
+}
+
+let _reviseDay = null
+/** THE TICK (the company loop's, every CHECK_INTERVAL): the runs, then the day's revision pass. Never throws. */
+export async function prometheusTick(deps = _deps) {
+    if (!deps.on()) return { off: true }
+    const runs = await drainQueue({}, deps)
+    const now = deps.now()
+    let revised = null
+    if (now.getUTCHours() >= REVISE_HOUR_UTC && _reviseDay !== day(now)) {
+        _reviseDay = day(now)
+        revised = await deps.revise().catch(err => ({ ok: false, reason: err.message }))
+    }
+    return { runs, revised }
+}
+/** Test seam. */
+export function _resetDay() { _reviseDay = null }

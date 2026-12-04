@@ -11,6 +11,7 @@
 import { createPollLoop } from './pollLoop.js'
 import { tick } from '../services/situation/watch.js'
 import { companyTick, readerFeedTick } from '../services/situation/companyWatch.js'
+import { prometheusTick } from '../services/prometheus/layer.js'
 import { dailySync } from '../services/coverageSync.service.js'
 
 const LOG = '[situationNetwork]'
@@ -22,9 +23,12 @@ const _companyLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () =>
 // network's names to its own research queue (companyWatch.readerFeedTick). Off on a process that runs the network.
 const _readerLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => readerFeedTick(), eager: false, log: LOG, name: 'situation reader feed' })
 // ...and keeps the two COVERAGE books aligned once a day (coverageSync.dailySync, 2026-11-29). Off on a process that runs the network.
+// PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): his queued runs, then his day's
+// revision pass. Off (does nothing) while the flag is unset, or on a reader.
+const _prometheusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => prometheusTick(), eager: false, log: LOG, name: 'prometheus company layer' })
 const _syncLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => dailySync(), eager: false, log: LOG, name: 'coverage sync' })
 
 export const situationNetworkMonitorService = {
-    start: () => { _loop.start(); _companyLoop.start(); _readerLoop.start(); _syncLoop.start() },
-    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _readerLoop.stop(), _syncLoop.stop()]) },
+    start: () => { _loop.start(); _companyLoop.start(); _readerLoop.start(); _syncLoop.start(); _prometheusLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _readerLoop.stop(), _syncLoop.stop(), _prometheusLoop.stop()]) },
 }

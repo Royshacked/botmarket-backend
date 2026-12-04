@@ -31,6 +31,7 @@ import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
 import { PARTS, CNODES } from './companyParts.js'
 import { companyPaths } from './companyStory.js'
+import { tradeView } from '../prometheus/view.js'
 
 const LOG = '[situation.forecast]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -64,6 +65,10 @@ const _deps = {
     rowLines: async () => (await import('../stockProfile.format.js')).rowLines,
     covered: async () => (await import('../../api/strategy/industryData.service.js')).coveredSymbols(),
     coverage: async (s) => (await import('../../api/analyst/coverage.service.js')).coverageService.getCoverageBySymbol(s),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): his live trade in the coverage's
+    // place, and his story in the parts'.
+    layer: async () => (await import('../prometheus/layer.js')).layerOn(),
+    trade: async (s) => (await import('../prometheus/store.js')).liveTrade(s),
     exposures: async () => (await import('./exposure.js')).readExposures(),
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
@@ -340,8 +345,10 @@ export async function companyStory(symbol, deps = _deps) {
         const behind = own
             ? { on: 'company', name: sym, near: pathsOf(own.paths, [...(run?.nodes ?? [])], `C_${sym}`), far: pathsOf(own.far?.paths, run?.nodes, `C_${sym}`) }
             : ind ? { on: 'industry', name: ind.name, near: pathsOf(ind.paths, run?.nodes, ind.code), far: pathsOf(ind.far?.paths, run?.nodes, ind.code) } : null
-        const [entry, rowLines, cov] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
-            Promise.resolve(deps.coverage?.(sym)).catch(() => null)])
+        const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
+        const [entry, rowLines, cov, trade] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
+            layer ? null : Promise.resolve(deps.coverage?.(sym)).catch(() => null), layer ? Promise.resolve(deps.trade(sym)).catch(() => null) : null])
+        const story = await storyOf(sym, run, view.as_of, deps)
         const measured = entry && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(entry, s)?.bottom?.text ?? null])) : null
         return {
             symbol: sym, run: { run_id: latest.run_id, as_of: view.as_of }, view, line: viewLine(view),
@@ -352,9 +359,12 @@ export async function companyStory(symbol, deps = _deps) {
             paths: behind, measured,
             // The analyst's live thesis — the client's own coverage list may not have loaded yet (the drive of 2026-11-28).
             coverage: cov && cov.status !== 'retired' ? cov : null,
+            // His trade (PROMETHEUS_LAYER on): the horizons, their targets and odds, the story — null with the layer off.
+            ...(layer ? { trade: tradeView(trade) } : {}),
             // THE STORY (Roy, 2026-12-03; forecast-view.md §2b): what could lift it, what could sink it, the open questions,
             // and the week's written paragraph — from the company parts that read it; null when none does.
-            story: await storyOf(sym, run, view.as_of, deps),
+            // With his trade the paragraph is his story (one name, one story, §4).
+            story: trade?.story ? { ...(story ?? { about: [], up: [], down: [], questions: [] }), text: trade.story, written_on: String(trade.modeled_at ?? trade.made_at).slice(0, 10), by: 'prometheus' } : story,
         }
     } catch (err) {
         logger.warn(LOG, 'the company was not read', { symbol: sym, error: err.message })

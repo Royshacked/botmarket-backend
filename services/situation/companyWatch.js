@@ -22,6 +22,7 @@ import { triageWeek } from './companyTriage.js'
 import { runParts } from './companyParts.js'
 import { runFeed, resumeFeed } from './feed.js'
 import { WATCH, spentThisWeek } from './watch.js'
+import { layerOn, queueFeed } from '../prometheus/layer.js'
 
 const LOG = '[situation.companyWatch]'
 export const COMPANY_START_HOUR_UTC = 6
@@ -35,7 +36,10 @@ const _io = {
     db: () => situationDb(),
     look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
     parts: (o) => runParts(o),
-    feed: () => runFeed(), resumeFeed: () => resumeFeed(),
+    // PROMETHEUS_LAYER on (prometheus-company-layer.md §9.6): the week's names go to HIS queue (layer.queueFeed), win and
+    // lose, and nothing to the research queue; the daily pick-up is his tick's (layer.prometheusTick).
+    feed: () => (layerOn() ? queueFeed() : runFeed()), resumeFeed: () => (layerOn() ? Promise.resolve({ outcome: 'prometheus' }) : resumeFeed()),
+    layer: () => layerOn(),
     spent: (db, now) => spentThisWeek(db, now, 'builds'),
     buildBudget: () => { const v = Number(process.env.SITUATION_BUILD_WEEKLY_USD); return v > 0 ? v : Infinity },
     // The reader's own record (readerFeedTick) — on THIS database, never the source's.
@@ -104,7 +108,7 @@ export async function companyTick() {
             const r = await _io.feed()
             // Done for the week when it ran; no run to read: the next tick.
             if (r.ok) await save({ feed_done: true, feed_at: now.toISOString(), feed_queued: r.queued.length })
-            return { did: 'feed', ok: r.ok, ...(r.ok ? { queued: r.queued.length, skipped_full: r.skipped_full, research: r.research?.outcome ?? null } : { reason: r.reason }) }
+            return { did: 'feed', ok: r.ok, ...(r.ok ? { queued: r.queued.length, skipped_full: r.skipped_full ?? 0, research: r.research?.outcome ?? null } : { reason: r.reason }) }
         }
         // 'retry': the companies whose look had a gap, and the feed's pick-up, once a day.
         const r = await _io.look({ asOf: today })
@@ -128,7 +132,9 @@ export const READER_FEED = 'network_feed'
  * day after COMPANY_START_HOUR_UTC, the pick-up. Off (does nothing) on a process that runs the network itself. Never throws.
  */
 export async function readerFeedTick() {
-    if (!_io.reader()) return { off: true }
+    // With Prometheus as the company layer his trades are the network's (situation_trades, the source's): a reader has no
+    // research queue of its own to feed.
+    if (!_io.reader() || _io.layer()) return { off: true }
     const now = _io.now(), today = day(now)
     try {
         const src = await (await _io.db()).collection(WATCH).findOne({ _id: COMPANY_STATE_ID })

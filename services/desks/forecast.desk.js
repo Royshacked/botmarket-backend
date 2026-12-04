@@ -34,6 +34,11 @@ const _deps = {
     matchText: async (m) => (await import('../situation/questionCheck.js')).matchText(m),
     canAsk: (userId) => canAsk(userId), record: (row) => recordQuestion(row),
     build: (args) => buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): a company question is a run of
+    // his (his trade under 7 days old answers it) — no one-company part, and the week's question is not spent.
+    layer: async () => (await import('../prometheus/layer.js')).layerOn(),
+    ask: async (sym, question) => (await import('../prometheus/layer.js')).askCompany(sym, question),
+    tradeText: async (t) => (await import('../prometheus/view.js')).tradeText(t),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -92,6 +97,13 @@ async function run({ state, common }, deps = _deps) {
     const path = forecastPath(check, { near: q.near ?? null, ownPart: own })
     const asked = { ...q, verdict: check?.verdict ?? null, company: check?.company ?? null }
     if (path === 'failed') return { reply: `${NOT_BUILT} the check against the forecast could not run just now — try again.`, question: asked }
+    // 1b. A company, with Prometheus as the company layer: his trade.
+    if (check.verdict === 'company' && check.company && await Promise.resolve(deps.layer?.()).catch(() => false)) {
+        const r = await deps.ask(check.company, q.text).catch(err => ({ ok: false, reason: err.message }))
+        if (!r?.ok) return { reply: `${NOT_BUILT} the house's analyst could not work ${check.company} up just now${r?.reason === 'busy' ? ' — he is on it already; ask again in a few minutes' : r?.reason ? ` (${r.reason})` : ''}.`, question: asked }
+        const head = r.fresh ? `**The house's trade on ${check.company}** — from its latest look.` : `**The house's analyst has worked ${check.company} up just now.**`
+        return { reply: [head, '', await deps.tradeText(r.trade)].join('\n'), draft: { kind: 'answer', verdict: 'company', trade: r.trade.id }, question: asked }
+    }
     // 2. Answered from what the house tracks.
     if (path === 'answer') {
         const body = check.verdict === 'company' ? await deps.company(check.company).catch(() => null)

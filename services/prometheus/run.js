@@ -130,7 +130,7 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             const ctx = { symbol: sym, today, made_at, model: RUN_MODEL, trigger, prev, state, base }
             // 1. Dry, against his pending questions too.
             const dry = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k) })
-            if (!dry.ok) return `Refused: ${dry.reason}`
+            if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${dry.reason}` }
             // 2. His questions into the network — once.
             if (book.pending.length) {
                 const c = await deps.commit(book.pending.splice(0), { symbol: sym, today, onUsage })
@@ -145,6 +145,7 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             const real = completeTrade(translateDraft(draft, out.idOf), { ...ctx, oddsOf: (id, k) => questionBook(allNodes).oddsOf(id, k) })
             if (!real.ok) {
                 const note = out.dropped?.length ? ` Your questions are in the network (${[...out.idOf].map(([a, b]) => `${a} = ${b}`).join(', ') || 'none kept'}); dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
+                logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: real.reason })
                 return `Refused: ${real.reason}.${note}`
             }
             const saved = await deps.save(real.value)

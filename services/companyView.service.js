@@ -19,6 +19,7 @@
  */
 
 import { coverageService } from '../api/analyst/coverage.service.js'
+import { tradeText } from './prometheus/view.js'
 import { researchQueueService } from './researchQueue.service.js'
 import { startRun, onRunSettled } from './researchRun.service.js'
 import { refreshCoverage } from './coverageRefresh.service.js'
@@ -91,10 +92,17 @@ const VERDICT_WORDS = {
     withdrawn: 'WITHDRAWN — the analyst could not stand behind a target on his latest re-model; the headline rating and target below are NOT his current view.',
 }
 
+/** His trade (PROMETHEUS_LAYER), in the coverage's place. Pure — exported for testing. */
+export function prometheusBlock(p) {
+    if (p.trade) return `THE HOUSE'S TRADE (the house's analyst's trade on the company, dated; give its targets as the house's, never as advice):\n${tradeText(p.trade)}`
+    return `THE HOUSE'S TRADE: none yet.${p.building ? " The house's analyst is working it up now, in the background (within the next quarter of an hour) — say so; ask again after." : p.error ? ` (${p.error})` : ''}`
+}
+
 /** The view → the text Axl reads. Pure — exported for testing. */
 export function formatCompanyView(v) {
     const cov = v.coverage
-    const covBlock = !cov.doc
+    const covBlock = v.prometheus ? prometheusBlock(v.prometheus)
+        : !cov.doc
         ? `THE ANALYST'S COVERAGE: none.${cov.building ? ' The analyst is building it now, in the background (a few minutes) — say so; a line comes to this chat when it is ready.' : cov.error ? ` (${cov.error})` : ''}`
         : [
             `THE ANALYST'S COVERAGE: ${VERDICT_WORDS[cov.verdict.state] ?? cov.verdict.state}${cov.verdict.state === 'stale' ? ` (${cov.verdict.reason})` : ''}`,
@@ -158,6 +166,11 @@ const _deps = {
     // the pulsing building"): a session's waiting entry with a `text` is drawn there (the client's readWaiting.behindLines).
     building: (args) => sessionService.setWaiting(args),
     now: () => Date.now(),
+    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): his live trade is the house's
+    // read on the company, in the analyst's coverage's place; a name with none is put in his queue (run within the tick).
+    layer: async () => (await import('./prometheus/layer.js')).layerOn(),
+    trade: async (s) => (await import('./prometheus/store.js')).liveTrade(s),
+    queueName: async (s) => (await import('./prometheus/layer.js')).queueName(s),
 }
 
 export function makeCompanyView(deps = {}) {
@@ -259,6 +272,7 @@ export function makeCompanyView(deps = {}) {
     async function view({ symbol, userId = null, sessionId = null, kick = true }) {
         const sym = String(symbol ?? '').trim().toUpperCase()
         if (!SYMBOL.test(sym)) return { symbol: sym, invalid: true }
+        if (await Promise.resolve(d.layer()).catch(() => false)) return prometheusView({ sym, kick })
         const [covDoc, profile, forecast] = await Promise.all([
             d.coverageOf(sym).catch(err => ({ _error: err.message })),
             Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
@@ -278,6 +292,22 @@ export function makeCompanyView(deps = {}) {
         }
         return {
             symbol: sym, coverage,
+            technicals: profile?._error ? { profile: null, error: profile._error } : { profile: profile ?? null, error: null },
+            forecast: forecast ?? null,
+        }
+    }
+
+    /** The view with HIS trade in the coverage's place. */
+    async function prometheusView({ sym, kick }) {
+        const [trade, profile, forecast] = await Promise.all([
+            Promise.resolve().then(() => d.trade(sym)).catch(err => ({ _error: err.message })),
+            Promise.resolve().then(() => d.profile(sym)).catch(err => ({ _error: err.message })),
+            Promise.resolve().then(() => d.forecast(sym)).catch(err => ({ error: err.message })),
+        ])
+        const prometheus = { trade: trade?._error ? null : trade ?? null, building: false, error: trade?._error ?? null }
+        if (!prometheus.trade && !prometheus.error && kick) prometheus.building = (await Promise.resolve(d.queueName(sym)).catch(() => ({ ok: false }))).ok === true
+        return {
+            symbol: sym, prometheus,
             technicals: profile?._error ? { profile: null, error: profile._error } : { profile: profile ?? null, error: null },
             forecast: forecast ?? null,
         }

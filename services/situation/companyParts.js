@@ -86,6 +86,9 @@ const _deps = {
     // The company contract (companyContract.js imports this file too).
     contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
     // Each picked company's written story (companyStory.js; forecast-view.md §2b).
+    // PROMETHEUS_LAYER on (prometheus-company-layer.md §9.6): the parts stop writing their own — no new openings, no
+    // follow-ups, no stories; the reviews, the EPS answers, the spread and the scores go on (his questions count there).
+    layer: async () => (await import('../prometheus/layer.js')).layerOn(),
     stories: async (part, nodes, head, asOf, o) => (await import('./companyStory.js')).writeStories(part, nodes, head, asOf, o),
     // The week's NEW main questions linked to the company questions (layers §8.9).
     mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),
@@ -710,8 +713,9 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     // its room — and keeps its EPS question. Before the closing, so a single company whose questions are all answered
     // grows what comes next or closes (the lone-question rule, one level down).
     const grown = [], missed = new Set()
+    const layer = await _deps.layer()
     // Prometheus's parts are not grown: he writes their follow-ups himself, at his revisions (prometheus-company-layer.md §7).
-    for (const p of stored.filter(x => x.status === 'open' && x.source !== PROMETHEUS)) {
+    for (const p of layer ? [] : stored.filter(x => x.status === 'open' && x.source !== PROMETHEUS)) {
         if (closeVerdict(p, { candidateKeys, liveThemes, liveCount: 1 }).close || (p.grown_on && p.grown_on >= weekAgo)) continue
         // The follow-ups take at most GROW_SHARE of the budget: the rest is kept for the week's new parts.
         if (cost >= budget * GROW_SHARE) { missed.add(p.key); failed.push({ key: p.key, reason: `the follow-ups' share of the budget ($${(budget * GROW_SHARE).toFixed(2)}) is spent: not grown` }); continue }
@@ -743,7 +747,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     // 3. The openings (a part closed or gone this week, or closed and still running, is not opened again).
     const shut = new Set([...closed, ...gone, ...stored.filter(p => p.status === 'closed')].map(p => p.key))
     const pool = candidates.filter(c => !shut.has(c.key))
-    const { keep, open } = chooseParts(only ? pool.filter(c => only.includes(c.key)) : pool, stillOpen)
+    const chosen = chooseParts(only ? pool.filter(c => only.includes(c.key)) : pool, stillOpen)
+    const keep = chosen.keep, open = layer ? [] : chosen.open
     const built = []
     for (const p of open) {
         if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
@@ -804,7 +809,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         try { payer = await _deps.payer() } catch { /* unbooked */ }
         const storyUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
         // Prometheus's parts have no network story: the story of a company he covers is his, in his trade.
-        for (const p of parts.filter(x => x.source !== PROMETHEUS)) {
+        for (const p of layer ? [] : parts.filter(x => x.source !== PROMETHEUS)) {
             if (cost >= budget) { failed.push({ key: p.key, reason: 'the budget is spent: its stories not written' }); continue }
             const w = await _deps.stories(p, scored.filter(n => n.part === p.key), head, today, { onUsage: storyUsage })
             if (w.ok) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { stories: w.stories } })

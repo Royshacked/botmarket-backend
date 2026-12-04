@@ -204,9 +204,15 @@ today's coverage without switching anything; step 6 is the switch.
    companyParts.mapPart, linked by storyLinks) and calibration.js (§10's correction, off until 40 resolved questions).
    His parts sit beside the co cap, are not grown by the weekly and get no network story (companyParts). consult is
    not in his set (it needs a desk's context).
-5. **The prompt and the run** — `prompts/prometheus_trade.md`, Luna, the tool set of §2; one run per name returning
+5. **The prompt and the run** — BUILT 2026-12-04: prompts/prometheus_trade.md, services/prometheus/run.js (runTrade),
+   scripts/prometheus-sample.mjs (dry runs into a report; the sample of 2026-12-04 is in scratch/). — `prompts/prometheus_trade.md`, Luna, the tool set of §2; one run per name returning
    the trade state and his questions. Run on the same ten names; Roy reads them before the switch.
-6. **THE SWITCH — he is the company layer:**
+6. **THE SWITCH — he is the company layer:** — BUILT IN CODE 2026-12-04 behind PROMETHEUS_LAYER (unset = today's chain):
+   services/prometheus/layer.js (his queue `prometheus_queue`, the runs a tick, the day's revision pass), view.js; the
+   company parts open, grow and write stories no more (companyParts, the flag); companyWatch's feed goes to his queue;
+   forecast.companyStory carries `trade` and his story; Axl's get_company_view reads his trade (companyView); the
+   Forecast mode's company question is a run of his. NOT YET: the client's company page and the Book showing `trade`,
+   Mentor building from it — and the flag waits for Roy's read of the sample.
    - every name the network names (situation/feed.js) is a run of his, LOSE calls as well as WIN (Roy, 2026-12-04);
    - a user's company question in the Forecast mode is a run of his (in place of today's on-demand company part);
    - his story replaces the network's weekly company story; Axl's company view reads his trade and story;
@@ -214,7 +220,8 @@ today's coverage without switching anything; step 6 is the switch.
      (get_company_view), the Book — and what Mentor builds from until Proteus's setup exists;
    - his questions count in the network's scores; the company parts stop writing their own;
    - cost measured on the first week, and the feed's cap set from it (§10.1).
-7. **The state diff and the revision watcher (§7)** — the diff after every network run, company-part update and
+7. **The state diff and the revision watcher (§7)** — BUILT 2026-12-04: services/prometheus/diff.js, revision.js
+   (BUCKET_PCT small 3% / medium 8% / large 15% — a first guess, to review); a trade keeps `modeled_at`. — the diff after every network run, company-part update and
    calendar refresh; a daily pass over open trades for the other triggers; the guards; the light update.
 8. **Grading (§8)** — the per-horizon grades, his questions in the scorecard, against the prometheus_calls baseline; a
    read in the admin's view.
