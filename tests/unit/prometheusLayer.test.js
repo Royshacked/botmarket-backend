@@ -91,7 +91,7 @@ test('the runs: strongest first, a few a tick, a failure tried the next day then
     const more = await drainQueue({ max: 5 }, { db: f.db, now: () => new Date('2026-12-07T08:10:00Z'), run })
     assert.deepEqual(more.ran.map(x => x.symbol), ['LOW'])
     // The day's ceiling: $5 spent today stops the next.
-    f.coll.rows.push({ symbol: 'NEXT', status: 'queued', p: 0.5, tries: 0 }, { symbol: 'SPENT', status: 'done', ran_on: '2026-12-07', cost_usd: 5 })
+    f.coll.rows.push({ symbol: 'NEXT', status: 'queued', p: 0.5, tries: 0 }, { symbol: 'SPENT', status: 'done', ran_on: '2026-12-07', ran_cost_usd: 5 })
     const capped = await drainQueue({}, { db: f.db, now: () => new Date('2026-12-07T09:00:00Z'), run })
     assert.equal(capped.ran.length, 0)
     assert.match(capped.waiting_on, /ceiling/)
@@ -106,11 +106,14 @@ test('a user\'s ask: a trade under 7 days answers it; else a run (a revision whe
     assert.equal(runs.length, 0)
     await askCompany('aaa', 'is it a buy?', { now, run, liveOf: async () => ({ id: 'x', made_at: '2026-11-20T00:00:00Z' }) })
     await askCompany('bbb', 'and this?', { now, run, liveOf: async () => null })
-    assert.deepEqual(runs, [['AAA', 'max_age', 'is it a buy?'], ['BBB', 'asked', 'and this?']])
+    assert.deepEqual(runs, [['AAA', 'asked', 'is it a buy?'], ['BBB', 'asked', 'and this?']])
     const f = fakeDb()
     assert.deepEqual(await queueName('zzz', 'asked', { db: f.db, now }), { ok: true, queued: true })
     assert.deepEqual(await queueName('ZZZ', 'asked', { db: f.db, now }), { ok: true, queued: false })
     assert.equal(f.coll.rows[0].from, 'user')
+    let wrote = null
+    await queueName('W', 'asked', { db: async () => { throw new Error('read handle') }, wdb: async () => { wrote = true; return { collection: () => f.coll } }, now })
+    assert.equal(wrote, true, 'through the write handle')
 })
 
 test('the tick: off without the flag; the runs every tick, the revisions once a day after the hour', async () => {
@@ -156,6 +159,7 @@ test('Axl\'s company view with the layer on: his trade in the coverage\'s place;
     assert.equal(withTrade.prometheus.trade.id, 'trd_1')
     assert.match(prometheusBlock(withTrade.prometheus), /THE HOUSE'S TRADE \(the house's analyst's trade[\s\S]*THE HOUSE'S TRADE ON AAA/)
     assert.doesNotMatch(prometheusBlock(withTrade.prometheus), /Prometheus/)
+    assert.doesNotMatch(prometheusBlock(withTrade.prometheus), /waits on its print/, 'the story once: the forecast block has it')
     const none = await makeCompanyView({ ...base, trade: async () => null, queueName: async (s) => { queued = s; return { ok: true } } }).view({ symbol: 'zzz' })
     assert.equal(queued, 'ZZZ')
     assert.match(prometheusBlock(none.prometheus), /none yet\. The house's analyst is working it up/)

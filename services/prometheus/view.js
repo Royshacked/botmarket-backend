@@ -20,8 +20,9 @@ export function tradeView(t) {
     }
 }
 
-/** The trade in words (Axl, the Forecast mode). `price` today's, optional. Pure. */
-export function tradeText(t, { price = null } = {}) {
+/** The trade in words (Axl, the Forecast mode). `price` today's, optional; `story: false` leaves the story out (a reader that
+ * shows it already). Pure. */
+export function tradeText(t, { price = null, story = true } = {}) {
     if (!t) return null
     const L = [`THE HOUSE'S TRADE ON ${t.symbol} (${String(t.modeled_at ?? t.made_at).slice(0, 10)}${t.model === 'code' ? `, repriced ${String(t.made_at).slice(0, 10)} as the odds moved` : ''}): ${t.has_trade ? 'A TRADE' : 'NO TRADE'} — ${t.why}${t.illiquid ? ' (illiquid: under the liquidity floor)' : ''}`]
     if (price) L.push(`Price now $${price}.`)
@@ -31,6 +32,6 @@ export function tradeText(t, { price = null } = {}) {
         for (const s of h.scenarios ?? []) L.push(`  · ${s.label} — ${pct(s.p)}${s.price ? `, $${s.price}` : ''}`)
         if (h.breaks) L.push(`  what breaks it: ${h.breaks}`)
     }
-    if (t.story) L.push('', t.story)
+    if (story && t.story) L.push('', t.story)
     return L.join('\n')
 }

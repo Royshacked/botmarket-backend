@@ -94,7 +94,7 @@ const VERDICT_WORDS = {
 
 /** His trade (PROMETHEUS_LAYER), in the coverage's place. Pure — exported for testing. */
 export function prometheusBlock(p) {
-    if (p.trade) return `THE HOUSE'S TRADE (the house's analyst's trade on the company, dated; give its targets as the house's, never as advice):\n${tradeText(p.trade)}`
+    if (p.trade) return `THE HOUSE'S TRADE (the house's analyst's trade on the company, dated; give its targets as the house's, never as advice; its story is the forecast's, above):\n${tradeText(p.trade, { story: false })}`
     return `THE HOUSE'S TRADE: none yet.${p.building ? " The house's analyst is working it up now, in the background (within the next quarter of an hour) — say so; ask again after." : p.error ? ` (${p.error})` : ''}`
 }
 

@@ -17,7 +17,7 @@
 // A user's company question in the Forecast mode is a run of his (askCompany), on the same queue's guard.
 // Never throws.
 
-import { situationDb, readsElsewhere } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
 import { readHead } from '../situation/networkView.js'
 import { callSide } from '../situation/industries.js'
 import { THEME_LEVEL } from '../situation/themes.js'
@@ -91,6 +91,8 @@ export async function planNames(head, members, perBasket = PER_BASKET) {
 
 const _deps = {
     db: () => situationDb(), now: () => new Date(),
+    // A reader (prod) queues a name on the SOURCE's network through the narrow write (store.js's rule).
+    wdb: () => situationWriteDb(),
     on: () => layerOn() && !readsElsewhere(),
     head: () => readHead(undefined, { fresh: true }),
     members: async (code, level, c) => {
@@ -135,8 +137,8 @@ export async function queueFeed(deps = _deps) {
 
 /** The day's spend on new names' runs, kept on the queue's rows. */
 async function spentToday(coll, today) {
-    const rows = await coll.find({ ran_on: today }, { projection: { _id: 0, cost_usd: 1 } }).toArray()
-    return rows.reduce((s, r) => s + (r.cost_usd ?? 0), 0)
+    const rows = await coll.find({ ran_on: today }, { projection: { _id: 0, ran_cost_usd: 1 } }).toArray()
+    return rows.reduce((s, r) => s + (r.ran_cost_usd ?? 0), 0)
 }
 
 /**
@@ -156,7 +158,7 @@ export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
             const res = await deps.run(r.symbol, { trigger: { kind: r.from === 'user' ? 'asked' : 'named', detail: r.from === 'company' || r.from === 'user' ? null : `via ${r.from}` }, context: r.context })
             if (res.reason === 'busy') continue
             const tries = (r.tries ?? 0) + 1
-            const set = { ran_on: today, tried_on: today, tries, cost_usd: (r.cost_usd ?? 0) + (res.cost_usd ?? 0) }
+            const set = { ran_on: today, tried_on: today, tries, ran_cost_usd: res.cost_usd ?? 0, cost_usd: (r.cost_usd ?? 0) + (res.cost_usd ?? 0) }
             if (res.ok) Object.assign(set, { status: 'done', trade: res.trade.id, done_at: now.toISOString() })
             else Object.assign(set, { last_error: res.reason, ...(tries >= MAX_TRIES ? { status: 'failed' } : {}) })
             await coll.updateOne({ symbol: r.symbol, status: 'queued' }, { $set: set })
@@ -179,7 +181,8 @@ export async function askCompany(symbol, question, deps = { ..._deps, liveOf: as
     const s = up(symbol)
     const live = await deps.liveOf(s).catch(() => null)
     if (live && deps.now() - Date.parse(live.made_at) < 7 * 86_400_000) return { ok: true, trade: live, fresh: true, cost_usd: 0 }
-    return deps.run(s, { trigger: live ? { kind: 'max_age', detail: 'a user asked about it' } : { kind: 'asked' }, context: question })
+    // 'asked' either way: with a live trade the run revises it (run.js reads `prev` from the state).
+    return deps.run(s, { trigger: { kind: 'asked', ...(live ? { detail: 'a user asked about it' } : {}) }, context: question })
 }
 
 /**
@@ -189,7 +192,7 @@ export async function askCompany(symbol, question, deps = { ..._deps, liveOf: as
 export async function queueName(symbol, context = 'A user asked about this company.', deps = _deps) {
     try {
         const s = up(symbol), at = deps.now().toISOString()
-        const r = await (await deps.db()).collection(QUEUE).updateOne({ symbol: s, status: 'queued' },
+        const r = await (await (deps.wdb ?? deps.db)()).collection(QUEUE).updateOne({ symbol: s, status: 'queued' },
             { $setOnInsert: { symbol: s, status: 'queued', queued_at: at, tries: 0, from: 'user', context }, $set: { p: 1 } }, { upsert: true })
         return { ok: true, queued: Boolean(r.upsertedCount) }
     } catch (err) {
