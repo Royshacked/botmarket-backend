@@ -28,7 +28,9 @@ export const DIRECTIONS = Object.freeze(['up', 'down', 'flat'])
 export const START_TRIGGERS = Object.freeze(['named', 'asked', 'switch'])
 /** … or a REVISION of a live trade (§7.2), always with `prev`. */
 export const REVISION_TRIGGERS = Object.freeze(['question_resolved', 'company_event', 'analyst_action', 'call_flipped',
-    'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age'])
+    'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age', 'odds_moved'])
+/** The revisions code makes alone (the light update, §7): no model, his horizons and story kept. */
+export const LIGHT_TRIGGERS = Object.freeze(['odds_moved'])
 export const TRIGGERS = Object.freeze([...START_TRIGGERS, ...REVISION_TRIGGERS])
 export const STATUSES = Object.freeze(['live', 'superseded'])
 
@@ -201,7 +203,7 @@ export function checkInput(input = {}) {
         price: input.price,
         sigma,
         paths: paths.map(p => ({ node_id: p.node_id, option: p.option, p: p.p, effect: p.effect ?? null })),
-        calendar: calendar.map(e => ({ date: e.date, kind: text(e.kind, 40), what: text(e.what, 200) || null })),
+        calendar: calendar.map(e => ({ date: e.date, kind: text(e.kind, 40), what: text(e.what, 200) || null, ...(e.node_id ? { node_id: text(e.node_id, 80) } : {}) })),
     })
 }
 
@@ -233,7 +235,11 @@ export function checkTrade(t = {}) {
     if (!/^trd_[0-9a-f-]{36}$/.test(String(t.id ?? ''))) return bad('id: trd_<uuid>')
     if (!TICKER.test(String(t.symbol ?? ''))) return bad('symbol: an upper-case ticker')
     if (Number.isNaN(Date.parse(t.made_at ?? '')) || !String(t.made_at).includes('T')) return bad('made_at: an ISO timestamp')
-    const today = String(t.made_at).slice(0, 10)
+    // `modeled_at`: when HE last set the horizons (a full run) — a light update (code, `odds_moved`) keeps his horizons
+    // and his day; the horizons' bounds are checked against it.
+    const modeled_at = t.modeled_at ?? t.made_at
+    if (Number.isNaN(Date.parse(modeled_at)) || modeled_at > t.made_at) return bad('modeled_at: an ISO timestamp, not after made_at')
+    const today = String(modeled_at).slice(0, 10)
     if (!text(t.model, 80)) return bad('model: which model made it')
     if (!TRIGGERS.includes(t.trigger?.kind)) return bad(`trigger.kind must be one of ${TRIGGERS.join(', ')}`)
     const prev = t.prev ?? null
@@ -261,7 +267,7 @@ export function checkTrade(t = {}) {
     const draft = checkDraft({ horizons: raw.map(h => ({ ...h })), questions: t.questions, why: t.why, story: t.story }, {})
     if (!draft.ok) return draft
     return ok({
-        id: t.id, symbol: t.symbol, made_at: t.made_at, model: text(t.model, 80),
+        id: t.id, symbol: t.symbol, made_at: t.made_at, modeled_at, model: text(t.model, 80),
         trigger: { kind: t.trigger.kind, detail: text(t.trigger.detail, 300) || null },
         prev, status: t.status, superseded_at: t.status === 'superseded' ? t.superseded_at : null,
         illiquid: t.illiquid === true,

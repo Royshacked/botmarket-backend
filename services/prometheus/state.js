@@ -261,7 +261,7 @@ export function snapshotOf(state) {
         price: state.price,
         sigma: state.sigma,
         paths,
-        calendar: state.calendar.map(e => ({ date: e.date, kind: e.kind, what: e.what })),
+        calendar: state.calendar.map(e => ({ date: e.date, kind: e.kind, what: e.what, ...(e.node_id ? { node_id: e.node_id } : {}) })),
     }
 }
 
