@@ -1072,6 +1072,12 @@ services/
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
                             the band's side, has_trade, trigger + prev, the input snapshot the state diff reads)
+  prometheus/pricing.js     THE PRICE TARGET (§5; step 3): priceScenario (his multiple / forward metric, TODAY'S for what
+                            he leaves out — the Street's NTM, the multiple paid today; a bare flat one = today's price;
+                            valuation.engine's arithmetic), completeTrade (his draft → a stored trade: answers' odds read,
+                            PT = Σ odds × price, σ band, verdict by ratingBand on the horizon's own `months`),
+                            movedOdds + lightUpdate (§7: scenario odds × joint now / then, flat takes the rest, stickyBand),
+                            valuationBase (the I/O: NTM forward metrics + the equity bridge)
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
                             sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past, price,

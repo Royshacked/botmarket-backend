@@ -1,0 +1,195 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { monthsTo, horizonSigma, marketMultiple, priceScenario, jointOdds, movedOdds, horizonNumbers, completeTrade, lightUpdate, valuationBase } from '../../services/prometheus/pricing.js'
+import { ratingBand } from '../../services/ratingBands.js'
+
+// The price target from the valuation, moved by the odds (prometheus-company-layer.md §5; step 3) — fixed numbers.
+
+const TODAY = '2026-12-04'
+// $100 a share, Street EPS 5 (20× today), revenue $10B, 1B shares, $2B net debt.
+const BASE = { price: 100, fwd: { pe: 5, ev_sales: 10e9, ev_ebitda: 2e9 }, shares: 1e9, net_debt: 2e9 }
+const SIGMA = { day: 0.02, swing: 0.1, long: 0.17 }
+const ODDS = { 'n_print|beat': 0.6, 'n_print|miss': 0.4, 'n_fda|yes': 0.5, 'n_fda|no': 0.5 }
+const oddsOf = (id, o) => ODDS[`${id}|${o}`] ?? null
+
+const sc = (key, direction, p, over = {}) => ({ key, label: `${key} path`, direction, p, answers: [], ...over })
+const horizon = (over = {}) => ({
+    ends_on: '2027-06-04', decided_by: 'the Q2 print', conviction: 'medium', breaks: 'a miss',
+    scenarios: [
+        sc('beat', 'up', 0.5, { answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 }),
+        sc('miss', 'down', 0.3, { answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 4, multiple: 16 }),
+        sc('rest', 'flat', 0.2),
+    ],
+    ...over,
+})
+const draft = (over = {}) => ({ horizons: [horizon()], questions: ['n_print'], why: 'a beat is likelier than the price says', story: 'The story.', ...over })
+const ctx = (over = {}) => ({
+    symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' },
+    state: { price: 100, sigma: SIGMA, illiquid: false, input: { price: 100, paths: [], calendar: [] } }, base: BASE, oddsOf, ...over,
+})
+
+test('months and σ over a horizon: the swing scale × √months, else the long, else the day', () => {
+    assert.ok(Math.abs(monthsTo(TODAY, '2027-06-04') - 6) < 0.05)
+    assert.ok(Math.abs(horizonSigma(SIGMA, 4) - 0.2) < 1e-9)
+    assert.ok(Math.abs(horizonSigma({ long: 0.2 }, 12) - 0.4) < 1e-9)
+    assert.ok(Math.abs(horizonSigma({ day: 0.01 }, 1) - 0.01 * Math.sqrt(21)) < 1e-9)
+    assert.equal(horizonSigma(null, 6), null)
+    assert.equal(horizonSigma(SIGMA, 0), null)
+})
+
+test("today's multiple: price ÷ EPS, or EV ÷ the metric", () => {
+    assert.equal(marketMultiple('pe', BASE), 20)
+    assert.equal(marketMultiple('ev_sales', BASE), (100 * 1e9 + 2e9) / 10e9)
+    assert.equal(marketMultiple('ev_sales', { ...BASE, shares: null }), null)
+    assert.equal(marketMultiple('pe', { ...BASE, fwd: { pe: -1 } }), null)
+})
+
+test('a scenario is priced on his inputs, today\'s for what he leaves out; a bare flat one is today\'s price', () => {
+    assert.equal(priceScenario(sc('a', 'up', 1, { multiple: 22, forward_metric: 6 }), BASE).value.price, 132)
+    // Earnings move, the multiple holds (20×).
+    assert.equal(priceScenario(sc('a', 'up', 1, { forward_metric: 6 }), BASE).value.price, 120)
+    // A re-rating on today's earnings.
+    assert.equal(priceScenario(sc('a', 'down', 1, { multiple: 15 }), BASE).value.price, 75)
+    const flat = priceScenario(sc('r', 'flat', 1), BASE)
+    assert.deepEqual(flat.value, { price: 100, valued: null })
+    // EV/sales: (3 × 10B − 2B) / 1B = 28.
+    assert.equal(priceScenario(sc('a', 'up', 1, { method: 'ev_sales', multiple: 3 }), BASE).value.price, 28)
+})
+
+test('a scenario that cannot be priced says why, to fix', () => {
+    assert.match(priceScenario(sc('a', 'up', 1, { forward_metric: -2 }), BASE).reason, /zero or less/)
+    assert.match(priceScenario(sc('a', 'up', 1), { ...BASE, fwd: { pe: null } }).reason, /no forward eps/)
+    assert.match(priceScenario(sc('a', 'down', 1, { method: 'ev_sales', multiple: 0.1 }), BASE).reason, /debt is larger/)
+    assert.match(priceScenario(sc('a', 'up', 1, { method: 'ev_sales', multiple: 3 }), { ...BASE, shares: null }).reason, /share count/)
+    // His forward metric with no Street number: today's multiple cannot be read — he gives one.
+    assert.match(priceScenario(sc('a', 'up', 1, { forward_metric: 6 }), { ...BASE, fwd: { pe: null } }).reason, /no multiple.*no forward number/)
+})
+
+test('joint odds: the product of the answers\', null when none or one unknown', () => {
+    assert.equal(jointOdds([{ node_id: 'n_print', option: 'beat' }, { node_id: 'n_fda', option: 'yes' }], oddsOf), 0.3)
+    assert.equal(jointOdds([], oddsOf), null)
+    assert.equal(jointOdds([{ node_id: 'x', option: 'y' }], oddsOf), null)
+})
+
+test('the horizon: PT = Σ odds × price, its σ band, the verdict against SPY in σ', () => {
+    const s = [{ p: 0.5, price: 132 }, { p: 0.3, price: 64 }, { p: 0.2, price: 100 }]
+    const n = horizonNumbers(s, { price: 100, months: 6, sigma: SIGMA, conviction: 'medium' })
+    assert.equal(n.pt, 105.2)
+    assert.equal(n.sigma_pct, 24.5)
+    assert.equal(n.pt_low, Math.round(105.2 * (1 - 0.1 * Math.sqrt(6)) * 100) / 100)
+    assert.equal(n.pt_high, Math.round(105.2 * (1 + 0.1 * Math.sqrt(6)) * 100) / 100)
+    // +5.2% against SPY's +4% over 6 months: an excess of 1.2 under a 6.1 margin → hold.
+    assert.equal(n.verdict, 'hold')
+    const up = horizonNumbers([{ p: 1, price: 125 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'low' })
+    assert.equal(up.band, 'buy', 'a strong buy on low conviction is capped')
+    const down = horizonNumbers([{ p: 1, price: 85 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' })
+    assert.equal(down.verdict, 'sell')
+    const flat = horizonNumbers([{ p: 1, price: 100 }], { price: 100, months: 6, sigma: null, conviction: 'high' })
+    assert.equal(flat.sigma_pct, null)
+    assert.equal(flat.pt_low, 100)
+})
+
+test("ratingBand takes a horizon's own months (the market and the flat margin pro rata)", () => {
+    assert.equal(ratingBand({ target: 110, price: 100, months: 6 }).market_pct, 4)
+    assert.equal(ratingBand({ target: 110, price: 100, horizon: '12m' }).market_pct, 8)
+})
+
+test('the draft completed: priced, odds read, PT and verdict per horizon, a stored trade that checks', () => {
+    const r = completeTrade(draft(), ctx())
+    assert.equal(r.ok, true, r.reason)
+    const t = r.value
+    const h = t.horizons[0]
+    assert.equal(h.key, 'h1')
+    assert.deepEqual(h.scenarios.map(s => s.price), [132, 64, 100])
+    assert.equal(h.pt, 105.2)
+    assert.deepEqual(h.scenarios[0].answers, [{ node_id: 'n_print', option: 'beat', p: 0.6 }])
+    assert.equal(h.scenarios[0].joint, 0.6)
+    assert.equal(h.scenarios[2].joint, null)
+    assert.deepEqual(h.scenarios[0].valued, { multiple: 22, forward_metric: 6 })
+    assert.equal(h.scenarios[0].p_his, 0.5)
+    assert.equal(t.has_trade, false)
+    assert.equal(t.status, 'live')
+    assert.match(t.id, /^trd_/)
+})
+
+test('a scenario on a question the network does not ask is refused, with the way to fix it', () => {
+    const d = draft({ horizons: [horizon({ scenarios: [sc('a', 'up', 0.5, { answers: [{ node_id: 'n_new', option: 'yes' }] }), sc('b', 'down', 0.5, { answers: [{ node_id: 'n_print', option: 'miss' }] })] })] })
+    const r = completeTrade(d, ctx())
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /no question n_new.*write_question/)
+})
+
+test('a quiet horizon is a hold with no PT; a draft that fails its own check is said back', () => {
+    const q = completeTrade(draft({ horizons: [{ ends_on: '2027-03-01', decided_by: 'nothing dated', quiet: 'no event in reach' }] }), ctx())
+    assert.equal(q.ok, true, q.reason)
+    assert.equal(q.value.horizons[0].verdict, 'hold')
+    assert.equal(q.value.horizons[0].pt, null)
+    const bad = completeTrade(draft({ why: '' }), ctx())
+    assert.match(bad.reason, /why/)
+    assert.match(completeTrade(draft(), ctx({ base: { ...BASE, price: null }, state: { ...ctx().state, price: null } })).reason, /no price/)
+})
+
+test('a BUY when the odds put the PT far enough over SPY', () => {
+    const d = draft({ horizons: [horizon({ scenarios: [
+        sc('beat', 'up', 0.8, { answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 }),
+        sc('miss', 'down', 0.2, { answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 4.5 }),
+    ] })] })
+    const r = completeTrade(d, ctx())
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.value.horizons[0].pt, 123.6)   // 0.8 × 132 + 0.2 × 90
+    assert.equal(r.value.horizons[0].verdict, 'buy')
+    assert.equal(r.value.has_trade, true)
+})
+
+test('moved odds: scaled by joint now / then; flat takes up the rest; no flat → renormalised', () => {
+    const scenarios = [
+        { direction: 'up', p: 0.5, joint: 0.6, answers: [{ node_id: 'n_print', option: 'beat' }] },
+        { direction: 'down', p: 0.3, joint: 0.4, answers: [{ node_id: 'n_print', option: 'miss' }] },
+        { direction: 'flat', p: 0.2, joint: null, answers: [] },
+    ]
+    // beat 0.6 → 0.72, miss 0.4 → 0.28: up 0.6, down 0.21, flat the rest 0.19.
+    const now = (id, o) => ({ 'n_print|beat': 0.72, 'n_print|miss': 0.28 })[`${id}|${o}`]
+    assert.deepEqual(movedOdds(scenarios, now), [0.6, 0.21, 0.19])
+    // Unchanged odds: unchanged.
+    assert.deepEqual(movedOdds(scenarios, oddsOf), [0.5, 0.3, 0.2])
+    // An answer gone (unknown): that scenario keeps its odds.
+    assert.deepEqual(movedOdds(scenarios, (id, o) => (o === 'beat' ? 0.72 : null)), [0.6, 0.3, 0.1])
+    // No flat: renormalised.
+    const two = scenarios.slice(0, 2)
+    const r = movedOdds(two, now)
+    assert.ok(Math.abs(r[0] + r[1] - 1) < 1e-3)
+    assert.ok(r[0] > 0.5 / 0.8)
+    // Past 1 with a flat: renormalised, the flat at its own.
+    const big = movedOdds(scenarios, () => 1)
+    assert.ok(Math.abs(big.reduce((t, p) => t + p, 0) - 1) < 1e-3)
+})
+
+test('the light update: odds move → PT and verdict recomputed; a verdict that changes is named; an ended horizon is left', () => {
+    const t = completeTrade(draft(), ctx()).value
+    const same = lightUpdate(t, { oddsOf, price: 100, sigma: SIGMA, today: TODAY })
+    assert.equal(same.moved, false)
+    assert.deepEqual(same.changed, [])
+    // The beat becomes near-certain: up 0.5 × 0.99/0.6 = 0.825, down 0.3 × 0.01/0.4 = 0.0075, flat the rest.
+    const sure = (id, o) => ({ 'n_print|beat': 0.99, 'n_print|miss': 0.01 })[`${id}|${o}`]
+    const u = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: TODAY })
+    assert.equal(u.moved, true)
+    assert.ok(u.horizons[0].pt > 120)
+    assert.deepEqual(u.changed, [{ key: 'h1', ends_on: '2027-06-04', from: 'hold', to: 'buy' }])
+    assert.equal(u.horizons[0].scenarios[0].p_his, 0.5, 'his own odds stay beside')
+    const ended = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: '2027-06-04' })
+    assert.equal(ended.moved, false)
+})
+
+test('the valuation base: the next twelve months and the equity bridge; a failed read is null', async () => {
+    const b = await valuationBase('ACME', 100, {
+        estimates: async () => ({ ntm: { fy0: '2026', fy1: '2027', eps: 5, revenue: 10e9, ebitda: 2e9 }, next: { fy: '2026' } }),
+        snapshot: async () => ({ shares_diluted: 1e9, net_debt: 2e9 }),
+    })
+    assert.deepEqual(b.fwd, { pe: 5, ev_sales: 10e9, ev_ebitda: 2e9 })
+    assert.equal(b.shares, 1e9)
+    assert.match(b.fwd_label, /FY2026\/FY2027/)
+    const none = await valuationBase('ACME', 100, { estimates: async () => { throw new Error('down') }, snapshot: async () => null })
+    assert.deepEqual(none.fwd, { pe: null, ev_sales: null, ev_ebitda: null })
+    assert.equal(none.shares, null)
+})

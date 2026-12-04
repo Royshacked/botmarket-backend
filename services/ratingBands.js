@@ -63,13 +63,17 @@ export const horizonSigmaPctFromDaily = (dailySigma, horizon) =>
 /**
  * The band a price target falls in → `{ rating, implied_pct, market_pct, excess_pct, margin_pct, basis, sigma_pct,
  * capped, horizon }`, or null (no target, no price). `sigma_pct` — the stock's σ over the target's horizon, % (null →
- * the flat margin, `basis: 'flat'`); `conviction` — the call's level ('low' caps a strong rating, `capped: true`). Pure.
+ * the flat margin, `basis: 'flat'`); `conviction` — the call's level ('low' caps a strong rating, `capped: true`);
+ * `months` — the horizon's length when it ends on a date rather than on a label (the market's and the flat margin's
+ * pro rata). Pure.
  */
-export function ratingBand({ target, price, horizon, sigma_pct = null, conviction = null } = {}) {
+export function ratingBand({ target, price, horizon, sigma_pct = null, conviction = null, months = null } = {}) {
     const pt = Number(target), px = Number(price)
     if (!(pt > 0) || !(px > 0)) return null
     const h = normalizeHorizon(horizon)
-    const years = horizonMonths(h) / 12
+    // `months`: a horizon that ends on a DATE (Prometheus's company layer, 2026-12-04) — its own length, not a label's.
+    const mo = Number(months)
+    const years = (mo > 0 && Number.isFinite(mo) ? mo : horizonMonths(h)) / 12
     const sig = Number(sigma_pct)
     const bySigma = sig > 0 && Number.isFinite(sig)
     // Compared as SHOWN — to a tenth: 100 → 116 is +16.0%, not 15.9999… a hair under the buy line.

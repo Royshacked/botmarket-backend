@@ -10,7 +10,7 @@
 //          band, the band against SPY and the verdict (BUY · HOLD · SELL; a SELL is a short trade), whether there is a
 //          trade at all, the input it read (the state diff compares against it, §7.1), and what made it (§7.2).
 //
-// The pricing itself (compute_valuation over the scenarios, §5) is step 3; this file only holds the result to its shape.
+// The pricing itself (compute_valuation over the scenarios, §5) is pricing.js; this file only holds the result to its shape.
 
 import { randomUUID } from 'node:crypto'
 import { realDate, KEY } from '../situation/model.js'
@@ -63,11 +63,14 @@ const days = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.pars
 export const newTradeId = () => `trd_${randomUUID()}`
 
 /** One answer a scenario rests on: a network question and one of its options. */
-function checkAnswer(a = {}, where) {
+function checkAnswer(a = {}, where, { stored = false } = {}) {
     const node_id = text(a.node_id, 80)
     if (!node_id) return bad(`${where}: an answer needs its question (node_id)`)
     if (!KEY.test(String(a.option ?? ''))) return bad(`${where}: answer on ${node_id} needs its option key (lower_snake)`)
-    return ok({ node_id, option: a.option })
+    if (!stored) return ok({ node_id, option: a.option })
+    // Stored: the chance the answer had when the scenario was priced (pricing.js) — the light update rescales from it (§7).
+    if (a.p != null && !isProb(a.p)) return bad(`${where}: answer on ${node_id}: p must be a probability 0–1`)
+    return ok({ node_id, option: a.option, p: a.p ?? null })
 }
 
 /**
@@ -85,7 +88,7 @@ export function checkScenario(s = {}, where = 'scenario', { stored = false } = {
     if (raw.length > MAX_ANSWERS) return bad(`${at}: at most ${MAX_ANSWERS} answers`)
     const answers = []
     for (const a of raw) {
-        const c = checkAnswer(a, at)
+        const c = checkAnswer(a, at, { stored })
         if (!c.ok) return c
         if (answers.some(x => x.node_id === c.value.node_id)) return bad(`${at}: two answers on ${c.value.node_id}`)
         answers.push(c.value)
@@ -96,9 +99,17 @@ export function checkScenario(s = {}, where = 'scenario', { stored = false } = {
     if (s.multiple != null && !isPos(s.multiple)) return bad(`${at}: multiple must be a positive number`)
     if (s.forward_metric != null && !isNum(s.forward_metric)) return bad(`${at}: forward_metric must be a number`)
     const value = { key: s.key, label, direction: s.direction, answers, method, multiple: s.multiple ?? null, forward_metric: s.forward_metric ?? null, p: s.p }
-    if (stored) {   // priced by code (step 3); a draft's own `price` is ignored — the price is code's
+    if (stored) {   // priced by code (pricing.js); a draft's own `price` is ignored — the price is code's
         if (!isPos(s.price)) return bad(`${at}: price must be a positive number`)
         value.price = s.price
+        // What it was priced on: the multiple and the forward metric used (his, else today's — pricing.priceScenario), and
+        // the joint chance of its answers then (null: none, or one unknown) — the light update's base (§7).
+        if (s.valued != null && (!isPos(s.valued?.multiple) || !isNum(s.valued?.forward_metric))) return bad(`${at}: valued is { multiple, forward_metric }`)
+        if (s.joint != null && !isProb(s.joint)) return bad(`${at}: joint must be a probability 0–1`)
+        value.valued = s.valued ? { multiple: s.valued.multiple, forward_metric: s.valued.forward_metric } : null
+        value.joint = s.joint ?? null
+        if (s.p_his != null && !isProb(s.p_his)) return bad(`${at}: p_his must be a probability 0–1`)
+        value.p_his = s.p_his ?? s.p
     }
     return ok(value)
 }
