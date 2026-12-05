@@ -341,7 +341,7 @@ files read the old coverage; seven branch on the layer today.
    `{ source: 'prometheus', tradeId, coveragePt, band, ends_on, at }` off his MAIN horizon (`coveragePt` keeps its name —
    the split restatement reads it). The review (portfolioChat → `reviewRows` → computeReviewTriggers): his SELL on the
    main horizon → high; a BUY at the stamp gone to HOLD ("the edge is gone"), the horizon's day passed, the price at
-   his target → medium. A steady HOLD is QUIET (Roy, 2026-12-05: a HOLD is "about the market", never "keep it" and
+   his target (only when the stamp was a BUY — a target bought for) → medium. A steady HOLD is QUIET (Roy, 2026-12-05: a HOLD is "about the market", never "keep it" and
    never a reason to act on its own — what flags is his view CHANGING since the stamp); the "cut since
    entry" only against HIS stamp. Old stamps are RE-STAMPED once (scripts/restamp-research-basis.mjs, dry run by
    default; the old stamp kept as `research_basis_prev`) — never the gap between two analysts. Dry run 2026-12-05:

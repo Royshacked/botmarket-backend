@@ -87,8 +87,11 @@ export function computeReviewTriggers({ state = null, fingerprint = null, delta 
         else if (c?.status === 'edge_gone') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the house analyst rated it ${String(c.basisBand ?? 'buy').replace('_', ' ').toUpperCase()} when bought, HOLD now — the edge over the market is gone on his numbers` })
         else if (c?.status === 'ended') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the house analyst's horizon ended ${String(c.endsOn ?? '').slice(0, 10)} — his next look is due` })
         else if (c?.status === 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: research price target hit` })
+        // The price at his target — only for a target the position was BOUGHT FOR (his BUY at the stamp). A HOLD's target
+        // sits about at the price by definition: reaching it says nothing (Roy, 2026-12-05).
         const price = _n(c?.currentPrice)
-        if (pt !== null && price !== null && price >= pt && c?.status !== 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the price ${round2(price)} has reached our target ${pt}` })
+        const boughtFor = c?.basisBand === 'buy' || c?.basisBand === 'strong_buy'
+        if (boughtFor && pt !== null && price !== null && price >= pt && c?.status !== 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the price ${round2(price)} has reached our target ${pt}` })
 
         const entry = _n(c?.entryPrice)
         if (pt !== null && entry !== null && entry > 0 && pt <= entry) {
