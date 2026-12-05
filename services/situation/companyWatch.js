@@ -98,7 +98,7 @@ export async function companyTick() {
             const r = await _io.parts({ asOf: today, budget: left })
             // Done for the week when it ran (a part that failed is tried again next week); no head or no flags: next tick.
             if (r.ok) await save({ parts_done: true, parts_at: now.toISOString(), parts_cost_usd: r.cost_usd ?? 0 })
-            return { did: 'parts', ok: r.ok, ...(r.ok ? { reviewed: r.reviewed.length, closed: r.closed.length, gone: r.gone.length, opened: r.opened.length, failed: r.failed.length, cost_usd: r.cost_usd } : { reason: r.reason }) }
+            return { did: 'parts', ok: r.ok, ...(r.ok ? { reviewed: r.reviewed.length, closed: r.closed.length, gone: r.gone.length, failed: r.failed.length, cost_usd: r.cost_usd } : { reason: r.reason }) }
         }
         if (due === 'feed') {
             const r = await _io.feed()

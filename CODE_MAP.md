@@ -1342,24 +1342,21 @@ services/
                             events (4.01 / 1.01 read; takeover vs merger; moves from 4σ), surprises → situation_company_flags.
   situation/companyTriage.js THE TRIAGE (step 4): ≤20 surprises, headlines + filing words + one web search for unexplained
                             moves, one Sonnet call, every verdict kept on the week's flags.
-  situation/companyParts.js THE COMPANY PARTS (layers §8.6, step 5): openers under caps (6 industry / 5 theme / 5 company),
-                            a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping
+  situation/companyParts.js THE COMPANY PARTS (layers §8.6, step 5): openers (read only to close a part whose opening
+                            ended — no part of the network's own opens since 2026-12-05, §11), buildPart (a user's Forecast
+                            question's part): a ~15 shortlist, one Sonnet reading (≤8 picked, the questions), odds, the C_ mapping
                             (mapPart: relative to each company's industry, the part's main branches included unless a
                             company question hangs under them → part.network), links, scores; the weekly (reviewPart: update.js's call on the part's
                             questions + its companies' FMP news — moves, answers, due only) and closing (closeVerdict) →
                             situation_company_parts, situation_company_nodes. runParts = the week (EPS answered by code,
-                            review, follow-ups via companyGrow before closing, closing, new parts, main questions linked
+                            review, closing, main questions linked
                             to the company questions (linkNewMain: ≤40 a week, asked once — situation_company_mainlinks),
                             the company side's spread (companyNet.spreadSide), scores). listParts = the
                             board's Companies tab (GET /api/situation/companies, allow-listed).
-  situation/companyGrow.js  THE COMPANY FOLLOW-UPS (layers §8.8): growPart = a part's weekly grow — answered questions
-                            first, then live answers, ≤2 an answer, in the part's limit; one Sonnet call
-                            (prompts/situation_company_grow.md), then odds, mapPart; then the contract (companyContract)
-                            and ONE links call for everything new against every live question. Called by runParts before closing.
   situation/companyContract.js THE COMPANY CONTRACT (layers §8.10): every picked company's win / lose × near / far,
                             fillCompanyContract — one Sonnet call (prompts/situation_company_contract.md) on the empty
                             places, odds, mapPart; quiet held 28 days, mapped-smaller held; `contract: true` beside the limit.
-                            Called by buildPart and growPart.
+                            Called by buildPart.
   situation/companyNet.js   ONE NETWORK ACROSS THE COMPANY LAYER (layers §8.9): joinSides / spreadSide (one side moved, the
                             other fixed) / scoreWithCompanies — used by update.js, review.js, themeNow.js, userQuestion.js
                             (main side) and runParts (company side). The read is companyNetDb.js (readCompanyNet; a light

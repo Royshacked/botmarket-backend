@@ -7,7 +7,7 @@ import { checkNode } from '../../services/situation/model.js'
 import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema } from '../../services/situation/userQuestion.js'
 import { userOut, USER_CAP } from '../../services/situation/layers.js'
 import { memDb } from '../helpers/memDb.js'
-import { PARTS, CNODES, chooseParts } from '../../services/situation/companyParts.js'
+import { PARTS, CNODES } from '../../services/situation/companyParts.js'
 import { LOOK } from '../../services/situation/companyLook.js'
 
 const node = (id, question, ps, over = {}) => checkNode({ node_id: id, tree: `t_${id}`, question, set_by: 'llm', impact: 'high', layer: 'macro', asked_on: '2026-11-20', resolve_by: '2027-03-31',
@@ -159,12 +159,6 @@ test('Confirm a company: the part and its questions written, the read fresh; the
     assert.deepEqual([again.ok, calls], [true, 2])
     assert.ok(Math.abs(again.cost_usd - 0.75) < 1e-9)
     assert.match((await buildUserQuestion({ question: 'x', check: { verdict: 'company', company: 'QUBT' } }, d)).reason, /already reads QUBT/)
-})
-
-test('chooseParts: a user\'s part keeps its own place beside CAPS.co — the house\'s openings still get theirs', () => {
-    const open = [...Array.from({ length: 5 }, (_, i) => ({ key: `co:U${i}`, kind: 'co', asked_by: { user: 'x' } })), { key: 'co:H1', kind: 'co' }]
-    const { open: fresh } = chooseParts([{ key: 'co:N1', kind: 'co' }, { key: 'co:N2', kind: 'co' }], open)
-    assert.deepEqual(fresh.map(p => p.key), ['co:N1', 'co:N2'], 'only the one house part counts against the five')
 })
 
 test("Confirm's time (2026-12-03): on the build's head no run is read (the build's rows saved); a moved head re-scores; the head view's fresh read is never waited for", async () => {

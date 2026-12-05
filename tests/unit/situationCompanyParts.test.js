@@ -2,11 +2,10 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, openerText, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
+import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
 
-// The parts' own writing (openings, follow-ups, stories) is off in the app since 2026-12-05 (prometheus-company-layer.md §11;
-// deleted in its step 6); these tests still cover it while the code stands.
-_setDeps({ layer: async () => false })
+// The parts' own openings, follow-ups and stories were deleted on 2026-12-05 (prometheus-company-layer.md §11): buildPart
+// stays (a user's Forecast question opens its part with it); runParts reviews, closes, spreads and scores.
 
 const AS_OF = '2026-11-27'
 const row = (code, p_win, p_lose, extra = {}) => ({ level: 'sub_industry', code, name: `Ind ${code}`, p_win, p_lose, open: true, held: { p_win, p_lose }, paths: [], ...extra })
@@ -31,23 +30,6 @@ test('openers: a theme heating up opens first among the themes, said in its open
     const o = openers({ industries: [], flags: { heat: [{ code: 'T_q', signals: [{ signal: '1.01', showing: ['IONQ', 'RGTI', 'QBTS'], on_file: 6 }] }] }, themes })
     assert.deepEqual(o.map(p => `${p.key} ${p.source}`), ['theme:T_q heat', 'theme:T_a theme'])
     assert.match(openerText(o[0]), /THEME Quantum, HEATING UP this week \(8-K 1\.01 \(material agreement\) at 3 of 6 members: IONQ, RGTI, QBTS\)/)
-})
-
-test('chooseParts: open parts keep their places; new ones take the free places under each cap', () => {
-    const cands = Array.from({ length: 9 }, (_, i) => ({ key: `ind:${i}`, kind: 'ind' }))
-    const openParts = [{ key: 'ind:old1', kind: 'ind' }, { key: 'ind:3', kind: 'ind' }]
-    const r = chooseParts(cands, openParts)
-    assert.equal(r.keep.length, 2)
-    assert.deepEqual(r.open.map(p => p.key), ['ind:0', 'ind:1', 'ind:2', 'ind:4'], 'ind:3 is open already; 6 − 2 = 4 free')
-    assert.equal(r.keep.length + r.open.length, CAPS.ind)
-})
-
-test("chooseParts: Prometheus's own parts keep their places beside the co cap (prometheus-company-layer.md §6)", () => {
-    const cands = Array.from({ length: 9 }, (_, i) => ({ key: `co:${i}`, kind: 'co' }))
-    const his = Array.from({ length: 7 }, (_, i) => ({ key: `pro:S${i}`, kind: 'co', source: 'prometheus' }))
-    const r = chooseParts(cands, his)
-    assert.equal(r.keep.length, 7)
-    assert.equal(r.open.length, CAPS.co, 'his parts take none of the free places')
 })
 
 test('shortlist: an industry marked first then the largest; a single company and its largest peers; a theme its members', () => {
@@ -149,7 +131,7 @@ test('buildPart: reading → odds (the chain above shown, only the part\'s answe
     assert.ok(r.cost_usd >= 0.07)
 })
 
-test('buildPart fails, its cost counted, when the reading gives nothing usable; runParts dry writes nothing', async () => {
+test('buildPart fails, its cost counted, when the reading gives nothing usable; runParts dry opens nothing and writes nothing', async () => {
     deps({ call: async () => ({ data: { picked: [], questions: [] } }) })
     const part = openers({ industries: head.industries }).find(p => p.kind === 'ind')
     const r = await buildPart(part, { asOf: AS_OF, head, looks: [look('AGNC', 'sub_industry:40204010', 1e10)], flags: {} })
@@ -160,8 +142,9 @@ test('buildPart fails, its cost counted, when the reading gives nothing usable; 
     _setDeps({ basketNames: async () => new Map(), head: async () => head, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [],
         db: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [look('AGNC', 'sub_industry:40204010', 1e10)] }), updateOne: async () => { wrote = true }, insertMany: async () => { wrote = true } }) }) })
     const d = await runParts({ asOf: AS_OF, save: false })
-    assert.deepEqual([d.ok, d.opened.length, wrote], [true, 1, false])
-    assert.equal(d.scores.get('ind:sub_industry:40204010')[0].code, 'C_AGNC')
+    // An industry CALLED this week no longer opens a part of the network's own (2026-12-05): the house analyst's runs do.
+    assert.deepEqual([d.ok, d.candidates, d.opened, wrote], [true, 1, undefined, false])
+    assert.equal(d.scores.size, 0)
 })
 
 test('listParts: open and running parts, industries → themes → companies, open before closed; companies with their score; questions by date, dropped out', async () => {

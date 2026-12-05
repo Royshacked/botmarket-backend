@@ -734,15 +734,16 @@ search, as leads, never as evidence. Dev: no theme hot this week; run back to 20
 Roy: "let's do the companies follow up, making sure that at least one of the questions asks about earnings results
 prediction." His four choices (2026-11-29):
 
-1. **What grows: answered + live, in the room.** Once a week (`grown_on`), for every OPEN part that does not close
+1. ~~**What grows: answered + live, in the room.**~~ **DELETED 2026-12-05** (prometheus-company-layer.md §11: the parts write
+   nothing of their own — the house analyst writes a covered company's questions). Was: Once a week (`grown_on`), for every OPEN part that does not close
    this week on its own terms (a quiet industry, a theme gone): its ANSWERED questions with nothing under the answer
    first (the lone-question rule, trees §6.0, one level down: grow it or close it), then its live answers with nothing
    live under them and no `ends`, by chance × impact, at most 10 a call, below depth 3 inside the part (counted from
    its first question still open). At most **2 follow-ups an answer**, never past the part's own limit (15 / 15 / 4).
-   One Sonnet call a part (prompts/situation_company_grow.md): follow-ups that sharpen WHICH of its companies gain or
+   One Sonnet call a part (~~prompts/situation_company_grow.md~~): follow-ups that sharpen WHICH of its companies gain or
    lose, or `ends` with a reason. Then the part's usual chain on the new questions only: the network's odds (their
    chain shown), the mapping onto the part's companies (`mapPart`, relative to their industry), the links.
-   `services/situation/companyGrow.js` (`growPart`), called by `runParts` after the review, BEFORE the closing — so
+   ~~`services/situation/companyGrow.js`~~ (`growPart`), called by `runParts` after the review, BEFORE the closing — so
    a single company whose questions are all answered grows what comes next, or closes.
 2. **The earnings rule: every OPEN part keeps a live earnings question, always.** Two kinds
    (`services/situation/companyEarnings.js`; a node's `earnings.kind`):

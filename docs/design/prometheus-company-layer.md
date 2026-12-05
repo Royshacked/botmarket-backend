@@ -384,8 +384,10 @@ files read the old coverage; seven branch on the layer today.
    and seal kinds; (d) FE: the analyst's pane, the Coverage mode, the coverage book / Radar tab / page / actions, the 60 s
    poll, the coverage kind in the doorways. `OPEN_COVERAGE` STAYS: an old coverage card's button is "Open company" — the
    company in the Forecast view — and opening completes the card (`closesOnOpen`); a revision card that belongs to a
-   portfolio review still resumes the review. Left: the company parts' own weekly grow and openings
-   (`companyParts.runParts`, `_deps.grow`, off behind `_deps.layer`) — trimmed next, before step 7.
+   portfolio review still resumes the review (on the Floor; another design says where the page is and the card stays open).
+   The company parts' own writing went last: runParts no longer grows follow-ups, opens parts or writes stories —
+   companyGrow.js, its prompt, chooseParts / CAPS and the `layer` seam deleted; buildPart and writeStories stay for a
+   user's Forecast question (userQuestion), the reviews, EPS answers, closing, spread and scores go on.
 7. **The old data goes** (scripts/delete-old-coverage.mjs, dry run by default; dev, then prod after its deploy, each DB
    its own): back up `coverage`, `coverage_tombstones`, `coverage_sync*`, `research_queue` to backups/, then drop them —
    every old coverage, none kept. Prod's own is counted and shown to Roy before `--apply`. The same script clears the

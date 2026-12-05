@@ -16,9 +16,9 @@
 // A COMPANY (§3) — a ONE-COMPANY PART opened on demand (the company layer's own builder, companyParts.buildPart, on a
 // synthetic `co:SYM` part whose opening is the user's question): its shortlist (the company and its largest peers), the
 // reading, 2–4 questions of its own with odds, mapped and linked; previewed — the company's call near and far. CONFIRM
-// writes the part and its questions (what the weekly runParts writes for an opening) and the read is fresh at once. The
-// company layer looks only at liquid names (companyLook MIN_CAP, $1M a day): a name outside it is said so. A user's part
-// keeps its own place beside CAPS.co (chooseParts skips it), USER_CAP of them, the oldest closed first.
+// writes the part and its questions (the weekly runParts opens none of its own since 2026-12-05) and the read is fresh at
+// once. The company layer looks only at liquid names (companyLook MIN_CAP, $1M a day): a name outside it is said so.
+// USER_CAP of a user's parts, the oldest closed first.
 //
 // PROD WRITES TO DEV (§5): the saves go through sourceDb.situationWriteDb — on a reader the source, writable, for this
 // path only.

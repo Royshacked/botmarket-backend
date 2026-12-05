@@ -269,24 +269,3 @@ test('runParts: the company side spreads — a main branch that moved pushes a p
     assert.ok(w2.u.$set.anchor && w2.u.$set.anchor.on === AS_OF, 'anchored now')
     assert.equal(p(w2.u.$set, 'yes'), 0.5)
 })
-
-test('growPart: the contract after the follow-ups; ONE links call for everything new, against the network and the other parts', async () => {
-    const { growPart, _setDeps: setGrow } = await import('../../services/situation/companyGrow.js')
-    // Nothing to grow: its one question's answers have ended, and it has a story earnings question.
-    const story = node('s1', [['up', 0.5], ['down', 0.5]], { part: 'co:QUBT', earnings: { kind: 'story', symbol: 'QUBT' } })
-    story.options = story.options.map(o => ({ ...o, ends: 'nothing narrower' }))
-    let contracted = null, linked = null, called = 0
-    setParts({ earningsRows: async () => [] })
-    setGrow({ payer: async () => null, call: async () => { called++; return { data: { questions: [], ends: [] } } },
-        contract: async (part, nodes) => { contracted = nodes.map(n => n.node_id); return { ok: true, added: [node('k1', [['a', 0.5], ['b', 0.5]], { part: part.key, contract: true })], contract: { on: AS_OF, places: 4, filled: 4, empty: [], quiet: [], smaller: [] }, extra_usd: 0.03, gaps: [] } },
-        links: async (nodes, extra) => { linked = { nodes: nodes.map(n => n.node_id), extra: extra.map(n => n.node_id) }; return { ok: true, links: [link('Lk', ['k1', 'a'], ['n3', 'up'])], cost_usd: 0.01 } } })
-    const r = await growPart({ ...PART, picked: [{ symbol: 'QUBT', exposure: 'x' }] }, [story], { asOf: AS_OF, head: HEAD, looks: [], others: [node('c9', [['a', 1]], { part: 'co:OTHER' })] })
-    assert.equal(r.ok, true, r.reason)
-    assert.equal(called, 0, 'no follow-ups to write')
-    assert.deepEqual(contracted, ['s1'])
-    assert.deepEqual(r.added.map(n => n.node_id), ['k1'])
-    assert.deepEqual(linked, { nodes: ['k1'], extra: ['n1', 'n2', 'n3', 'c9', 's1'] })
-    assert.deepEqual(r.links.map(l => l.link_id), ['Lk'])
-    assert.equal(r.contract.places, 4)
-    assert.ok(Math.abs(r.cost_usd - 0.04) < 1e-9)
-})

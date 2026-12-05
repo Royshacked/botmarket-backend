@@ -2,7 +2,7 @@
 // CALLED from above or FLAGGED from below, a live THEME, a single company with a BIG event or a surprise the triage
 // passed — under caps, against the network's CURRENT head. Its own records: no network run, its 130 limit or the
 // industry test is touched.
-//   5a  which parts open (openers + chooseParts) and each one's shortlist of ~15 (code);
+//   5a  the week's openings (openers — read now only to close a part whose opening ended) and a part's shortlist of ~15;
 //   5b  ONE reading call a part (prompts/situation_company_reading.md): the ≤8 most exposed companies, each with its
 //       exposure line, and the part's questions — under a main branch (`given`) or standing alone; then the network's own
 //       odds call (odds.giveOdds, the parent chains shown), the mapping onto the picked companies as `C_<symbol>` targets
@@ -13,8 +13,10 @@
 //       THE COMPANY'S OWN INDUSTRY (how its calls are graded), and the main branches behind a part are mapped onto its
 //       companies too, except a branch a company question hangs under (it carries it) — Roy, 2026-11-28 (mapPart);
 //   5d  the weekly (reviewPart: moves and answers on the part's companies' news) and closing (closeVerdict);
-//   §8.8 the weekly FOLLOW-UPS (companyGrow.growPart) and every open part's EARNINGS question (companyEarnings.js: EPS
-//       against the consensus written and answered by code; a story one written by the model) — Roy, 2026-11-29.
+//   §8.8 every part's EARNINGS question (companyEarnings.js: EPS against the consensus written and answered by code; a
+//       story one written by the model) — Roy, 2026-11-29. The weekly FOLLOW-UPS (companyGrow), the week's own OPENINGS
+//       and the STORIES were deleted on 2026-12-05 (prometheus-company-layer.md §11): the house analyst writes a covered
+//       company's questions (buildPart, from his runs) and its story; a user's Forecast question opens its own part.
 // Company questions move company scores only; they reach the layers above by their links and the joined reading — the
 // up-links are KEPT, not yet applied to the main network (an open item).
 
@@ -32,7 +34,7 @@ import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, sc
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
-import { LOOK, itemLabel, readBasketNames } from './companyLook.js'
+import { LOOK, itemLabel } from './companyLook.js'
 import { readFlags, signalName } from './companyFlags.js'
 import { MACRO, SECTORS } from './sectors.js'
 import { LEVELS } from './state.js'
@@ -41,7 +43,7 @@ import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSy
 import { checkResolutions } from './outcomes.js'
 import { dropOrphans } from './propagate.js'
 import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
-import { neededEps, resolveEps, isEps, epsDue, epsTaken, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
+import { neededEps, resolveEps, isEps, epsDue, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
 import { PARTS, CNODES, spreadSide } from './companyNet.js'
 
@@ -52,8 +54,6 @@ const _mapPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_com
 
 // The collections' names live with the joined network (companyNet.js), which reads them for the main side too.
 export { PARTS, CNODES } from './companyNet.js'
-/** Parts open at once, by kind (layers §8.5 6). */
-export const CAPS = Object.freeze({ ind: 6, theme: 5, co: 5 })
 export const SHORTLIST = 15, PICK = 8, PEERS = 6
 /** A part's question limit (its own, outside the network's 130). */
 export const MAX_QUESTIONS = Object.freeze({ ind: 15, theme: 15, co: 4 })
@@ -80,17 +80,8 @@ const _deps = {
     updateSystem: () => updateSystemPrompt(),
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
     grade: (today) => gradeCalls(today),
-    basketNames: () => readBasketNames(),
-    // The weekly follow-ups (companyGrow.js imports this file, so it is loaded when first used).
-    grow: async (part, nodes, o) => (await import('./companyGrow.js')).growPart(part, nodes, o),
     // The company contract (companyContract.js imports this file too).
     contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
-    // Each picked company's written story (companyStory.js; forecast-view.md §2b).
-    // The house analyst is the company layer (prometheus-company-layer.md §9.6; no flag since 2026-12-05, §11): the parts
-    // write nothing of their own — no new openings, no follow-ups, no stories; the reviews, the EPS answers, the spread and
-    // the scores go on (his questions count there). A test seam: the old writing (§11 step 6 deletes it).
-    layer: async () => true,
-    stories: async (part, nodes, head, asOf, o) => (await import('./companyStory.js')).writeStories(part, nodes, head, asOf, o),
     // The week's NEW main questions linked to the company questions (layers §8.9).
     mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),
 }
@@ -131,22 +122,6 @@ export function openers({ industries = [], flags = null, themes = [] }) {
     const surprise = new Map((flags?.surprising ?? []).map(s => [`${s.symbol}|${s.kind}|${s.day}`, s]))
     for (const v of passed) single({ key: `co:${v.symbol}`, kind: 'co', symbol: v.symbol, basket: v.basket, name: surprise.get(`${v.symbol}|${v.kind}|${v.day}`)?.name ?? v.symbol, source: 'surprise', event: { ...surprise.get(`${v.symbol}|${v.kind}|${v.day}`), triage: v.why, beyond: v.beyond, web: v.web ?? [] } })
     return out
-}
-
-/**
- * The parts for this week → `{ keep, open }`: every part already open KEEPS its place under its kind's cap (Roy: a part
- * stays until what opened it ends); new openings take the free places, in order. `openParts` the open part records. Pure.
- */
-export function chooseParts(candidates, openParts = []) {
-    const openKeys = new Set(openParts.map(p => p.key))
-    const keep = openParts.slice(), fresh = []
-    for (const kind of Object.keys(CAPS)) {
-        // A user's part (forecast-questions.md §6 2, Roy 2026-11-29: "same") keeps its own place beside the caps; so does
-        // Prometheus's (source `prometheus`, prometheus-company-layer.md §6) — a company he covers is never capped out.
-        let free = CAPS[kind] - openParts.filter(p => p.kind === kind && !p.asked_by && p.source !== PROMETHEUS).length
-        for (const c of candidates.filter(x => x.kind === kind && !openKeys.has(x.key))) { if (free <= 0) break; fresh.push(c); free-- }
-    }
-    return { keep, open: fresh }
 }
 
 /** A company marked by this week's flags (a big event, a surprise, or showing a flagged signal). Pure. */
@@ -513,9 +488,7 @@ export async function linkNewMain(head, cnodes, parts, tried = new Set(), failed
 export const CLOSE_QUIET_WEEKS = 2
 /** The days of company news a review reads (at most; since the last review when sooner). */
 export const REVIEW_DAYS = 7
-/** The weekly follow-ups spend at most this share of the budget; the rest is kept for the new parts (Roy, 2026-11-29). */
-export const GROW_SHARE = 0.5
-/** The update decisions a part's weekly review applies: it writes no new questions or options (Roy, 2026-11-27); the follow-ups are companyGrow's (§8.8). */
+/** The update decisions a part's weekly review applies: it writes no new questions or options (Roy, 2026-11-27). */
 export const REVIEW_DECISIONS = Object.freeze(['moves_option', 'resolves', 'none'])
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
@@ -555,7 +528,7 @@ export async function partNews(symbols, from, until) {
  * ONE part's weekly (layers §8.6 5): its companies' news since the last review, the network's own update call
  * (prompts/situation_update.md, the update's schema whole) on the part's live questions with a company header, the
  * resolution check, then update.applyAnswer — only moves, resolutions and the due questions are applied (the review
- * writes no new questions or options; any the model writes are listed `skipped`; the follow-ups are companyGrow's). An
+ * writes no new questions or options; any the model writes are listed `skipped`). An
  * EPS question's odds may move, but it is never resolved here (code answers it). No news and nothing due: no call.
  * → `{ ok, nodes, moved, resolved, refused, skipped, articles, cost_usd, gap }` (`nodes`: the part's, changed). Never throws.
  */
@@ -649,18 +622,18 @@ export async function listParts() {
  *      on is dropped); the companies the OPEN parts' live EPS questions take (`taken`: one report, one question);
  *   1. the WEEKLY of every part with live questions (open, or closed and still running): reviewPart, inside `budget`;
  *      then the questions whose main branch fell are dropped (dropFallen);
- *   1b. the FOLLOW-UPS of every open part not closing on its own terms (companyGrow.growPart, once a week), until the
- *      spend reaches GROW_SHARE of `budget`; a single company whose grow failed or was skipped is not closed for it;
- *   2. CLOSING (closeVerdict; a single company counts its own questions, not the EPS one): an open part that closes
- *      frees its place; a closed part with no live question is `gone`;
- *   3. the openings against the head: the parts still open keep their places, new ones take the free places (CAPS),
- *      each built inside `budget` (a part is not started once the spend reaches it), with `taken`;
+ *   2. CLOSING (closeVerdict; a single company counts its own questions, not the EPS one): an open part closes, or is
+ *      `gone` when nothing of it is live;
+ *   3. the week's new main questions linked to the parts' questions, then the company side spread;
  *   4. every OPEN part scored (a closed part's questions run on until answered, but it makes no calls).
+ * THE PARTS WRITE NOTHING OF THEIR OWN since 2026-12-05 (prometheus-company-layer.md §11): no new openings, no weekly
+ * follow-ups, no stories — the house analyst writes the companies' questions (his runs commit them through
+ * questions.commitQuestions → mapPart) and their story (his trade); a user's Forecast question still opens its own (userQuestion).
  * A part reviewed in the last 6 days is not reviewed again (a rerun the same week). `save: false` (the DRY RUN) reads no
- * stored part and writes nothing. → `{ ok, eps_resolved, eps_dropped, reviewed, grown, closed, gone, opened, kept,
- * failed, scores, grades, cost_usd }`.
+ * stored part and writes nothing. → `{ ok, eps_resolved, eps_dropped, reviewed, closed, gone, kept, failed, scores,
+ * grades, cost_usd }`.
  */
-export async function runParts({ asOf = null, save = true, budget = Infinity, only = null } = {}) {
+export async function runParts({ asOf = null, save = true, budget = Infinity } = {}) {
     const today = asOf ?? _deps.now().toISOString().slice(0, 10)
     const head = await _deps.head()
     if (!head) return { ok: false, reason: 'no network to hang the parts on' }
@@ -670,13 +643,11 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const stored = save ? await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] } }, { projection: { _id: 0 } }).toArray() : []
     const themes = await _deps.themes().catch(() => [])
     const looks = await db.collection(LOOK).find({}, { projection: { _id: 0 } }).toArray()
-    // A basket's name: the network's own, else the engine's GICS name (a basket flagged from below the network does not score).
-    const names = new Map([...(await _deps.basketNames().catch(() => new Map())), ...(head.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name])])
     const coNames = new Map(looks.map(d => [d.symbol, d.name]))
     const codeNames = new Map(looks.map(d => [companyCode(d.symbol), d.name]))
     let cost = 0
     const failed = [], reviewed = []
-    // The questions whose numbers were SET this week (reviewed moves, new ones): fresh anchors before the spread (5g).
+    // The questions whose numbers were SET this week (reviewed moves): fresh anchors before the spread (5g).
     const setNow = new Set()
 
     // 1. The weekly.
@@ -687,9 +658,6 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     const eps = await resolveEps(cnodes, today, resolve)
     cnodes = eps.nodes
     for (const g of eps.gaps) logger.warn(LOG, g)
-    // The companies already asked about (a live EPS question anywhere): one report is asked once.
-    // Only the OPEN parts' count: a closed part is scored nowhere, so its EPS question must not keep a company from one that is.
-    const taken = epsTaken(cnodes.filter(n => stored.some(p => p.key === n.part && p.status === 'open')))
     for (const p of stored) {
         const mine = cnodes.filter(n => n.part === p.key)
         if (!mine.some(n => n.status === 'live') || (p.reviewed_on && p.reviewed_on >= weekAgo)) continue
@@ -706,116 +674,54 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
     }
     const fallen = dropFallen(head, cnodes)
     cnodes = fallen.cnodes
+    // The week's openings are still READ: an industry no longer called, a theme no longer live, closes (closeVerdict).
     const candidates = openers({ industries: head.industries ?? [], flags, themes })
     const candidateKeys = new Set(candidates.map(c => c.key)), liveThemes = new Set(themes.map(t => t.code))
 
-    // 1b. THE FOLLOW-UPS (companyGrow.growPart; Roy, 2026-11-29): every OPEN part that does not close this week on its own
-    // terms (a quiet industry, a theme gone) grows once a week — its answered questions first, then its live answers, in
-    // its room — and keeps its EPS question. Before the closing, so a single company whose questions are all answered
-    // grows what comes next or closes (the lone-question rule, one level down).
-    const grown = [], missed = new Set()
-    const layer = await _deps.layer()
-    // Prometheus's parts are not grown: he writes their follow-ups himself, at his revisions (prometheus-company-layer.md §7).
-    for (const p of layer ? [] : stored.filter(x => x.status === 'open' && x.source !== PROMETHEUS)) {
-        if (closeVerdict(p, { candidateKeys, liveThemes, liveCount: 1 }).close || (p.grown_on && p.grown_on >= weekAgo)) continue
-        // The follow-ups take at most GROW_SHARE of the budget: the rest is kept for the week's new parts.
-        if (cost >= budget * GROW_SHARE) { missed.add(p.key); failed.push({ key: p.key, reason: `the follow-ups' share of the budget ($${(budget * GROW_SHARE).toFixed(2)}) is spent: not grown` }); continue }
-        const others = cnodes.filter(n => n.part !== p.key && n.status === 'live')
-        const r = await _deps.grow(p, cnodes.filter(n => n.part === p.key), { asOf: today, head, looks, names, coNames: codeNames, taken, others })
-        cost += r.cost_usd ?? 0
-        if (!r.ok) { missed.add(p.key); failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd }); continue }
-        const got = new Map(r.nodes.map(n => [n.node_id, n]))
-        cnodes = [...cnodes.map(n => got.get(n.node_id) ?? n), ...r.added]
-        p.grown_on = today
-        p.links = [...(p.links ?? []), ...(r.links ?? [])]
-        if (r.contract) p.contract = r.contract
-        for (const n of r.added) setNow.add(n.node_id)
-        grown.push({ key: p.key, added: r.added.map(n => n.node_id), ended: r.ended ?? 0, eps: r.eps ?? null, gaps: r.gaps ?? [], cost_usd: r.cost_usd ?? 0 })
-        logger.info(LOG, `${p.key}: grown — ${r.added.length} new question(s), ${r.ended ?? 0} answer(s) ended${r.eps ? `, EPS question on ${r.eps}` : ''}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
-    }
-
     // 2. Closing. A single company closes when none of ITS questions is live (the EPS question runs on, never keeps it open).
     const liveOf = (key) => cnodes.filter(n => n.part === key && n.status === 'live').length
-    const stillOpen = [], closed = [], gone = []
+    const keep = [], closed = [], gone = []
     for (const p of stored) {
         if (p.status === 'closed') { if (!liveOf(p.key)) gone.push(p); continue }
-        // A part whose grow failed or was skipped this week is not closed for having nothing live: it grows next week.
-        const v = closeVerdict(p, { candidateKeys, liveThemes, liveCount: missed.has(p.key) ? Math.max(1, ownLive(cnodes, p.key)) : ownLive(cnodes, p.key) })
-        if (!v.close) { stillOpen.push({ ...p, quiet_weeks: v.quiet_weeks }); continue }
+        const v = closeVerdict(p, { candidateKeys, liveThemes, liveCount: ownLive(cnodes, p.key) })
+        if (!v.close) { keep.push({ ...p, quiet_weeks: v.quiet_weeks }); continue }
         if (liveOf(p.key)) closed.push({ ...p, status: 'closed', closed_on: today, closed_why: v.why }); else gone.push({ ...p, closed_on: today, closed_why: v.why })
     }
 
-    // 3. The openings (a part closed or gone this week, or closed and still running, is not opened again).
-    const shut = new Set([...closed, ...gone, ...stored.filter(p => p.status === 'closed')].map(p => p.key))
-    const pool = candidates.filter(c => !shut.has(c.key))
-    const chosen = chooseParts(only ? pool.filter(c => only.includes(c.key)) : pool, stillOpen)
-    const keep = chosen.keep, open = layer ? [] : chosen.open
-    const built = []
-    for (const p of open) {
-        if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent` }); continue }
-        const others = [...cnodes, ...built.flatMap(b => b.nodes)].filter(n => n.status === 'live')
-        const r = await buildPart(p, { asOf: today, head, looks, flags, names, taken, others })
-        cost += r.cost_usd ?? 0
-        if (r.ok) built.push(r); else failed.push({ key: p.key, reason: r.reason, cost_usd: r.cost_usd })
-        logger.info(LOG, `${p.key}: ${r.ok ? `built — ${r.part.picked.length} companies, ${r.nodes.length} questions, ${r.links.length} links` : `failed — ${r.reason}`}`, { cost_usd: (r.cost_usd ?? 0).toFixed(3) })
-    }
-
-    // 3b. THE WEEK'S NEW MAIN QUESTIONS linked to the company questions (layers §8.9): a company question is linked to the
+    // 3. THE WEEK'S NEW MAIN QUESTIONS linked to the company questions (layers §8.9): a company question is linked to the
     // network when it is written; a main question written after it is linked to the company questions here, once.
     const goneKeys = new Set(gone.map(p => p.key))
-    const linkHome = [...stored.filter(p => !goneKeys.has(p.key)), ...built.map(b => b.part)]
+    const running = stored.filter(p => !goneKeys.has(p.key))
     const tried = save ? new Set((await db.collection(MAINLINKS).find({}, { projection: { _id: 1 } }).toArray()).map(d => String(d._id))) : new Set()
-    const mainNew = await linkNewMain(head, [...cnodes, ...built.flatMap(b => b.nodes)], linkHome, tried, failed)
+    const mainNew = await linkNewMain(head, cnodes, running, tried, failed)
     cost += mainNew.cost_usd
-    for (const b of built) b.links = [...b.links, ...(mainNew.byPart.get(b.part.key) ?? [])]
     for (const p of stored) if (mainNew.byPart.has(p.key)) p.links = [...(p.links ?? []), ...mainNew.byPart.get(p.key)]
 
-    // 3c. THE COMPANY SIDE SPREAD (5g, layers §8.9): the parts' questions moved along their links by what moved since their
+    // 3b. THE COMPANY SIDE SPREAD (5g, layers §8.9): the parts' questions moved along their links by what moved since their
     // anchors — a main branch, another part's question — the main network fixed beside them. A question whose numbers were
     // set this week, or that has no anchor yet, is anchored now.
-    const running = [...stored.filter(p => !goneKeys.has(p.key)), ...built.map(b => ({ ...b.part, links: b.links }))]
     const runningKeys = new Set(running.map(p => p.key))
-    for (const b of built) for (const n of b.nodes) setNow.add(n.node_id)
-    const side = [...cnodes.filter(n => runningKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
+    const side = cnodes.filter(n => runningKeys.has(n.part))
     const anchorIds = side.filter(n => n.status === 'live' && (setNow.has(n.node_id) || !n.anchor)).map(n => n.node_id)
     const spread = spreadSide(side, running.flatMap(p => p.links ?? []), head.nodes ?? [], head.links ?? [], { anchorIds, asOf: today })
     const moved = new Map(spread.nodes.map(n => [n.node_id, n]))
     cnodes = cnodes.map(n => moved.get(n.node_id) ?? n)
-    for (const b of built) b.nodes = b.nodes.map(n => moved.get(n.node_id) ?? n)
 
     // 4. The scores of the open parts.
-    const parts = [...keep.map(p => ({ ...p, links: stored.find(x => x.key === p.key)?.links ?? p.links })), ...built.map(b => ({ ...b.part, reviewed_on: today, links: b.links }))]
+    const parts = keep.map(p => ({ ...p, links: stored.find(x => x.key === p.key)?.links ?? p.links }))
     const openKeys = new Set(parts.map(p => p.key))
-    const scored = [...cnodes.filter(n => openKeys.has(n.part)), ...built.flatMap(b => b.nodes)]
+    const scored = cnodes.filter(n => openKeys.has(n.part))
     const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames)
     let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
-        // Upsert: the follow-ups grown this week are new nodes.
         for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n }, { upsert: true })
-        for (const g of grown) { const p = stored.find(x => x.key === g.key); await db.collection(PARTS).updateOne({ key: g.key }, { $set: { grown_on: today, links: p.links, ...(p.contract ? { contract: p.contract } : {}) } }) }
         for (const id of mainNew.asked) await db.collection(MAINLINKS).updateOne({ _id: id }, { $set: { on: today } }, { upsert: true })
-        // The week's new main questions' links, on the parts that hold their company end (a grown part's were set above).
-        for (const p of stored) if (mainNew.byPart.has(p.key) && !grown.some(g => g.key === p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { links: p.links } })
-        for (const b of built) {
-            await db.collection(PARTS).updateOne({ key: b.part.key }, { $set: { ...b.part, reviewed_on: today, quiet_weeks: 0, links: b.links }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
-            if (b.nodes.length) await db.collection(CNODES).insertMany(b.nodes.map(n => ({ ...n })))
-        }
+        // The week's new main questions' links, on the parts that hold their company end.
+        for (const p of stored) if (mainNew.byPart.has(p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { links: p.links } })
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
-        // THE STORIES (forecast-view.md §2b, Roy 2026-12-03): each open part's companies, written from this week's paths — one
-        // call a part, inside the budget; a part whose call fails keeps last week's.
-        let payer = null
-        try { payer = await _deps.payer() } catch { /* unbooked */ }
-        const storyUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
-        // Prometheus's parts have no network story: the story of a company he covers is his, in his trade.
-        for (const p of layer ? [] : parts.filter(x => x.source !== PROMETHEUS)) {
-            if (cost >= budget) { failed.push({ key: p.key, reason: 'the budget is spent: its stories not written' }); continue }
-            const w = await _deps.stories(p, scored.filter(n => n.part === p.key), head, today, { onUsage: storyUsage })
-            if (w.ok) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { stories: w.stories } })
-            else if (w.reason) failed.push({ key: p.key, reason: `its stories: ${w.reason}` })
-        }
         // Last week's scores kept beside (flags.js: a company's big move since the week before).
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
         // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.
@@ -823,6 +729,5 @@ export async function runParts({ asOf = null, save = true, budget = Infinity, on
         for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })
         grades = { frozen: frozen.length, ...(await _deps.grade(today)) }
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, grown, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), opened: built, failed, scores, grades, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), failed, scores, grades, cost_usd: cost }
 }
-

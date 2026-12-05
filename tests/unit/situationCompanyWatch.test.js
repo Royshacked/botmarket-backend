@@ -47,9 +47,9 @@ test('companyTick: one look piece a tick, marked done when nothing is left; then
 test('companyTick: the parts after the triage, given what is left of the builds\' ceiling; done for the week, their cost kept', async () => {
     let got = null
     const h = harness({ state: { week: W, look_done: true }, flags: { _id: W, triage: {} }, spent: 10, cap: 25 })
-    _setIO({ parts: async (o) => { got = o; return { ok: true, reviewed: [1], closed: [], gone: [], opened: [1, 2], failed: [], cost_usd: 1.2 } } })
+    _setIO({ parts: async (o) => { got = o; return { ok: true, reviewed: [1], closed: [], gone: [], failed: [], cost_usd: 1.2 } } })
     const r = await companyTick()
-    assert.deepEqual([r.did, r.opened, got.budget, got.asOf], ['parts', 2, 15, '2026-12-01'])
+    assert.deepEqual([r.did, r.reviewed, got.budget, got.asOf], ['parts', 1, 15, '2026-12-01'])
     assert.deepEqual([h.saved[0].parts_done, h.saved[0].parts_cost_usd], [true, 1.2])
     const h2 = harness({ state: { week: W, look_done: true }, flags: { _id: W, triage: {} } })
     _setIO({ parts: async () => ({ ok: false, reason: 'no network to hang the parts on' }) })
