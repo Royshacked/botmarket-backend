@@ -24,7 +24,7 @@ export function tradeView(t) {
  * shows it already). Pure. */
 export function tradeText(t, { price = null, story = true } = {}) {
     if (!t) return null
-    const L = [`THE HOUSE'S TRADE ON ${t.symbol} (${String(t.modeled_at ?? t.made_at).slice(0, 10)}${t.model === 'code' ? `, repriced ${String(t.made_at).slice(0, 10)} as the odds moved` : ''}): ${t.has_trade ? 'A TRADE' : 'NO TRADE'} — ${t.why}${t.illiquid ? ' (illiquid: under the liquidity floor)' : ''}`]
+    const L = [`THE HOUSE'S TRADE ON ${t.symbol} (${String(t.modeled_at ?? t.made_at).slice(0, 10)}${t.model === 'code' ? (t.trigger?.kind === 'split' ? `, restated ${String(t.made_at).slice(0, 10)} for a stock split` : `, repriced ${String(t.made_at).slice(0, 10)} as the odds moved`) : ''}): ${t.has_trade ? 'A TRADE' : 'NO TRADE'} — ${t.why}${t.illiquid ? ' (illiquid: under the liquidity floor)' : ''}`]
     if (price) L.push(`Price now $${price}.`)
     for (const h of t.horizons ?? []) {
         L.push(`- to ${h.ends_on}: ${String(h.verdict).toUpperCase()}${h.pt ? ` · price target $${h.pt} (${sgn(h.implied_pct)}%, range $${h.pt_low}–$${h.pt_high})` : ' · nothing decides it in the window'}${h.conviction ? ` · ${h.conviction} conviction` : ''}`)

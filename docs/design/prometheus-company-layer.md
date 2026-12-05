@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-3 built (1 running), the old loops stopped; 4-8 not built
+## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-5 built, the old loops stopped; 6-8 not built
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -348,6 +348,15 @@ files read the old coverage; seven branch on the layer today.
    dev 9 of 60 open positions, prod 6 of 46; the rest wait on the seeding. NOT APPLIED.
 5. **Splits for his trades.** Nothing restates `situation_trades` on a split today (the old monitor did coverage's):
    a split restates his live trades' PTs and bands, as tradeSplit does a position's.
+   **BUILT 2026-12-05, not committed**: services/prometheus/split.js, from the hourly split sweep (splitSweep `_io.his`,
+   every split, held or not). The live trade → a NEW trade state (`trigger: split`, model `code`, a revision with
+   `prev`): input.price, the Street's targets, each scenario's price and forward metric, each horizon's PT and band, a
+   reprice's price ÷ the ratio; verdicts, bands, odds, σ and implied moves stay (percent); `modeled_at` stays his;
+   `split_through` = the split's day (checkTrade keeps it) — once, and only for numbers set before the split day. The name
+   is queued to him (his story speaks in pre-split dollars). His earlier states keep what he said, each marked
+   `splits: [{date, ratio}]`; the grades read the PT ÷ those (`splitFactor`) against the split-adjusted bars
+   (`pt_split_adjusted` on the grade). A position's stamp (`research_basis.coveragePt`) was already tradeSplit's. Dry
+   check 2026-12-05: CAN, SNDK, SLQT split lately — all modelled after, nothing to restate.
 6. **The old machinery dies, code first:** the coverage monitor loop (re-rate, remodel, splits, notify), coverageSync
    (and its loop in the network monitor), coverageRefresh, coverageNotify, coverageCommit, the analyst desk and agent,
    the Coverage builder mode, the `/api/analyst/coverage` routes, the analyst card in asking.js, entityLookup's coverage,

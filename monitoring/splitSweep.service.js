@@ -1,7 +1,8 @@
 // THE SPLIT SWEEP (2026-11-22) — open trades through a stock split. Hourly: the split calendar (corporateActions — the
 // same cached read the coverage monitor asks) against the names anything is open on — an idea, a holding, a setup, a
 // paper / manual position or order — and every split among them handed to tradeSplit.restateOpenTrades. Each row is
-// restated once (its own `split_through`), so a tick that finds nothing new writes nothing.
+// restated once (its own `split_through`), so a tick that finds nothing new writes nothing. The house analyst's live
+// trades go through on the same tick (prometheus/split.js, §11 step 5 — 2026-12-05), whether or not anyone holds the name.
 //
 // Kind-blind and mode-blind on purpose, like the reconciler: a live stop must be restated while the user stands in paper.
 
@@ -40,6 +41,7 @@ const _io = {
     db: () => getDb(),
     splits: () => corporateActionsService.recentSplits(),
     notify: (trade, split, summary) => notifySplitRestated(trade, split, summary),
+    his: async (splits) => (await import('../services/prometheus/split.js')).restateHisTrades(splits),
 }
 /** Test seam. */
 export function _setSplitSweepIO(io) { Object.assign(_io, io) }
@@ -93,10 +95,12 @@ export async function ensureRestated(id) {
     }
 }
 
-/** One sweep → `{ splits, restated: [{ symbol, date, trades, venue, ledger }] }`. */
+/** One sweep → `{ splits, restated: [{ symbol, date, trades, venue, ledger }], his: [...] }`. */
 export async function _tick() {
     const splits = await _io.splits()
-    if (!splits.length) return { splits: 0, restated: [] }
+    if (!splits.length) return { splits: 0, restated: [], his: [] }
+    // His trades first, on their own: a failure there never holds up a position's restatement.
+    const his = await Promise.resolve().then(() => _io.his(splits)).catch(err => { logger.warn(LOG, 'his trades not restated', err.message); return [] })
     const db = await _io.db()
     const syms = [...new Set(splits.map(s => s.symbol))]
     // Only the names something is open on — one query each side, not one per split. A find with a projection, NOT
@@ -119,7 +123,7 @@ export async function _tick() {
             restated.push({ symbol: split.symbol, date: split.date, ...res })
         }
     }
-    return { splits: splits.length, restated }
+    return { splits: splits.length, restated, his }
 }
 
 const _loop = createPollLoop({ intervalMs: INTERVAL_MS, tick: _tick, eager: true, log: LOG, name: 'split sweep' })

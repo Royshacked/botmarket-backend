@@ -268,7 +268,8 @@ test('the sweep over a db: only names something is open on, every row once, trad
     rows('paperOrders').push({ orderId: 'o9', symbol: 'SNDK', status: 'working', triggerPrice: 1300, qty: 5, createdAt: before - 10 })
     rows('trades').push({ tradeId: 't1', symbol: 'SNDK', status: 'open', quantity: 5, entry: { price: 1428, ts: before - 10 } })
     const cards = []
-    _setSplitSweepIO({ db: async () => db, splits: async () => [SNDK, { ...SNDK, symbol: 'ZZZZ' }] })
+    const hisSeen = []
+    _setSplitSweepIO({ db: async () => db, splits: async () => [SNDK, { ...SNDK, symbol: 'ZZZZ' }], his: async (s) => { hisSeen.push(s.map(x => x.symbol)); return [] } })
     // The sweep's own IO over this db, its card and journal kept off the real transports.
     const io = { ..._tradeIO(db), notify: async (t) => cards.push(t.id), journal: async () => {} }
     const { restateOpenTrades: run } = await import('../../services/tradeSplit.service.js')
@@ -284,7 +285,8 @@ test('the sweep over a db: only names something is open on, every row once, trad
     assert.deepEqual([again.trades.length, again.venue, again.ledger], [0, { positions: 0, orders: 0 }, 0], 'twice is once')
     // _tick: ZZZZ has nothing open → never restated; SNDK has nothing left to do.
     const tick = await _tick()
-    assert.deepEqual([tick.splits, tick.restated], [2, []])
+    assert.deepEqual([tick.splits, tick.restated, tick.his], [2, [], []])
+    assert.deepEqual(hisSeen, [['SNDK', 'ZZZZ']], "the house analyst's trades see every split, held or not")
 })
 
 test('a split drops the name\'s cached candles, and only that name\'s', () => {

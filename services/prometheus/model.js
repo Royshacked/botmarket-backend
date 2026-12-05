@@ -28,9 +28,9 @@ export const DIRECTIONS = Object.freeze(['up', 'down', 'flat'])
 export const START_TRIGGERS = Object.freeze(['named', 'asked', 'switch'])
 /** … or a REVISION of a live trade (§7.2), always with `prev`. */
 export const REVISION_TRIGGERS = Object.freeze(['question_resolved', 'company_event', 'analyst_action', 'call_flipped',
-    'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age', 'odds_moved'])
-/** The revisions code makes alone (the light update, §7): no model, his horizons and story kept. */
-export const LIGHT_TRIGGERS = Object.freeze(['odds_moved'])
+    'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age', 'odds_moved', 'split'])
+/** The revisions code makes alone (the light update, §7; a stock split, prometheus/split.js): no model, his horizons and story kept. */
+export const LIGHT_TRIGGERS = Object.freeze(['odds_moved', 'split'])
 export const TRIGGERS = Object.freeze([...START_TRIGGERS, ...REVISION_TRIGGERS])
 export const STATUSES = Object.freeze(['live', 'superseded'])
 
@@ -274,6 +274,8 @@ export function checkTrade(t = {}) {
         input: input.value, horizons, has_trade: has,
         // A light update's reprice (revision.lightRevision): the input above stays what he modelled.
         repriced: t.repriced && !Number.isNaN(Date.parse(t.repriced.at ?? '')) && t.repriced.price > 0 ? { at: t.repriced.at, price: t.repriced.price } : null,
+        // The last stock split its per-share numbers were restated for (prometheus/split.js) — applied once.
+        split_through: realDate(t.split_through) ? t.split_through : null,
         questions: draft.value.questions, why: draft.value.why, story: draft.value.story,
     })
 }

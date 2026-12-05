@@ -21,6 +21,7 @@ import { refitCalibration } from './calibration.js'
 import { closeOn } from '../houseBook.service.js'
 import { entryDay, COLLECTION as CALLS } from '../prometheusCalls.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
+import { splitFactor } from './split.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusGrades]'
@@ -53,20 +54,25 @@ export function gradeHorizon(trade, h, bars, spyBars, today) {
     if (!ok(entry.spy) || !ok(px) || !ok(spy)) return late ? { ...base, basis: 'unpriced' } : null
     const ret = (px / entry.price - 1) * 100, spyRet = (spy / entry.spy - 1) * 100, vs = ret - spyRet
     const way = h.verdict === 'buy' ? 1 : h.verdict === 'sell' ? -1 : 0
+    // The PT in today's shares: the bars are split-adjusted, a trade state keeps what he said — ÷ the splits marked on it
+    // since (prometheus/split.js; 2026-12-05).
+    const f = splitFactor(trade)
+    const pt = ok(h.pt) ? h.pt / f : null
     // The PT's way is its own against the entry (a HOLD's PT has one too).
-    const up = ok(h.pt) ? h.pt >= entry.price : null
+    const up = pt !== null ? pt >= entry.price : null
     let touched = null
     if (up !== null) {
         for (const b of bars) {
             const d = barDay(b)
             if (d <= entry.day || d > h.ends_on) continue
-            if (up ? Number(b.high) >= h.pt : Number(b.low) > 0 && Number(b.low) <= h.pt) { touched = d; break }
+            if (up ? Number(b.high) >= pt : Number(b.low) > 0 && Number(b.low) <= pt) { touched = d; break }
         }
     }
     return {
         ...base, basis: 'priced', entry: { day: entry.day, price: r2(entry.price), spy: r2(entry.spy) }, end: { price: r2(px), spy: r2(spy) },
         return_pct: r2(ret), spy_return_pct: r2(spyRet), vs_spy: r2(vs), signed: way ? r2(vs * way) : null, right: way ? vs * way > 0 : null,
-        pt_at_end: up === null ? null : up ? px >= h.pt : px <= h.pt, pt_touched: touched,
+        pt_at_end: up === null ? null : up ? px >= pt : px <= pt, pt_touched: touched,
+        ...(f !== 1 ? { split_factor: f, pt_split_adjusted: r2(pt) } : {}),
     }
 }
 
