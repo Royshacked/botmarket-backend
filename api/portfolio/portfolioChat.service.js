@@ -6,7 +6,6 @@ import { getPortfolioStateCached } from '../../services/portfolioState.service.j
 import { buildFingerprint, benchmarkTicker, computeReviewDelta, computeReviewTriggers } from '../../services/portfolioReview.util.js'
 import { getMacroRaw } from '../../providers/fmp.provider.js'
 import { getFmpQuote } from '../../providers/fmp.price.provider.js'
-import { coverageService } from '../analyst/coverage.service.js'
 import { industryClassification, capFor } from '../../services/industryLimits.service.js'
 import { stepTrack, trackRows, fallTriggers, liveRows, industryOver, weeklyTriggers, WEEKLY_MS } from '../../services/liveRisk.service.js'
 import { runChecks, maxFallOf } from '../../services/allocationChecks.service.js'
@@ -241,22 +240,11 @@ async function computeReviewSignals(portfolioId, userId, { weekly = true } = {})
             const sym = String(i.asset ?? '').toUpperCase()
             if (sym && !holdings.has(sym)) holdings.set(sym, i)
         }
-        let coverage = []
-        if (holdings.size) {
-            const rows = await coverageService.getCoverage().catch(() => [])
-            coverage = (Array.isArray(rows) ? rows : [])
-                .filter(c => holdings.has(String(c.symbol ?? '').toUpperCase()))
-                .map(c => {
-                    const h = holdings.get(String(c.symbol).toUpperCase())
-                    return {
-                        symbol:     c.symbol,
-                        status:     c.status,
-                        currentPt:  c.price_target?.value ?? null,      // live — the thing that moves
-                        basisPt:    h?.researchBasis?.coveragePt ?? null, // frozen at entry
-                        entryPrice: h?.entryPrice ?? null,               // what we actually paid
-                    }
-                })
-        }
+        // Since 2026-12-05 the house analyst's live trades (prometheus-company-layer.md §11 step 4): his main horizon's
+        // target and verdict against the stamp frozen at entry (his — an old one is re-stamped) and what was paid.
+        const coverage = holdings.size
+            ? await import('../../services/prometheus/positions.js').then(m => m.reviewRows(holdings)).catch(() => [])
+            : []
         // The book's industries — CLASSIFICATION ONLY (Pythia sleeps): the live-risk read and the network read take them.
         // Best-effort: an unreachable read means fewer checks, never a failed review.
         const industries = holdings.size ? await industryClassification([...holdings.keys()]).catch(() => null) : null

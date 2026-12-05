@@ -12,7 +12,7 @@ import { placedStamp }         from './entryStamp.util.js'
 import { entityRepo }          from '../../services/entity/entityRepo.service.js'
 import { ownsEntity }          from '../../services/entity/entityCrud.service.js'
 import { AWAITING_CONFIRM, isRestingEntry, isArmed } from '../../services/entity/vocabulary.js'
-import { coverageService }     from '../analyst/coverage.service.js'
+import { captureResearchBasis } from '../../services/prometheus/positions.js'
 import { NO_PRICE }            from '../broker/adapters/broker.interface.js'
 import { applyOffset }         from '../broker/brokerPrice.service.js'
 import { KINDS, kindForDoc }   from '../../services/entity/envelope.js'
@@ -136,7 +136,7 @@ export async function placeOrdersForIdea(id, orders, userId, { acceptPrice = fal
         }
 
         const now   = Date.now()
-        const basis = await coverageService.captureResearchBasis({ symbol: idea.asset })
+        const basis = await captureResearchBasis({ symbol: idea.asset })
         const set   = {
             ...placedStamp({ direction: idea.direction, brokerOrders, at: now, researchBasis: basis }),
             brokerSymbol: idea.brokerSymbol,

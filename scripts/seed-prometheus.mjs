@@ -2,7 +2,7 @@
 // names … portfolio names — lets insert them to network"). One run of his for every name that should be covered and has
 // no live trade of his:
 //   - the network's names: every company in an open company part (readHead().companies);
-//   - the portfolio names: open portfolio holdings and trade ideas (`ideas`), open paper positions, open trades — on THIS
+//   - the portfolio names: open portfolio holdings, trade ideas and setups (`entities`), open paper positions, open trades — on THIS
 //     database and on prod's (`--prod-db`, default `test`), stocks only. His run puts them in the network (§4).
 // Each run is LIVE (his model, his tools, real money): his questions are written into the network and his trade saved —
 // the network prod reads. Run it on the database that runs the network (the laptop's axl_dev).
@@ -29,14 +29,16 @@ const { liveTrades } = await import('../services/prometheus/store.js')
 
 /** A stock symbol (no FX pair, crypto, index or future): letters, an optional class suffix. Pure. */
 export const isStock = (s) => /^[A-Z]{1,5}([.-][A-Z])?$/.test(String(s ?? ''))
-const CLOSED = /closed|cancel|delet|archiv|expired|stopped|rejected/i
+const CLOSED = /closed|cancel|delet|archiv|expired|stopped|rejected|dismiss|failed|invalid|retired/i
 
 /** The names a database holds in portfolios and positions → Set of symbols. */
 async function portfolioNames(db) {
     const out = new Set()
     const add = (s, cls) => { const u = String(s ?? '').toUpperCase().trim(); if (isStock(u) && (!cls || /stock|equit|share/i.test(cls))) out.add(u) }
     const read = (c, q, p) => db.collection(c).find(q, { projection: { _id: 0, ...p } }).toArray().catch(() => [])
-    for (const d of await read('ideas', {}, { asset: 1, symbol: 1, status: 1, asset_class: 1 })) if (!CLOSED.test(String(d.status ?? ''))) add(d.asset ?? d.symbol, d.asset_class)
+    // `entities` — the execution tier's own collection (holdings, ideas, setups); `ideas` is the pre-cutover copy nothing
+    // reads (entityCollection.LEGACY_IDEAS — the first seed read it and missed AZN, SYK, DHR…, 2026-12-05).
+    for (const d of await read('entities', {}, { asset: 1, symbol: 1, status: 1, asset_class: 1 })) if (!CLOSED.test(String(d.status ?? ''))) add(d.asset ?? d.symbol, d.asset_class)
     for (const d of await read('paperPositions', { status: 'open' }, { symbol: 1 })) add(d.symbol)
     for (const d of await read('trades', { status: 'open' }, { symbol: 1, asset_class: 1 })) add(d.symbol, d.asset_class)
     return out

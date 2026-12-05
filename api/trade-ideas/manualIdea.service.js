@@ -12,7 +12,7 @@
  */
 
 import { stripId }               from '../../providers/mongodb.provider.js'
-import { coverageService }       from '../analyst/coverage.service.js'
+import { captureResearchBasis } from '../../services/prometheus/positions.js'
 import { STATUS } from '../../services/entity/vocabulary.js'
 import { logger }                from '../../services/logger.service.js'
 import { routeExits }            from '../../services/protectionPlan.service.js'
@@ -91,7 +91,7 @@ export async function confirmManualEntry(id, { price, quantity } = {}, userId) {
         const now       = Date.now()
         // Same freeze as broker placement — a manual fill is still a position, and the coverage gate
         // measures every held name against the research it was opened on.
-        const basis     = await coverageService.captureResearchBasis({ symbol: idea.asset })
+        const basis     = await captureResearchBasis({ symbol: idea.asset })
         const set = {
             ...placedStamp({
                 direction: idea.direction, at: now, researchBasis: basis,

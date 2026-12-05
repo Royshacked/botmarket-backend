@@ -335,9 +335,17 @@ files read the old coverage; seven branch on the layer today.
    `queueState` (done after the ask → covered, failed → failed, gone → unresolved). Named names are his runs now (the
    house's spend), no longer billed to the user. The "passed lately" rule went with the research queue.
 4. **Positions read his trades (Roy: portfolio names go in the network).** The review triggers (Themis, portfolioChat)
-   read his trade's horizon and PT; a held name's `research_basis` stamped from the old coverage stays as written (a
-   frozen record of what it was bought on); new stamps (`captureResearchBasis`) are his trade's (`{trade_id, pt}`). A
-   name newly bought that he does not cover is queued to him (the user is holding it).
+   read his trade's horizon and PT; new stamps (`captureResearchBasis`) are his trade's. A name newly bought that he
+   does not cover is queued to him (the user is holding it).
+   **BUILT 2026-12-05, not committed** (Roy: "a, main horizon"): services/prometheus/positions.js. The stamp =
+   `{ source: 'prometheus', tradeId, coveragePt, band, ends_on, at }` off his MAIN horizon (`coveragePt` keeps its name —
+   the split restatement reads it). The review (portfolioChat → `reviewRows` → computeReviewTriggers): his SELL on the
+   main horizon → high; a BUY at the stamp gone to HOLD ("the edge is gone"), the horizon's day passed, the price at
+   his target → medium. A steady HOLD is QUIET (Roy, 2026-12-05: a HOLD is "about the market", never "keep it" and
+   never a reason to act on its own — what flags is his view CHANGING since the stamp); the "cut since
+   entry" only against HIS stamp. Old stamps are RE-STAMPED once (scripts/restamp-research-basis.mjs, dry run by
+   default; the old stamp kept as `research_basis_prev`) — never the gap between two analysts. Dry run 2026-12-05:
+   dev 9 of 60 open positions, prod 6 of 46; the rest wait on the seeding. NOT APPLIED.
 5. **Splits for his trades.** Nothing restates `situation_trades` on a split today (the old monitor did coverage's):
    a split restates his live trades' PTs and bands, as tradeSplit does a position's.
 6. **The old machinery dies, code first:** the coverage monitor loop (re-rate, remodel, splits, notify), coverageSync

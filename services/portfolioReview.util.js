@@ -56,9 +56,9 @@ const _n = toNum
  * fingerprint that's worth a look. Pure — takes the current state + fingerprint + the already-
  * computed reviewDelta. Returns triggers ordered high→medium (empty = quiet cycle).
  *
- * `coverage` = the held names whose Prometheus coverage has flipped terminal (thesis_broken /
- * target_hit), resolved by the caller (a DB read — kept out of this pure fn). Each is a "look now"
- * signal in its own right. The book's fall is NOT here: it is measured from its peak against the
+ * `coverage` = each held name against the house analyst's live trade (prometheus/positions.reviewRows — since
+ * 2026-12-05, prometheus-company-layer.md §11): his main horizon's target, his verdict, its day, the stamp, what was
+ * paid, the price now. Resolved by the caller (a DB read — kept out of this pure fn). The book's fall is NOT here: it is measured from its peak against the
  * mandate's limit (liveRisk R1, added by computeReviewSignals).
  *
  * @returns {Array<{kind:string, severity:'high'|'medium', label:string}>}
@@ -81,8 +81,14 @@ export function computeReviewTriggers({ state = null, fingerprint = null, delta 
     for (const c of (Array.isArray(coverage) ? coverage : [])) {
         const pt = _n(c?.currentPt)
 
-        if (c?.status === 'thesis_broken')  triggers.push({ kind: 'coverage', severity: 'high',   label: `${c.symbol}: research thesis broken` })
+        // His verdict on the main horizon (positions.reviewRow): a SELL is the thesis broken; a BUY at the stamp gone to HOLD
+        // is the edge gone (a steady HOLD is quiet — about the market, not a reason to act); its day passed is a look. (thesis_broken / target_hit: the old coverage's words, still read off an old row.)
+        if (c?.status === 'sell' || c?.status === 'thesis_broken') triggers.push({ kind: 'coverage', severity: 'high', label: c.status === 'sell' ? `${c.symbol}: the house analyst now says SELL` : `${c.symbol}: research thesis broken` })
+        else if (c?.status === 'edge_gone') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the house analyst rated it ${String(c.basisBand ?? 'buy').replace('_', ' ').toUpperCase()} when bought, HOLD now — the edge over the market is gone on his numbers` })
+        else if (c?.status === 'ended') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the house analyst's horizon ended ${String(c.endsOn ?? '').slice(0, 10)} — his next look is due` })
         else if (c?.status === 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: research price target hit` })
+        const price = _n(c?.currentPrice)
+        if (pt !== null && price !== null && price >= pt && c?.status !== 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the price ${round2(price)} has reached our target ${pt}` })
 
         const entry = _n(c?.entryPrice)
         if (pt !== null && entry !== null && entry > 0 && pt <= entry) {
