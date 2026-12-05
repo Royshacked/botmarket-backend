@@ -35,14 +35,14 @@ test('the adapter: a horizon to its book and label; one row a name a book, its f
 
 const bar = (day, close) => ({ timestamp: Date.parse(`${day}T04:00:00Z`) / 1000, close })
 
-test('the Book with the layer: his horizons as the rows, his BUYs on the list, no chain picks, the coverage ignored', async () => {
+test('the Book: his horizons as the rows, his BUYs on the list, no chain picks, the coverage ignored', async () => {
     const { db, rows } = memDb()
     rows('coverage').push({ symbol: 'OLD', status: 'active', rating: 'buy', price_target: { value: 1, horizon: '6m', set_at: '2026-09-01T14:00:00Z', target_date: '2027-03-01' } })
     rows('daily_screener_stats').push({ symbol: 'AAA', day: '2026-12-04', close: 110, name: 'Alpha' })
     const book = await houseBook({ deps: {
         db: async () => db, now: () => Date.parse(`${TODAY}T15:00:00Z`), price: async () => 500, awaitFill: true,
         bars: async (s) => (s === 'SPY' ? [bar('2026-12-01', 490)] : [bar('2026-12-01', 100)]), views: async () => ({}),
-        layer: async () => true, trades: async () => [TRADE],
+        trades: async () => [TRADE],
     } })
     assert.deepEqual(book.swing.map(r => [r.symbol, r.rating, r.target, r.list, r.origin.source]), [['AAA', 'buy', 130, 'on', 'prometheus']])
     assert.deepEqual(book.long_term.map(r => [r.symbol, r.rating, r.list]), [['AAA', 'sell', null]])
@@ -52,9 +52,9 @@ test('the Book with the layer: his horizons as the rows, his BUYs on the list, n
     assert.equal(book.record.swing.n, 1)
 })
 
-test('the hand-off to Mentor with the layer: the horizon on the column the user came from', async () => {
+test('the hand-off to Mentor: the horizon on the column the user came from', async () => {
     const { db } = memDb()
-    const deps = { db: async () => db, layer: async () => true, trade: async (s) => (s === 'AAA' ? TRADE : null) }
+    const deps = { db: async () => db, trade: async (s) => (s === 'AAA' ? TRADE : null) }
     const s = await bookSeed({ symbol: 'AAA', column: 'swing' }, deps)
     assert.equal(s.book, 'swing')
     assert.equal(s.horizon, 'swing')
@@ -82,7 +82,7 @@ function mentorDeps(over = {}) {
     return {
         queued,
         setState: (s) => { state = s },
-        layer: async () => true, now: () => Date.parse(`${TODAY}T15:00:00Z`),
+        now: () => Date.parse(`${TODAY}T15:00:00Z`),
         trade: async () => null,
         queueState: async () => state,
         queueName: async (s, context, who) => { queued.push({ s, ...who }); state = { status: 'queued', ahead: 2 }; return { ok: true, queued: true } },
@@ -92,7 +92,7 @@ function mentorDeps(over = {}) {
     }
 }
 
-test("Mentor's read with the layer: missing → his queue (the build's session on it) → waiting → his run lands → settled", async () => {
+test("Mentor's read: missing → his queue (the build's session on it) → waiting → his run lands → settled", async () => {
     _resetPending()
     const d = mentorDeps()
     assert.equal((await readFor('AAA', 'swing', d)).state, 'missing')
@@ -111,7 +111,7 @@ test("Mentor's read with the layer: missing → his queue (the build's session o
     _resetPending()
 })
 
-test("Mentor's read with the layer: a ready trade answers at once; a failed run says so; a restart finds who waits", async () => {
+test("Mentor's read: a ready trade answers at once; a failed run says so; a restart finds who waits", async () => {
     _resetPending()
     const d = mentorDeps({ trade: async () => TRADE })
     const r = await requestRead({ symbol: 'AAA', horizon: null, sessionId: 's1' }, d)

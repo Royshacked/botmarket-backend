@@ -4,7 +4,7 @@
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { situationDb, readOnly, sourceDbName, readsElsewhere, PREFIX } from '../../services/situation/sourceDb.js'
-import { readerFeedTick, companyTick, _setIO, COMPANY_STATE_ID, READER_FEED } from '../../services/situation/companyWatch.js'
+import { companyTick, _setIO } from '../../services/situation/companyWatch.js'
 import { tick } from '../../services/situation/watch.js'
 import { getDbName } from '../../providers/mongodb.provider.js'
 
@@ -54,41 +54,6 @@ test('a reader runs neither the network nor its company layer, whatever SITUATIO
     } finally { if (net === undefined) delete process.env.SITUATION_NETWORK; else process.env.SITUATION_NETWORK = net }
     _setIO({ on: () => false })
     assert.deepEqual(await companyTick(), { off: true })
-})
-
-test('readerFeedTick: off when not a reader; feeds once per source week into its own record; else the daily pick-up', async () => {
-    const own = new Map(), calls = []
-    let srcSlot = { _id: COMPANY_STATE_ID, week: '2026-11-23', feed_done: true }
-    const ownColl = { findOne: async ({ _id }) => own.get(_id) ?? null, updateOne: async ({ _id }, { $set }) => { calls.push(['save', $set]); own.set(_id, { ...(own.get(_id) ?? {}), ...$set }) } }
-    let ownName = null
-    _setIO({
-        reader: () => false, now: () => new Date('2026-11-29T10:00:00Z'),
-        db: async () => ({ collection: (c) => ({ findOne: async () => (assert.equal(c, 'situation_watch'), srcSlot) }) }),
-        ownDb: async () => ({ collection: (c) => { ownName = c; return ownColl } }),
-        feed: async () => { calls.push(['feed']); return { ok: true, queued: [{ symbol: 'GEV' }] } },
-        resumeFeed: async () => { calls.push(['resume']); return { outcome: 'nothing' } },
-    })
-    assert.deepEqual(await readerFeedTick(), { off: true })
-    _setIO({ reader: () => true })
-    assert.deepEqual(await readerFeedTick(), { did: 'feed', week: '2026-11-23', ok: true, queued: 1 })
-    assert.equal(ownName, READER_FEED)
-    assert.equal(own.get('reader').week, '2026-11-23')
-    // The same week again: no second feed; the day's pick-up once.
-    assert.deepEqual(await readerFeedTick(), { did: 'retry', feed_pickup: 'nothing' })
-    assert.deepEqual(await readerFeedTick(), { did: 'nothing' })
-    assert.equal(calls.filter(c => c[0] === 'feed').length, 1)
-    // The source's next week, not yet fed there → wait; fed there → feed here.
-    srcSlot = { _id: COMPANY_STATE_ID, week: '2026-11-30' }
-    assert.deepEqual(await readerFeedTick(), { did: 'nothing' })
-    srcSlot = { ...srcSlot, feed_done: true }
-    assert.equal((await readerFeedTick()).did, 'feed')
-    // A failed feed is not marked: the next tick tries again.
-    srcSlot = { _id: COMPANY_STATE_ID, week: '2026-12-07', feed_done: true }
-    _setIO({ feed: async () => ({ ok: false, reason: 'no run', queued: [] }) })
-    assert.deepEqual(await readerFeedTick(), { did: 'feed', week: '2026-12-07', ok: false, reason: 'no run' })
-    assert.equal(own.get('reader').week, '2026-11-30')
-    _setIO({ db: async () => { throw new Error('down') } })
-    assert.equal((await readerFeedTick()).did, 'error')
 })
 
 test('situationWriteDb (the Forecast mode\'s narrow write): situation_* on the source WRITABLE, the rest here; no source → its own', async () => {

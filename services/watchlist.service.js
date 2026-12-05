@@ -19,7 +19,6 @@ import { logger } from './logger.service.js'
 import { isTerminal } from './entity/vocabulary.js'
 import { WATCH_ROW_PROJECTORS } from './entity/toWatchRow.js'
 import { setupService } from '../api/setups/setups.service.js'
-import { coverageService } from '../api/analyst/coverage.service.js'
 import { listPortfolios } from './portfolioState.service.js'
 import { resolveMode } from './venue.resolve.service.js'
 import { listWaiting } from './pendingAction/pendingWork.service.js'
@@ -56,6 +55,15 @@ export const ADMIN_KINDS = Object.freeze([])
  */
 export const WORKSPACE_SCOPED_KINDS = ['setup', 'portfolio', 'queued']
 
+/** His live trades as coverage rows — one a name, its first horizon that is not a HOLD (asCoverage.coverageOfTrade). */
+export async function houseCoverage() {
+    const [{ liveTrades }, { coverageOfTrade }] = await Promise.all([import('./prometheus/store.js'), import('./prometheus/asCoverage.js')])
+    return (await liveTrades()).map(t => {
+        const c = coverageOfTrade(t)
+        return c ? { ...c, id: t.id, updated_at: t.modeled_at ?? t.made_at } : null
+    }).filter(Boolean)
+}
+
 /**
  * @param {string} userId
  * @param {object} [opts]
@@ -71,7 +79,8 @@ export const WORKSPACE_SCOPED_KINDS = ['setup', 'portfolio', 'queued']
 export async function listWatchedItems(userId, { kinds = null, includeFinished = false, symbol = null, workspace = null, isAdmin = false } = {}, deps = {}) {
     const {
         setups = (uid) => setupService.listSetups(uid, { onError: 'throw' }),
-        coverage = () => coverageService.getCoverage({ onError: 'throw' }),
+        // The house's coverage: the house analyst's live trades, one row a name (prometheus-company-layer.md §11).
+        coverage = () => houseCoverage(),
         portfolios = listPortfolios,
         // The off-hours queue plus every entity awaiting a confirm — what the Floor's Queued list
         // shows. `onError: 'throw'` so a queue the read could not reach lands in `unavailable`

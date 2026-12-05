@@ -23,7 +23,6 @@ import { withSessionLock, sessionDepth } from '../desks/turnLock.js'
 import { findForEdit, lookupForEdit } from '../desks/entityLookup.js'
 import { sealing as defaultSealing } from '../desks/seal.js'
 import { isAdminUserCached } from '../../api/user/user.model.js'
-import { coverageService } from '../../api/analyst/coverage.service.js'
 import { KIND, makeArtifact } from './artifact.js'
 import { receiverOf, briefFor } from './contracts.js'
 import { emitted, decisionFor, endedChain } from './rules.js'
@@ -58,8 +57,8 @@ const newChain = (origin) => ({
 // read every desk turn already uses, not a second lookup.
 const _loadUser = async (userId) => ({ _id: String(userId), role: (await isAdminUserCached(userId)) ? 'admin' : 'trader' })
 
-// Whether a name came into house coverage — what a finished research run reports to Atlas.
-const _covered = async (ticker) => !!(await coverageService.getCoverageBySymbol(ticker))
+// Whether a name came into house coverage (the house analyst's live trade, §11) — what a finished research run reports to Atlas.
+const _covered = async (ticker) => !!(await (await import('../prometheus/store.js')).liveTrade(String(ticker ?? '').toUpperCase()))
 
 /**
  * Mentor's line on the turn a read is asked for: which read, and how many names are ahead of it on the house's one

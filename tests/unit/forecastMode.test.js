@@ -102,22 +102,18 @@ test('the turn: what the house tracks ends READY with an ANSWER summary (Done on
     assert.match(r.reply, /^\*\*The house already tracks this\.\*\* Nothing was built — your weekly question is kept\.\n\nDoes the Fed raise rates in January\?/)
     assert.deepEqual([log.records, log.builds], [[], []])
     assert.equal(r.question.verdict, 'same')
-    const co = await turn(deskDeps({ ok: true, verdict: 'company', company: 'GEV' }, { ownPart: async () => true }).d, { text: 'Is GEV good?', near: SHOW_HOUSE })
-    assert.match(co.reply, /^\*\*The house already reads GEV on its own\.\*\*[\s\S]*GEV — the house's read/)
+    // A COMPANY is the house analyst's trade since 2026-12-05 (prometheus-company-layer.md §11) — prometheusLayer.test.
     assert.match(answerSummary({ verdict: 'close', differs: 'by Dec, not June' }, 'Q\n  ONLY IF "P?" → Yes: these odds hold on that branch alone — say so, never as plain odds.'),
         /near question\*\* — by Dec, not June[\s\S]*these odds hold only on that branch\.[\s\S]*choose "Build mine anyway"/)
     assert.match(answerSummary({ verdict: 'not_a_question', reason: 'a view' }), /Not a question the forecast can decide\*\* — a view[\s\S]*Ask it as an event/)
 })
 
-test('the turn: a new question spends the week (recorded, built) → READY to Confirm; a company with no part of its own is built', async () => {
+test('the turn: a new question spends the week (recorded, built) → READY to Confirm', async () => {
     const { d, log } = deskDeps({ ok: true, verdict: 'new' })
     const r = await turn(d, { text: 'Will the US go into recession in 2027?', by: 'Within a year', near: SHOW_HOUSE })
     assert.deepEqual([r.reply, r.draft.kind, r.question.recordId], ['The house would track it.', 'event', 'fq_9'])
     assert.deepEqual([log.records[0].userId, log.records[0].verdict, log.builds[0].by, log.builds[0].userId], ['u1', 'new', 'Within a year', 'u1'])
     assert.deepEqual(log.marks, [['fq_9', 'ready']])
-    const co = deskDeps({ ok: true, verdict: 'company', company: 'QUBT' })
-    await turn(co.d, { text: 'Is QUBT good for investment?', near: SHOW_HOUSE })
-    assert.equal(co.log.builds[0].check.company, 'QUBT', 'no part of its own: its part is opened')
     const near = deskDeps({ ok: true, verdict: 'close', match: { question: 'by Dec?' } })
     await turn(near.d, { text: 'Will the Fed cut by June?', near: BUILD_MINE })
     assert.equal(near.log.builds.length, 1, 'built anyway')

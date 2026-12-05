@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { checkScenario, checkHorizonDraft, checkDraft, checkInput, checkTrade, newTradeId, MAX_HORIZONS } from '../../services/prometheus/model.js'
-import { saveTrade, liveTrade, tradeHistory, liveTrades, _resetIndexes, COLLECTION } from '../../services/prometheus/store.js'
+import { saveTrade, liveTrade, tradeHistory, liveTrades, liveSymbols, _resetIndexes, COLLECTION } from '../../services/prometheus/store.js'
 
 // Prometheus as the network's company layer — THE TRADE's record (prometheus-company-layer.md §4, §6; step 1).
 
@@ -155,6 +155,8 @@ test('saveTrade: the first trade goes live; a revision supersedes it; history ke
     assert.deepEqual(hist.map(t => [t.id, t.status]), [[second.id, 'live'], [first.id, 'superseded']])
     assert.equal(hist[1].superseded_at, second.made_at)
     assert.equal((await liveTrades(deps)).length, 1)
+    // The covered names (§11, 2026-12-05): a live trade's symbol, once — the superseded one is not counted again.
+    assert.deepEqual(await liveSymbols(deps), ['ACME'])
 })
 
 test('saveTrade refuses a stale revision and a bad trade, and writes nothing', async () => {

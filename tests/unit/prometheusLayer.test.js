@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, _resetIndexed, layerOn, MAX_TRIES, dailyUsd, MAX_USD_DAY, writesOff, QUEUE } from '../../services/prometheus/layer.js'
+import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, _resetIndexed, MAX_TRIES, dailyUsd, MAX_USD_DAY, writesOff, QUEUE } from '../../services/prometheus/layer.js'
 import { tradeView, tradeText } from '../../services/prometheus/view.js'
 import { makeCompanyView, prometheusBlock } from '../../services/companyView.service.js'
 import { _run as forecastRun } from '../../services/desks/forecast.desk.js'
@@ -57,13 +57,7 @@ const HEAD = {
     themes: [{ code: 'T1', members: ['QQ1', 'QQ2'] }],
 }
 
-test('the flag; callsOf: win and lose, near and far', () => {
-    const was = process.env.PROMETHEUS_LAYER
-    delete process.env.PROMETHEUS_LAYER
-    assert.equal(layerOn(), false)
-    process.env.PROMETHEUS_LAYER = 'true'
-    assert.equal(layerOn(), true)
-    if (was === undefined) delete process.env.PROMETHEUS_LAYER; else process.env.PROMETHEUS_LAYER = was
+test('callsOf: win and lose, near and far', () => {
     assert.deepEqual(callsOf(HEAD.companies.get('BBB')).map(c => [c.window, c.call]), [['near', 'lose']])
     assert.deepEqual(callsOf(HEAD.rows.get('T1')).map(c => [c.window, c.call]), [['far', 'lose']])
     assert.deepEqual(callsOf(HEAD.companies.get('CCC')), [])
@@ -199,10 +193,10 @@ test('a READER runs nothing of his: its tick only hands the waiting reads on; hi
     assert.match(QUEUE, /^situation_/, 'sourceDb routes situation_* to the source')
     let settled = 0
     const never = async () => { throw new Error('a reader runs nothing') }
-    const out = await prometheusTick({ layer: () => true, reader: () => true, on: never, run: never, revise: never, settled: () => { settled++ } })
+    const out = await prometheusTick({ reader: () => true, on: never, run: never, revise: never, settled: () => { settled++ } })
     assert.deepEqual(out, { off: true, reader: true })
     assert.equal(settled, 1)
-    assert.deepEqual(await prometheusTick({ layer: () => false, reader: () => true, on: () => false }), { off: true }, 'no flag: not even that')
+    assert.deepEqual(await prometheusTick({ reader: () => false, on: () => false }), { off: true }, 'not his process: nothing')
 })
 
 test('the runs CLAIM a row: one process runs it; a claim a dead process left is taken again after CLAIM_STALE_MS', async () => {
@@ -240,7 +234,7 @@ test('the view and the text: no question ids, the targets, the story', () => {
 })
 
 test('Axl\'s company view with the layer on: his trade in the coverage\'s place; none → the OFFER, nothing queued (§10, Roy 2026-12-04)', async () => {
-    const base = { layer: async () => true, profile: async () => null, forecast: async () => null, coverageOf: async () => { throw new Error('not read') } }
+    const base = { profile: async () => null, forecast: async () => null }
     const withTrade = await makeCompanyView({ ...base, trade: async () => TRADE, queueName: async () => ({ ok: true }) }).view({ symbol: 'aaa' })
     assert.equal(withTrade.prometheus.trade.id, 'trd_1')
     assert.match(prometheusBlock(withTrade.prometheus), /THE HOUSE'S TRADE \(the house's analyst's trade[\s\S]*THE HOUSE'S TRADE ON AAA/)
@@ -261,7 +255,7 @@ test('the Forecast mode with the layer on: a company question is his trade, the 
     let spent = false
     const deps = {
         check: async () => ({ ok: true, verdict: 'company', company: 'AAA' }), ownPart: async () => false,
-        layer: async () => true, ask: async () => ({ ok: true, trade: TRADE }), tradeText: async (t) => tradeText(t),
+        ask: async () => ({ ok: true, trade: TRADE }), tradeText: async (t) => tradeText(t),
         canAsk: async () => { spent = true; return { ok: true } },
     }
     const r = await forecastRun({ state: { question: { text: 'is AAA a buy?' } }, common: { userId: 'u1' } }, deps)

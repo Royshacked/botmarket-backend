@@ -129,6 +129,8 @@ function harness({ rows, reply, now = MON, chartless = [], views = null } = {}) 
     const deps = {
         db: async () => db,
         book: async () => ({ swing: rows, long_term: [] }),
+        // His trades (the rows' thesis and "what breaks it" — prometheus-company-layer.md §11): none unless a test gives them.
+        trades: async () => [],
         enabled: () => true,
         send: async (args) => { sent.push(args); args.onUsage?.({ input_tokens: 10, output_tokens: 5 }); return typeof reply === 'function' ? reply(args) : reply },
         model: async () => 'house-model',
@@ -145,12 +147,12 @@ function harness({ rows, reply, now = MON, chartless = [], views = null } = {}) 
 }
 const answerAll = (args) => JSON.stringify({ reads: [...args.userText.matchAll(/^([A-Z]+) — /gm)].map(m => ({ symbol: m[1], verdict: 'now', wrong_if: 'w', why: 'y' })) })
 
-test('with the company layer: a name a BUY on both lists is read once, on the swing, with the SWING horizon\'s "what breaks it" (CR 2026-12-04)', async () => {
+test('a name a BUY on both lists is read once, on the swing, with the SWING horizon\'s "what breaks it" (CR 2026-12-04)', async () => {
     const h = harness({ rows: [row('A')], reply: answerAll })
     const trade = { id: 'trd_a', symbol: 'A', made_at: '2026-10-20T00:00:00Z', story: 'the story', why: 'why',
         horizons: [{ key: 'h1', ends_on: '2027-02-01', band: 'buy', verdict: 'buy', pt: 120, breaks: 'SWING BREAKS IT' },
             { key: 'h2', ends_on: '2028-06-01', band: 'buy', verdict: 'buy', pt: 150, breaks: 'LONG TERM BREAKS IT' }] }
-    const deps = { ...h.deps, layer: async () => true, trades: async () => [trade],
+    const deps = { ...h.deps, trades: async () => [trade],
         book: async () => ({ swing: [row('A')], long_term: [row('A', { rating: 'strong_buy' })] }) }
     const r = await runTiming({ deps })
     assert.equal(r.read, 1)
@@ -188,7 +190,7 @@ test('a run reads the due names in batches, stores one read per symbol and the h
     assert.equal((await runTiming({ deps: h.deps })).week, '2026-11-09')
 })
 
-test('the network decides first: called to lose → against, not called → wait for the odds — neither asks the model', async () => {
+test('every name goes to the trader — his trade read the network already, so no gate by code (§11, 2026-12-05)', async () => {
     const views = {
         WIN: WIN('WIN'),
         LOSE: view('LOSE', { industries: [{ name: 'Banks', near: w('lose', 0.1), far: null }] }),
@@ -196,15 +198,9 @@ test('the network decides first: called to lose → against, not called → wait
     }
     const h = harness({ rows: [row('WIN'), row('LOSE'), row('NONE')], reply: answerAll, views })
     const r = await runTiming({ deps: h.deps })
-    assert.deepEqual([r.read, r.coded, h.sent.length], [3, 2, 1])
-    assert.ok(!h.sent[0].userText.includes('LOSE') && !h.sent[0].userText.includes('NONE'), 'only the called name goes to the trader')
-    const by = new Map(h.rows(COLLECTION).map(d => [d.symbol, d]))
-    assert.deepEqual([by.get('WIN').verdict, by.get('WIN').by], ['now', 'mentor'])
-    assert.deepEqual([by.get('LOSE').verdict, by.get('LOSE').by, by.get('LOSE').model], ['against', 'code', null])
-    assert.deepEqual([by.get('NONE').verdict, by.get('NONE').odds.p_win], ['wait_odds', 0.52])
-    _reset()
-    const none = harness({ rows: [row('NONE')], reply: answerAll, views })
-    assert.deepEqual([(await runTiming({ deps: none.deps })).read, none.sent.length], [1, 0], 'no call at all when the network calls nothing')
+    assert.deepEqual([r.read, r.coded, h.sent.length], [3, 0, 1])
+    assert.ok(['WIN', 'LOSE', 'NONE'].every(s => h.sent[0].userText.includes(`${s} — `)), 'all three to the trader')
+    assert.deepEqual(h.rows(COLLECTION).map(d => [d.symbol, d.by]).sort(), [['LOSE', 'mentor'], ['NONE', 'mentor'], ['WIN', 'mentor']])
 })
 
 test('a failed batch, or a name the reply leaves out, is tried again after RETRY_MS — not every tick', async () => {

@@ -1,6 +1,6 @@
-// HIS TRADE WHERE COVERAGE WAS READ (docs/design/prometheus-company-layer.md §9.6; Roy, 2026-12-04: "Go"). With
-// PROMETHEUS_LAYER on, the Book (houseBook: the Swing / Long term lists, Covered) and Mentor (mentorReads, bookSeed) read
-// his live trades through this one adapter instead of the analyst's coverage — so their rows, prices, marks, timing reads
+// HIS TRADE WHERE COVERAGE WAS READ (docs/design/prometheus-company-layer.md §9.6; Roy, 2026-12-04: "Go"). Since
+// 2026-12-05 (§11: the old coverage ended) his trades ARE the house's coverage: the Book (houseBook: the Swing / Long term
+// lists, Covered), the trader (mentorReads, bookSeed) and the watchlist read them through this one adapter — so their rows, prices, marks, timing reads
 // and hand-offs stay as they are. Pure.
 //
 //   a horizon ending within SWING_MONTHS of the day he set it is the SWING book's, a later one the LONG TERM book's;

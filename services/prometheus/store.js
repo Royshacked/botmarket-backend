@@ -96,3 +96,9 @@ export async function liveTrades(deps = _deps) {
     const db = await deps.read()
     return db.collection(COLLECTION).find({ status: 'live' }, { projection: { _id: 0 } }).toArray()
 }
+
+/** THE COVERED NAMES (prometheus-company-layer.md §11, 2026-12-05): the symbols with a live trade of his → [symbol]. */
+export async function liveSymbols(deps = _deps) {
+    const db = await deps.read()
+    return (await db.collection(COLLECTION).find({ status: 'live' }, { projection: { _id: 0, symbol: 1 } }).toArray()).map(t => t.symbol)
+}

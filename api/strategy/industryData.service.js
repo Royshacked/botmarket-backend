@@ -13,7 +13,6 @@
 // Node runs on.
 
 import { getEngineDb } from '../../services/engineDb.js'
-import { coverageService } from '../analyst/coverage.service.js'
 import { ordinal } from './industryAssessment.service.js'
 
 export const METRICS = 'industry_metrics'
@@ -23,8 +22,9 @@ const LEVELS = ['sub_industry', 'industry', 'industry_group', 'sector']
 
 const _io = {
     db: () => getEngineDb(),
-    // Our own analysts' book, so an industry read can say which of its companies we cover.
-    coveredSymbols: async () => new Set(await coverageService.listSymbols()),
+    // The house's covered names — the house analyst's live trades (prometheus-company-layer.md §11), so an industry read
+    // can say which of its companies we cover.
+    coveredSymbols: async () => new Set(await (await import('../../services/prometheus/store.js')).liveSymbols()),
 }
 /** Test seam. */
 export function _setIndustryIO(io) { Object.assign(_io, io) }

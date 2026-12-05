@@ -156,3 +156,25 @@ test('an unreadable queue is NAMED, not reported as no queued actions', async ()
     assert.deepEqual(res.unavailable, ['queued'])
     assert.equal(res.counts.queued, undefined)
 })
+
+// THE HOUSE'S COVERAGE in the watchlist is the house analyst's live trades since 2026-12-05 (prometheus-company-layer.md §11):
+// one row a name — its first horizon that is not a HOLD — carrying the trade's id, so it projects like a coverage.
+test('houseCoverage: his live trades, one coverage row a name, with the trade id and when he modelled it', async () => {
+    const { houseCoverage } = await import('../../services/watchlist.service.js')
+    const { coverageToWatchRow } = await import('../../services/entity/toWatchRow.js')
+    const store = await import('../../services/prometheus/store.js')
+    const H = (ends_on, band, pt) => ({ ends_on, band, verdict: band, conviction: 'high', pt, breaks: 'b', scenarios: [] })
+    const live = [{ id: 'trd_1', symbol: 'AAA', status: 'live', made_at: '2026-12-01T00:00:00.000Z', modeled_at: '2026-12-04T00:00:00.000Z', story: 'Orders outrun supply.', horizons: [H('2027-03-01', 'hold', 100), H('2027-12-01', 'buy', 140)] },
+        { id: 'trd_2', symbol: 'BBB', status: 'live', made_at: '2026-12-02T00:00:00.000Z', horizons: [] }]
+    const db = { collection: () => ({ find: () => ({ toArray: async () => live }) }) }
+    store._setDeps({ read: async () => db })
+    try {
+        const rows = await houseCoverage()
+        assert.deepEqual(rows.map(r => [r.id, r.symbol, r.rating, r.price_target.value, r.updated_at]), [['trd_1', 'AAA', 'buy', 140, '2026-12-04T00:00:00.000Z']], 'no horizon: no row')
+        const w = coverageToWatchRow(rows[0])
+        assert.deepEqual([w.kind, w.id, w.detail.rating, w.detail.ourPT], ['coverage', 'trd_1', 'buy', 140])
+    } finally {
+        const { situationDb } = await import('../../services/situation/sourceDb.js')
+        store._setDeps({ read: () => situationDb() })
+    }
+})

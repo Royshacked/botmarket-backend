@@ -12,7 +12,6 @@ import { listSubIndustries, readCompaniesBySymbol, readCompanies, readSubIndustr
 import { latestRun, readRun } from './screenerData.service.js'
 import { COLLECTION as ASSESSMENTS, ROW_PROJECTION, assessmentRow, factsFor, LEGACY_VERDICTS } from './industryAssessment.service.js'
 import { getEngineDb } from '../../services/engineDb.js'
-import { coverageService } from '../analyst/coverage.service.js'
 
 /** How many companies an opened tile lists, largest first (Roy, 2026-10-14) — covered names are added past it. */
 export const COMPANY_LIMIT = 25
@@ -76,8 +75,8 @@ const _io = {
     },
     assessments: async () => (await getDb()).collection(ASSESSMENTS)
         .find({ 'subject.kind': 'industry' }, { projection: { ...ROW_PROJECTION, confidence: 1 } }).toArray(),
-    // The live book only: a retired thesis is not "covered" on the map (Roy, 2026-10-14).
-    covered: () => coverageService.listSymbols({ live: true }),
+    // The covered names: the house analyst's live trades (prometheus-company-layer.md §11).
+    covered: async () => (await import('../../services/prometheus/store.js')).liveSymbols(),
     placed: (symbols) => readCompaniesBySymbol(symbols),
     companies: (level, code, opts) => readCompanies(level, code, opts),
     coveredIn: async (field, code, symbols) => (await getEngineDb()).collection(COMPANIES)

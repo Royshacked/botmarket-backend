@@ -278,3 +278,75 @@ Decided (Roy, 2026-12-04):
   name shows what it has today.
 
 Nothing is open.
+
+## 11. The old coverage ends (Roy, 2026-12-05) — step 1 RUNNING, step 2 BUILT (not committed), the rest not built
+
+> "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
+> coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
+> die. Atlas will look at the new coverages. Positions with old coverages — I'll decide about it soon."
+
+Decided the same day: a name **lives in the network** when it has its own company part (open, `situation_company_parts`),
+or he has run it (a Forecast question, a trader's build, a portfolio's ask — each a user asking, §4). A theme's members
+alone are not covered: the network calls the theme. The old data is **backed up, then deleted** (Echo / Kairos).
+
+And (Roy, the same day): "1. lets cover the network names 2. get rid of all the others 3. portfolio names — lets
+insert them to network 4. portfolio — when building and revising — looks at the new coverage from now." So a name held
+in a portfolio or a position is NOT kept on its old coverage: it is put in the network by a run of his, like the
+network's own names, and then EVERY old coverage goes — none is kept.
+
+**The census, dev, 2026-12-05:** 569 old coverages (567 active, 2 target hit) — 36 have a company part, 20 are only
+theme members, 513 are outside the network. 50 names have a part and never had old coverage. His trades: 4. About 30
+old-covered names sit under open paper positions (dev's; prod's are its own and are counted at its step). About 50
+files read the old coverage; seven branch on the layer today.
+
+### 11.1 Steps, in this order (each its tests, then the next)
+
+1. **Seed the network's names and the portfolio names** (scripts/seed-prometheus.mjs; dry run by default, resumable, a
+   spend cap): every company in an open company part, and every stock held in an open portfolio holding, trade idea,
+   paper position or trade — on dev's database and prod's — that has no live trade of his gets one run (trigger
+   `switch`). Funds (ETFs) are left out: they are not companies. 2026-12-05: 134 names (82 network, 52 portfolio; 10
+   funds out). His run is on Luna (~1¢); a run that writes a question of its own also commits it into the network
+   (questions.commitQuestions → companyParts.mapPart and its links), on the NETWORK's model (SITUATION_TEST_MODEL — Sonnet
+   5.5 on dev): ~13¢ a name then. First stretch 2026-12-05: 49 names, $4.11. Nothing is taken away before this.
+2. **His trades are the coverage, no flag.** `PROMETHEUS_LAYER` goes; the seven layer branches keep their layer half,
+   the old half is deleted (houseBook, bookTiming, mentorReads, companyView, situation/forecast companyStory,
+   companyWatch's runFeed, forecast.desk). "Is it covered" in one place — the live trades' symbols — for the readers
+   that have no branch: industryData.coveredSymbols (and through it its consumers), forecastMap's heat-map mark,
+   forecastLists' basket members, watchlist's coverage rows, chain/runner's isCovered.
+   **BUILT 2026-12-05:** `layerOn` is gone; one helper, `prometheus/store.liveSymbols`, is "covered" for industryData,
+   forecastMap and the chain runner; the watchlist's coverage rows are `watchlist.houseCoverage` (one a trade). Axl's
+   company view is read only (his trade or the offer — nothing kicked). The trader's reads wait in HIS queue only (the
+   research-queue path, the freshness rule and the second-horizon views went with it: tests/unit/horizonView.test.js
+   deleted). companyWatch's reader feed (`readerFeedTick` and its loop — a reader feeding its own research queue) is
+   deleted. The company parts' own writing (openings, follow-ups, stories) is OFF behind a seam that defaults on
+   (`companyParts._deps.layer`); its code goes in step 6, with feed.js's runFeed / resumeFeed (no caller now).
+3. **Atlas on his trades.** `get_coverage` reads `coverageOfTrade` per live trade (+ the gics join it does today).
+   Missing on a trade, to decide in the build: `schools` (the mandate's school filter — a trade has none), the Street gap,
+   a numeric conviction score (the weight formula's input). `<coverage_refresh>` becomes asking him (askCompany for
+   the admin, queueName otherwise). Sleeve sourcing: covered = his trades; a screened name he lacks is QUEUED to him
+   (the user is asking, by building — it enters the network by his run), with a settle hook on his queue like the
+   trader's; research_queue and researchRun go.
+4. **Positions read his trades (Roy: portfolio names go in the network).** The review triggers (Themis, portfolioChat)
+   read his trade's horizon and PT; a held name's `research_basis` stamped from the old coverage stays as written (a
+   frozen record of what it was bought on); new stamps (`captureResearchBasis`) are his trade's (`{trade_id, pt}`). A
+   name newly bought that he does not cover is queued to him (the user is holding it).
+5. **Splits for his trades.** Nothing restates `situation_trades` on a split today (the old monitor did coverage's):
+   a split restates his live trades' PTs and bands, as tradeSplit does a position's.
+6. **The old machinery dies, code first:** the coverage monitor loop (re-rate, remodel, splits, notify), coverageSync
+   (and its loop in the network monitor), coverageRefresh, coverageNotify, coverageCommit, the analyst desk and agent,
+   the Coverage builder mode, the `/api/analyst/coverage` routes, the analyst card in asking.js, entityLookup's coverage,
+   industryVerdictCoverage (Pythia, asleep), researchRun + research_queue, the parts' own writing (buildPart, growPart,
+   writeStories) and feed.js's research-queue feed; FE: the builder mode, AnalystSurface,
+   CoverageBook / CoverageActions / CoveragePage, the 60 s coverage poll in MainPage, OPEN_COVERAGE.
+   Old cards and messages still render (a retired kind, as Echo's).
+   **LOOPS STOPPED 2026-12-05** (Roy: "stop the old loops"): the coverage monitor and the scorecard (server.js) and the
+   coverage sync (the network monitor) no longer start; their code goes with the rest of this step.
+7. **The old data goes** (scripts/delete-old-coverage.mjs, dry run by default; dev, then prod after its deploy, each DB
+   its own): back up `coverage`, `coverage_tombstones`, `coverage_sync*`, `research_queue` to backups/, then drop them —
+   every old coverage, none kept. Prod's own is counted and shown to Roy before `--apply`.
+8. **`prometheus_calls` freezes** — the old analyst's graded ledger is his baseline (grading.baselineOf) and "his last
+   calls" in his state. Kept as a fixed record. Its loop was stopped 2026-12-05 with the others (Roy): the open calls stay
+   as they were graded last, not graded on to their dates.
+
+### 11.2 Open
+- Atlas's school filter, Street gap and conviction score on a trade (step 3 — raised with Roy when it is built).

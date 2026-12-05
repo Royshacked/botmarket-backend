@@ -4,7 +4,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { feedPlan, feedContext, behindOf, runFeed, resumeFeed, PER_BASKET } from '../../services/situation/feed.js'
-import { networkStill, stillCalled, originOf, listOf, isChain, bookOfContext } from '../../services/houseBook.service.js'
 import { networkOpening, researchOpening, offBookHorizon, bookOfItem } from '../../services/researchRun.service.js'
 import { SOURCES } from '../../services/researchQueue.service.js'
 import { industryCandidates, _setCandidateIO } from '../../services/houseScan.candidates.js'
@@ -47,7 +46,6 @@ test('feedContext: what travels — the call, odds, window, the branches; the bo
     assert.deepEqual([c.network, c.kind, c.subject, c.book, c.part, c.reason], [true, 'company', 'QBTS', 'swing', 'theme:T_q', 'The situation network: QBTS to win (68%, near)'])
     const t = feedContext(feedPlan(h).baskets.find(b => b.code === 'T_q'), h)
     assert.deepEqual([t.kind, t.subject, t.code, t.reason], ['theme', 'Quantum', 'T_q', 'The situation network: theme Quantum to win (62%, far)'])
-    assert.equal(bookOfContext(t), 'long_term')
     assert.equal(bookOfItem({ context: t }), 'long_term')
     assert.ok(SOURCES.includes('network'))
 })
@@ -111,36 +109,6 @@ test('resumeFeed: the network\'s waiting names are picked up through the shared 
 })
 
 // ─── the lists ───
-test('networkStill: what the network calls the name NOW on the book\'s window — its own call, its industry, a theme; unknown is never a drop', () => {
-    const w = (near, far = null) => ({ near: near && { call: near }, far: far && { call: far } })
-    const views = {
-        QBTS: { symbol: 'QBTS', company: w('win', null), industries: [], themes: [] },
-        // Out of its part, but its industry is still called: it stays (forecast-view.md §3).
-        LEFT: { symbol: 'LEFT', company: null, industries: [{ name: 'Oil', ...w('win', 'lose') }], themes: [] },
-        GONE: { symbol: 'GONE', company: null, industries: [{ name: 'Oil', ...w(null) }], themes: [] },
-    }
-    assert.deepEqual(networkStill({ kind: 'company' }, 'swing', views, 'QBTS'), { verdict_now: 'win', still: true })
-    assert.deepEqual(networkStill({ kind: 'company' }, 'long_term', views, 'QBTS'), { verdict_now: 'no_call', still: false })
-    assert.deepEqual(networkStill({ kind: 'company' }, 'swing', views, 'LEFT'), { verdict_now: 'win', still: true })
-    assert.deepEqual(networkStill({ kind: 'industry', code: 'A1' }, 'long_term', views, 'LEFT'), { verdict_now: 'lose', still: false })
-    assert.deepEqual(networkStill({ kind: 'industry' }, 'swing', views, 'GONE'), { verdict_now: 'no_call', still: false })
-    assert.deepEqual(networkStill({ kind: 'company' }, 'swing', views, 'NEW'), { verdict_now: null, still: null }, 'no view: unknown')
-    assert.deepEqual(networkStill({ kind: 'industry' }, 'swing', null, 'LEFT'), { verdict_now: null, still: null }, 'a failed read: unknown')
-    assert.deepEqual(stillCalled({ network: true, kind: 'industry', code: 'A1' }, 'swing', new Map(), undefined, views, 'LEFT'), { verdict_now: 'win', still: true })
-})
-
-test('originOf / listOf: a network name is the chain\'s — on its list while called, left when not; the desk stays off', () => {
-    const o = originOf({ network: true, kind: 'industry', subject: 'Oil', code: 'A1', book: 'swing', p: 0.65, as_of: '2026-11-27', reason: 'The situation network: industry Oil to win (65%, near)' })
-    assert.deepEqual([o.source, o.verdict, o.code, isChain(o)], ['network', 'swing', 'A1', true])
-    assert.equal(originOf(null).source, 'desk')
-    assert.equal(originOf({ verdict: 'swing', argus: { why: 'w' } }).why, 'w')
-    assert.equal(listOf({ symbol: 'X', origin: { ...o, still: true } }), 'on')
-    assert.equal(listOf({ symbol: 'X', origin: { ...o, still: false } }), 'left')
-    assert.equal(listOf({ symbol: 'X', origin: { ...o, still: null } }), 'on')
-    assert.equal(listOf({ symbol: 'X', origin: { source: 'desk' } }), null)
-})
-
-// ─── Prometheus's opening ───
 test('networkOpening: the call, its window and odds, the branches; the book\'s target horizons held', () => {
     const c = { network: true, kind: 'industry', subject: 'Oil', book: 'swing', p: 0.65, as_of: '2026-11-27', behind: [{ question: 'War?', label: 'escalates', helps: true }] }
     const text = researchOpening({ symbol: 'eog', context: c })

@@ -27,7 +27,6 @@
 // BATCHES_PER_RUN calls a run) on the screener's monitor. BOOK_TIMING=false is the kill switch. Never throws.
 
 import { getDb } from '../providers/mongodb.provider.js'
-import { COLLECTION as COVERAGE } from '../api/analyst/coverage.service.js'
 import { COLLECTION as STATS } from './dailyScreener.service.js'
 import { techLine } from './screenerStats.format.js'
 import { getHouseModels } from './houseModels.service.js'
@@ -72,9 +71,8 @@ const _deps = {
     db:      () => getDb(),
     // Imported when used: houseBook reads these reads back (readsFor), so a static import would be a cycle.
     book:    async () => (await import('./houseBook.service.js')).houseBook(),
-    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): a list row is one of his BUYs —
-    // his trade read the network already, so no gate; the thesis and what breaks it are his trade's.
-    layer:   async () => (await import('./prometheus/layer.js')).layerOn(),
+    // A list row is one of his BUYs (prometheus-company-layer.md §11): his trade read the network already, so no gate; the
+    // thesis and what breaks it are his trade's.
     trades:  async () => (await import('./prometheus/store.js')).liveTrades(),
     enabled: () => config.bookTiming,
     send:    (args) => oneShotText(args),
@@ -267,10 +265,8 @@ async function _spyClose(db, day) {
 
 async function _readBatch(db, rows, { week, nowMs, deps }) {
     const symbols = rows.map(r => r.symbol)
-    const layer = await Promise.resolve(deps.layer?.()).catch(() => false)
     const [covs, statsDay, views] = await Promise.all([
-        layer ? (async () => { const { tradeCoverages } = await import('./prometheus/asCoverage.js'); return tradeCoverages((await deps.trades()).filter(t => symbols.includes(t.symbol))) })()
-            : db.collection(COVERAGE).find({ symbol: { $in: symbols }, status: 'active' }, { projection: { _id: 0, symbol: 1, thesis: 1, kill_criteria: 1 } }).toArray(),
+        (async () => { const { tradeCoverages } = await import('./prometheus/asCoverage.js'); return tradeCoverages((await deps.trades()).filter(t => symbols.includes(t.symbol))) })(),
         db.collection(STATS).find({}, { projection: { _id: 0, day: 1 } }).sort({ day: -1 }).limit(1).next(),
         Promise.resolve(deps.views(symbols)).catch(() => ({})),
     ])
@@ -278,8 +274,8 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
         ? await db.collection(STATS).find({ day: statsDay.day, symbol: { $in: symbols } }, { projection: { _id: 0, closes20: 0 } }).toArray()
         : []
     // His trades give a coverage a list (asCoverage `book`): the row's own horizon's "what breaks it", not the other list's.
-    const covBy = new Map(covs.map(c => [c.book ? `${c.symbol}|${c.book}` : c.symbol, c])), statsBy = new Map(stats.map(s => [s.symbol, s]))
-    const covOf = (r) => covBy.get(`${r.symbol}|${r.book}`) ?? covBy.get(r.symbol)
+    const covBy = new Map(covs.map(c => [`${c.symbol}|${c.book}`, c])), statsBy = new Map(stats.map(s => [s.symbol, s]))
+    const covOf = (r) => covBy.get(`${r.symbol}|${r.book}`)
     const spy = await _spyClose(db, statsDay?.day)
     for (const s of symbols) _triedAt.set(s, nowMs)
     // A name with no chart tonight (outside the screener's universe, or no bar) is not read: timing is a chart question
@@ -290,8 +286,7 @@ async function _readBatch(db, rows, { week, nowMs, deps }) {
     const reads = new Map(), toMentor = []
     for (const r of rows) {
         const gate = networkGate(views?.[r.symbol], r.book, r.origin)
-        if (gate.state === 'win' || layer) toMentor.push({ r, gate })
-        else reads.set(r.symbol, { ...gateRead(gate, r.book), by: 'code', odds: gate })
+        toMentor.push({ r, gate })
     }
     const coded = reads.size
     // 2. Mentor, on the names the network calls to win.

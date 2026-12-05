@@ -86,9 +86,10 @@ const _deps = {
     // The company contract (companyContract.js imports this file too).
     contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
     // Each picked company's written story (companyStory.js; forecast-view.md §2b).
-    // PROMETHEUS_LAYER on (prometheus-company-layer.md §9.6): the parts stop writing their own — no new openings, no
-    // follow-ups, no stories; the reviews, the EPS answers, the spread and the scores go on (his questions count there).
-    layer: async () => (await import('../prometheus/layer.js')).layerOn(),
+    // The house analyst is the company layer (prometheus-company-layer.md §9.6; no flag since 2026-12-05, §11): the parts
+    // write nothing of their own — no new openings, no follow-ups, no stories; the reviews, the EPS answers, the spread and
+    // the scores go on (his questions count there). A test seam: the old writing (§11 step 6 deletes it).
+    layer: async () => true,
     stories: async (part, nodes, head, asOf, o) => (await import('./companyStory.js')).writeStories(part, nodes, head, asOf, o),
     // The week's NEW main questions linked to the company questions (layers §8.9).
     mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),

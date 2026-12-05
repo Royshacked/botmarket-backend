@@ -71,7 +71,7 @@ test('companyStory: the story on the company\'s read — its own part\'s written
     const view = { symbol: 'QUBT', as_of: AS_OF, run_id: 'r1', company: null, industries: [], themes: [] }
     const d = {
         latest: async () => ({ run_id: 'r1' }), read: async () => ({ run: { as_of: AS_OF }, nodes: MAIN, industries: [] }), view: async () => view, head: async () => ({ companies: new Map() }),
-        profile: async () => null, rowLines: async () => null, coverage: async () => null,
+        profile: async () => null, rowLines: async () => null, trade: async () => null,
         companyParts: async () => ({ parts: [{ ...PARTS[0], stories: { QUBT: { text: 'theme text', on: '2026-11-30' } } }, { ...PARTS[1], stories: { QUBT: { text: 'own text', on: AS_OF } } }], cnodes: CNODES }),
     }
     const s = await companyStory('QUBT', d)

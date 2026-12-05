@@ -4,6 +4,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { openers, openerText, chooseParts, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, CAPS, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
 
+// The parts' own writing (openings, follow-ups, stories) is off in the app since 2026-12-05 (prometheus-company-layer.md §11;
+// deleted in its step 6); these tests still cover it while the code stands.
+_setDeps({ layer: async () => false })
+
 const AS_OF = '2026-11-27'
 const row = (code, p_win, p_lose, extra = {}) => ({ level: 'sub_industry', code, name: `Ind ${code}`, p_win, p_lose, open: true, held: { p_win, p_lose }, paths: [], ...extra })
 const look = (symbol, basket, cap, extra = {}) => ({ symbol, name: `${symbol} Inc`, basket, cap, k8: [], ...extra })

@@ -9,6 +9,10 @@ import { partLevel, growBranches, growPrompt, growPart, chainOf, _setDeps as set
 import { shapeCompanyQuestion, asksEps, ownLive, reviewPart, buildPart, runParts, closeVerdict, _setDeps as setParts, MAX_QUESTIONS, GROW_SHARE } from '../../services/situation/companyParts.js'
 import { resolve } from '../../services/situation/propagate.js'
 
+// The parts' own writing (openings, follow-ups, stories) is off in the app since 2026-12-05 (prometheus-company-layer.md §11;
+// deleted in its step 6); these tests still cover it while the code stands.
+setParts({ layer: async () => false })
+
 // The company contract (companyContract.js) and the main questions' links are stubbed here: their own tests drive them.
 const NO_CONTRACT = async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] })
 setGrow({ contract: NO_CONTRACT })

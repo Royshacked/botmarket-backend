@@ -334,8 +334,9 @@ deciding whether a missing one should be refused in a conversation.
 
 **A hit counts though the re-model moves past it (same day).** A target reached re-models the coverage on its own, and
 the re-model sets a new target and the status back to `active` — so the Hotlist book's track record ("no target has come
-due") never saw a hit. Its hits and expiries now come from the frozen calls (`houseBook.callsSettled`, the scorecard's
-`target_reached`); `broken` is still the coverage's own.
+due") never saw a hit. Its hits and expiries then came from the frozen calls (houseBook's settled-calls read, deleted
+2026-12-05 with the old coverage — prometheus-company-layer.md §11; the scorecard's `target_reached`); `broken` was the
+coverage's own.
 
 ## The scorecard — graded against SPY (2026-10-27)
 

@@ -151,19 +151,16 @@ test('companyStory: the network\'s line and leads, the branches behind its own c
     assert.deepEqual([co.odds.near.on, co.odds.near.name, co.odds.near.call, co.odds.near.p_win], ['industry', 'Banks', 'win', 0.7])
     assert.deepEqual([co.paths.on, co.paths.near[0].question], ['company', 'Fed hikes?'])
     assert.deepEqual(co.measured, { swing: 'swing bottom', long: 'long bottom' })
-    assert.equal(co.coverage, null, 'no coverage read in this harness')
-    const withCov = await companyStory('JPM', deps({ coverage: async () => ({ symbol: 'JPM', status: 'active', thesis: 't' }) }).d)
-    assert.equal(withCov.coverage.thesis, 't')
-    assert.equal((await companyStory('JPM', deps({ coverage: async () => ({ symbol: 'JPM', status: 'retired' }) }).d)).coverage, null, 'a retired thesis is not shown')
+    assert.equal(co.coverage, undefined, 'the old coverage is not read (it ended, prometheus-company-layer.md §11)')
     const bac = await companyStory('BAC', d)
     assert.deepEqual([bac.paths.on, bac.paths.name], ['industry', 'Banks'])
     assert.equal(await companyStory('X', deps({ view: async () => null }).d), null)
-    // With the company layer: no trade is `trade: null`; a FAILED read says so (trade_unread) — never "he has not looked"
+    // His trade: none is `trade: null`; a FAILED read says so (trade_unread) — never "he has not looked"
     // (CR 2026-12-04).
-    const none = await companyStory('JPM', deps({ layer: async () => true, trade: async () => null }).d)
+    const none = await companyStory('JPM', deps({ trade: async () => null }).d)
     assert.equal(none.trade, null)
     assert.equal(none.trade_unread, undefined)
-    const down = await companyStory('JPM', deps({ layer: async () => true, trade: async () => { throw new Error('db down') } }).d)
+    const down = await companyStory('JPM', deps({ trade: async () => { throw new Error('db down') } }).d)
     assert.deepEqual([down.trade, down.trade_unread], [null, true])
 })
 

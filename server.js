@@ -77,7 +77,7 @@ import { situationRoutes }   from './api/situation/situation.routes.js'
 import { forecastRoutes }    from './api/forecast/forecast.routes.js'
 import { logoRoutes }        from './api/logo/logo.routes.js'
 import { talosService }     from './monitoring/talos.monitor.service.js'
-import { coverageMonitorService } from './monitoring/coverage.monitor.service.js'
+// import (stopped — the old coverage ended, prometheus-company-layer.md §11, 2026-12-05) { coverageMonitorService } from './monitoring/coverage.monitor.service.js'
 // import (asleep — Pythia, 2026-11-28) { industryViewMonitorService } from './monitoring/industryView.monitor.service.js'
 import { ensureIndustryViewIndexes } from './api/strategy/industryView.service.js'
 // import (asleep — Pythia, 2026-11-28) { pythiaWeeklyMonitorService } from './monitoring/pythiaWeekly.monitor.service.js'
@@ -88,7 +88,7 @@ import { ensureIndustryAssessmentIndexes } from './api/strategy/industryAssessme
 import { ensurePythiaCallsIndexes } from './api/strategy/pythiaCalls.service.js'
 import { ensureThemeIndexes } from './api/strategy/theme.service.js'
 // import (asleep — Pythia, 2026-11-28) { pythiaCallsMonitorService } from './monitoring/pythiaCalls.monitor.service.js'
-import { prometheusScorecardMonitorService } from './monitoring/prometheusScorecard.monitor.service.js'
+// import (stopped — §11, 2026-12-05: prometheus_calls frozen as they stand) { prometheusScorecardMonitorService } from './monitoring/prometheusScorecard.monitor.service.js'
 import { situationNetworkMonitorService } from './monitoring/situationNetwork.monitor.service.js'
 import { themisService }      from './monitoring/themis.monitor.service.js'
 import { executionReconciler } from './monitoring/execution.reconciler.js'
@@ -286,7 +286,7 @@ function startBackgroundLoops() {
     // evaluates each armed setup's wake guards against the price RANGE since its last pass and,
     // when one fires, marks the setup due so the loop above claims it. See guardSweep's header.
     startLoop('guardSweep',   guardSweepService)
-    startLoop('coverage',     coverageMonitorService)
+    // startLoop('coverage',     coverageMonitorService)   // stopped 2026-12-05 (§11): the old coverage ended
     // PYTHIA ASLEEP since 2026-11-28 (docs/design/forecast-view.md; Roy: the situation network replaces her — code and data
     // kept): her industry reviews (industryView), her weekly run and house scan (pythiaWeekly) and her call grader
     // (pythiaCalls) no longer start. Waking her is putting these three lines back.
@@ -294,7 +294,7 @@ function startBackgroundLoops() {
     // startLoop('pythiaWeekly', pythiaWeeklyMonitorService)
     startLoop('dailyScreener', dailyScreenerMonitorService)   // opt-in: DAILY_SCREENER
     // startLoop('pythiaCalls', pythiaCallsMonitorService)
-    startLoop('prometheusScorecard', prometheusScorecardMonitorService)   // Prometheus's calls graded vs SPY
+    // startLoop('prometheusScorecard', prometheusScorecardMonitorService)   // stopped 2026-12-05 (§11): the old calls frozen
     startLoop('situationNetwork', situationNetworkMonitorService)   // the situation network: build, weekly, rebuild, events (SITUATION_NETWORK, opt-in)
     startLoop('themis',       themisService)
     startLoop('reconciler',   executionReconciler)

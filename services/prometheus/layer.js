@@ -1,10 +1,9 @@
 // THE SWITCH — PROMETHEUS IS THE COMPANY LAYER (docs/design/prometheus-company-layer.md §9.6; build step 6).
 //
-// PROMETHEUS_LAYER=true turns it on, on a process that runs the company layer (SITUATION_NETWORK + SITUATION_COMPANY, not a
-// reader — the gate companyWatch's tick has). A READER (prod on dev's network) runs nothing of his: its tick only hands
-// the trader's waiting reads on as his trades land (mentorReads.settlePending). Unset,
-// nothing here runs and today's chain stands (feed → research queue → coverage; the company parts open, grow and write
-// stories). On:
+// No flag since 2026-12-05 (§11: the old coverage ended, his trades are the house's coverage). It runs on a process that
+// runs the company layer (SITUATION_NETWORK + SITUATION_COMPANY, not a reader — the gate companyWatch's tick has). A
+// READER (prod on dev's network) runs nothing of his: its tick only hands the trader's waiting reads on as his trades land
+// (mentorReads.settlePending). The company parts write nothing of their own (no openings, follow-ups or stories):
 //
 //   THE FEED (queueFeed, from companyWatch's weekly 'feed' step) — every name the network CALLS, WIN or LOSE (Roy,
 //     2026-12-04), goes into his queue (`prometheus_queue`): the companies its parts call first, then up to PER_BASKET
@@ -52,7 +51,6 @@ export const MAX_TRIES = 3
 /** The hour (UTC) after which the day's revision pass runs. */
 export const REVISE_HOUR_UTC = 7
 
-export const layerOn = () => /^(1|true|yes|on)$/i.test(String(process.env.PROMETHEUS_LAYER ?? '').trim())
 // PROMETHEUS_DAILY_USD: the day's ceiling on his runs, $. "0": nothing of his is written at all (the top of this file).
 // Unset or not a number: MAX_USD_DAY.
 export const dailyUsd = () => {
@@ -113,9 +111,8 @@ const _deps = {
     // A reader (prod) queues a name on the SOURCE's network through the narrow write (store.js's rule).
     wdb: () => situationWriteDb(),
     // The company layer's own gate (companyWatch): a process that runs the network's companies, not a reader.
-    on: async () => layerOn() && !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
+    on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
     reader: () => readsElsewhere(),
-    layer: () => layerOn(),
     off: () => writesOff(),
     head: () => readHead(undefined, { fresh: true }),
     members: async (code, level, c) => {
@@ -295,7 +292,7 @@ let _reviseDay = null
 /** THE TICK (the company loop's, every CHECK_INTERVAL): the runs, then the day's revision pass. Never throws. */
 export async function prometheusTick(deps = _deps) {
     // A READER runs nothing of his; the trader's builds waiting there get their reads as his trades land on the source.
-    if (deps.layer?.() && deps.reader?.()) {
+    if (deps.reader?.()) {
         await Promise.resolve(deps.settled?.()).catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
         return { off: true, reader: true }
     }

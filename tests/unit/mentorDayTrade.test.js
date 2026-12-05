@@ -106,15 +106,14 @@ test('a deciding read this turn already judged on is not handed again (decide_se
     assert.equal(r.queued.length, 0)
 })
 
-test("the read service tells the runner about a read STILL in line after a run settles — the status line's count", async () => {
+test("the read service tells the runner about a read STILL in line after his run — the status line's count", async () => {
     const seen = []
     onReadWaiting((p, r) => { seen.push([p.symbol, r.state, r.ahead]) })
     onReadSettled(async () => true)
+    // His queue (prometheus/layer.js): AMD queued with one name ahead of it.
     const deps = {
-        coverage: async () => null, liveCatalyst: async () => null, latestCatalyst: async () => null, lastReport: async () => null,
-        listQueue: async (q) => (q.symbols ? [{ symbol: 'AMD', status: 'queued', created_at: '2', context: { mentor: true } }] : [{ status: 'queued', created_at: '1' }]),
-        enqueue: async () => ({ ok: true }), requeue: async () => ({ ok: true }), startRun: async () => ({ ok: true }),
-        getRun: () => null, now: () => Date.parse('2026-11-14T10:00:00Z'),
+        trade: async () => null, queueState: async () => ({ status: 'queued', ahead: 1 }), queueName: async () => ({ ok: true }),
+        now: () => Date.parse('2026-11-14T10:00:00Z'),
     }
     await requestRead({ symbol: 'AMD', horizon: 'swing', sessionId: 's1', userId: 'u1' }, deps)
     await settlePending(deps)

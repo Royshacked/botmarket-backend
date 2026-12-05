@@ -34,9 +34,8 @@ const _deps = {
     matchText: async (m) => (await import('../situation/questionCheck.js')).matchText(m),
     canAsk: (userId) => canAsk(userId), record: (row) => recordQuestion(row),
     build: (args) => buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),
-    // PROMETHEUS AS THE COMPANY LAYER (PROMETHEUS_LAYER; prometheus-company-layer.md §9.6): a company question is a run of
-    // his (his trade under 7 days old answers it) — no one-company part, and the week's question is not spent.
-    layer: async () => (await import('../prometheus/layer.js')).layerOn(),
+    // THE HOUSE ANALYST IS THE COMPANY LAYER (prometheus-company-layer.md §9.6, §11): a company question is a run of his
+    // (his trade under 7 days old answers it) — no one-company part, and the week's question is not spent.
     ask: async (sym, question) => (await import('../prometheus/layer.js')).askCompany(sym, question),
     tradeText: async (t) => (await import('../prometheus/view.js')).tradeText(t),
 }
@@ -98,7 +97,7 @@ async function run({ state, common }, deps = _deps) {
     const asked = { ...q, verdict: check?.verdict ?? null, company: check?.company ?? null }
     if (path === 'failed') return { reply: `${NOT_BUILT} the check against the forecast could not run just now — try again.`, question: asked }
     // 1b. A company, with Prometheus as the company layer: his trade.
-    if (check.verdict === 'company' && check.company && await Promise.resolve(deps.layer?.()).catch(() => false)) {
+    if (check.verdict === 'company' && check.company) {
         const r = await deps.ask(check.company, q.text).catch(err => ({ ok: false, reason: err.message }))
         // Refused by the layer's guards (askCompany): said in the user's words, never as a code.
         const why = { busy: ' — he is on it already; ask again in a few minutes', ceiling: " — he has done the day's work-ups; ask again tomorrow", off: ' — he is not taking new names just now' }
