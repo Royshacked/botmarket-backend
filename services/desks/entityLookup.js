@@ -1,16 +1,14 @@
-// The entity a session reopens for editing, read through its OWN service — owner-checked where it has an
-// owner (unified-chat plan phase 5b, the edit route). Coverage is house data with no owner, and EVERY user may revise it
-// (Roy, 2026-11-21 — it was admin-only; saving opened to all on 2026-11-20, modes-and-builders.md M17).
+// The entity a session reopens for editing, read through its OWN service — owner-checked (unified-chat plan phase 5b,
+// the edit route). Coverage left on 2026-12-05 (prometheus-company-layer.md §11 step 6c): the house analyst's trades are
+// made in the background and never reopened in a chat.
 
 import { setupService } from '../../api/setups/setups.service.js'
-import { coverageService } from '../../api/analyst/coverage.service.js'
 import { portfolioChatService } from '../../api/portfolio/portfolioChat.service.js'
 import { listPortfolios } from '../portfolioState.service.js'
 import { isTerminal } from '../entity/vocabulary.js'
 
 const LOOKUPS = {
     setup:     ({ id, user }) => setupService.getSetup(id, user._id),
-    coverage:  async ({ id }) => coverageService.getCoverageById(id),
     // A book is its portfolio_books document — present only for its owner.
     portfolio: async ({ id, user }) => {
         const book = await portfolioChatService.getChatState(id, user._id)
@@ -39,8 +37,6 @@ const BY_NAME = {
         const hits = (Array.isArray(rows) ? rows : []).filter(s => !isTerminal(s.status) && String(s.asset ?? '').toUpperCase() === ref.toUpperCase())
         return hits.length === 1 ? hits[0].id : null
     },
-    // One coverage per symbol by construction.
-    coverage: async ({ ref }) => (await coverageService.getCoverageBySymbol(ref.toUpperCase()))?.id ?? null,
     portfolio: async ({ ref, user }) => {
         const hits = (await listPortfolios(user._id)).filter(b => String(b.name ?? '').toUpperCase() === ref.toUpperCase())
         return hits.length === 1 ? hits[0].portfolioId : null

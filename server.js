@@ -66,7 +66,6 @@ import { workspaceRoutes }   from './api/workspace/workspace.routes.js'
 import { tradesRoutes }      from './api/trades/trades.routes.js'
 import { transcribeRoutes }  from './api/transcribe/transcribe.routes.js'
 import { portfolioRoutes }   from './api/portfolio/portfolio.routes.js'
-import { analystRoutes }     from './api/analyst/analyst.routes.js'
 import { strategyRoutes }    from './api/strategy/strategy.routes.js'
 import { threadsRoutes }     from './api/threads/threads.routes.js'
 import { sessionsRoutes }    from './api/sessions/sessions.routes.js'
@@ -213,7 +212,6 @@ app.use('/api/portfolio',   portfolioRoutes)
 // The queued list — what is waiting on the user, from both the off-hours queue and the entities
 // the market-open sweep just unparked. See docs/architecture/off-hours-queue.md.
 app.use('/api/pending-actions', pendingActionRoutes)
-app.use('/api/analyst',     analystRoutes)
 app.use('/api/strategy',    strategyRoutes)
 app.use('/api/threads',     threadsRoutes)
 app.use('/api/sessions',    sessionsRoutes)

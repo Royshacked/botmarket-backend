@@ -13,7 +13,8 @@
 //   chat_state on idea entities and the old `ideas` copy → unset (the retired Idea agent's transcripts)
 //
 import { ENTITIES, LEGACY_IDEAS } from '../entity/entityCollection.js'
-import { COLLECTION as COVERAGE } from '../../api/analyst/coverage.service.js'
+// The old coverage's collection, by name: its service was deleted on 2026-12-05 (prometheus-company-layer.md §11 step 6c).
+const COVERAGE = 'coverage'
 // The scans collection's name, inlined when scan.service moved to archive/ (2026-11-09) — this migration has run.
 const SCANS = 'scans'
 import { COLLECTION as BOOKS } from '../../api/portfolio/portfolioChat.service.js'

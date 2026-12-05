@@ -36,7 +36,7 @@ const ACTION_NAME = /^[a-zA-Z]{1,40}$/
 // Where a saved thing lives — the next session's first line says so (endAfterCommit).
 // The revision a held press names (actHeld) — never a number a client could send.
 const HELD = Symbol('held')
-const WHERE = { setup: ' to your Setups', portfolio: ' to your Portfolios', scan: ' to your Scans', coverage: ' to Coverage', industry_view: ' to the house views' }
+const WHERE = { setup: ' to your Setups', portfolio: ' to your Portfolios', scan: ' to your Scans', industry_view: ' to the house views' }
 
 export function makeAct({ sessions = sessionService, desks = DESK_DEFS, sealing = defaultSealing, lock = withSessionLock, builds = defaultBuilds, stopTurns = stopTurnsByPrefix } = {}) {
 

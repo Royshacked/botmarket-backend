@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { makeHouseArtifactRepo } from '../../services/houseArtifact.repo.js'
-import { _updateSet as coverageSet, normalizeCoverage } from '../../api/analyst/coverage.service.js'
 
 // The write pipe under coverage and the tilt. Both services used to read the doc, rebuild `revisions`
 // as a whole array and `$set` it back beside EVERY field of the merged document — so two writers in
@@ -63,37 +62,4 @@ test('recordMonitorState: a flat $set, $inc only when given, no revision', async
 
 test('a collection name is required', () => {
     assert.throws(() => makeHouseArtifactRepo({}), /collection is required/)
-})
-
-// ── coverage._updateSet: only what the patch named ───────────────────────────
-
-const cur = normalizeCoverage({ id: 'cov_1', symbol: 'NVDA', rating: 'buy', price_target: { value: 200 }, thesis: 'v1', created_at: '2026-01-01T00:00:00.000Z' })
-
-test('coverage: a rating patch writes rating + updated_at — NOT the target it did not name', () => {
-    const merged = normalizeCoverage({ ...cur, rating: 'hold' })
-    const $set = coverageSet({ rating: 'hold', revision_kind: 'rating_change' }, merged)
-    assert.deepEqual(Object.keys($set).sort(), ['rating', 'updated_at'])
-    assert.equal($set.rating, 'hold')
-    assert.ok(!('price_target' in $set), 'a stale merged copy of the target must not be written back')
-    assert.ok(!('revisions' in $set), 'the trail is the repo\'s $push, never a $set')
-})
-
-test('coverage: flags ride the $set only when the patch re-ran them', () => {
-    const merged = { ...normalizeCoverage({ ...cur, rating: 'hold' }), flags: [{ code: 'band_contradicts_conviction', leg: null, detail: 'd' }] }
-    assert.ok(!('flags' in coverageSet({ rating: 'hold' }, merged)))
-    assert.deepEqual(coverageSet({ rating: 'hold' }, merged, { flagsRecomputed: true }).flags, merged.flags)
-})
-
-test('coverage: the monitor\'s verdict patch writes gap (+ status when terminal) and nothing else', () => {
-    const merged = normalizeCoverage({ ...cur, gap: { our_pt: 200, consensus_pt: 180 }, status: 'target_hit' })
-    const $set = coverageSet({ gap: merged.gap, status: 'target_hit', revision_kind: 'target_hit', revision_note: 'n' }, merged)
-    assert.deepEqual(Object.keys($set).sort(), ['gap', 'status', 'updated_at'])
-})
-
-test('coverage: a re-model draft names every plan field, and every plan field is written', () => {
-    const draft = { symbol: 'NVDA', rating: 'buy', price_target: { value: 240 }, thesis: 'v2', sector: 'Technology', catalysts: [], kill_criteria: [], conviction: { level: 'high' } }
-    const merged = normalizeCoverage({ ...cur, ...draft })
-    const $set = coverageSet(draft, merged, { flagsRecomputed: true })
-    for (const k of ['rating', 'price_target', 'thesis', 'sector', 'catalysts', 'kill_criteria', 'conviction', 'flags']) assert.ok(k in $set, k)
-    assert.equal($set.price_target.value, 240)
 })

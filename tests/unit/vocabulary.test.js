@@ -239,12 +239,3 @@ test('normalizeSector: a whole-string match is never split', () => {
     assert.equal(normalizeSector('health-care'), 'Healthcare')
     assert.equal(normalizeSector('Oil & Gas'), 'Energy')
 })
-
-test('coverage stamps the canonical sector, and filtering accepts the GICS spelling', async () => {
-    const { normalizeCoverage } = await import('../../api/analyst/coverage.service.js')
-    // The Analyst's own prompt example writes "Technology"; its live docs write compounds. Both land
-    // on one stored word, which is the only reason a per-sector aggregate over the book can work.
-    assert.equal(normalizeCoverage({ symbol: 'NVDA', sector: 'Technology / Semiconductors' }).sector, 'Technology')
-    assert.equal(normalizeCoverage({ symbol: 'JPM',  sector: 'Financials' }).sector, 'Financial Services')
-    assert.equal(normalizeCoverage({ symbol: 'X',    sector: 'Nonsense' }).sector, null)
-})

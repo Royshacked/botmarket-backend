@@ -86,7 +86,7 @@ const AGENT_DESK = Object.freeze(Object.fromEntries(
 /** The emit tags this mechanism owns. Strip them all from a reply that captured any. */
 export const ROUTE_TAGS = Object.freeze(['route', 'open', 'edit', 'show'])
 
-// The route tag may carry the name the user is here for: `<route>research NVDA</route>`. Desk and
+// The route tag may carry the name the user is here for: `<route>assist NVDA</route>`. Desk and
 // symbol travel as ONE capture because they are one decision — a desk that opens on a name the
 // router never picked is worse than a desk that opens empty. Split only; the controller validates
 // both (an unknown desk or a junk symbol must not reach the client).
@@ -99,9 +99,9 @@ export function splitRoute(raw) {
 // The kinds a user can be taken back INTO, and the desk that owns each.
 //
 // Editing is not routing, which is why it is a second tag rather than a third word in the first one.
-// `<route>research NVDA</route>` opens Prometheus for NEW work — a fresh thesis even on a name
-// already covered, which is exactly what went wrong when the only tag we had was this one.
-// `<edit>coverage <id></edit>` reopens the thesis that exists, in the chat that wrote it.
+// `<route>assist NVDA</route>` opens the trader for NEW work — a fresh trade even on a name with a
+// setup already, which is exactly what went wrong when the only tag we had was this one.
+// (`<edit>coverage …` reopened a thesis until the old coverage ended, 2026-12-05.)
 //
 // kind → desk lives here beside the parse because it IS part of the grammar: the client is told
 // which desk so the pipeline crumb reads the same as any other arrival. An <edit> is a door into
@@ -111,7 +111,7 @@ export const EDIT_KIND_DESKS = Object.freeze(Object.fromEntries(
 ))
 export const EDIT_KINDS = new Set(Object.keys(EDIT_KIND_DESKS))
 
-// `<edit>coverage 3f9c…</edit>` → { kind, ref, desk }, or null when there is nothing openable.
+// `<edit>setup 3f9c…</edit>` → { kind, ref, desk }, or null when there is nothing openable.
 // BOTH halves or nothing: a kind with no handle names no item, a handle with no kind names no list
 // to find it in. Returning null in either case lets the turn fall through to a plain reply, which
 // is strictly better than sending the user to a desk that starts the wrong work.

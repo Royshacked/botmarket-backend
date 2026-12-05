@@ -53,10 +53,11 @@ test('the newest messages are kept once a context outgrows the cap', async () =>
 
 test('each user’s context is theirs — even on a HOUSE entity both can see', async () => {
     const { svc } = fresh()
-    const cov = { kind: 'coverage', entityId: 'cov_NVDA', agent: 'analyst' }
-    await svc.seal({ ...cov, userId: 'admin1', messages: turns('revise NVDA') })
-    assert.equal(await svc.load({ ...cov, userId: 'admin2' }), null)
-    assert.deepEqual((await svc.load({ ...cov, userId: 'admin1' })).messages.map(m => m.content), ['revise NVDA'])
+    // (The house's coverage was this case until its kind went, 2026-12-05; the house's industry view is one too.)
+    const view = { kind: 'industry_view', entityId: 'iv_semis', agent: 'strategy' }
+    await svc.seal({ ...view, userId: 'admin1', messages: turns('revise semis') })
+    assert.equal(await svc.load({ ...view, userId: 'admin2' }), null)
+    assert.deepEqual((await svc.load({ ...view, userId: 'admin1' })).messages.map(m => m.content), ['revise semis'])
 })
 
 test('a bad kind, agent or missing key is refused, and load answers null for it', async () => {

@@ -104,7 +104,7 @@ test('every entity route still mounts — no handler binds undefined', async () 
     for (const path of [
         '../../api/setups/setups.routes.js',
         '../../api/trade-ideas/tradeIdeas.routes.js',
-        '../../api/analyst/analyst.routes.js',
+        // '../../api/analyst/analyst.routes.js' left on 2026-12-05 with the old coverage (prometheus-company-layer.md §11).
         // '../../api/scanner/scanner.routes.js' left on 2026-11-09 with Argus's lists (archive/api/scanner/).
     ]) {
         const mod = await import(path)

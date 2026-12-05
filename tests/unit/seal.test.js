@@ -54,18 +54,18 @@ test('a seal moves the agent’s turns onto the entity, keeps hand-offs, leaves 
 test('keepTimeline (the session is ending): the turns go onto the entity and it is linked — the timeline and state are left alone', async () => {
     const { sessions, contexts, seal } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await chat(sessions, s.sessionId, [say('analyst', 'user', 'revise BAC'), say('analyst', 'assistant', 'PT 52, still a buy')])
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { draft: { symbol: 'BAC' } } })
-    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'analyst', kind: 'coverage', entityIds: ['cov_BAC'], name: 'BAC', keepTimeline: true })
+    await chat(sessions, s.sessionId, [say('portfolio', 'user', 'add BAC'), say('portfolio', 'assistant', 'BAC is in at 5%')])
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { portfolioId: 'p_BAC' } })
+    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'portfolio', kind: 'portfolio', entityIds: ['p_BAC'], name: 'Banks', keepTimeline: true })
     assert.deepEqual(out, { sealed: 1, turns: 2, line: null })
-    const ctx = await contexts.load({ userId: 'u1', kind: 'coverage', entityId: 'cov_BAC', agent: 'analyst' })
-    assert.deepEqual(ctx.messages.map(m => m.content), ['revise BAC', 'PT 52, still a buy'])
-    // Nothing moved in the chat: no rows out, no "Prometheus wrote coverage on BAC" line before the session closes.
+    const ctx = await contexts.load({ userId: 'u1', kind: 'portfolio', entityId: 'p_BAC', agent: 'portfolio' })
+    assert.deepEqual(ctx.messages.map(m => m.content), ['add BAC', 'BAC is in at 5%'])
+    // Nothing moved in the chat: no rows out, no "built Banks" line before the session closes.
     const left = await sessions.messagesSince({ sessionId: s.sessionId, userId: 'u1' })
-    assert.deepEqual(left.map(m => m.content), ['revise BAC', 'PT 52, still a buy'])
+    assert.deepEqual(left.map(m => m.content), ['add BAC', 'BAC is in at 5%'])
     const header = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-    assert.deepEqual(header.links.map(l => `${l.kind}:${l.id}`), ['coverage:cov_BAC'])
-    assert.deepEqual(header.agentState.analyst, { draft: { symbol: 'BAC' } }, 'the state is not cleared into a flash of an empty pane')
+    assert.deepEqual(header.links.map(l => `${l.kind}:${l.id}`), ['portfolio:p_BAC'])
+    assert.deepEqual(header.agentState.portfolio, { portfolioId: 'p_BAC' }, 'the state is not cleared into a flash of an empty pane')
 })
 
 test('a second seal takes only the turns since the first, and appends to the same context on an edit', async () => {
@@ -163,9 +163,9 @@ test('reopening is REFUSED while the agent holds other unsealed work, unless the
 test('a long name is cut for the line', async () => {
     const { sessions, seal } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await chat(sessions, s.sessionId, [say('analyst', 'user', 'go')])
-    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'analyst', kind: 'coverage', entityIds: ['cv'], name: 'x'.repeat(200) })
-    assert.ok(out.line.content.length <= 'Wrote coverage on '.length + 60)
+    await chat(sessions, s.sessionId, [say('portfolio', 'user', 'go')])
+    const out = await seal.sealFromSession({ userId: 'u1', sessionId: s.sessionId, agent: 'portfolio', kind: 'portfolio', entityIds: ['pf'], name: 'x'.repeat(200) })
+    assert.ok(out.line.content.length <= 'Built '.length + 60)
     assert.match(out.line.content, /…$/)
 })
 

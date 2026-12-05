@@ -44,7 +44,8 @@ test('the session store speaks for every agent and seals onto every kind a desk 
     // `scanner` left with Argus (2026-11-28), `echo` with Echo (2026-11-30).
     assert.deepEqual([...SESSION_AGENTS].sort(), ['analyst', 'axl', 'forecast', 'mentor', 'portfolio', 'strategy'])
     // `scan` left on 2026-11-09: Argus's single pick rides the chain to Mentor and produces no entity of its own.
-    assert.deepEqual([...CONTEXT_KINDS].sort(), ['coverage', 'industry_view', 'portfolio', 'setup'])
+    // `coverage` left on 2026-12-05 with the old coverage (prometheus-company-layer.md §11 step 6c).
+    assert.deepEqual([...CONTEXT_KINDS].sort(), ['industry_view', 'portfolio', 'setup'])
     assert.equal(agentForKind('scan'), null)
     assert.deepEqual([...SESSION_AGENTS], [...AGENT_KEYS])
     assert.deepEqual([...CONTEXT_KINDS], [...ENTITY_KINDS])
@@ -77,7 +78,8 @@ test('a hand-back: none is left since Argus went (2026-11-28) — handBackOf ans
 test('lookups: agent at a desk, agent for a kind, entry for an agent', () => {
     assert.equal(agentAtDesk('assist'), 'mentor')
     assert.equal(agentAtDesk('trade'), null)          // a composite names no one agent
-    assert.equal(agentForKind('coverage'), 'analyst')
+    assert.equal(agentForKind('portfolio'), 'portfolio')
+    assert.equal(agentForKind('coverage'), null)      // the old coverage, 2026-12-05
     assert.equal(agentForKind('call'), null)          // deleted 2026-11-10
     assert.equal(deskOf('axl').desk, null)
     assert.equal(deskOf('zeus'), null)

@@ -80,17 +80,9 @@ api/
                               live — moved off MainPage), rebindAccounts, closeReview, acceptRebalance
                               ({ closeReview }: only a review's Accept advances the clock)
     portfolioReasons.js       REBALANCE_REASONS + BOOK_REASONS — the routes' and Atlas's refusal tables
-  analyst/                Analyst coverage (research/valuation)  /api/analyst/*
-    coverage.service.js       `coverage` collection = living per-name thesis, HOUSE-OWNED (one doc per
-                              symbol, no userId — since 5c12b8c): variant-perception + our PT vs Street (the
-                              gap) + monitorable kill-criteria + append-only revisions[]. normalizeCoverage +
-                              CRUD (initiate/update-w-revision/retire). Writes ride houseArtifact.repo, the
-                              pipe it shares with industryView.service: revise = `$set` of ONLY the patched fields +
-                              `$push` of the revision at position 0, in one update (`_updateSet` is the pure
-                              half). Own collection — NOT the execution-tier entities (P1 of the Analyst)
-    coverageCommit.service.js  revise (the write, then the cards it satisfies) · initiateOrRevise (an
-                              already-covered name is revised as a remodel) — the routes and Prometheus's actions
-    coverageReasons.js        the coverage refusal table, shared the same way
+  ~~analyst/~~              DELETED 2026-12-05 (prometheus-company-layer.md §11 step 6c): the old coverage's routes
+                          (/api/analyst/*), coverage.service, coverageCommit, coverageReasons. The house's coverage is
+                          the house analyst's trades (services/prometheus/*, `situation_trades`)
   strategy/               Pythia — the house INDUSTRY VIEWS  /api/strategy/*. Rebuilt 2026-10-05
                           (docs/desks/pythia-industries.md; the tilt desk was deleted). READS are open to
                           every signed-in user (GET /industries, /industries/:code); AUTHORING is admin-only
@@ -1842,16 +1834,6 @@ monitoring/
                             boards it once carried were DELETED 2026-11-29. Opt-in DAILY_SCREENER
   pythiaWeekly.monitor.service.js  Every 3h: runs (or resumes) Pythia's week when the engine's latest complete
                             price run has none. Opt-in PYTHIA_WEEKLY (replaced INDUSTRY_SCREEN, 2026-10-11)
-  coverage.assess.js        the PURE gap classifier + recomputeGap (our PT's percentile in the Street's
-                            low–high range, not a % off the mean) + statusForState (only target_hit
-                            moves status) + nextCheckAt (ALWAYS a next check — a thesis lives until
-                            retired). No price-based thesis_broken, deliberately: research is not a
-                            position, a cheaper name is not a wrong one
-  coverage.remodel.js       PURE: when is a thesis worth the expensive tier. classifyEdge (contrarian /
-                            variant / contained, vs the Street's range), parseCatalystDates (strict
-                            YYYY-MM-DD only — fuzzy dates are prose for the analyst), remodelDecision.
-                            Not a trigger: price, raw consensus drift, sector rotation (declined
-                            2026-07-30 — Atlas's question, not Prometheus's)
   paperFill.service.js  paperEquity.service.js
   monitor.claude.js         the monitor tier's three one-shot LLM reads — claudeJSON (a condition parse),
                             claudeText (a YES/NO verdict), claudeVision (a look at a chart) — as thin

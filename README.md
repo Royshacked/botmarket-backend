@@ -831,9 +831,8 @@ GET  /equity-curve   equity points (?fromMs=)
   across them; LEGS inside one scenario are the scale-in and every one of them is sized. The build
   itself is server state, not prompt choreography — five stages in a ledger
   (`services/mentorBuild.util.js`, `docs/design/mentor-flow-intent.md`).
-- **Analyst** `/api/analyst` — coverage CRUD (the desk talks in the session); `POST /coverage/:id/retire` archives,
-  `DELETE` removes. Two verbs because retire once answered the DELETE route and the API claimed a
-  removal that never happened.
+- ~~**Analyst** `/api/analyst`~~ — DELETED 2026-12-05 with the old coverage (`docs/design/prometheus-company-layer.md` §11). The
+  house's coverage is the house analyst's trades, read in the Forecast view (`/api/forecast/book`).
 - **Strategy** `/api/strategy` — `GET /industries` (every GICS sub-industry: the engine's measured
   read beside the house answer) and `GET /industries/:code` (one, with its trail) — open to every
   signed-in user; `POST /stream` and `POST /industries/:code` (publish a drafted answer, checked

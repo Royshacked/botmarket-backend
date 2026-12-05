@@ -45,9 +45,9 @@ export const DESKS = Object.freeze({
     // His chat, his Coverage builder mode, his <route>research</route>, the <edit> of a thesis and Axl's ask_specialist on
     // him are DELETED; his trades are made in the background (services/prometheus/*) and read by Axl (get_company_view),
     // Mentor and Atlas. The key stays: his old messages, and the lines his work still posts as `analyst` (the chain's
-    // PROMETHEUS_READ / COVERAGE_SET hops). `entityKind` stays for old coverage cards until the kind goes (step 6c).
+    // PROMETHEUS_READ / COVERAGE_SET hops). The `coverage` kind went with his service (step 6c): nothing reopens one.
     analyst: Object.freeze({
-        agent: 'analyst', desk: null, brand: 'Prometheus', role: 'analyst', entityKind: 'coverage', editable: false, routable: false,
+        agent: 'analyst', desk: null, brand: 'Prometheus', role: 'analyst', entityKind: null, editable: false, routable: false,
         does: null, scope: 'main', admin: false, maxMessages: 8, retired: true,
     }),
     mentor: Object.freeze({

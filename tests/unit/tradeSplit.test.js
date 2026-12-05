@@ -314,32 +314,6 @@ test('days are New York days: the evening before a split is still before it; DST
     assert.equal(splitsAfter([{ symbol: 'X', date: '2026-11-20', numerator: 2, denominator: 1 }], 'X', '2026-11-19', '2026-11-20').length, 1)
 })
 
-test('estimates: only a per-share key is restated, word by word, nested too; a growth % never; an EV/sales metric never', async () => {
-    const { perShareKey, splitAdjustment } = await import('../../api/analyst/coverage.service.js')
-    for (const k of ['eps', 'eps_fy1', 'EPS_NTM', 'dps_fy2', 'bvps', 'fcf_per_share', 'book_value_per_share']) assert.equal(perShareKey(k), true, k)
-    for (const k of ['eps_growth_pct', 'eps_cagr', 'eps_yoy', 'eps_surprise_pct', 'revenue_fy1', 'reps', 'steps', 'deps', 'eps_revisions', 'payout_ratio']) assert.equal(perShareKey(k), false, k)
-    const set = splitAdjustment({
-        estimates: { ours: { eps_fy1: 6.25, eps_growth_pct: 24, fy2026: { eps: 8, revenue: 1000 }, eps: { low: 5, high: 7 } } },
-        risk_reward: { base: { value: 800, multiple: 4, forward_metric: 200 }, bull: { value: 1000, multiple: 10, forward_metric: 100 } },
-    }, 8)
-    assert.equal(set['estimates.ours.eps_fy1'], 0.7813)
-    assert.equal('estimates.ours.eps_growth_pct' in set, false)
-    assert.equal(set['estimates.ours.fy2026.eps'], 1)
-    assert.equal('estimates.ours.fy2026.revenue' in set, false)
-    assert.deepEqual([set['estimates.ours.eps.low'], set['estimates.ours.eps.high']], [0.625, 0.875])
-    assert.equal(set['risk_reward.base.forward_metric'], 25, '4 × 200 = 800: per share')
-    assert.equal(set['risk_reward.bull.value'], 125)
-    assert.equal('risk_reward.bull.forward_metric' in set, true, '10 × 100 = 1000: per share')
-    const evs = splitAdjustment({ risk_reward: { base: { value: 80, multiple: 3, forward_metric: 5000 } } }, 8)
-    assert.deepEqual([evs['risk_reward.base.value'], 'risk_reward.base.forward_metric' in evs], [10, false], 'revenue is not per share')
-})
-
-test('a draft set-price is never taken, with or without a price read', async () => {
-    const { withTargetRef } = await import('../../api/analyst/coverage.service.js')
-    assert.deepEqual(withTargetRef({ value: 60, set_at: 'b', ref_price: 50, sigma_pct: 9 }, { set_at: 'a', ref_price: 40 }, null), { value: 60, set_at: 'b' })
-    assert.deepEqual(withTargetRef({ value: 60, set_at: 'a', ref_price: 50 }, { set_at: 'a', ref_price: 40 }, null), { value: 60, set_at: 'a', ref_price: 40 }, 'reaffirmed: the stored one')
-})
-
 test('an idea saved before `kind` existed is found and restated too', async () => {
     const { db, rows } = memDb()
     const before = splitDayMs('2026-11-20')

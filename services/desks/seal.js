@@ -25,7 +25,7 @@ import { logger } from '../logger.service.js'
 
 const LOG       = '[seal]'
 const LABEL_MAX = 60
-const VERB = { setup: 'built', scan: 'saved', coverage: 'wrote coverage on', portfolio: 'built', industry_view: 'published' }
+const VERB = { setup: 'built', scan: 'saved', portfolio: 'built', industry_view: 'published' }
 
 const _cut = (s) => (s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1)}…` : s)
 
