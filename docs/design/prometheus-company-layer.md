@@ -392,6 +392,12 @@ files read the old coverage; seven branch on the layer today.
    its own): back up `coverage`, `coverage_tombstones`, `coverage_sync*`, `research_queue` to backups/, then drop them —
    every old coverage, none kept. Prod's own is counted and shown to Roy before `--apply`. The same script clears the
    retired analyst out of the sessions: `agentState.analyst` unset, a floor on `analyst` set to `axl` (backed up first).
+   **SCRIPT BUILT 2026-12-05, NOT RUN** (services/migrations/oldCoverage.migration.js, scripts/delete-old-coverage.mjs): also
+   `coverage_sync` / `coverage_sync_log`, `agent_contexts` of kind coverage, and the analyst's seals / summaries / rev /
+   links in sessions; the backup is read back before anything is dropped. **Both DBs wait for the deploy:** prod's old
+   code syncs its book with dev's both ways daily, so a dev book emptied first is refilled from prod's. Dry runs: dev —
+   coverage 569, research_queue 921, contexts 28, sessions 12 (6 floors); prod — coverage 569, coverage_sync 1, sync log
+   11, research_queue 610, contexts 41, sessions 3.
 8. **`prometheus_calls` freezes** — the old analyst's graded ledger is his baseline (grading.baselineOf) and "his last
    calls" in his state. Kept as a fixed record. Its loop was stopped 2026-12-05 with the others (Roy): the open calls stay
    as they were graded last, not graded on to their dates.
