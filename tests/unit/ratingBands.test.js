@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ratingBand, bandsText, MARKET_PA, MARGIN_PA, SIGMA_MARGIN, RERATE_KIND, horizonSigmaPct, horizonSigmaPctFromDaily, stickyBand, HYSTERESIS } from '../../services/ratingBands.js'
+import { ratingBand, bandsText, MARKET_PA, MARGIN_PA, SIGMA_MARGIN, horizonSigmaPct, horizonSigmaPctFromDaily, stickyBand, HYSTERESIS } from '../../services/ratingBands.js'
 import { callBand, refPriceFromCalls } from '../../services/prometheusCalls.service.js'
 
 // The house's rating bands (Roy, 2026-10-28: "relative to SPY, build it"): a rating is the band of the target's implied
@@ -64,16 +64,6 @@ test('no target or no price → no band (his rating stands; market data never bl
 
 
 // 2026-10-28: 84% of the book sat on 12m and nothing told a chosen 12m from a default.
-// Roy, 2026-10-28: the bands apply on a save, so live coverage kept its old rating until its next re-model.
-test('the scorecard\'s seed undoes a relabel but never makes a call of it', async () => {
-    const { callsFromTrail } = await import('../../services/prometheusCalls.backfill.js')
-    const cov = { id: 'c', symbol: 'X', created_at: '2026-08-01T00:00:00.000Z', rating: 'strong_buy',
-        price_target: { value: 130, horizon: '12m', set_at: '2026-08-01T00:00:00.000Z' },
-        revisions: [{ at: '2026-10-28T00:00:00.000Z', kind: RERATE_KIND, changed: { rating: { from: 'hold', to: 'strong_buy' } } }] }
-    const calls = callsFromTrail(cov)
-    assert.deepEqual(calls.map(c => c.state.rating), ['hold'], 'his one call, as he made it')
-})
-
 // 2026-11-21 — a save reads the σ and the conviction, and the target keeps the price and σ it was set against.
 // 2026-11-22 — the flip-flop guard: a label following the price leaves its band only once clearly past the edge.
 test('the guard holds a label within 0.2 × the margin past its edge, and lets it go beyond', () => {

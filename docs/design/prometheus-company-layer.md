@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-6 built; 7-8 not built
+## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-6 and 8 built; 7's script built, runs after the deploy
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -400,7 +400,10 @@ files read the old coverage; seven branch on the layer today.
    11, research_queue 610, contexts 41, sessions 3.
 8. **`prometheus_calls` freezes** — the old analyst's graded ledger is his baseline (grading.baselineOf) and "his last
    calls" in his state. Kept as a fixed record. Its loop was stopped 2026-12-05 with the others (Roy): the open calls stay
-   as they were graded last, not graded on to their dates.
+   as they were graded last, not graded on to their dates. **BUILT 2026-12-05:** the writers deleted from
+   prometheusCalls.service.js (recordCoverageCall, gradeDue, adjustCallsForSplit, scorecard), the seed with them
+   (prometheusCalls.backfill.js deleted; scripts/backfill-call-context.mjs archived); pure readers and COLLECTION stay. Not
+   in step 7's drop list: both DBs keep the collection.
 
 ### 11.2 Open
 - Nothing open from step 3.

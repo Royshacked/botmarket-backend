@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isNewCall, callFromCoverage, marksFor, entryDay, gradeCall, coverageRecord, summarise, MIN_JUDGE } from '../../services/prometheusCalls.service.js'
-import { callsFromTrail } from '../../services/prometheusCalls.backfill.js'
 
 // Prometheus's scorecard (Roy, 2026-10-27: "do the scorecard") — every call frozen, graded vs SPY.
 
@@ -77,20 +76,10 @@ test('the record: forward and backfill apart, holds apart from directional calls
     assert.equal(summarise(Array(MIN_JUDGE).fill(1)).judge, true)
 })
 
-test('the seed: every call in a trail, oldest first, from today’s document walked back', () => {
-    const doc = {
-        id: 'cov_X_1', symbol: 'X', created_at: '2026-01-01T10:00:00.000Z', rating: 'buy', price_target: { value: 130, horizon: '12m', set_at: '2026-03-01T00:00:00.000Z' },
-        revisions: [
-            { at: '2026-03-01T00:00:00.000Z', changed: { price_target: { from: { value: 120, horizon: '12m', set_at: '2026-02-01T00:00:00.000Z' }, to: { value: 130, horizon: '12m' } } } },
-            { at: '2026-02-15T00:00:00.000Z', changed: { status: { from: 'active', to: 'target_hit' } } },
-            { at: '2026-02-01T00:00:00.000Z', changed: { rating: { from: 'hold', to: 'buy' }, price_target: { from: { value: 120, horizon: '12m', set_at: '2026-01-01T10:00:00.000Z' }, to: { value: 120, horizon: '12m' } } } },
-            { at: '2026-01-01T10:00:00.000Z', kind: 'initiate' },
-        ],
-    }
-    const calls = callsFromTrail(doc)
-    assert.deepEqual(calls.map(c => [c.at.slice(0, 10), c.state.rating, c.state.price_target.value]), [['2026-01-01', 'hold', 120], ['2026-02-01', 'buy', 120], ['2026-03-01', 'buy', 130]])
-    assert.equal(calls[1].prev.rating, 'hold')
-    assert.deepEqual(callsFromTrail({ ...doc, revisions: [] }).map(c => c.at), ['2026-03-01T00:00:00.000Z'], 'no trail: today’s call at its set_at')
+test('FROZEN (§11 step 8): the ledger has no writer left — only its pure readers and the collection name', async () => {
+    const mod = await import('../../services/prometheusCalls.service.js')
+    assert.equal(mod.COLLECTION, 'prometheus_calls')
+    for (const gone of ['prometheusCallsService', '_setDeps', 'PACE_MS']) assert.equal(mod[gone], undefined, gone)
 })
 
 // Roy, 2026-10-28: "if I want to see how the coverages did with the new rating, I need to see it in the scorecard".

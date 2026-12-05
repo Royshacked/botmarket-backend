@@ -12,18 +12,19 @@
 // were revised after the fact, and none was frozen when made.
 //
 // (The catalyst reads' half of the record went with the Hotlist, 2026-11-29.)
+//
+// FROZEN since 2026-12-05 (docs/design/prometheus-company-layer.md §11 step 8): the old coverage that made these calls is
+// gone, so nothing logs, grades or restates a call any more — the writers and the seed went with it. `prometheus_calls`
+// is a FIXED RECORD: his baseline (prometheus/grading.baselineOf) and "his last calls" (prometheus/state.js). The open
+// calls stay as they were last graded. What is left here is pure: the row's shape and how a record is read.
 
 import { randomUUID } from 'crypto'
-import { getDb, stripId } from '../providers/mongodb.provider.js'
-import { getTickerAggregates } from '../providers/candles.provider.js'
 import { addMonths } from './forecastClock.js'
 import { ratingBand } from './ratingBands.js'
 import { closeOn } from './houseBook.service.js'
 import { sectorEtf } from './situation/market.js'
 import { agreement, bookOf } from './pythiaStance.js'
-import { logger } from './logger.service.js'
 
-const LOG = '[prometheusCalls]'
 export const COLLECTION = 'prometheus_calls'
 const DAY_MS = 86_400_000
 const HORIZON_MONTHS = { '3m': 3, '6m': 6, '12m': 12, '18m': 18, '24m': 24 }
@@ -33,8 +34,6 @@ export const MARKS = Object.freeze([1, 3, 6, 12, 18, 24])
 export const GIVE_UP_DAYS = 10
 /** Under this many graded calls a group's numbers are shown, but flagged too few to judge. */
 export const MIN_JUDGE = 20
-/** Between two names' bars — the FMP key is shared with live pricing (~300 a minute in all): at most ~150 a minute here. */
-export const PACE_MS = 400
 
 const DIRECTION = { strong_buy: 1, buy: 1, hold: 0, sell: -1, strong_sell: -1 }
 const _etDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
@@ -42,21 +41,6 @@ const _barDay = (b) => _etDay(b.timestamp > 1e12 ? b.timestamp : b.timestamp * 1
 const _ok = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0
 const _r2 = (v) => (Number.isFinite(v) ? Math.round(v * 100) / 100 || 0 : null)   // || 0: never a -0
 const _num = (v) => (v == null || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
-
-const _deps = {
-    db:   () => getDb(),
-    bars: (s, from, to) => getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from, to }).catch(() => null),
-    now:  () => Date.now(),
-    sleep: (ms) => new Promise(r => setTimeout(r, ms)),
-    // THE FORECAST's stance on the call's book the moment it is made (forecast-view.md §5; Roy, 2026-11-28 — in place of
-    // Pythia's, who sleeps): the situation network's view of the name. Imported lazily: the network sits above this ledger.
-    forecast: async (symbol, horizon) => {
-        const { networkView } = await import('./situation/networkView.js')
-        return forecastOnCall(await networkView(symbol), horizon)
-    },
-}
-/** Test seam. */
-export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
  * The forecast's stance on a call's book (swing for a 3m / 6m target, else long term — pythiaStance.bookOf) from the
@@ -157,26 +141,6 @@ export function splitAdjustedCall(call, split) {
     if (_ok(call.pt)) set.pt = _r2(call.pt / ratio)
     if (_ok(call.entry?.price) && String(call.entry.day ?? '') < split.date) set['entry.price'] = _r2(call.entry.price / ratio)
     return set
-}
-
-/** Restate every open call of one coverage for a split → how many rows changed. Never throws (0, logged). */
-async function adjustCallsForSplit({ coverageId, symbol, split }, deps = _deps) {
-    try {
-        const coll = await _coll(deps)
-        const rows = await coll.find(coverageId ? { coverage_id: coverageId } : { symbol }, { projection: { _id: 0 } }).toArray()
-        let n = 0
-        for (const call of rows) {
-            const set = splitAdjustedCall(call, split)
-            if (!set) continue
-            await coll.updateOne({ id: call.id }, { $set: set })
-            n++
-        }
-        if (n) logger.info(LOG, 'calls restated for a split', { symbol, date: split.date, ratio: split.ratio, calls: n })
-        return n
-    } catch (err) {
-        logger.warn(LOG, `split restate of ${symbol}'s calls failed`, err.message)
-        return 0
-    }
 }
 
 /** The ET day whose close is the call's entry: the call's own day when made before the 16:00 close, else the next. Pure. */
@@ -374,101 +338,3 @@ export function coverageRecord(calls) {
     }
     return { forward: group(calls.filter(c => c.source === 'forward')), backfill: group(calls.filter(c => c.source === 'backfill')) }
 }
-
-async function _coll(deps) {
-    const db = await deps.db()
-    return db.collection(COLLECTION)
-}
-
-let _indexed = false
-async function _ensureIndexes(coll) {
-    if (_indexed) return
-    await coll.createIndex({ id: 1 }, { unique: true })
-    await coll.createIndex({ coverage_id: 1, superseded_at: 1 })
-    await coll.createIndex({ done: 1 })
-    // One row per call: the same name, source and moment cannot be logged twice (a retried write, a re-run backfill).
-    await coll.createIndex({ symbol: 1, source: 1, made_at: 1 }, { unique: true })
-    _indexed = true
-}
-
-/**
- * Log a coverage call when it IS one (isNewCall against `prev`) → the row, or null. The open call before it on the same
- * coverage is marked superseded. Never throws: the scorecard must never fail the thesis it records.
- */
-async function recordCoverageCall(cov, { prev = null, source = 'forward', at = null } = {}, deps = _deps) {
-    try {
-        if (!isNewCall(prev, cov)) return null
-        const coll = await _coll(deps)
-        await _ensureIndexes(coll)
-        const madeAt = at ?? new Date(deps.now()).toISOString()
-        const horizon = cov?.price_target?.horizon ?? '12m'
-        // A failed read logs the call without it — the record must never wait on the forecast.
-        const forecast = deps.forecast ? await deps.forecast(cov.symbol, horizon, madeAt).catch(err => {
-            logger.warn(LOG, 'the forecast not read for the call', { symbol: cov?.symbol, error: err.message })
-            return null
-        }) : null
-        const row = callFromCoverage(cov, { madeAt, source, forecast })
-        await coll.insertOne({ ...row, done: false })
-        // Only an OLDER open call is superseded — a re-run backfill (the insert above throws on a logged call) never
-        // reaches here, and a call logged out of order never closes a newer one.
-        if (cov.id) await coll.updateMany({ coverage_id: cov.id, source, superseded_at: null, made_at: { $lt: madeAt } }, { $set: { superseded_at: madeAt } })
-        logger.info(LOG, 'call logged', { symbol: row.symbol, rating: row.rating, pt: row.pt, horizon: row.horizon, source })
-        return stripId(row)
-    } catch (err) {
-        if (err?.code !== 11000) logger.warn(LOG, 'call not logged (thesis unaffected)', { symbol: cov?.symbol, error: err.message })
-        return null
-    }
-}
-
-/** Grade every open call whose entry or a mark is due → `{ graded, failed }`. Never throws; one name's bars failing skips it. */
-async function gradeDue(deps = _deps) {
-    const out = { graded: 0, failed: 0 }
-    try {
-        const coll = await _coll(deps)
-        const open = await coll.find({ done: { $ne: true } }).toArray()
-        const nowMs = deps.now(), today = _etDay(nowMs)
-        const due = open.filter(c => !c.entry || marksFor(c.horizon).some(m => !c.marks?.[m] && addMonths(`${c.entry.day}T12:00:00.000Z`, Number.parseInt(m, 10)).slice(0, 10) < today))
-        if (!due.length) return out
-        const from = Math.min(...due.map(c => Date.parse(c.made_at))) - 7 * DAY_MS
-        const spyBars = await deps.bars('SPY', from, nowMs)
-        if (!spyBars?.length) { logger.warn(LOG, 'no SPY bars — grading put off'); return out }
-        // Each sector fund read once a pass (eleven at most). A failed one grades vs SPY alone; the next pass fills it.
-        const funds = new Map()
-        const fundBars = async (etf) => {
-            if (!etf) return null
-            if (!funds.has(etf)) funds.set(etf, await deps.bars(etf, from, nowMs))
-            return funds.get(etf)
-        }
-        for (const c of due) {
-            try {
-                await deps.sleep?.(PACE_MS)
-                const bars = await deps.bars(c.symbol, Date.parse(c.made_at) - 7 * DAY_MS, nowMs)
-                const g = gradeCall(c, bars ?? [], spyBars, today, await fundBars(sectorEtf(c.sector)))
-                if (JSON.stringify([g.entry, g.marks, g.target_reached, g.done]) === JSON.stringify([c.entry, c.marks, c.target_reached, Boolean(c.done)])) continue
-                await coll.updateOne({ id: c.id }, { $set: { entry: g.entry, marks: g.marks, target_reached: g.target_reached, done: g.done, graded_at: new Date(nowMs).toISOString() } })
-                out.graded++
-            } catch (err) {
-                out.failed++
-                logger.warn(LOG, 'one call not graded', { id: c.id, error: err.message })
-            }
-        }
-        if (out.graded || out.failed) logger.info(LOG, 'calls graded', out)
-    } catch (err) {
-        logger.warn(LOG, 'grading failed', { error: err.message })
-    }
-    return out
-}
-
-/** The scorecard: `{ coverage: coverageRecord, as_of }` (its UI went with the Hotlist, 2026-11-29; Roy designs a new one). */
-async function scorecard(deps = _deps) {
-    const db = await deps.db()
-    const [calls] = await Promise.all([
-        // sigma_pct + conviction: the band at the call reads them (callBand) — left out of this projection until 2026-11-22,
-        // the band column read every call on the flat margin.
-        db.collection(COLLECTION).find({}, { projection: { _id: 0, symbol: 1, source: 1, rating: 1, direction: 1, marks: 1, done: 1, target_reached: 1, pt: 1, entry: 1, horizon: 1,
-            sigma_pct: 1, conviction: 1, 'pythia.stance': 1, 'forecast.stance': 1 } }).toArray(),
-    ])
-    return { coverage: coverageRecord(calls), as_of: new Date(deps.now()).toISOString(), min_judge: MIN_JUDGE }
-}
-
-export const prometheusCallsService = { recordCoverageCall, gradeDue, scorecard, adjustCallsForSplit }

@@ -1105,14 +1105,13 @@ services/
                             with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
-  prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or
-                            horizon) FROZEN in `prometheus_calls` when made — coverage.service logged it (FROZEN since 2026-12-05, §11 step 8: no new
-                            calls, no grading loop; Prometheus's baseline) — graded vs SPY at
-                            1/3/6/12/18/24 months up to its horizon (`signed` by the rating; holds apart) and
-                            target_reached. `source` forward | backfill (prometheusCalls.backfill callsFromTrail,
-                            the backfill script — the revision trail walked back; deleted 2026-12-05). scorecard():
-                            coverage by source/mark/rating + catalyst reads backed vs passed. GET /api/hotlist/scorecard.
-                            A split restates open calls' pt / entry.price once (splitAdjustedCall, adjustCallsForSplit)
+  prometheusCalls.service.js THE OLD COVERAGE'S SCORECARD, A FIXED RECORD since 2026-12-05 (§11 step 8): `prometheus_calls`,
+                            one row per old coverage call graded vs SPY at 1/3/6/12/18/24 months up to its horizon
+                            (`signed` by the rating; holds apart), target_reached, `source` forward | backfill. Nothing
+                            writes it any more — the logger, the grading pass, the split restate and the seed were
+                            deleted; open calls stay as last graded. Pure readers left (callFromCoverage, gradeCall,
+                            sectorFill, splitAdjustedCall, callBand, coverageRecord, …) and COLLECTION, which
+                            prometheus/grading.baselineOf and prometheus/state.js read: Prometheus's baseline.
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit
