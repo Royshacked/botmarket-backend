@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-5 built, the old loops stopped; 6-8 not built
+## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-6 built; 7-8 not built
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -374,9 +374,22 @@ files read the old coverage; seven branch on the layer today.
    Old cards and messages still render (a retired kind, as Echo's).
    **LOOPS STOPPED 2026-12-05** (Roy: "stop the old loops"): the coverage monitor and the scorecard (server.js) and the
    coverage sync (the network monitor) no longer start; their code goes with the rest of this step.
+   **BUILT 2026-12-05, not pushed** (BE 16abf1e8 · 390d0c7c · 40dc809c · bundle 1dabfcc3, FE d367dc9 — push them
+   together: the old bundle calls `/api/analyst`): (a) the leaves — the monitor, notify, refresh, the house research
+   chain, researchRun + research_queue's service, industryVerdictCoverage, feed.js's runFeed and their scripts; (b) the
+   analyst desk is RETIRED, not deleted — his key stays in the registry (`retired: true`) so old messages and cards render;
+   he never speaks, is never routed to and builds nothing; a floor left on him is Axl's, a tab or card to him is refused
+   (stale_card); the Coverage mode left the picker; (c) coverage.service, coverageCommit, coverageSync, coverage.assess /
+   remodel and `/api/analyst` deleted; the `coverage` kind has no entity (`entityKind: null`) — out of the context, edit
+   and seal kinds; (d) FE: the analyst's pane, the Coverage mode, the coverage book / Radar tab / page / actions, the 60 s
+   poll, the coverage kind in the doorways. `OPEN_COVERAGE` STAYS: an old coverage card's button is "Open company" — the
+   company in the Forecast view — and opening completes the card (`closesOnOpen`); a revision card that belongs to a
+   portfolio review still resumes the review. Left: the company parts' own weekly grow and openings
+   (`companyParts.runParts`, `_deps.grow`, off behind `_deps.layer`) — trimmed next, before step 7.
 7. **The old data goes** (scripts/delete-old-coverage.mjs, dry run by default; dev, then prod after its deploy, each DB
    its own): back up `coverage`, `coverage_tombstones`, `coverage_sync*`, `research_queue` to backups/, then drop them —
-   every old coverage, none kept. Prod's own is counted and shown to Roy before `--apply`.
+   every old coverage, none kept. Prod's own is counted and shown to Roy before `--apply`. The same script clears the
+   retired analyst out of the sessions: `agentState.analyst` unset, a floor on `analyst` set to `axl` (backed up first).
 8. **`prometheus_calls` freezes** — the old analyst's graded ledger is his baseline (grading.baselineOf) and "his last
    calls" in his state. Kept as a fixed record. Its loop was stopped 2026-12-05 with the others (Roy): the open calls stay
    as they were graded last, not graded on to their dates.

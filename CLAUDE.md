@@ -1,8 +1,8 @@
 # Project Context
 AI-powered trading assistant backend (ar2trade / TRADVICE) — Express + MongoDB +
 LLM agents on Anthropic Claude (OpenAI for transcription only). Conversational desks — Axl
-(reception) · Mentor (`setup`, the trader; he finds a name from the house's lists when the user has none) · Atlas (portfolio) ·
-Prometheus (`coverage`) — turn natural-language chat into monitored
+(reception) · Mentor (`setup`, the trader; he finds a name from the house's lists when the user has none) · Atlas (portfolio)
+— turn natural-language chat into monitored
 work, which each kind's own background monitor evaluates against condition trees before
 routing to a broker (cTrader live, a paper/simulation venue, manual, or IBKR in progress)
 through one unified capability-flag adapter layer. Nothing reaches a broker while its
@@ -13,7 +13,7 @@ SSE (agent streams) and WebSocket (social chat). Their work lands on one executi
 
 **THE HOUSE'S FORECAST is the SITUATION NETWORK since 2026-11-28** (docs/design/forecast-view.md): every user reads it in the
 Forecast view (heat map · the view · Swing · Long term) and through Axl (`get_forecast`); it sends its names to Prometheus
-(situation/feed.js), keeps the Swing / Long term lists, and gates Mentor's weekly timing read (bookTiming). **Pythia
+(his queue, services/prometheus/), keeps the Swing / Long term lists, and gates Mentor's weekly timing read (bookTiming). **Pythia
 (`strategy`, `industry_view`) is ASLEEP** — code and data kept, her loops off, her desk unroutable (`asleep` in the
 registry); Atlas's reads of her are off. **Argus (`scanner`) was DELETED on 2026-11-28** — his jobs went to Mentor
 (mentorPicks.service, the timing read) and the network; his old messages still render (RETIRED_BOT_IDS).
@@ -34,9 +34,14 @@ in `stock_profiles` like coverage. Axl reads it (`get_company_view`), Mentor rea
 `get_levels_for` for a requested reward : risk. A DESCRIPTION, never a rule that
 beats holding. The v1 engine (indicator / pattern tests, moves, steps) was DELETED, code and data.
 
+**THE OLD COVERAGE ENDED on 2026-12-05** (docs/design/prometheus-company-layer.md §11; Roy: "a name is covered only if
+it lives in the network"): coverage is Prometheus's trades (`situation_trades`, services/prometheus/) — the house's, not a
+user's. The analyst's chat desk is RETIRED (`retired: true` in the registry: never speaks, never routed to; his old
+messages and cards still render), `/api/analyst`, coverage.service and the `coverage` entity kind are deleted.
+
 The builders
-(Mentor, Atlas, Prometheus' coverage) are MODES — the picker in the prompt box, one question card up front, the build
-in the background on its own lane (desks/builds.js), a summary to confirm. Coverage is every user's to save (M17).
+(Mentor, Atlas, the Forecast question) are MODES — the picker in the prompt box, one question card up front, the build
+in the background on its own lane (desks/builds.js), a summary to confirm.
 
 **Kairos (the `call` kind) and its monitor Hermes were DELETED on 2026-11-10**, code and data
 (`scripts/delete-kairos.mjs`); `git log` before that date has them. A new trade is always Mentor's.

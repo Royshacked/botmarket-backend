@@ -8,11 +8,11 @@ unified adapter layer. Each desk owns a kind; each kind is watched by its own mo
 
 | Desk | Route | Produces | Watched by |
 |---|---|---|---|
-| **Axl** — reception / concierge / critic | `/api/sessions` (the session turn) | nothing (read-only); hands over to a desk, or ASKS the analyst (`ask_specialist`, 2026-11-20; Echo, the event analyst, until his deletion 2026-11-30); answers a company with the house's coverage and Proteus's technical profile (`get_company_view`, 2026-11-21); the builders (Mentor, Atlas, Prometheus' coverage) are MODES — a question card, the build in the background, a summary to confirm (docs/design/modes-and-builders.md) | — |
+| **Axl** — reception / concierge / critic | `/api/sessions` (the session turn) | nothing (read-only); hands over to a desk (`ask_specialist` asked the analyst and Echo until their retirement — Echo 2026-11-30, the analyst 2026-12-05); answers a company with the house's coverage and Proteus's technical profile (`get_company_view`, 2026-11-21); the builders (Mentor, Atlas, the Forecast question) are MODES — a question card, the build in the background, a summary to confirm (docs/design/modes-and-builders.md) | — |
 | **Mentor** — the trading desk | `/api/mentor`, `/api/setups` | `setup` | Talos |
 | **Atlas** — portfolio construction + review | `/api/portfolio` | `portfolio_item` holdings | Themis |
 | **Argus** — finds ONE name for Mentor (scan lists archived 2026-11-09) | — (a session turn) | — | — |
-| **Prometheus** — buy-side research | `/api/analyst` | `coverage` | coverage monitor |
+| **Prometheus** — the house's trade per company (no chat desk since 2026-12-05; `/api/analyst` and the `coverage` kind deleted — prometheus-company-layer.md §11) | `/api/forecast` (reads) | `situation_trades` | his own tick (services/prometheus/) |
 | **Pythia** — the industry desk | `/api/strategy` | `industry_view` — three structural answers per GICS sub-industry; `industry_assessment` — per industry and theme a near-term verdict (for swing · watch · avoid · no case) and, since 2026-10-31, its own long-term call (yes / no, reviewed monthly), graded forward; `theme` value chains (all **broadcasts**, not per-user) | industry-view monitor · Pythia's weekly change scan · the calls grader |
 | **Proteus** — how a stock moves, in its own σ (v2, 2026-11-21: no desk, no chat — a profile read by code; docs/design/proteus-v2.md) | Axl's `get_company_view`, Mentor's context + `get_levels_for` | a shared profile per stock on 3 scales (`stock_profiles`, valid a week, the day scale a day), no kind | — (built on demand, seconds) |
 | **Echo** — who an event reaches through the supply chain (2026-11-19) — **DELETED 2026-11-30** with the Forecast view's Event driven tab (docs/design/echo-pipeline.md is history) | — | — | — |
@@ -430,8 +430,8 @@ A portfolio groups multiple ideas under one AI-planned allocation, with a period
 │  Sizing enforces the mandate's hard constraints (max-position,   │
 │  sector caps, cash floor). Atlas NEVER screens — that's Argus:   │
 │  an EMPTY sleeve emits <screen_request> and the server sources   │
-│  it (sleeveSource: FMP screen under the school → research queue  │
-│  → headless Prometheus AS THE HOUSE → an Atlas card, "Resume     │
+│  it (sleeveSource: FMP screen under the school → queued to       │
+│  Prometheus's trades (his queue) → an Atlas card, "Resume        │
 │  build"). Any role; the user waits, nobody walks three desks.    │
 │                                                                  │
 │  Agent emits  <portfolio_plan> JSON block                        │
@@ -560,16 +560,12 @@ Neither Prometheus nor Pythia touches a broker. They produce **artifacts other d
 the data-vs-judgment split: their output is a document, not an instruction.
 
 ```
-PROMETHEUS (buy-side research)        POST /api/sessions/:id/turn
-  ├─ the edge is the GAP: OUR price target vs the Street's consensus
-  ├─ compute_valuation → services/valuation.engine.js (deterministic, not the model's arithmetic)
-  └─ emits a `coverage` doc — variant perception · rating · PT + estimates ·
-     kill_criteria · append-only revisions[]                     /api/analyst/coverage
-        │
-        └─► the coverage monitor re-models on new facts (compare-and-swap: a re-model is a
-            multi-minute run, so the hourly tick's loser stands down). A price target carries a
-            DEADLINE; an early hit reopens the call rather than closing it — a target hit early
-            means the target was too low, not that the thesis is done.
+PROMETHEUS (the house's trade per company — docs/design/prometheus-company-layer.md)
+  ├─ a name is covered only if it lives in the situation network (§11, 2026-12-05)
+  ├─ his run: the company's state → questions that move it → scenarios → THE TRADE per horizon
+  └─ stored in `situation_trades` (one live state a name, revisions chained); read by the Forecast
+     view, Axl, Mentor, Atlas and the positions' review. (Until 2026-12-05: a per-user `coverage`
+     doc at /api/analyst/coverage and a coverage monitor — deleted, old data backed up then dropped.)
 
 PYTHIA (the industry desk)            POST /api/strategy/stream
   ├─ for each of the 163 GICS sub-industries, three STRUCTURAL answers — demand · economics ·

@@ -474,7 +474,7 @@ services/
                             regime then→now), computeReviewTriggers (the non-LLM pre-check signals)
   valuation.engine.js       PURE computeValuation (Analyst T1 relative: justified multiple × forward metric
                             → PT + bear/base/bull + GAP vs Street consensus); percentile/median. Shared by
-                            the Analyst agent (P3) + coverage monitor (P5) — one source of truth for "our number".
+                            the old Analyst agent + coverage monitor (both gone 2026-12-05) — one source of truth for "our number".
                             computeEventDelta (2026-09-20): ONE event priced alone — forward revenue × exposed
                             share × shock × drop-through × (quarters/4) → Δ EPS % = Δ price % at a constant
                             multiple, band from the shock range, remaining after the move; a loss-maker gets
@@ -1024,11 +1024,8 @@ services/
   ratingBands.js            THE HOUSE'S RATING BANDS (2026-10-28): a rating is the band of the target's implied return
                             against SPY's over its horizon (8% a year). Since 2026-11-21 the margin is 0.25σ of the
                             stock's own σ over the horizon (strong at 0.5σ; stockProfile.horizonSigma, the flat 8% a year
-                            without one) and LOW conviction caps a strong rating. coverage.service sets the rating from it
-                            on every save (houseRatingNote on the trail when it differs) and keeps the target's
-                            `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
-                            a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
-                            targetWay reads `ref_price` for a hit
+                            without one) and LOW conviction caps a strong rating. (Its old callers — coverage.service's save,
+                            the monitor's daily re-rate, coverage.assess — were deleted 2026-12-05, §11.)
   prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6, §11), pure: the Book (houseBook, bookSeed), bookTiming,
                             Mentor's reads and the readers of "covered" read his live trades through it — bookOfHorizon (ends within
                             SWING_MONTHS 6.5 → swing, else long term), horizonOn (a book's first non-HOLD), coverageOfHorizon /
@@ -1109,17 +1106,17 @@ services/
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
   prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or
-                            horizon) FROZEN in `prometheus_calls` when made — coverage.service logs it on initiate /
-                            update (loaded lazily: a static import is a cycle via houseBook) — graded vs SPY at
+                            horizon) FROZEN in `prometheus_calls` when made — coverage.service logged it (FROZEN since 2026-12-05, §11 step 8: no new
+                            calls, no grading loop; Prometheus's baseline) — graded vs SPY at
                             1/3/6/12/18/24 months up to its horizon (`signed` by the rating; holds apart) and
                             target_reached. `source` forward | backfill (prometheusCalls.backfill callsFromTrail,
                             the backfill script — the revision trail walked back; deleted 2026-12-05). scorecard():
                             coverage by source/mark/rating + catalyst reads backed vs passed. GET /api/hotlist/scorecard.
                             A split restates open calls' pt / entry.price once (splitAdjustedCall, adjustCallsForSplit)
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
-                            cached 6h) for every name; splitRatio / perShare arithmetic. The coverage monitor's daily
-                            check asks first (_catchSplits) and restates through coverage.service applySplit (per-share
-                            numbers ÷ ratio, `split_adjust` revision, `monitor.split_through`, a 'split' re-model queued).
+                            cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
+                            (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit
+                            went 2026-12-05).
                             perShare keeps 4 places under $1; splitEffect words it ("prices × 20, shares ÷ 20")
   tradeSplit.service.js     OPEN TRADES THROUGH A SPLIT (2026-11-22; Roy: restate + flag, live re-reads the broker).
                             restateTrade(doc, ratio) → { set, flags }: every per-share level ÷ and share size × on an

@@ -5,7 +5,7 @@ flow diagrams see [README.md](README.md); for file layout see [CODE_MAP.md](CODE
 
 The app turns natural-language chat into **monitored trade ideas** that route to a
 broker. Seven desks produce work — Axl (reception) · Mentor (`setup`, the trader) ·
-Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (`coverage`) · Pythia (`industry_view`, `industry_assessment`) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21) — and each
+Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (the house's trades, `situation_trades`; his chat desk RETIRED 2026-12-05, §11 of prometheus-company-layer.md) · Pythia (`industry_view`, `industry_assessment`) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21) — and each
 authored kind is watched by its desk's own background monitor. The `idea` execution tier
 has no desk, so it is watched by two kind-blind loops instead (§2). One reconciler keeps
 entity state honest against the broker. Nothing reaches a broker while its venue is shut
@@ -238,8 +238,8 @@ while only one started a revise turn was the same failure by another route. (202
 | `market_brief_offer` | Daily broadcast offer, one per user per weekday (`marketBrief.notify.js`) | Get the brief → routes to **Axl**, who writes it in his thread · Dismiss |
 | `industry_view` | RETIRED 2026-10-24 (Roy: "Pythia — stop posting cards"): Pythia posts no cards; her answers are read on the Forecasts board. Cards already posted still render. Was: a Pythia review CHANGED the house answer on a GICS sub-industry | Open industry → the Forecasts board — a READ. Every admin. Carries `industryViewId`, so it is superseded and completed like a coverage card |
 | `pythia_engine_stale` | The engine's latest industry price run finished more than 8 days ago (`pythiaWeekly.checkEngine`, 2026-10-31, `docs/design/pythia-two-verdicts.md` §3) — ONE card per stale run, claimed on that run's week document | None — plain text (the chat's fallback bubble). Every admin |
-| `coverage_event` | The coverage monitor's material verdict on a name — since 2026-10-25 only `validating` (the coverage monitor's gap classifier); the monitor and its service were DELETED 2026-12-05 (§11) — old cards still render, a READ card (Open thesis, done on open). `target_hit` · `target_hit_early` · `diverging` post NO card: Prometheus re-models the name on his own and the `coverage_refreshed` card is the message (Roy: "only send a msg when it's done") | **Revise thesis** — the primary runs the revise doorway, which is what distinguishes it from the refresh card's "Open coverage". Every admin — the card asks for a revision only an admin can make |
-| `coverage_refreshed` | A headless Prometheus run rewrote a name's coverage — Atlas's `<coverage_refresh>` hop mid-review, or the monitor's re-model (scheduled, or a verdict's — it says why and what moved) | Resume review (→ Atlas, when a portfolioId rides along); **Open thesis** on a house re-model that stored something or kept the target — a READ, done on open (2026-10-25); Revise thesis on a user's hop; **Dismiss only** when it stored nothing — a refresh that wrote nothing has no read behind a button, and its "Open coverage" merely switched to a desk still showing the last name worked on there. The hop's card goes to the ONE user who asked; the scheduled re-model has no user and goes to every admin |
+| `coverage_event` | The coverage monitor's material verdict on a name — since 2026-10-25 only `validating` (the coverage monitor's gap classifier); the monitor and its service were DELETED 2026-12-05 (§11) — old cards still render. `target_hit` · `target_hit_early` · `diverging` post NO card: Prometheus re-models the name on his own and the `coverage_refreshed` card is the message (Roy: "only send a msg when it's done") | Since 2026-12-05 (§11): **Open company** — the company in the Forecast view, a READ, the card done on open (`closesOnOpen`). Was: Revise thesis, the revise doorway. Every admin |
+| `coverage_refreshed` | A headless Prometheus run rewrote a name's coverage — Atlas's `<coverage_refresh>` hop mid-review, or the monitor's re-model. Posted no more since 2026-12-05 (§11: the hop queues the name to his trades, nobody pinged); old cards still render | Since 2026-12-05: Resume review when a portfolioId rides along (stays pending), else **Open company** — the Forecast view, done on open. Was: Resume review (→ Atlas, when a portfolioId rides along); **Open thesis** on a house re-model that stored something or kept the target — a READ, done on open (2026-10-25); Revise thesis on a user's hop; **Dismiss only** when it stored nothing — a refresh that wrote nothing has no read behind a button, and its "Open coverage" merely switched to a desk still showing the last name worked on there. The hop's card goes to the ONE user who asked; the scheduled re-model has no user and goes to every admin |
 | `sleeve_sourced` | The research run finished the names a `<screen_request>` queued for a book's sleeve (`sleeveSource.service`) | Resume → Atlas, for the requester |
 
 One card is **not about the user** — `market_brief_offer`. It announces a BROADCAST (the daily
@@ -249,7 +249,7 @@ restart mid-fan-out resumes instead of double-posting. It is an **offer**: poste
 spent, the work only runs when someone confirms. Axl relays that same brief in chat via
 `get_market_brief`.
 
-The two live HOUSE cards — `coverage_event` and the scheduled half of `coverage_refreshed`
+The two HOUSE cards — `coverage_event` and the scheduled half of `coverage_refreshed` (neither posted since 2026-12-05)
 (`industry_view` retired 2026-10-24: Pythia posts no cards; old ones still render) — describe an
 artifact with no owner, so their audience is derived at
 delivery: the admin roster, every time. There is no narrower audience left in the data (coverage
@@ -358,7 +358,6 @@ a **document**, a show names a **page to read**.
 | kind | desk | reopens in |
 |---|---|---|
 | `setup` | assist | Mentor — chat + worksheet restored |
-| `coverage` | research | Prometheus, in revise mode |
 | `portfolio` | portfolio | Atlas — **edit or review, decided by the book** (§3) |
 
 `kind → desk` resolves server-side (`EDIT_KIND_DESKS`). The controller drops an unknown kind or a
@@ -510,7 +509,7 @@ The other way out of Argus is **Prometheus**: an investing list goes there by th
 
 [docs/design/modes-and-builders.md](docs/design/modes-and-builders.md) §3 (steps 1–2 built). The roles that ANSWER — the
 event analyst (`echo`, DELETED 2026-11-30; the technical analyst `proteus` too until 2026-11-21, when Proteus stopped being a desk) — were Axl's
-SUBAGENTS (registry `subagent`); none is left, and the analyst, ASKABLE, runs the same mechanism. Axl calls
+SUBAGENTS (registry `subagent`); none is left (the analyst, once ASKABLE, was RETIRED 2026-12-05). Axl calls
 `ask_specialist { specialist, question, companies: [{ticker, name}], context }` (`services/desks/subagent.js`); the role
 runs its own desk inside Axl's turn, streams as itself ("Axl · Event analyst"), and its reply is kept as its own row
 (`ref.via: 'axl'`), which Axl's next turns read, labelled. The floor never moves: "show me the hotlist" after an event
@@ -519,12 +518,12 @@ A turn addressed to a subagent ("@role", a floor an older session left on one) g
 (a floor left on the deleted Echo is plain Axl's); "@stock picker" goes to Axl too (the user never chats with the
 stock picker — only the trader's hand-off reaches him). (Mentor's hand-off to the technical analyst went with Proteus's desk
 2026-11-21 — Mentor reads the profile in his context and asks `get_levels_for`.) (The event analyst's background maps went with Echo,
-2026-11-30.) The analyst (`research`) stays a desk until Analyst mode (step 9).
+2026-11-30.) The analyst (`research`) was RETIRED 2026-12-05 (§11): his key stays for old messages; a floor or @ left on him is Axl's.
 
 ### Modes and builders — questions up front, the build in the background (2026-11-20)
 
 [docs/design/modes-and-builders.md](docs/design/modes-and-builders.md) steps 3–9. The chat has a MODE — General (Axl) or a
-BUILDER: the trader, the portfolio manager, the analyst. It is derived from the floor (`desks/modes.js` `modeOf`), shown and
+BUILDER: the trader, the portfolio manager (the analyst until 2026-12-05), or the Forecast question. It is derived from the floor (`desks/modes.js` `modeOf`), shown and
 switched by the picker in the prompt box (`POST /api/sessions/:id/mode`), and switched by Axl when the user asks to build.
 
 - **Two lanes** (`turnLock.laneKey`): Axl's turns (and the mode switch) on `${sessionId}#axl`; every desk turn, chain step,
@@ -534,19 +533,18 @@ switched by the picker in the prompt box (`POST /api/sessions/:id/mode`), and sw
   ONE card built by code — the trader: name (or "Find one for me"), account, size, risk, minimum R:R, scenarios, what to
   do if it breaks, decide-or-ask; the portfolio manager: the objective, horizon, drawdown, capital, preferences (or
   "Let's discuss it first"), account(s), decide-or-ask. Typing instead sets it
-  aside. The analyst and a portfolio REVIEW ask nothing.
+  aside. A portfolio REVIEW asks nothing.
 - **The build in the background** (`desks/builds.js`, on the builder's state: queued / building / awaiting / ready /
   failed — one at a time): the chat goes back to General; the build's turns keep no floor and their rows (and the lines
   said for it) carry `ref.build` — the work pane's, not the chat's; the card's account(s) ride every turn of it. A turn
   that stops on a statement is carried on (`carry`, ≤3); one that asks pauses on a card above the prompt box (`mid`); a
-  build is READY on its builder's own "done" (`generatable`: a trade's readiness, a sized plan, a review's verdict, a
-  standing coverage draft) — `<go>` never saves on its own. "Find one for me" asks the stock picker headless for two or
+  build is READY on its builder's own "done" (`generatable`: a trade's readiness, a sized plan, a review's verdict) — `<go>` never saves on its own. "Find one for me" asks the stock picker headless for two or
   three names (`<argus_candidates>`, gated to the house's lists) and a card picks one (`desks/candidates.js`).
 - **The summary** (client `BuildSummary`): Watch summary → the builder's reasoning and the live trade chart → Confirm
-  (save and arm a trade, generate a book, ACCEPT a review, initiate coverage), Change (`POST /build`, rebuilt in the
+  (save and arm a trade, generate a book, ACCEPT a review), Change (`POST /build`, rebuilt in the
   background), Dismiss (the queued build starts). Older than 30 min → Recheck first. A failed build → Retry.
 - **An open build stays open until the user presses one of its buttons** (M20, Roy 2026-12-02 — trader, portfolio
-  manager, analyst; any status). Back with Axl its buttons are in its builder's pane, which cannot be closed or hidden
+  manager; any status). Back with Axl its buttons are in its builder's pane, which cannot be closed or hidden
   (a phone's sheet may be lowered); on its own floor a ready / declined / failed build's are the chat's bar instead. A
   new build of that builder (a route's opening, a hand-off, a reopen) and New session are refused `build_open` —
   "Finish the open … build first — Generate or Dismiss it" — and the pane opens on it. Dismiss works with nothing on the
@@ -982,8 +980,8 @@ the Nasdaq-100 as the **US100 cash CFD**, but levels are read off the **NQ futur
   perception (`thesis`), `rating`, OUR `price_target` + `estimates` vs consensus, the `gap` (our PT vs
   the Street — the edge), monitorable `kill_criteria`, `status` (active│thesis_broken│target_hit│retired│
   watchlist), and an append-only `revisions[]` history. `compute_valuation` (deterministic, `services/
-  valuation.engine.js`) fills the PT/gap; the coverage monitor (`monitoring/coverage.monitor.service.js`,
-  since 2026-07-22) re-checks every thesis ~daily and re-models on a material verdict. Buy-side
+  valuation.engine.js`) fills the PT/gap; the coverage monitor (2026-07-22 to 2026-12-05, DELETED with the old coverage, §11)
+  re-checked every thesis ~daily. Buy-side
   research — NOT an execution-tier entity, watched by its own monitor rather than Talos or Themis.
 - `pending_actions` — the OFF-HOURS QUEUE (§5): one row per decision confirmed while the venue was
   shut. An intent, not an entity — `{ userId, origin{kind,id,label}, action{verb,…}, queuedBy,
@@ -1016,8 +1014,7 @@ the Nasdaq-100 as the **US100 cash CFD**, but levels are read off the **NQ futur
 - JWT in an httpOnly cookie; `requireAuth` guards most routes. `req.user._id` is the custom string id.
 - **Two roles, `trader` (default) and `admin`** (`users.role`, minted into the token at sign-in;
   `scripts/set-admin-role.mjs <username> --apply`). `requireAdmin` (403) is on `/api/strategy`'s writes (the
-  stream and publishing — the industry reads are open to every user since 2026-10-05), on the
-  coverage writes + the research queue under `/api/analyst`. (Aether's chat + discovery went with the
+  stream and publishing — the industry reads are open to every user since 2026-10-05), (the coverage writes and the research queue under `/api/analyst` went 2026-12-05). (Aether's chat + discovery went with the
   event board, 2026-11-18.)
   Mentor, setups and trade-ideas routes are never role-gated (`tests/unit/adminGate.test.js`
   pins both facts). Social-chat feeds of the admin desks (`ADMIN_BOT_IDS`: `strategy`, `analyst`)
