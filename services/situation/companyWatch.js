@@ -7,9 +7,10 @@
 //   4. the COMPANY PARTS once the triage is in (companyParts.runParts: the EPS questions answered by code, the weekly of
 //      the open parts, their follow-ups, closing, the new parts, the scores), inside what is left of the builds' weekly
 //      ceiling;
-//   5. the FEED once the parts are scored (feed.runFeed: the network's names to Prometheus; forecast-view.md §4);
+//   5. (the FEED — feed.runFeed, the network's names to the old research queue — deleted 2026-12-05, §11; the names reach
+//      Prometheus through his own queue);
 //   6. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day),
-//      and the feed's pick-up (feed.resumeFeed: names a busy or dead research run left waiting).
+//      (the feed's pick-up, feed.resumeFeed, went with it).
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
 import { situationDb, readsElsewhere } from './sourceDb.js'

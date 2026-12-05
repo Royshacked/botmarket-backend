@@ -1,6 +1,6 @@
 // AN OPEN BUILD STAYS OPEN UNTIL THE USER PRESSES ONE OF ITS BUTTONS (Roy, 2026-12-02 — docs/design/modes-and-builders.md
-// M20). For the three builders — the trader (`mentor`, a setup), the portfolio manager (`portfolio`), the analyst
-// (`analyst`, coverage) — a `build` on the builder's state, whatever its status (queued, building, awaiting, ready,
+// M20). For the builders — the trader (`mentor`, a setup), the portfolio manager (`portfolio`); the analyst's went with his
+// desk on 2026-12-05 — a `build` on the builder's state, whatever its status (queued, building, awaiting, ready,
 // declined, failed), is OPEN: nothing times it out or settles it on the user's behalf, and no NEW build of that builder
 // starts over it (a hand-off, a route's opening, a reopen, "New session" are refused `build_open`). The Forecast mode is
 // out of the rule.

@@ -2,16 +2,15 @@
 //
 // Desk cards live in the social chat and only there (Roy, 2026-10-18), and MainPage's bus listeners are what their
 // buttons reach — the one part of the app with no unit suite (plan §10.3 / §10.6 "8f drives them"). This presses them
-// in a real browser, on a FRESH session for the throwaway `ui-smoke` user (an admin, so the coverage card shows):
+// in a real browser, on a FRESH session for the throwaway `ui-smoke` user (an admin):
 //   1. a portfolio review card → Atlas's surface opens beside the chat, the book reopened in REVIEW mode
 //   2. a setup-invalidation card while Mentor holds other work → asked first; "no" keeps the work, "yes" sets it
 //      aside and reopens the setup at Mentor with the re-draw turn running (stopped at once — a cent, not a build)
-//   3. a coverage verdict card → Prometheus's surface, the thesis reopened, the revise turn running (stopped)
+//   (3. a coverage verdict card → the analyst's revise doorway: gone with the old coverage, 2026-12-05 — §11)
 //   4. the market-brief card → Axl's brief turn in the chat (stopped)
 //   5. the queued-list card → the Floor's queued desk
 //   6. no card ever lands in the timeline
-// The fixtures (a setup, a book, the cards) are made here and removed after; the coverage doc is a house one, read
-// and never written (the revise turn is stopped and Prometheus's table discarded).
+// The fixtures (a setup, a book, the cards) are made here and removed after.
 //
 //   node scripts/drive-doorways.mjs [baseUrl] [outDir]
 //
@@ -119,10 +118,9 @@ const setupId = made?.ok ? made.doc?.id ?? null : null
 const book = await portfolioCommit.createBook(BOOK, userId, { accounts: accounts.map(a => a.id), mainAccountId: paper?.accountId ?? null })
 const bookId = book?.ok && book.ideas?.length ? book.portfolioId : null
 if (bookId) await portfolioCommit.recordConstruction(bookId, userId, { mandate: { goal: 'drive' } })
-const coverage = await db.collection('coverage').findOne({ status: 'active' }, { projection: { _id: 0, id: 1, symbol: 1 } })
 const sid = (await sessionService.startNew({ userId })).sessionId
 const cardIds = []
-console.log('session:', sid, '· setup:', setupId, `(${made?.reason ?? 'ok'})`, '· book:', bookId, '· coverage:', coverage?.symbol)
+console.log('session:', sid, '· setup:', setupId, `(${made?.reason ?? 'ok'})`, '· book:', bookId)
 
 const post = async (card) => { const m = await postBotCard({ userId, ...card }); if (m?.id) cardIds.push(m.id); return m }
 
@@ -142,8 +140,8 @@ const asked = []
 page.on('dialog', d => { asked.push(d.message()); (confirmAnswer ? d.accept() : d.dismiss()).catch(() => {}) })
 
 try {
-    check('fixtures: a saved setup, a book, a house coverage doc', !!setupId && !!bookId && !!coverage?.id,
-        `setup ${setupId ?? made?.reason} · book ${bookId} · coverage ${coverage?.id ?? 'none'}`)
+    check('fixtures: a saved setup, a book', !!setupId && !!bookId,
+        `setup ${setupId ?? made?.reason} · book ${bookId}`)
     await signIn(page)
     const rowsAtStart = await page.locator('.chat-timeline__row').count()
 
@@ -189,20 +187,6 @@ try {
         check('a "yes" reopens the NVDA setup at Mentor, in the session', m?.editing?.entityId === setupId, JSON.stringify(m?.editing ?? null))
         check('…Mentor\'s surface is up beside the chat', /Mentor/.test(await paneTabs(page)), await paneTabs(page))
         check('…and the re-draw turn ran on it (stopped here)', ran)
-    }
-
-    // ── 3. coverage verdict card → Prometheus, the thesis reopened, the revise turn running ──
-    if (coverage?.id) {
-        await post({ botId: 'analyst', type: 'coverage_event', content: `${coverage.symbol}: the thesis is under pressure.`,
-            payload: { kind: 'coverage', symbol: coverage.symbol, coverageId: coverage.id, state: 'diverging' },
-            actions: cardActions('Revise thesis'), visibility: 'admin' })
-        check('the coverage card is in the social chat, with its button', await pressCard(page, 'Prometheus', 'Revise thesis'))
-        const ran = await stopTurn(page)
-        await shot(page, '03-coverage')
-        const p = await stateOf(userId, sid, 'analyst')
-        check('the thesis reopened at Prometheus, in the session', p?.editing?.entityId === coverage.id, JSON.stringify(p?.editing ?? null))
-        check('…its surface is up beside the chat', /Prometheus/.test(await paneTabs(page)), await paneTabs(page))
-        check('…and the revise turn ran (stopped here)', ran)
     }
 
     // ── 4. market-brief card → Axl's brief turn in the chat ──
