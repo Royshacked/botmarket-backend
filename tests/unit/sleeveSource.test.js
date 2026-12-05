@@ -3,24 +3,36 @@ import assert from 'node:assert/strict'
 
 import {
     sourceSleeve, buildSleeveSourced, screenFiltersFor, pendingSleeves, _resetSleeves, SCHOOL_SCREEN, SLEEVE_HITS,
-    onSleeveSettled, sleeveOutcome, industryPick, STALE_CLAIM_MS,
+    onSleeveSettled, sleeveOutcome, industryPick, settleSleeves,
 } from '../../services/sleeveSource.service.js'
-import { researchOpening } from '../../services/researchRun.service.js'
 
-// The autonomous Atlas → Argus → Prometheus → Atlas hop. Everything here is injected: the screener,
-// the coverage book, the queue, the run and the card transport are all seams, so what is asserted
-// is the JUDGMENT — which pond a school screens, when a sleeve counts as sourced, what the card says.
+// The autonomous Atlas → screen → the house analyst → Atlas hop. Everything here is injected: the screener, his trades
+// (the covered names), his queue and the card transport are seams, so what is asserted is the JUDGMENT — which pond a
+// school screens, when a sleeve counts as sourced, what the card says. Since 2026-12-05 the names go to HIS queue and
+// his tick settles the sleeves (prometheus-company-layer.md §11).
 
-function harness({ screened = ['AAA', 'BBB', 'CCC'], covered = [], startRun = null, queueRows = [] } = {}) {
-    const h = { enqueued: [], posted: [], starts: [], settled: null }
+function harness({ screened = ['AAA', 'BBB', 'CCC'], covered = [], queueOk = true } = {}) {
+    const h = { enqueued: [], posted: [], queue: new Map() }
     h.deps = {
         screen:         async () => screened,
         coveredSymbols: async () => new Set(covered),
-        enqueue:        async (a) => { h.enqueued.push(a); return { ok: true, id: `rq_${a.symbol}` } },
-        listQueue:      async () => queueRows,
-        startRun:       async (a) => { h.starts.push(a); return startRun ? startRun(a) : { ok: true, run: { id: 'run_1' } } },
-        onRunSettled:   (fn) => { h.settled = fn },
+        queue:          async (symbol, context) => {
+            h.enqueued.push({ symbol, context })
+            if (!queueOk) return { ok: false, reason: 'off' }
+            h.queue.set(symbol, { status: 'queued', at: new Date(Date.now() - 60_000).toISOString() })
+            return { ok: true, queued: true }
+        },
+        queueState:     async (symbol) => h.queue.get(symbol) ?? null,
         post:           async (card) => { h.posted.push(card); return { id: 'm1' } },
+    }
+    // His runs land: covered → his row done, failed → failed, anything else → still queued; then his tick's settle.
+    h.settled = async (r) => {
+        const later = new Date(Date.now() + 1000).toISOString()
+        for (const x of r.results ?? []) {
+            if (x.outcome === 'covered') h.queue.set(x.symbol, { status: 'done', at: later })
+            else if (x.outcome === 'failed') h.queue.set(x.symbol, { status: 'failed', at: later })
+        }
+        await settleSleeves(h.deps)
     }
     return h
 }
@@ -53,194 +65,91 @@ test('a passive sleeve, a sleeve with no sector, or no user → refused before a
     assert.equal((await sourceSleeve(req({ sector: null }), h.deps)).reason, 'sector_required')
     assert.equal((await sourceSleeve(req({ userId: null }), h.deps)).reason, 'user_required')
     assert.equal(h.enqueued.length, 0)
-    assert.equal(h.starts.length, 0)
 })
 
-test('an empty screen sources nothing and starts nothing', async () => {
+test('an empty screen sources nothing and queues nothing', async () => {
     const h = harness({ screened: [] })
     assert.equal((await sourceSleeve(req(), h.deps)).reason, 'nothing_screened')
-    assert.equal(h.starts.length, 0)
+    assert.equal(h.enqueued.length, 0)
     assert.equal(pendingSleeves().length, 0)
 })
 
-test('the fresh hits are queued as sleeve rows (Argus’s until his deletion, 2026-11-28) carrying the sleeve, and the run is started AS THE HOUSE', async () => {
+test('the fresh hits go in his queue, the sleeve in their context; the covered ones (his live trades) are left out', async () => {
     const h = harness({ screened: ['AAA', 'BBB', 'CCC'], covered: ['BBB'] })
     const r = await sourceSleeve(req({ note: '3-year hold' }), h.deps)
     assert.equal(r.ok, true)
     assert.deepEqual(r.sleeve.symbols, ['AAA', 'CCC'])
     assert.equal(r.sleeve.alreadyCovered, 1)
-
     assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA', 'CCC'])
-    const row = h.enqueued[0]
-    assert.equal(row.source, 'sleeve')
-    assert.equal(row.requestedBy, 'u1')
-    assert.equal(row.context.sector, 'Technology')
-    assert.equal(row.context.school, 'quality-value')
-    assert.equal(row.context.sleeve.threadId, 't1')
-
-    // No user on the run: house coverage is researched on the house's model and the house's spend,
-    // never degraded by the requester's ceiling (agentUtils) or billed to them.
-    assert.equal(h.starts.length, 1)
-    // …and on THIS sleeve's names only: the house queue beside it is not researched on a user's request (2026-10-11).
-    assert.deepEqual(h.starts[0], { userId: null, audience: null, model: null, symbols: ['AAA', 'CCC'] })
+    assert.equal(h.enqueued[0].context, "A portfolio manager is sourcing a sleeve (Technology) for a quality-value mandate and needs the house's trade on AAA. 3-year hold")
     assert.equal(pendingSleeves().length, 1)
 })
 
-test('every hit already covered → no queue, no run, the card goes out at once', async () => {
+test('every hit already covered → nothing queued, the card goes out at once', async () => {
     const h = harness({ screened: ['AAA', 'BBB'], covered: ['AAA', 'BBB'] })
     const r = await sourceSleeve(req(), h.deps)
     assert.equal(r.reason, 'all_covered')
     assert.equal(h.enqueued.length, 0)
-    assert.equal(h.starts.length, 0)
     assert.equal(h.posted.length, 1)
     assert.match(h.posted[0].content, /every name the screen found is already in coverage \(2\)/)
     assert.equal(pendingSleeves().length, 0)
 })
 
-test('a run already going is not a failure — the sleeve waits for it', async () => {
-    const h = harness({ startRun: () => ({ ok: false, reason: 'already_running' }) })
-    const r = await sourceSleeve(req(), h.deps)
-    assert.equal(r.ok, true)
-    assert.equal(pendingSleeves().length, 1)
+test('his queue refusing (his runs off): no name held, the sleeve is not left pending', async () => {
+    const h = harness({ queueOk: false })
+    assert.equal((await sourceSleeve(req(), h.deps)).reason, 'queue_unavailable')
+    assert.equal(pendingSleeves().length, 0)
 })
 
-test('the queue opening names the sleeve and the school, not the house view', () => {
-    const item = { symbol: 'AAA', context: { sector: 'Technology', school: 'quality-value', note: '3-year hold', sleeve: { id: 'slv_1' } } }
-    assert.equal(researchOpening(item), 'Research AAA for coverage — a candidate for the Technology sleeve of a portfolio build under a quality-value selection (3-year hold).')
-    // the deleted tilt house scan's rows read as a plain coverage request now
-    assert.equal(researchOpening({ symbol: 'XOM', context: { sector: 'Energy', active_bp: 150 } }), 'Research XOM for coverage.')
-})
+// ── his runs land ─────────────────────────────────────────────────────────────
 
-// ── the run settles ───────────────────────────────────────────────────────────
-
-test('when the run has decided every name, the user gets one the portfolio manager card and the sleeve is gone', async () => {
+test('when his runs have landed every name, the user gets one portfolio manager card and the sleeve is gone', async () => {
     const h = harness({ screened: ['AAA', 'BBB', 'CCC'] })
     await sourceSleeve(req(), h.deps)
     await h.settled(run([
-        { symbol: 'AAA', outcome: 'covered', coverageId: 'cov_a' },
-        { symbol: 'BBB', outcome: 'passed', reason: 'no_edge' },
-        { symbol: 'CCC', outcome: 'covered', coverageId: 'cov_c' },
-        { symbol: 'ZZZ', outcome: 'covered' },   // somebody else's name in the same run
+        { symbol: 'AAA', outcome: 'covered' },
+        { symbol: 'BBB', outcome: 'failed' },
+        { symbol: 'CCC', outcome: 'covered' },
+        { symbol: 'ZZZ', outcome: 'covered' },   // somebody else's name
     ]))
     assert.equal(h.posted.length, 1)
     const card = h.posted[0]
-    assert.equal(card.userId, 'u1')
-    assert.equal(card.botId, 'portfolio')
-    assert.equal(card.type, 'sleeve_sourced')
-    assert.equal(card.visibility, 'own')
-    assert.equal(card.forUserId, 'u1')
-    assert.equal(card.actions.primary.label, 'Resume build')
-    assert.equal(card.content, 'Technology sleeve sourced (quality-value): 2 of 3 screened names now in coverage — AAA, CCC; 1 passed on (no edge). Resume the build and the portfolio manager allocates from coverage.')
+    assert.deepEqual([card.userId, card.botId, card.type, card.visibility, card.forUserId, card.actions.primary.label], ['u1', 'portfolio', 'sleeve_sourced', 'own', 'u1', 'Resume build'])
+    assert.equal(card.content, 'Technology sleeve sourced (quality-value): 2 of 3 screened names now in coverage — AAA, CCC; 1 failed to save. Resume the build and the portfolio manager allocates from coverage.')
     assert.deepEqual(card.payload.covered, ['AAA', 'CCC'])
-    assert.deepEqual(card.payload.passed, ['BBB'])
+    assert.deepEqual(card.payload.failed, ['BBB'])
     assert.equal(card.payload.threadId, 't1')
     assert.equal(pendingSleeves().length, 0)
-    assert.equal(h.starts.length, 1)   // nothing restarted
 })
 
-test('a run that ended before reaching the sleeve (it listed the queue first) → the next run is started', async () => {
+test('a name still in his queue keeps the sleeve waiting; two passes of his tick finish it', async () => {
     const h = harness({ screened: ['AAA', 'BBB'] })
     await sourceSleeve(req(), h.deps)
-    await h.settled(run([{ symbol: 'ZZZ', outcome: 'covered' }], 'done'))
-    assert.equal(h.posted.length, 0)
-    assert.equal(h.starts.length, 2)
-    assert.equal(pendingSleeves().length, 1)
-})
-
-test('a run the admin STOPPED is not restarted from here — the sleeve waits for the next Start', async () => {
-    const h = harness({ screened: ['AAA', 'BBB'] })
-    await sourceSleeve(req(), h.deps)
-    await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }, { symbol: 'BBB', outcome: 'stopped' }], 'stopped'))
-    assert.equal(h.starts.length, 1)
-    assert.equal(h.posted.length, 0)
-    assert.deepEqual(pendingSleeves()[0].outcomes, { AAA: 'covered' })   // a stopped name has no outcome yet
-})
-
-test('two runs can finish one sleeve — outcomes accumulate', async () => {
-    const h = harness({ screened: ['AAA', 'BBB'] })
-    await sourceSleeve(req(), h.deps)
-    await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }], 'stopped'))
-    await h.settled(run([{ symbol: 'BBB', outcome: 'failed', reason: 'save_failed' }], 'done'))
-    assert.equal(h.posted.length, 1)
-    assert.match(h.posted[0].content, /1 of 2 screened names now in coverage — AAA; 1 failed to save/)
-})
-
-test('names that left the queue outside any run are closed as unresolved rather than waited on forever', async () => {
-    // The run reports nothing queued (the rows were rejected by hand); the queue confirms BBB is gone.
-    const h = harness({ screened: ['AAA', 'BBB'], startRun: () => ({ ok: false, reason: 'nothing_queued' }), queueRows: [] })
-    await sourceSleeve(req(), h.deps)
-    assert.equal(h.posted.length, 1)
-    assert.deepEqual(h.posted[0].payload.unresolved, ['AAA', 'BBB'])
-    assert.match(h.posted[0].content, /put none into coverage/)
-    assert.equal(pendingSleeves().length, 0)
-})
-
-test('before its run starts, a sleeve frees its names\' dead claims (a run that died with its process left them in_research)', async () => {
-    const h = harness({ screened: ['AAA', 'BBB'] })
-    const freed = []
-    h.deps.requeueStale = async (o) => { freed.push(o); return { ok: true, requeued: 1 } }
-    await sourceSleeve(req(), h.deps)
-    assert.equal(freed.length, 1)
-    assert.deepEqual(freed[0].symbols, ['AAA', 'BBB'])
-    assert.equal(freed[0].olderThanMs, STALE_CLAIM_MS)
-    assert.equal(h.starts.length, 1)
-})
-
-test('a claim too young to call dead: the sleeve waits, and looks again once — freed then, its run starts', async () => {
-    // LEU stranded in_research by a restart six minutes ago: nothing queued, no run, no reason on the claim.
-    let rows = [{ symbol: 'AAA', status: 'in_research', reason: null }]
-    let starts = 0
-    const h = harness({ screened: ['AAA'], startRun: () => (++starts === 1 ? { ok: false, reason: 'nothing_queued' } : { ok: true, run: { id: 'run_2' } }) })
-    h.deps.listQueue = async () => rows
-    const timers = []
-    h.deps.later = (fn, ms) => { timers.push({ fn, ms }) }
-    await sourceSleeve(req(), h.deps)
-    assert.equal(pendingSleeves().length, 1, 'held, not settled as unresolved')
-    assert.equal(h.posted.length, 0)
-    assert.equal(timers.length, 1)
-    assert.ok(timers[0].ms > STALE_CLAIM_MS)
-    rows = [{ symbol: 'AAA', status: 'queued', reason: null }]   // requeueStale freed it in the meantime
-    await timers[0].fn()
-    await new Promise(r => setImmediate(r))
-    assert.equal(starts, 2, 'the recheck started the run')
-})
-
-test('a claim with a reason (a failed save, a stopped run) is the admin\'s — the sleeve closes it as unresolved', async () => {
-    const h = harness({ screened: ['AAA'], startRun: () => ({ ok: false, reason: 'nothing_queued' }), queueRows: [{ symbol: 'AAA', status: 'in_research', reason: 'failed' }] })
-    h.deps.later = () => assert.fail('no recheck for a decided claim')
-    await sourceSleeve(req(), h.deps)
-    assert.equal(h.posted.length, 1)
-    assert.deepEqual(h.posted[0].payload.unresolved, ['AAA'])
-    assert.equal(pendingSleeves().length, 0)
-})
-
-test('a name the analyst passed on lately is answered: counted as passed, not queued or researched again (2026-12-02)', async () => {
-    const h = harness({ screened: ['AAA', 'PLUG'] })
-    h.deps.recentPasses = async ({ symbols }) => new Set(symbols.filter(s => s === 'PLUG'))
-    await sourceSleeve(req(), h.deps)
-    assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA'])
-    assert.deepEqual(h.starts[0].symbols, ['AAA'])
-    assert.equal(pendingSleeves()[0].outcomes.PLUG, 'passed')
     await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }]))
+    assert.equal(h.posted.length, 0)
+    assert.deepEqual(pendingSleeves()[0].outcomes, { AAA: 'covered' })
+    await h.settled(run([{ symbol: 'BBB', outcome: 'covered' }]))
     assert.equal(h.posted.length, 1)
+    assert.match(h.posted[0].content, /2 of 2 screened names now in coverage — AAA, BBB/)
 })
 
-test('every new name passed on lately: nothing queued, no run, the sleeve settles at once with them as passed', async () => {
-    const h = harness({ screened: ['PLUG'] })
-    h.deps.recentPasses = async () => new Set(['PLUG'])
-    const r = await sourceSleeve(req(), h.deps)
-    assert.equal(r.reason, 'recently_passed')
-    assert.equal(h.enqueued.length, 0)
-    assert.equal(h.starts.length, 0)
-    assert.equal(h.posted.length, 1)
-    assert.equal(pendingSleeves().length, 0)
-})
-
-test('the passes unreadable: every name is queued as before', async () => {
-    const h = harness({ screened: ['AAA', 'PLUG'] })
-    h.deps.recentPasses = async () => null
+test('an OLDER done row is not the answer — only a run after the ask; a name taken off his queue is unresolved', async () => {
+    const h = harness({ screened: ['AAA', 'BBB'] })
     await sourceSleeve(req(), h.deps)
-    assert.deepEqual(h.enqueued.map(e => e.symbol), ['AAA', 'PLUG'])
+    h.queue.set('AAA', { status: 'done', at: '2020-01-01T00:00:00.000Z' })
+    h.queue.delete('BBB')
+    await settleSleeves(h.deps)
+    assert.deepEqual(pendingSleeves()[0].outcomes, { BBB: 'unresolved' })
+    await h.settled(run([{ symbol: 'AAA', outcome: 'covered' }]))
+    assert.deepEqual(h.posted[0].payload.unresolved, ['BBB'])
+})
+
+test('his queue unreadable: the sleeve waits, nothing settled on a guess', async () => {
+    const h = harness({ screened: ['AAA'] })
+    await sourceSleeve(req(), h.deps)
+    await settleSleeves({ ...h.deps, queueState: async () => { throw new Error('down') } })
+    assert.equal(pendingSleeves().length, 1)
+    assert.equal(h.posted.length, 0)
 })
 
 test('a name covered by hand between the screen and the turn (the run skipped it) counts as covered', () => {
@@ -403,7 +312,7 @@ test('an industry sleeve sources from the GICS table — no screen — and carri
     assert.equal(h.screens.length, 0, 'enough names in the table — the screener is not asked')
     assert.deepEqual(out.sleeve.symbols, ['ADI', 'AVGO', 'MCHP', 'TXN'], 'named first, the covered one left out')
     assert.deepEqual([out.sleeve.industry, out.sleeve.industryCode, out.sleeve.sector], ['Semiconductors', SEMIS.code, 'Information Technology'])
-    assert.equal(h.enqueued[0].context.industry, 'Semiconductors')
+    assert.match(h.enqueued[0].context, /sourcing a sleeve \(Semiconductors\)/)
 })
 
 test('a thin table is filled from the sector screen — only names the table puts in THIS sub-industry', async () => {
@@ -460,7 +369,7 @@ test('a profile that cannot be read is not taken — unless NONE can be (the pro
 
 // ── NAMED names (atlas-on-network.md §4 P2, §6 5f): a name the user asked for, a theme's members ──
 
-test('named names: researched as they are — no screen, the covered ones left out, even under passive', async () => {
+test('named names: queued to him as they are — no screen, the covered ones left out, even under passive', async () => {
     const { namedSymbols, NAMED_MAX } = await import('../../services/sleeveSource.service.js')
     let screened = 0
     const h = harness({ covered: ['CCJ'] })
@@ -471,7 +380,6 @@ test('named names: researched as they are — no screen, the covered ones left o
     assert.deepEqual(h.enqueued.map(e => e.symbol), ['OKLO', 'SMR'])
     assert.equal(r.sleeve.alreadyCovered, 1)
     assert.equal(r.sleeve.industry, 'nuclear power theme', 'the note names it on the card')
-    assert.equal(h.starts.at(-1)?.userId, 'u1', "named names are the USER's run — booked to them (Roy, 2026-12-02), never the house's")
     assert.deepEqual(namedSymbols(['brk.b', 'BF-B', '1bad', '', 'x'.repeat(12), null]), ['BRK.B', 'BF-B'])
     assert.equal(namedSymbols(Array.from({ length: NAMED_MAX + 5 }, (_, i) => `S${i}`)).length, NAMED_MAX)
     assert.deepEqual(namedSymbols('NVDA'), [], 'a list only')

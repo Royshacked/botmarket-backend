@@ -176,8 +176,7 @@ test('the sleeve: a named company inside the screen joins the house-first slots 
     const res = await sourceSleeve({ userId: 'u1', sector: 'Industrials', school: 'quality-value' }, {
         houseIndustries: async () => [{ code: CODE, names: NAMED }, { code: '99', avoid: true, names: [{ symbol: 'BAD' }] }],
         screen: async (f) => ['A', 'BAD', 'VRT', 'B'].slice(0, f.limit), industryOf: async () => ({}),
-        coveredSymbols: async () => new Set(), enqueue: async (x) => { enq.push(x.symbol); return { ok: true } },
-        startRun: async () => ({ ok: true, run: { id: 'r' } }), onRunSettled: () => {}, post: async () => ({}), listQueue: async () => [],
+        coveredSymbols: async () => new Set(), queue: async (symbol) => { enq.push(symbol); return { ok: true } }, post: async () => ({}),
         houseMax: () => 6,
     })
     assert.deepEqual(res.sleeve.house, ['VRT'], "only an Avoid industry's name is left out")

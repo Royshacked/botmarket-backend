@@ -122,7 +122,11 @@ const _deps = {
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
     revise: () => revisePass(),
-    settled: async () => (await import('../mentorReads.service.js')).settlePending(),
+    // After his runs: the trader's waiting reads, then the portfolio manager's sleeves (sleeveSource.settleSleeves).
+    settled: async () => {
+        await (await import('../mentorReads.service.js')).settlePending()
+        await (await import('../sleeveSource.service.js')).settleSleeves()
+    },
     grade: () => gradePass(),
 }
 /** Test seam. */

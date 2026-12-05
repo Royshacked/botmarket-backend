@@ -7,7 +7,6 @@
 import { portfolioAgentService } from '../agents/portfolio.agent.service.js'
 import { portfolioChatService } from '../../api/portfolio/portfolioChat.service.js'
 import { adoptBookService } from '../../api/portfolio/adoptBook.service.js'
-import { refreshCoverage } from '../coverageRefresh.service.js'
 import { sourceSleeve } from '../sleeveSource.service.js'
 import { logger } from '../logger.service.js'
 import { portfolioActions, makePortfolioApplyEdit, PORTFOLIO_REASONS } from './actions/portfolio.actions.js'
@@ -137,24 +136,15 @@ export const portfolioDesk = {
             mandate: statedMandate, storedThesis, result,
         })
 
-        // G1: Atlas asked Prometheus to re-research a held name. Fire the async refresh-by-hop
-        // (route-and-return) — it runs headless and pings the user when the coverage is rewritten,
-        // then they resume the review. Never blocks the response; best-effort.
-        //
-        // ADMIN-ONLY (2026-09-14). The hop REWRITES house coverage — a revision, which the routes
-        // reserve for admins — and its ping lands in Prometheus's feed, which traders cannot see. A
-        // trader's Atlas keeps reading the standing coverage; the ask is logged so the desk can see it
-        // was made.
-        if (result.coverageRefresh?.ticker && user.role !== 'admin') {
-            logger.info(LOG, 'coverage refresh skipped — not an admin', { userId: user._id, ticker: result.coverageRefresh.ticker })
-        } else if (result.coverageRefresh?.ticker) {
-            refreshCoverage({
-                userId:        user._id,
-                ticker:        result.coverageRefresh.ticker,
-                question:      result.coverageRefresh.question ?? null,
-                portfolioId,
-                portfolioName: portfolioState?.portfolioName ?? null,
-            }).catch(err => logger.warn(LOG, 'coverage refresh hop failed', err.message))
+        // G1: the manager asked for a fresh look at a held name — since 2026-12-05 it goes in the house analyst's queue
+        // (prometheus-company-layer.md §11): his next run revises his trade on it. Any role: it writes nothing a user
+        // owns, and his runs are the house's, under his day's ceiling. Never blocks the response; best-effort.
+        if (result.coverageRefresh?.ticker) {
+            const { ticker, question } = result.coverageRefresh
+            import('../prometheus/layer.js')
+                .then(({ queueName }) => queueName(ticker, ['A portfolio manager reviewing a holding asks for a fresh look.', question].filter(Boolean).join(' ')))
+                .then(r => { if (!r?.ok) logger.warn(LOG, 'refresh not queued', { ticker, reason: r?.reason ?? null }) })
+                .catch(err => logger.warn(LOG, 'refresh not queued', { ticker, error: err.message }))
         }
 
         // SLEEVE SOURCING — the autonomous Atlas → Argus → Prometheus → Atlas hop, for ANY role. An

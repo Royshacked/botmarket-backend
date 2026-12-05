@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — step 1 RUNNING, step 2 BUILT (not committed), the rest not built
+## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-3 built (1 running), the old loops stopped; 4-8 not built
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -326,6 +326,14 @@ files read the old coverage; seven branch on the layer today.
    the admin, queueName otherwise). Sleeve sourcing: covered = his trades; a screened name he lacks is QUEUED to him
    (the user is asking, by building — it enters the network by his run), with a settle hook on his queue like the
    trader's; research_queue and researchRun go.
+   **BUILT 2026-12-05** (Roy: conviction = "odds of up", schools = "Atlas judges"): `asCoverage.atlasCoverage` — a
+   trade's main horizon, `conviction.score` = the summed odds of his UP scenarios on it, `gap` against
+   `input.street.consensus`, no schools; `get_coverage` reads it, a sector matched through `normalizeSector` (GICS and
+   the screener's words), `school` filters nothing. `<coverage_refresh>` → `queueName`, any role, nobody pinged (his
+   revised trade is in get_coverage later). Sleeves: the covered = `liveSymbols`, each name → `queueName` with the
+   sleeve as context, settled by `sleeveSource.settleSleeves` from his tick's settle (beside the trader's reads) off
+   `queueState` (done after the ask → covered, failed → failed, gone → unresolved). Named names are his runs now (the
+   house's spend), no longer billed to the user. The "passed lately" rule went with the research queue.
 4. **Positions read his trades (Roy: portfolio names go in the network).** The review triggers (Themis, portfolioChat)
    read his trade's horizon and PT; a held name's `research_basis` stamped from the old coverage stays as written (a
    frozen record of what it was bought on); new stamps (`captureResearchBasis`) are his trade's (`{trade_id, pt}`). A
@@ -349,4 +357,4 @@ files read the old coverage; seven branch on the layer today.
    as they were graded last, not graded on to their dates.
 
 ### 11.2 Open
-- Atlas's school filter, Street gap and conviction score on a trade (step 3 — raised with Roy when it is built).
+- Nothing open from step 3.

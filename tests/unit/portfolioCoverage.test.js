@@ -90,9 +90,10 @@ test('a PARTIAL read still says what to do about a sleeve with no heading — an
     // (It listed the uncovered SECTORS until 2026-10-19; a sleeve is an industry now, and 163 of them are no list.)
     const out = _formatCoverage([{ symbol: 'NVDA', rating: 'buy', status: 'active' }], { subs: SUBS })
     assert.match(out, /no heading here has nothing researched behind it yet: emit a <screen_request> for it \(its industry_code \+ lens\)/)
-    // No research queue for one name (2026-10-31): an uncovered ticker is said to be uncovered, Prometheus's to cover.
+    // An uncovered ticker the user asked for goes to the house analyst as a named sleeve (§11, 2026-12-05: a name a user
+    // asks about enters the network by his run) — never the old <coverage_request>.
     assert.doesNotMatch(out, /<coverage_request>/)
-    assert.match(out, /not covered — the analyst covers names at his own desk/)
+    assert.match(out, /asked for: <screen_request> with "symbols": \[the ticker\] — the analyst works it up/)
     // The failure worth naming outright: bending the architecture to fit what happens to be researched.
     assert.match(out, /shrink the sleeve to fit what happens to be covered/)
     assert.match(out, /neighbouring industry's names/)
@@ -100,21 +101,35 @@ test('a PARTIAL read still says what to do about a sleeve with no heading — an
 
 // ── get_coverage by industry ─────────────────────────────────────────────────
 test('get_coverage with `industry`: only that sub-industry\'s names, not narrowed by sector; unknown industry said', async () => {
-    let asked = null
     const handler = makeCoverageHandler({
-        coverage: async (q) => { asked = q; return [{ symbol: 'NVDA', rating: 'buy' }, { symbol: 'XOM', rating: 'buy' }, { symbol: 'AVGO', rating: 'hold' }] },
+        coverage: async () => [{ symbol: 'NVDA', rating: 'buy' }, { symbol: 'XOM', rating: 'buy' }, { symbol: 'AVGO', rating: 'hold' }],
         subsOf:   async () => SUBS,
         readSub:  async (k) => (k === 'Semiconductors' || k === '45301020' ? { sub: { code: '45301020', name: 'Semiconductors' } } : null),
     })
-    const out = await handler({ industry: 'Semiconductors', sector: 'Technology', school: 'quality-value' })
-    assert.deepEqual(asked, { status: 'active', sector: null, school: 'quality-value' })
+    const out = await handler({ industry: 'Semiconductors', sector: 'Energy', school: 'quality-value' })
     assert.match(out, /NVDA/)
     assert.match(out, /AVGO/)
     assert.doesNotMatch(out, /XOM/)
     assert.match(await handler({ industry: 'Basket Weaving' }), /No GICS sub-industry "Basket Weaving"/)
-    // Without an industry it reads as before, by sector — grouped by industry all the same.
-    await handler({ sector: 'Energy' })
-    assert.equal(asked.sector, 'Energy')
+    // Without an industry, by sector — the GICS table's, read in the screener's words too ("Technology" is GICS's
+    // "Information Technology"); the school filters nothing: the manager judges it (Roy, 2026-12-05).
+    const tech = await handler({ sector: 'Technology', school: 'income' })
+    assert.match(tech, /NVDA/)
+    assert.doesNotMatch(tech, /XOM/)
+    assert.doesNotMatch(await handler({ sector: 'Energy' }), /NVDA/)
+})
+
+test("atlasCoverage: his main horizon as the row — conviction = the odds of his UP scenarios, the gap vs the Street's consensus", async () => {
+    const { atlasCoverage } = await import('../../services/prometheus/asCoverage.js')
+    const H = (ends_on, band, pt, scenarios) => ({ ends_on, band, verdict: band, conviction: 'medium', pt, breaks: 'b', scenarios })
+    const t = { id: 'trd_p', symbol: 'PWR', made_at: '2026-12-01T00:00:00.000Z', story: 'Grid build-out.', input: { street: { consensus: 791.75 } },
+        horizons: [H('2027-03-01', 'hold', 700, []), H('2027-12-01', 'buy', 758.5, [{ direction: 'up', p: 0.5 }, { direction: 'down', p: 0.25 }, { direction: 'flat', p: 0.25 }])] }
+    const r = atlasCoverage(t)
+    assert.deepEqual([r.id, r.rating, r.price_target.value, r.conviction, r.gap], ['trd_p', 'buy', 758.5, { level: 'medium', score: 0.5 }, { pct: -4.2, consensus_pt: 791.75 }])
+    assert.equal(r.schools, undefined, 'no schools: the manager judges the school')
+    assert.equal(atlasCoverage({ ...t, input: {} }).gap, undefined, 'no consensus read: no gap')
+    assert.equal(atlasCoverage({ ...t, horizons: [] }), null)
+    assert.match(_formatCoverage([r]), /PWR \[buy\] our PT 758\.5 \(-4\.2% vs Street 791\.75\) · conviction 0\.5 \(medium\)/)
 })
 
 test('a GICS table that cannot be read still answers — by sector', async () => {

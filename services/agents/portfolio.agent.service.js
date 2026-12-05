@@ -16,7 +16,6 @@ import { makeMarketHoursHandlers, MARKET_HOURS_TOOL_SPEC } from '../tools/market
 import { makeForecastHandlers, FORECAST_TOOL_SPEC } from '../tools/forecast.tools.js'
 import { makeLongRunHandlers, LONG_RUN_TOOL_SPEC } from '../tools/longRunReturns.tools.js'
 import { makeChartHandler } from '../tools/marketData.tools.js'
-import { coverageService } from '../../api/analyst/coverage.service.js'
 import { readCompaniesBySymbol, readSubIndustry } from '../../api/strategy/industryData.service.js'
 import { buildTagCaptures, endsAsking } from '../llmStream.util.js'
 import { DESKS } from '../desks/registry.js'
@@ -24,6 +23,7 @@ import { makeRouteCapture, buildRouteRule } from '../routing.util.js'
 import { buildSchoolSection, normalizeAllocation, normalizeSelection } from '../investorSchools.js'
 import { splitFor, splitSection } from '../bookSplit.service.js'
 import { namedSymbols } from '../sleeveSource.service.js'
+import { normalizeSector } from '../entity/vocabulary.js'
 import { runChecks } from '../allocationChecks.service.js'
 import { planSchedule, scheduleLine } from '../entrySchedule.service.js'
 import { stopFor } from '../liveRisk.service.js'
@@ -168,7 +168,7 @@ export function _formatCoverage(rows, { subs = null, industry = null } = {}) {
 
     return [
         'House coverage pool (the analyst-researched theses — build from these; our target vs the Street is the edge).',
-        'Grouped by GICS sub-industry — a sleeve is one sub-industry. A sleeve from your architecture with no heading here has nothing researched behind it yet: emit a <screen_request> for it (its industry_code + lens) — the companies are screened and the analyst researches them on the server, and the user is carded to resume when it is done. Do NOT shrink the sleeve to fit what happens to be covered, do not fill it from a neighbouring industry\'s names, and do not pick names from get_fundamentals or memory: what is already researched is a fact about our past work, not a view about this mandate. A specific uncovered name the user asked for: say it is not covered — the analyst covers names at his own desk.',
+        'Grouped by GICS sub-industry — a sleeve is one sub-industry. A sleeve from your architecture with no heading here has nothing researched behind it yet: emit a <screen_request> for it (its industry_code + lens) — the companies are screened and the analyst researches them on the server, and the user is carded to resume when it is done. Do NOT shrink the sleeve to fit what happens to be covered, do not fill it from a neighbouring industry\'s names, and do not pick names from get_fundamentals or memory: what is already researched is a fact about our past work, not a view about this mandate. A specific uncovered name the user asked for: <screen_request> with "symbols": [the ticker] — the analyst works it up and the user is carded to resume.',
         ...blocks.flatMap(b => ['', b]),
     ].join('\n')
 }
@@ -179,19 +179,27 @@ export function _formatCoverage(rows, { subs = null, industry = null } = {}) {
  */
 export function makeCoverageHandler(deps = {}) {
     const {
-        coverage = (q) => coverageService.getCoverage(q),
+        // The house's coverage: the house analyst's live trades as rows (prometheus-company-layer.md §11, 2026-12-05).
+        coverage = async () => {
+            const [{ liveTrades }, { atlasCoverage }] = await Promise.all([import('../prometheus/store.js'), import('../prometheus/asCoverage.js')])
+            return (await liveTrades()).map(atlasCoverage).filter(Boolean)
+        },
         subsOf   = (symbols) => readCompaniesBySymbol(symbols),
         readSub  = (key) => readSubIndustry(key),
     } = deps
     return makeToolHandler('get_coverage',
-        async ({ sector, school, industry } = {}) => {
+        async ({ sector, industry } = {}) => {
             const want = typeof industry === 'string' && industry.trim() ? industry.trim() : null
             const sub  = want ? (await readSub(want))?.sub ?? null : null
             if (want && !sub) return `No GICS sub-industry "${want}" — pass an 8-digit GICS sub-industry code or its exact name.`
-            // An industry read is not narrowed by sector too: the two vocabularies differ, and the industry is finer.
-            const rows = await coverage({ status: 'active', sector: sub ? null : (sector ?? null), school: school ?? null })
+            // His trades carry no sector and no schools: the sector is the house's GICS table's (joined below), and the
+            // mandate's school is the manager's judgment (Roy, 2026-12-05) — `school` filters nothing.
+            const rows = await coverage()
             const subs = await subsOf((rows ?? []).map(r => r?.symbol).filter(Boolean)).catch(() => ({}))
-            const list = sub ? (rows ?? []).filter(r => subs?.[r.symbol]?.sub_code === sub.code) : rows
+            const inSleeve = (r) => (sub ? subs?.[r.symbol]?.sub_code === sub.code
+                // GICS ("Information Technology") and the screener ("Technology") name a sector differently: one vocabulary.
+                : sector ? normalizeSector(subs?.[r.symbol]?.sector) === (normalizeSector(sector) ?? sector) : true)
+            const list = (rows ?? []).filter(inSleeve)
             return _formatCoverage(list, { subs, industry: sub ? { code: sub.code, name: sub.name } : null })
         },
         (err) => `Could not fetch coverage: ${err.message}`, LOG)

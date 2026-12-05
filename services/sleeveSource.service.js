@@ -2,38 +2,32 @@
 //
 // Atlas builds a book from house coverage and nothing else (the Phase 4 hard rule). When a sleeve's
 // filter — sector + selection school — finds the pool empty, this is what fills it: the sector is
-// SCREENED (the FMP screener, with the school as a coarse filter), the hits are QUEUED for research
-// with the sleeve as their reason, the research run is STARTED if it is not already going, and
-// when the run has decided every name of the sleeve the requesting user gets an Atlas card: resume
-// the build, the pool has what it has. Nobody at a desk in between — that is the whole point.
+// SCREENED (the FMP screener, with the school as a coarse filter), the hits are QUEUED to the house
+// analyst (his queue, prometheus/layer.queueName — since 2026-12-05 his trades ARE the coverage,
+// prometheus-company-layer.md §11) with the sleeve as their reason; his tick runs them, and when every
+// name of the sleeve has its trade (or failed) the requesting user gets an Atlas card — or the build's
+// session its hand-back: resume the build, the pool has what it has. Nobody at a desk in between — that is the whole point.
 // Before 2026-09-14 the same hop drew a "send to Argus" button and stopped; the user walked three
 // desks by hand, and a trader (who cannot write coverage) could not finish the walk at all.
 //
 // WHAT IS SHARED AND WHAT IS OWNED. The screen is the SAME mechanism the house scan uses (the FMP
-// screener over a sector), the queue is the same queue, the run is the same run and writes coverage
-// the same way — house-owned, no user on it. What this module owns is the JUDGMENT of a sleeve: the
+// screener over a sector), the queue is his queue, his runs write the house's trades the same way
+// for every caller — house-owned, no user on it. What this module owns is the JUDGMENT of a sleeve: the
 // school → screen mapping, how many names a sleeve is worth, and when a sleeve counts as sourced.
 //
 // THE SCHOOL FILTER IS A PROXY, and says so. FMP's screener whitelist (fmp.provider SCREEN_PARAMS) has
-// no valuation, quality or growth predicate, so no screen can apply a school's real bar — that is
-// Prometheus's job, and the research run applies it when it writes coverage (or passes, no_edge).
-// What the screen CAN do is not waste Prometheus's four minutes a name on the obviously wrong pond:
+// no valuation, quality or growth predicate, so no screen can apply a school's real bar — Atlas applies it to the
+// house's trades (Roy, 2026-12-05: he judges the school from the fundamentals). What the screen CAN do is not spend the
+// house analyst's runs on the obviously wrong pond:
 // no micro-caps under a quality-value mandate, no non-payers under an income one.
 //
-// THE RESEARCH RUNS AS THE HOUSE, NOT AS THE REQUESTER. The run takes a userId for whose venue and
-// whose budget a turn is made under; here it is null, the same identity the coverage monitor's
-// re-model uses. Two reasons, both about what coverage IS: it is a house artifact, so the model that
-// writes it must not depend on who asked — a trader past their monthly ceiling is degraded to the
-// cheap model (agentUtils), and a thesis every book builds from must not be researched on it; and
-// an hour of Prometheus is the house's spend, not the price of asking Atlas a question.
+// HIS RUNS ARE THE HOUSE'S, NOT THE REQUESTER'S: his trade on a company is a house artifact (his queue, his day's
+// ceiling, his model), whoever asked.
 //
-// ONE PROCESS, IN MEMORY, like the run it drives. A sleeve that is pending when the process dies is
-// lost as a card, not as work: its rows are in the queue and the next run researches them; only the
-// "resume the build" ping is gone, and the user's next Atlas turn reads the coverage anyway.
+// ONE PROCESS, IN MEMORY. A sleeve pending when the process dies is lost as a card, not as work: its names stay in his
+// queue and are run; only the "resume the build" ping is gone, and the user's next Atlas turn reads the trades anyway.
 
 import { randomUUID }           from 'crypto'
-import { researchQueueService } from './researchQueue.service.js'
-import { researchRunService, onRunSettled } from './researchRun.service.js'
 import { normalizeSelection }   from './investorSchools.js'
 import { cardActions }          from '../api/chat/chat.service.js'
 import { postCard }             from './notifyCard.js'
@@ -45,8 +39,8 @@ const LOG = '[sleeveSource]'
 
 // Minimum daily volume: below this a name is too illiquid to research meaningfully (the deleted house scan's bar).
 const MIN_VOLUME = 500_000
-// Names per sleeve. A sleeve needs four to eight PLACEABLE names, and the run passes on some (no
-// edge) — twelve is enough pond for that and still under an hour of Prometheus. Not conviction-
+// Names per sleeve. A sleeve needs four to eight PLACEABLE names, and some come back a HOLD on every horizon —
+// twelve is enough pond for that. Not conviction-
 // scaled like the house scan: a sleeve is a slot in a book, not a stance with a weight on it.
 export const SLEEVE_HITS = 12
 // The wider screen when Pythia rates long-term industries in the sector (docs/design/argus-on-pythia.md §3.5): the
@@ -85,17 +79,17 @@ export function screenFiltersFor(sector, school = null, { industry = null, limit
 
 // ─── The pending sleeves ────────────────────────────────────────────────────────
 
-// Sleeves waiting on the run, oldest first. A sleeve leaves when every one of its names has an
+// Sleeves waiting on his runs, oldest first. A sleeve leaves when every one of its names has an
 // outcome (or the queue no longer holds any of them) and its card has been posted.
-const state = { sleeves: [], subscribed: false }
+const state = { sleeves: [] }
 
 /** What a caller or a test may read. Never the internal object. */
 export function pendingSleeves() {
     return state.sleeves.map(s => ({ ...s, symbols: [...s.symbols], outcomes: { ...s.outcomes } }))
 }
 
-/** Test seam — the process-level list, and the one-time run subscription that goes with it. */
-export function _resetSleeves() { state.sleeves = []; state.subscribed = false; _sourcing.clear() }
+/** Test seam — the process-level list. */
+export function _resetSleeves() { state.sleeves = []; _sourcing.clear(); _settleChain = Promise.resolve() }
 
 const _sym = s => String(s ?? '').toUpperCase().trim()
 
@@ -215,13 +209,13 @@ export function namedSymbols(list) {
 }
 
 /**
- * Source one sleeve: screen → queue → run → (later) card. Never throws; the caller is a stream
+ * Source one sleeve: screen → his queue → his runs → (later) the hand-back or the card. Never throws; the caller is a stream
  * handler that has already answered the user.
  *
  * `userId` is who asked and who gets the card; `threadId`/`portfolioId` are where the build lives so
- * the card can reopen it. The research itself runs as the house (see the header).
+ * the card can reopen it. His runs are the house's (see the header).
  *
- * → { ok:true, sleeve } once the names are queued and the run is going or will be; or
+ * → { ok:true, sleeve } once the names are in his queue; or
  *   { ok:false, reason } — 'passive' (never screens), 'sector_required', 'nothing_screened' (the pond
  *   was empty or the screener failed), 'all_covered' (every hit is already in the book — the card is
  *   posted at once, since there is nothing to wait for), 'queue_unavailable'.
@@ -289,7 +283,7 @@ async function _sourceSleeve(req, deps, release) {
 
     let covered
     try { covered = await deps.coveredSymbols() }
-    catch (err) { covered = new Set(); logger.warn(LOG, 'coverage book unreadable — queuing every hit, the run will skip the covered ones', err.message) }
+    catch (err) { covered = new Set(); logger.warn(LOG, 'his trades unreadable — queuing every hit (a covered one is revised)', err.message) }
     const fresh = symbols.filter(s => !covered.has(s))
 
     const sleeve = {
@@ -308,17 +302,11 @@ async function _sourceSleeve(req, deps, release) {
         symbols:     fresh,
         // Which of them came from Pythia's long-term industries — the card says how many.
         house:       fromHouse.filter(s => !covered.has(s)),
-        // symbol → 'covered' | 'passed' | 'skipped' | 'failed' | 'unresolved', filled as runs settle
+        // symbol → 'covered' | 'failed' | 'unresolved', filled as his runs land (settleSleeves)
         outcomes:    {},
         alreadyCovered: symbols.length - fresh.length,
         requestedAt: new Date().toISOString(),
-        // The run's identity: the house. Null userId → no per-user accounting, no budget degrade, the
-        // agent's own default model and audience.
-        // A user's sleeve researches ITS names only — not the house queue beside it (code review 2026-10-11: the house
-        // scan's rows rode on a user's sleeve request, at the house's cost).
-        // NAMED names are the user's choice, not the house's screen: their run is the USER's (Roy, 2026-12-02) — booked to
-        // them, under their budget — so a user cannot have any ticker researched at the house's cost.
-        run: { userId: named.length ? userId : null, audience: null, model: null, symbols: [...fresh] },
+        requestedMs: Date.now(),
     }
 
     if (!fresh.length) {
@@ -330,120 +318,51 @@ async function _sourceSleeve(req, deps, release) {
         return { ok: false, reason: 'all_covered', sleeve: _pub(sleeve) }
     }
 
-    // A name the analyst PASSED on lately is answered (researchQueue.recentPasses — the rule Mentor's reads keep too): it
-    // counts as passed at once and is not queued again (the Milestone A drive researched PLUG three times in twenty minutes).
-    let passed = null
-    try { passed = await deps.recentPasses?.({ symbols: fresh }) ?? null }
-    catch (err) { logger.warn(LOG, 'recent passes unreadable — queuing every name', err.message) }
-    for (const s of fresh) if (passed?.has(s)) sleeve.outcomes[s] = 'passed'
-    const toQueue = fresh.filter(s => !passed?.has(s))
-    sleeve.run.symbols = [...toQueue]
-    if (!toQueue.length) {
-        logger.info(LOG, 'every new name was passed on lately — telling Atlas now', { sector, school, screened: symbols.length, passed: fresh.length })
-        release()
-        await _settle(sleeve, deps)
-        return { ok: false, reason: 'recently_passed', sleeve: _pub(sleeve) }
-    }
-
     let queued = 0
-    for (const symbol of toQueue) {
-        const res = await deps.enqueue({
-            symbol, source: 'sleeve', requestedBy: sleeve.userId,
-            // The mandate travels WITH the name (researchQueue.enqueue): Prometheus reads the sleeve
-            // and the school off the row, and the run's opening sentence is built from them.
-            context: { sector, school, industry, note, sleeve: { id: sleeve.id, userId: sleeve.userId, threadId, portfolioId } },
-        })
-        if (res.ok) queued++
-        // A duplicate is a name another sleeve (or the house scan) already queued — it is still ours to
-        // wait for, under the reason it was FIRST queued with. Not ok at all → the run will never see
-        // it; drop it from the sleeve so it cannot hold the card hostage.
+    for (const symbol of fresh) {
+        // The mandate travels WITH the name: his run reads the sleeve as its context.
+        const context = [`A portfolio manager is sourcing a sleeve${industry ? ` (${industry})` : sector ? ` (${sector})` : ''}${school ? ` for a ${school} mandate` : ''} and needs the house's trade on ${symbol}.`, note].filter(Boolean).join(' ')
+        const res = await Promise.resolve(deps.queue(symbol, context)).catch(err => ({ ok: false, reason: err.message }))
+        if (res?.ok) queued++
+        // Not queued (his runs off, the queue unreachable): drop it from the sleeve so it cannot hold the card hostage.
         else sleeve.symbols = sleeve.symbols.filter(s => s !== symbol)
     }
-    if (!sleeve.symbols.some(s => !sleeve.outcomes[s])) return { ok: false, reason: 'queue_unavailable' }
+    if (!sleeve.symbols.length) return { ok: false, reason: 'queue_unavailable' }
 
     state.sleeves.push(sleeve)
     release()
-    _subscribe(deps)
     logger.info(LOG, 'sleeve queued', { id: sleeve.id, sector, school, screened: symbols.length, queued, alreadyCovered: sleeve.alreadyCovered, house: sleeve.house.length })
-
-    await _kick(sleeve, deps)
     return { ok: true, sleeve: _pub(sleeve) }
-}
-
-/**
- * A research claim untouched this long belongs to a process that died mid-turn (a restart, a deploy): a name takes
- * minutes. The house's research uses the same limit for the same queue (houseResearch.STALE_CLAIM_MS).
- */
-export const STALE_CLAIM_MS = 30 * 60 * 1000
-
-/**
- * Start the run for a sleeve, or note that one is already going and will settle it. First, its names'
- * dead claims go back to the line (researchQueue.requeueStale, the one mechanism house research uses too):
- * a run that died with its process left them `in_research`, and no run would ever pick them up
- * (2026-12-02: LEU, stranded by a restart, held a talk-first build's sleeve for good).
- */
-async function _kick(sleeve, deps) {
-    await Promise.resolve(deps.requeueStale?.({ symbols: _remaining(sleeve), olderThanMs: STALE_CLAIM_MS })).catch(() => null)
-    const res = await deps.startRun(sleeve.run)
-    if (res.ok) { logger.info(LOG, 'research run started for sleeve', { sleeve: sleeve.id, run: res.run?.id }); return }
-    if (res.reason === 'already_running') { logger.info(LOG, 'a run is already going — the sleeve waits for it', { sleeve: sleeve.id }); return }
-    // nothing_queued: our rows are gone (rejected by hand, or researched by a run that beat us to
-    // the read). Settle on what the queue says rather than wait for a run that will never come.
-    if (res.reason === 'nothing_queued') { await _reconcile(sleeve, deps); return }
-    logger.warn(LOG, 'research run could not start — the sleeve waits for the next Start', { sleeve: sleeve.id, reason: res.reason })
-}
-
-function _subscribe(deps) {
-    if (state.subscribed) return
-    state.subscribed = true
-    deps.onRunSettled(run => _onRunSettled(run, deps))
-}
-
-/**
- * A run ended. Absorb its outcomes into every pending sleeve, settle the ones with nothing left to
- * wait for, and — when the run ended cleanly but a sleeve still has names in the queue (it listed
- * the queue before they were on it) — start the next run. A run the admin STOPPED, or one that
- * failed on the account, is not restarted from here: that decision was theirs, and the sleeve waits
- * for the next Start like any queued name.
- */
-async function _onRunSettled(run, deps = _io) {
-    if (!state.sleeves.length) return
-    const results = new Map((run?.results ?? []).map(r => [_sym(r.symbol), r.outcome]))
-    for (const sleeve of [...state.sleeves]) {
-        for (const symbol of sleeve.symbols) {
-            const outcome = results.get(symbol)
-            if (outcome && outcome !== 'stopped') sleeve.outcomes[symbol] = outcome
-        }
-        if (_remaining(sleeve).length === 0) { await _settle(sleeve, deps); continue }
-        if (run?.status === 'done') await _kick(sleeve, deps)
-        else logger.info(LOG, `run ${run?.status} with sleeve names still queued — waiting for the next Start`, { sleeve: sleeve.id, remaining: _remaining(sleeve).length })
-    }
 }
 
 const _remaining = sleeve => sleeve.symbols.filter(s => !sleeve.outcomes[s])
 
+let _settleChain = Promise.resolve()
+
 /**
- * Nothing is queued but the sleeve still has names without an outcome: they were decided outside a
- * run this process saw (rejected by hand, researched at the desk). Read the queue, close them as
- * `unresolved`, and settle — a card that never comes is worse than one that says "check the book".
+ * After his runs (his tick's settle, beside the trader's reads — layer.js): each pending sleeve's names read off his
+ * queue — done → covered, failed → failed, no row → unresolved (taken off by hand), queued → still waiting. A sleeve with
+ * nothing left settles (the session's hand-back, else the card). Passes run ONE AT A TIME. Never throws.
  */
-async function _reconcile(sleeve, deps) {
-    const rows = await deps.listQueue({ status: ['queued', 'in_research'] })
-    if (rows === null) { logger.warn(LOG, 'queue unreadable — sleeve waits', { sleeve: sleeve.id }); return }
-    // A claim WITH a reason was decided (a failed save, a stopped run) and is the admin's to reopen — no run is
-    // coming for it, so it closes like a name that left the queue. One without is a claim too young to call dead.
-    const held = new Set(rows.filter(r => !(r.status === 'in_research' && r.reason)).map(r => _sym(r.symbol)))
-    for (const s of _remaining(sleeve)) if (!held.has(s)) sleeve.outcomes[s] = 'unresolved'
-    if (_remaining(sleeve).length === 0) { await _settle(sleeve, deps); return }
-    // Nothing queued, no run going, and still names held by a claim: look again once such a claim counts as dead,
-    // rather than wait on a run that will never come. Once per sleeve — the next run's settle kicks it anyway.
-    logger.info(LOG, 'sleeve waits on research claims no run holds — checking again when they count as dead', { sleeve: sleeve.id, names: _remaining(sleeve) })
-    if (sleeve.recheck) return
-    sleeve.recheck = true
-    ;(deps.later ?? _io.later)(() => {
-        sleeve.recheck = false
-        if (state.sleeves.includes(sleeve)) _kick(sleeve, deps).catch(err => logger.warn(LOG, 'sleeve recheck failed', err.message))
-    }, STALE_CLAIM_MS + 60_000)
+export function settleSleeves(deps = _io) {
+    const next = _settleChain.then(() => _settleSleeves(deps))
+    _settleChain = next.catch(() => {})
+    return next
+}
+
+async function _settleSleeves(deps) {
+    for (const sleeve of [...state.sleeves]) {
+        for (const symbol of _remaining(sleeve)) {
+            let q
+            try { q = await deps.queueState(symbol) } catch (err) { logger.warn(LOG, 'his queue unreadable — the sleeve waits', { sleeve: sleeve.id, error: err.message }); break }
+            // A row of the name older than the sleeve's ask is not its answer (an earlier run) — unless it is the one still queued.
+            const at = Date.parse(q?.at ?? '')
+            if (!q) sleeve.outcomes[symbol] = 'unresolved'
+            else if (q.status === 'done' && !(at < sleeve.requestedMs)) sleeve.outcomes[symbol] = 'covered'
+            else if (q.status === 'failed' && !(at < sleeve.requestedMs)) sleeve.outcomes[symbol] = 'failed'
+        }
+        if (!_remaining(sleeve).length) await _settle(sleeve, deps).catch(err => logger.warn(LOG, 'sleeve not settled', { sleeve: sleeve.id, error: err.message }))
+    }
 }
 
 // ─── Settling into a session (unified-chat plan phase 5d) ───────────────────────
@@ -588,18 +507,14 @@ const _io = {
         const { readCompanies } = await import('../api/strategy/industryData.service.js')
         return readCompanies('sub_industry', code, { limit })
     },
+    // The covered names: his live trades (prometheus/store.liveSymbols).
     async coveredSymbols() {
-        const { coverageService } = await import('../api/analyst/coverage.service.js')
-        return new Set(await coverageService.listSymbols({ onError: 'throw' }))
+        const { liveSymbols } = await import('./prometheus/store.js')
+        return new Set(await liveSymbols())
     },
-    enqueue:      (args) => researchQueueService.enqueue(args),
-    listQueue:    (q)    => researchQueueService.listQueue(q),
-    requeueStale: (o)    => researchQueueService.requeueStale(o),
-    recentPasses: (o)    => researchQueueService.recentPasses(o),
-    later:        (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
-    startRun:     (args) => researchRunService.startRun(args),
-    onRunSettled: (fn)   => onRunSettled(fn),
+    queue:        async (symbol, context) => (await import('./prometheus/layer.js')).queueName(symbol, context),
+    queueState:   async (symbol) => (await import('./prometheus/layer.js')).queueState(symbol),
     post:         (card, ctx) => postCard(card, ctx),
 }
 
-export const sleeveSourceService = { sourceSleeve, pendingSleeves, sleevesOut }
+export const sleeveSourceService = { sourceSleeve, pendingSleeves, sleevesOut, settleSleeves }
