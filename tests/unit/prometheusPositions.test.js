@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { basisOfTrade, captureResearchBasis, reviewRow, reviewRows, restampOf, isHisBasis } from '../../services/prometheus/positions.js'
+import { basisOfTrade, captureResearchBasis, reviewRow, reviewRows, restampOf, isHisBasis, isCompanyToCover } from '../../services/prometheus/positions.js'
 import { computeReviewTriggers } from '../../services/portfolioReview.util.js'
 
 // Positions read the house analyst's trades (prometheus-company-layer.md §11 step 4; Roy 2026-12-05: "a, main horizon").
@@ -19,7 +19,7 @@ test('the stamp is his MAIN horizon: the first that is not a hold', () => {
 
 test('capture: his trade stamps; no trade queues the name to him and stamps nothing; a failed read never throws', async () => {
     const queued = []
-    const deps = { trade: async (s) => (s === 'AVGO' ? T([H('2027-06-30', 'buy', 364.25)]) : null), queue: async (s, c) => { queued.push([s, c]); return { ok: true } }, now: () => new Date(AT) }
+    const deps = { trade: async (s) => (s === 'AVGO' ? T([H('2027-06-30', 'buy', 364.25)]) : null), queue: async (s, c) => { queued.push([s, c]); return { ok: true } }, listing: async () => ({ fund: false }), now: () => new Date(AT) }
     assert.equal((await captureResearchBasis({ symbol: 'avgo' }, deps)).coveragePt, 364.25)
     assert.equal(await captureResearchBasis({ symbol: 'NEWCO' }, deps), null)
     assert.equal(queued.length, 1); assert.equal(queued[0][0], 'NEWCO')
@@ -32,7 +32,7 @@ test('review row: his verdict as the status — a change since the stamp, never 
     const his = { researchBasis: { source: 'prometheus', coveragePt: 400, band: 'strong_buy' }, entryPrice: 300, currentPrice: 350 }
     const old = { researchBasis: { coverageId: 'c1', coveragePt: 528 }, entryPrice: 300 }
     const r = reviewRow(T([H('2027-06-30', 'buy', 364.25)]), his, '2026-12-05')
-    assert.deepEqual(r, { symbol: 'AVGO', status: 'active', endsOn: '2027-06-30', currentPt: 364.25, basisPt: 400, basisBand: 'strong_buy', band: 'buy', entryPrice: 300, currentPrice: 350 })
+    assert.deepEqual(r, { symbol: 'AVGO', status: 'active', endsOn: '2027-06-30', currentPt: 364.25, basisPt: 400, basisBand: 'strong_buy', band: 'buy', direction: null, entryPrice: 300, currentPrice: 350 })
     assert.equal(reviewRow(T([H('2027-06-30', 'buy', 364.25)]), old, '2026-12-05').basisPt, null, 'two analysts are never compared')
     assert.equal(reviewRow(T([H('2027-06-30', 'strong_sell', 200)]), his, '2026-12-05').status, 'sell')
     assert.equal(reviewRow(T([H('2027-06-30', 'hold', 360)]), his, '2026-12-05').status, 'edge_gone', 'bought on his BUY, a HOLD now')
@@ -60,7 +60,7 @@ test('triggers: his SELL is high; the edge gone / ended / price at his target ar
     assert.deepEqual(fire({ symbol: 'A', status: 'active', basisBand: 'hold', currentPt: 200, currentPrice: 205 }), [], 'a HOLD target reached says nothing')
     assert.deepEqual(fire({ symbol: 'A', status: 'active', basisBand: null, currentPt: 200, currentPrice: 205 }), [], 'an old stamp: no target bought for')
     assert.deepEqual(fire({ symbol: 'A', status: 'active', currentPt: 200, currentPrice: 150, basisPt: 210, entryPrice: 100 }), [], 'a 5% move is quiet')
-    assert.match(fire({ symbol: 'A', status: 'active', currentPt: 150, basisPt: 210, entryPrice: 100 }).join('|'), /target cut 29% since entry/)
+    assert.match(fire({ symbol: 'A', status: 'active', basisBand: 'buy', band: 'buy', currentPt: 150, basisPt: 210, entryPrice: 100 }).join('|'), /target cut 29% since entry/)
     assert.deepEqual(fire({ symbol: 'A', status: 'active', currentPt: 364, basisPt: null, entryPrice: 100 }), [], 'an old stamp not yet re-stamped: no cut read')
 })
 
@@ -71,4 +71,44 @@ test('re-stamp: an old stamp is replaced and kept beside; his own stamp is never
     assert.deepEqual(Object.keys(restampOf({}, t, AT)), ['research_basis'], 'never stamped: no prev')
     assert.equal(restampOf({ research_basis: { source: 'prometheus', coveragePt: 1 } }, t, AT), null)
     assert.equal(restampOf({}, null, AT), null)
+})
+
+test('only a company is queued to him: a fund, a pair, an index, an unreadable listing are not (CR 2026-12-05)', async () => {
+    const listing = async (s) => ({ SPY: { fund: true }, NVDA: { fund: false } })[s] ?? null
+    assert.equal(await isCompanyToCover('NVDA', { listing }), true)
+    assert.equal(await isCompanyToCover('SPY', { listing }), false, 'an ETF is a basket')
+    assert.equal(await isCompanyToCover('EURUSD', { listing }), false, 'not stock-shaped')
+    assert.equal(await isCompanyToCover('US100.cash', { listing }), false)
+    assert.equal(await isCompanyToCover('ZZZ', { listing }), false, 'an unreadable listing is not a run')
+    assert.equal(await isCompanyToCover('ERR', { listing: async () => { throw new Error('fmp down') } }), false)
+    const queued = []
+    const deps = { trade: async () => null, queue: async (s) => { queued.push(s); return { ok: true } }, listing, now: () => new Date(AT) }
+    await captureResearchBasis({ symbol: 'SPY' }, deps)
+    await captureResearchBasis({ symbol: 'NVDA' }, deps)
+    assert.deepEqual(queued, ['NVDA'])
+    // A queue that refuses: logged, the stamp is null, never a throw.
+    assert.equal(await captureResearchBasis({ symbol: 'NVDA' }, { ...deps, queue: async () => ({ ok: false, reason: 'off' }) }), null)
+})
+
+test('"target at or below what we paid" and "cut since entry" only for a long bought on his BUY that is still a BUY (CR 2026-12-05)', () => {
+    const fire = (c) => computeReviewTriggers({ coverage: [c] }).filter(t => t.kind === 'coverage').map(t => `${t.severity}:${t.label}`)
+    // A steady HOLD under water: quiet.
+    assert.deepEqual(fire({ symbol: 'A', status: 'active', basisBand: 'hold', band: 'hold', currentPt: 90, basisPt: 100, entryPrice: 110, currentPrice: 88 }), [])
+    // A BUY gone to HOLD under water: the edge-gone line alone, not a high on top.
+    const gone = fire({ symbol: 'A', status: 'edge_gone', basisBand: 'buy', band: 'hold', currentPt: 90, basisPt: 130, entryPrice: 110 })
+    assert.equal(gone.length, 1); assert.match(gone[0], /^medium:A: the house analyst rated it BUY when bought, HOLD now/)
+    // Still a BUY, target now under cost: high.
+    assert.match(fire({ symbol: 'A', status: 'active', basisBand: 'buy', band: 'buy', currentPt: 105, basisPt: 130, entryPrice: 110 })[0], /^high:A: our price target 105 is at or below our entry 110/)
+    // A short: none of it.
+    assert.deepEqual(fire({ symbol: 'A', status: 'active', direction: 'short', basisBand: 'buy', band: 'buy', currentPt: 105, basisPt: 130, entryPrice: 110, currentPrice: 120 }), [])
+})
+
+test('the review reads the horizon the position was STAMPED on (by its day), not whichever is main now (CR 2026-12-05)', () => {
+    const his = { researchBasis: { source: 'prometheus', coveragePt: 150, band: 'buy', ends_on: '2027-12-31' }, entryPrice: 100, direction: 'long' }
+    // Bought on the long BUY; the long one turned HOLD while the short one became a BUY (the new main horizon).
+    const t = T([H('2027-03-31', 'buy', 120), H('2027-12-31', 'hold', 110)])
+    const r = reviewRow(t, his, '2026-12-05')
+    assert.deepEqual([r.status, r.currentPt, r.endsOn, r.direction], ['edge_gone', 110, '2027-12-31', 'long'])
+    // A re-model that dropped the stamped day: the main horizon.
+    assert.equal(reviewRow(T([H('2027-06-30', 'buy', 130)]), his, '2026-12-05').currentPt, 130)
 })

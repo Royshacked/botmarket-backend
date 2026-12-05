@@ -357,6 +357,14 @@ files read the old coverage; seven branch on the layer today.
    `splits: [{date, ratio}]`; the grades read the PT ÷ those (`splitFactor`) against the split-adjusted bars
    (`pt_split_adjusted` on the grade). A position's stamp (`research_basis.coveragePt`) was already tradeSplit's. Dry
    check 2026-12-05: CAN, SNDK, SLQT split lately — all modelled after, nothing to restate.
+   **QA/CR cycle on steps 2-5, 2026-12-05** (two reviewers; Roy "apply 1-8"): "target at / under cost" and "cut since
+   entry" only for a long bought on his BUY that is still a BUY; a fill queues only a COMPANY (positions.isCompanyToCover,
+   shared with the seed); a split moves only a P/E's forward metric (revenue / EBITDA are totals) and never re-divides a
+   reprice read after it; the Book's set-day marks restated for a split (houseBook.restateMarksForSplit); get_coverage
+   names a covered company the GICS table cannot place; his tick settles reads and sleeves on EVERY tick, each on its own,
+   and a sleeve takes a failed try since its ask as the answer; Axl's and Atlas's prompts on his trades; the review reads
+   the STAMPED horizon by its day. Left for step 6: the Forecast view's old-coverage fallback, the Coverage builder mode,
+   Axl's <edit> on a coverage row.
 6. **The old machinery dies, code first:** the coverage monitor loop (re-rate, remodel, splits, notify), coverageSync
    (and its loop in the network monitor), coverageRefresh, coverageNotify, coverageCommit, the analyst desk and agent,
    the Coverage builder mode, the `/api/analyst/coverage` routes, the analyst card in asking.js, entityLookup's coverage,

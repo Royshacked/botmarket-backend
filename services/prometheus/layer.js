@@ -122,10 +122,11 @@ const _deps = {
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
     revise: () => revisePass(),
-    // After his runs: the trader's waiting reads, then the portfolio manager's sleeves (sleeveSource.settleSleeves).
+    // After his runs: the trader's waiting reads, then the portfolio manager's sleeves (sleeveSource.settleSleeves) — each
+    // on its own: one failing never holds up the other (CR 2026-12-05).
     settled: async () => {
-        await (await import('../mentorReads.service.js')).settlePending()
-        await (await import('../sleeveSource.service.js')).settleSleeves()
+        await (await import('../mentorReads.service.js')).settlePending().catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
+        await (await import('../sleeveSource.service.js')).settleSleeves().catch(err => logger.warn(LOG, 'the sleeves were not settled', err.message))
     },
     grade: () => gradePass(),
 }
@@ -295,14 +296,15 @@ export async function waitingSessions(deps = _deps) {
 let _reviseDay = null
 /** THE TICK (the company loop's, every CHECK_INTERVAL): the runs, then the day's revision pass. Never throws. */
 export async function prometheusTick(deps = _deps) {
+    // What waits on his runs (the trader's reads, the manager's sleeves) is settled on EVERY tick — a reader's, one with
+    // the layer off, one whose runs were refused or failed (CR 2026-12-05: a sleeve whose name fails waits otherwise).
+    const settle = () => Promise.resolve(deps.settled?.()).catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
     // A READER runs nothing of his; the trader's builds waiting there get their reads as his trades land on the source.
-    if (deps.reader?.()) {
-        await Promise.resolve(deps.settled?.()).catch(err => logger.warn(LOG, 'the waiting reads were not settled', err.message))
-        return { off: true, reader: true }
-    }
-    if (!(await deps.on())) return { off: true }
-    if (deps.off?.()) return { off: true, reason: 'PROMETHEUS_DAILY_USD=0' }
+    if (deps.reader?.()) { await settle(); return { off: true, reader: true } }
+    if (!(await deps.on())) { await settle(); return { off: true } }
+    if (deps.off?.()) { await settle(); return { off: true, reason: 'PROMETHEUS_DAILY_USD=0' } }
     const runs = await drainQueue({}, deps)
+    if (!runs?.ran?.length) await settle()   // drainQueue settles after a run of its own
     const now = deps.now()
     let revised = null, graded = null
     if (now.getUTCHours() >= REVISE_HOUR_UTC && _reviseDay !== day(now)) {

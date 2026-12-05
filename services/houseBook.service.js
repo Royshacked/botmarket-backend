@@ -14,6 +14,8 @@
 // (one fill at a time): the list answers at once with what is kept, and the next open has the rest. A name outside the
 // screener's universe (no overnight close) gets its last daily close the same way, kept in memory for an hour.
 
+import { perShare } from './corporateActions.service.js'
+import { splitDayMs } from './tradeSplit.service.js'
 import { getDb } from '../providers/mongodb.provider.js'
 import { COLLECTION as STATS } from './dailyScreener.service.js'
 import { getTickerAggregates } from '../providers/candles.provider.js'
@@ -237,6 +239,27 @@ async function _fillNow(db, covs, by, stale, deps) {
             logger.warn(LOG, 'set-day price not read', { symbol: c.symbol, error: err.message })
         }
     }
+}
+
+/**
+ * A STOCK SPLIT (CR 2026-12-05): a set-day close kept for the name from before the split's day is per share in the old
+ * shares (an 8-for-1 would read as −87% since set) — restated ÷ the ratio, ONCE (`split_through`). A close read AFTER the
+ * split day came from the provider's split-adjusted bars already: stamped, not divided. → how many were restated.
+ */
+export async function restateMarksForSplit(split, db) {
+    const symbol = String(split?.symbol ?? '').toUpperCase()
+    if (!symbol || !(split?.ratio > 0) || !split?.date) return 0
+    const coll = db.collection(MARKS)
+    const guard = { $or: [{ split_through: { $exists: false } }, { split_through: { $lt: split.date } }] }
+    const dayMs = splitDayMs(split.date)
+    let n = 0
+    for (const m of await coll.find({ symbol, day: { $lt: split.date }, ...guard }).toArray()) {
+        const adjusted = Number(m.tried_at) >= dayMs
+        const price = adjusted || !_ok(m.price) ? m.price : perShare(m.price, split.ratio)
+        const res = await coll.updateOne({ key: m.key, ...guard }, { $set: { price, split_through: split.date } })
+        if (res.matchedCount === 1 && !adjusted && _ok(m.price)) n++
+    }
+    return n
 }
 
 let _indexed = false

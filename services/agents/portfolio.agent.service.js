@@ -55,7 +55,7 @@ export const TOOLS = toolsFor({
         description: `Upcoming earnings dates (with EPS/revenue estimates) between two dates (YYYY-MM-DD, window up to ~3 months). Optionally filter to specific symbols. Use it for entry timing — a candidate reporting in a few days carries gap risk, so you may size in after the print rather than before it. Pass symbols when you have them: a market-wide ask returns only the soonest rows, and says so.`,
         cache: true,
     },
-    get_coverage: `The house coverage pool — every name the analyst has researched (variant-perception thesis, OUR price target vs the Street = the gap/edge, a rating, the selection schools it fits, and the status), GROUPED BY GICS SUB-INDUSTRY. This is the ONLY source for a COMPANY in a mandate build (ETFs are exempt: the core's asset-class ETFs that get_long_run_returns names, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school): fetch filtered by \`industry\` (the sleeve being filled — its GICS code or exact name) and the mandate's selection \`school\`. \`sector\` is for a broad look only. An uncovered name the user explicitly asks for is not in it — say so; the analyst covers names at his own desk. Read-only.`,
+    get_coverage: `The house coverage pool — every company the house analyst has a live trade on (his verdict and OUR price target on its main horizon, the gap vs the Street, his conviction = the odds of his up scenarios, and his story), GROUPED BY GICS SUB-INDUSTRY. This is the ONLY source for a COMPANY in a mandate build (ETFs are exempt: the core's asset-class ETFs that get_long_run_returns names, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school): fetch filtered by \`industry\` (the sleeve being filled — its GICS code or exact name); the mandate's selection school is YOUR judgment on each name (no tag filters it). \`sector\` is for a broad look only. An uncovered name the user explicitly asks for is not in it — emit <screen_request> with its symbol. Read-only.`,
     get_chart: `Render a candlestick chart IMAGE for ONE name and look at it directly. Your job is allocation, not entry timing, so use this for the questions a picture answers better than a number: where a candidate sits in its multi-year range, whether a holding's trend is intact or broken, how ugly a drawdown was, what a long base looks like. Prefer weekly/monthly for a multi-month or multi-year hold; a daily view is for judging whether to phase into a position now or wait. Numbers (valuation, risk metrics, correlations) still decide the WEIGHT — this only informs the read. Set show_to_user true when the picture is part of the case you're making to the user, so they see what you saw.`,
     // APPENDED, never inserted — the snapshot compares by index and prompt caching keys off the
     // array prefix.
@@ -200,7 +200,13 @@ export function makeCoverageHandler(deps = {}) {
                 // GICS ("Information Technology") and the screener ("Technology") name a sector differently: one vocabulary.
                 : sector ? normalizeSector(subs?.[r.symbol]?.sector) === (normalizeSector(sector) ?? sector) : true)
             const list = (rows ?? []).filter(inSleeve)
-            return _formatCoverage(list, { subs, industry: sub ? { code: sub.code, name: sub.name } : null })
+            const out = _formatCoverage(list, { subs, industry: sub ? { code: sub.code, name: sub.name } : null })
+            // A covered name the GICS table cannot place is never silently out of a sector's pool — named, so a covered
+            // name is not screened again as if it were not (CR 2026-12-05).
+            const unplaced = (sector || sub) ? (rows ?? []).filter(r => r?.symbol && !subs?.[r.symbol]).map(r => r.symbol) : []
+            return unplaced.length
+                ? `${out}\n\nAlso covered, not in the GICS table so not placed in any sector: ${unplaced.join(', ')} — check one with get_fundamentals before calling a sleeve empty.`
+                : out
         },
         (err) => `Could not fetch coverage: ${err.message}`, LOG)
 }

@@ -14,14 +14,30 @@
 //                   kept beside it (`research_basis_prev`) — so "target cut since entry" measures his moves, never the
 //                   gap between two analysts (scripts/restamp-research-basis.mjs).
 
-import { coverageOfTrade } from './asCoverage.js'
+import { coverageOfTrade, coverageOfHorizon } from './asCoverage.js'
 import { VERDICT_OF } from './model.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheus.positions]'
 const _n = (x) => (x === null || x === undefined || x === '' ? null : Number.isFinite(Number(x)) ? Number(x) : null)
 
+/** A ticker shaped like a listed company's (not a pair, an index, a coin). Pure. */
+export const isStockSymbol = (s) => /^[A-Z]{1,5}([.-][A-Z])?$/.test(String(s ?? ''))
+
+/**
+ * Is `symbol` a company of his to cover → true / false. A stock-shaped ticker that is not a FUND (an ETF is a basket —
+ * the listing's own flag, FMP). An unreadable listing is NOT queued (a held name stays uncovered till the next fill rather
+ * than spending a run on a fund). The seed and a fill's stamp share it (CR 2026-12-05).
+ */
+export async function isCompanyToCover(symbol, deps = _deps) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    if (!isStockSymbol(sym)) return false
+    const f = await Promise.resolve().then(() => deps.listing(sym)).catch(() => null)
+    return !!f && f.fund !== true
+}
+
 const _deps = {
+    listing: async (s) => (await import('../../providers/fmp.provider.js')).getListingFacts(s),
     trade: async (s) => (await import('./store.js')).liveTrade(s),
     queue: async (s, context) => (await import('./layer.js')).queueName(s, context),
     now: () => new Date(),
@@ -50,6 +66,7 @@ export async function captureResearchBasis({ symbol } = {}, deps = _deps) {
     try {
         const t = await deps.trade(sym)
         if (t) return basisOfTrade(t, deps.now().toISOString())
+        if (!(await isCompanyToCover(sym, deps))) return null   // a fund, a pair, an index: not his
         const q = await Promise.resolve(deps.queue(sym, 'A user opened a position in this company: the house covers it from now.')).catch(() => null)
         if (!q?.ok) logger.warn(LOG, 'an uncovered holding was not queued', { symbol: sym, reason: q?.reason ?? null })
         return null
@@ -66,7 +83,12 @@ export async function captureResearchBasis({ symbol } = {}, deps = _deps) {
  * The stamp counts only when it is his (`basisPt` null, no 'edge_gone', for an old one not yet re-stamped). Pure.
  */
 export function reviewRow(trade, holding, today) {
-    const c = coverageOfTrade(trade)
+    // The horizon the position was STAMPED on, by its day (a horizon's key is its place, not its identity) — so a BUY that
+    // went HOLD is read as that, though an earlier horizon became the main one; the main one when a re-model dropped it
+    // (CR 2026-12-05).
+    const b = isHisBasis(holding?.researchBasis) ? holding.researchBasis : null
+    const stamped = b?.ends_on ? (trade?.horizons ?? []).find(h => h.ends_on === b.ends_on) : null
+    const c = stamped ? coverageOfHorizon(trade, stamped) : coverageOfTrade(trade)
     if (!c) return null
     const endsOn = c.price_target?.target_date ?? null
     const his = isHisBasis(holding?.researchBasis)
@@ -81,6 +103,7 @@ export function reviewRow(trade, holding, today) {
         currentPt: _n(c.price_target?.value),
         basisPt: his ? _n(holding.researchBasis.coveragePt) : null,
         basisBand: his ? holding.researchBasis.band ?? null : null, band: c.rating ?? null,
+        direction: holding?.direction ?? null,
         entryPrice: _n(holding?.entryPrice),
         currentPrice: _n(holding?.currentPrice),
     }

@@ -402,17 +402,23 @@ call at entry).
 - **Construction** is gated at two decision points (lock mandate → present regime + architecture →
   then selection/sizing/plan flow); sizing enforces the mandate's hard constraints (max-position /
   sector caps, and the cash floor via a reduced `positionSize`, since `_sizePlan` re-normalizes ratios to 1.0).
-- **Every placed name came out of house coverage** (`get_coverage`, filtered by sector + selection
-  school) — except THE CORE'S ETFs, one per asset class of the long-run returns (bonds, cash, broad US stocks), which no
+- **Every placed name came out of house coverage** — since 2026-12-05 the house analyst's live trades
+  (`get_coverage`: his main horizon's verdict and target, conviction = the odds of his UP scenarios, the gap vs the
+  Street; filtered by sector / GICS industry — the mandate's school Atlas judges himself, no database filter) — except THE CORE'S ETFs, one per asset class of the long-run returns (bonds, cash, broad US stocks), which no
   analyst covers, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school (the
-  network's call is its case; Roy 2026-12-02). A company is never exempt. A user's own named tickers (`<screen_request>` with `symbols`) are researched as the user's run. Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
+  network's call is its case; Roy 2026-12-02). A company is never exempt. A user's own named tickers (`<screen_request>` with `symbols`) go to the house analyst like any sleeve. Atlas has no screener. **An empty sleeve is SOURCED, not improvised:** Atlas emits one
   `<screen_request>` per empty sleeve and ends the turn; the server (`sleeveSource.service`) screens
-  the sector under the school, queues the hits, runs headless Prometheus **as the house** (no user:
-  full model, house spend), and posts the requester an Atlas card `sleeve_sourced` — "Resume build" —
+  the sector under the school, puts each name he does not cover in **his queue** (his runs, the house's spend
+  under his day's ceiling), settles the sleeve from his tick as they land, and posts the requester an Atlas card `sleeve_sourced` — "Resume build" —
   when every name is decided. Any role. (`<coverage_request>`, one user-named ticker queued for an admin's run, went
   with the research queue's manual side on 2026-10-31: an uncovered ticker is Prometheus's to cover at his desk.)
-  `<coverage_refresh>` (re-research a HELD name mid-review) is **admin-only**
-  because it rewrites house coverage.
+  `<coverage_refresh>` (a fresh look at a HELD name mid-review) puts the name in his queue — any role; nobody is
+  pinged, his revised trade is in `get_coverage` on a later turn (2026-12-05).
+- **A position's research basis** (2026-12-05, prometheus-company-layer.md §11 step 4): a fill freezes his main
+  horizon's target and verdict (`research_basis`); the review flags his SELL (high), a BUY at the stamp gone to HOLD,
+  his horizon ended, and — only for a target bought on a BUY — the price at it (medium); a steady HOLD is quiet (about
+  the market, never a reason to act alone). Stamps from the old coverage were re-stamped once from his trades
+  (`research_basis_prev` keeps the old one). A split restates his trades too (prometheus/split.js).
 - **Review** runs in two modes on the same `reviewMode` stream: **in-position** (live P&L/drift →
   scoreboard + rebalance memo) and **pre-activation** (all-pending book, `~$0` notional — a pre-flight
   check before *Activate all*, no scoreboard). It is **thesis-anchored and data-grounded**: a **fingerprint**
@@ -598,13 +604,13 @@ fundamentals, Mentor trades.
 - **The day boards and This week were DELETED on 2026-11-29 with the Hotlist** (docs/design/forecast-view.md §8c): the
   house keeps no intraday or short term swing list.
 - **Prometheus's read before Mentor builds** (`services/mentorReads.service.js`). Once the build has a name and a
-  CONFIRMED horizon: coverage for swing / long term; none for short term swing (its catalyst read was deleted
-  2026-11-29) or intraday. A missing
-  read is queued on the research queue (source `mentor`) and the house's one run started; it **waits in line** and
+  CONFIRMED horizon: his live trade (since 2026-12-05 the only read — prometheus-company-layer.md §11) for swing /
+  long term; none for short term swing or intraday. A missing
+  read is put in his queue (the session on the row); it **waits in line** and
   Mentor says how many names are ahead. When it lands the chain hands it to Mentor and his turn runs. Mentor
   validates with it; a read **against** the trade is said plainly and the user asked once — their call. While the read
   runs, **Generate is held**: readiness is dark and the press answers `read_pending` (409). A name read this way
-  enters house coverage like any other.
+  enters the network like any other.
 - **A day trade (intraday · day) — 2026-11-14.** No analyst read is asked for or waited on: the technical read and the
   chart decide it, read from the hand-off's own name and horizon on the first turn (Mentor's context says NO ANALYST
   READ). The trader's read of how it trades is by horizon (5-minute / 1-hour views). The trade is drawn on the
@@ -626,8 +632,7 @@ fundamentals, Mentor trades.
   internal); no lens, mode or "risk-based" in anything the user sees; no setup read of the user's words. Their own
   LEVELS are talked through inside it; their own METHOD is Daedalus's (coming — Mentor says so).
 - **"Let's trade TSLA."** No direction or horizon is asked. The DECIDING read (`mentorReads`, horizon `null`):
-  Prometheus's coverage, re-researched first (the run's `reinit`) when its last full research is over 30 days old or a
-  report came out since; the technical profile beside it (Proteus v2, `stockProfile.service` on the trade's scale —
+  his live trade (since 2026-12-05; his own revision pass decides when he looks again); the technical profile beside it (Proteus v2, `stockProfile.service` on the trade's scale —
 since 2026-11-21 no expert line of its own). The name comes from the
   worksheet, the seed, or Mentor's own `<asset>` tag (a first reply has no worksheet). A fresh read is handed to Mentor
   at once (`askRead` → `readSettled`); a missing one waits in line as before. Prometheus's read posts one dated line. Mentor
@@ -800,11 +805,11 @@ is deferred.
   A network built before the layer gets it added (a `sectors` run). The board filters by layer.
 - **The app**: `/api/situation` (`/access` for everyone; the rest gated), Axl's `get_situation`, the Floor's Situation board.
 
-### The house's analyst as the company layer — behind PROMETHEUS_LAYER (2026-12-04)
+### The house's analyst as the company layer (2026-12-04; THE coverage since 2026-12-05, no flag)
 
-**Design** [docs/design/prometheus-company-layer.md](docs/design/prometheus-company-layer.md). Built on branch
-prometheus-company-layer, OFF until Roy drives it (`PROMETHEUS_LAYER` unset = today's chain: feed → research queue →
-coverage). On (a process that runs the company layer), the network's named names — win and lose — go to his queue and
+**Design** [docs/design/prometheus-company-layer.md](docs/design/prometheus-company-layer.md). Since 2026-12-05 (§11) it IS the coverage — a name is covered only if
+he has a live trade on it; the old coverage, its monitor and scorecard stopped (deleted at §11 steps 6–7). On a process
+that runs the company layer, the network's named names — win and lose — go to his queue and
 each becomes a TRADE: 1–4 dated horizons, scenarios priced in code on the network's questions (and his own, written into
 it), a PT, a band, BUY · HOLD · SELL, a story. Users see it where coverage showed: the Forecast view's company page, the
 Book (Covered, Swing, Long term; a SELL handed to the trader is a short), Axl's company view, and the trader's reads. A
@@ -972,7 +977,8 @@ the Nasdaq-100 as the **US100 cash CFD**, but levels are read off the **NQ futur
   `dueLoop.makePersist` and `entityRepo.finalizeClose`. It replaced `monitor_state.timeline[]`
   (2026-09-17) — at one row per candle the record cannot ride the envelope every list fetch
   carries, and a cap contradicted "describe every read".
-- `coverage` — the Analyst's living per-name research thesis (one doc per user+symbol): the variant
+- `coverage` — **RETIRING (2026-12-05, prometheus-company-layer.md §11):** nothing new is written and its monitor is
+  stopped; every reader moved to the house analyst's trades (`situation_trades`); code and data go at steps 6–7. Was: the Analyst's living per-name research thesis (one doc per user+symbol): the variant
   perception (`thesis`), `rating`, OUR `price_target` + `estimates` vs consensus, the `gap` (our PT vs
   the Street — the edge), monitorable `kill_criteria`, `status` (active│thesis_broken│target_hit│retired│
   watchlist), and an append-only `revisions[]` history. `compute_valuation` (deterministic, `services/

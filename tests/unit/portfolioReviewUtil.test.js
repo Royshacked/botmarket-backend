@@ -174,37 +174,37 @@ const covTriggers = (coverage) =>
         .filter(t => t.kind === 'coverage')
 
 test('coverage gate: a revised PT at or below our entry is HIGH — no upside left on our own numbers', () => {
-    const t = covTriggers([{ symbol: 'TSM', currentPt: 380, basisPt: 702, entryPrice: 404 }])
+    const t = covTriggers([{ symbol: 'TSM', basisBand: 'buy', band: 'buy', currentPt: 380, basisPt: 702, entryPrice: 404 }])
     assert.equal(t.length, 1)
     assert.equal(t[0].severity, 'high')
     assert.match(t[0].label, /at or below our entry/)
 })
 
 test('coverage gate: a material PT cut that still clears cost is MEDIUM', () => {
-    const t = covTriggers([{ symbol: 'TSM', currentPt: 516, basisPt: 702, entryPrice: 404 }])
+    const t = covTriggers([{ symbol: 'TSM', basisBand: 'buy', band: 'buy', currentPt: 516, basisPt: 702, entryPrice: 404 }])
     assert.equal(t.length, 1)
     assert.equal(t[0].severity, 'medium')
     assert.match(t[0].label, /cut 26% since entry \(702 → 516\)/)
 })
 
 test('coverage gate: a trim inside the noise band is silent', () => {
-    assert.deepEqual(covTriggers([{ symbol: 'TSM', currentPt: 650, basisPt: 702, entryPrice: 404 }]), [])  // -7%
+    assert.deepEqual(covTriggers([{ symbol: 'TSM', basisBand: 'buy', band: 'buy', currentPt: 650, basisPt: 702, entryPrice: 404 }]), [])  // -7%
 })
 
 test('coverage gate: the harder finding does not double-report the softer one', () => {
     // PT below entry AND a big cut — one trigger, the high one.
-    const t = covTriggers([{ symbol: 'X', currentPt: 100, basisPt: 300, entryPrice: 200 }])
+    const t = covTriggers([{ symbol: 'X', basisBand: 'buy', band: 'buy', currentPt: 100, basisPt: 300, entryPrice: 200 }])
     assert.equal(t.length, 1)
     assert.equal(t[0].severity, 'high')
 })
 
 test('coverage gate: a missing PT / basis / entry is silent, never a zero', () => {
     // The Number(null) === 0 shape: a null PT must not read as "0 ≤ our entry" and ring on every name.
-    assert.deepEqual(covTriggers([{ symbol: 'X', currentPt: null, basisPt: 300, entryPrice: 200 }]), [])
-    assert.deepEqual(covTriggers([{ symbol: 'X', currentPt: 250, basisPt: null, entryPrice: null }]), [])
+    assert.deepEqual(covTriggers([{ symbol: 'X', basisBand: 'buy', band: 'buy', currentPt: null, basisPt: 300, entryPrice: 200 }]), [])
+    assert.deepEqual(covTriggers([{ symbol: 'X', basisBand: 'buy', band: 'buy', currentPt: 250, basisPt: null, entryPrice: null }]), [])
     assert.deepEqual(covTriggers([{ symbol: 'X' }]), [])
     // A zero/unknown entry price can't produce a HIGH — but the PT cut is still real on its own.
-    const noEntry = covTriggers([{ symbol: 'X', currentPt: 250, basisPt: 300, entryPrice: 0 }])
+    const noEntry = covTriggers([{ symbol: 'X', basisBand: 'buy', band: 'buy', currentPt: 250, basisPt: 300, entryPrice: 0 }])
     assert.equal(noEntry.every(t => t.severity !== 'high'), true)
     assert.match(noEntry[0].label, /cut 17% since entry/)
 })

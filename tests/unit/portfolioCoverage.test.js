@@ -167,3 +167,25 @@ test('with NOTHING covered the hard stop still wins — it must not soften into 
     assert.match(out, /No house coverage yet/)
     assert.doesNotMatch(out, /NO COVERAGE AT ALL IN/)
 })
+
+test('a sector query never silently drops a covered name the GICS table cannot place — it is named (CR 2026-12-05)', async () => {
+    const handler = makeCoverageHandler({
+        coverage: async () => [{ symbol: 'XOM', sector: null }, { symbol: 'NEWCO', sector: null }],
+        subsOf: async () => ({ XOM: { sector: 'Energy', sub_code: '10102010', sub: 'Integrated Oil & Gas' } }),
+        readSub: async () => null,
+    })
+    const out = await handler({ sector: 'Energy' })
+    assert.match(out, /XOM/)
+    assert.match(out, /Also covered, not in the GICS table so not placed in any sector: NEWCO/)
+    assert.doesNotMatch(await handler({}), /Also covered/, 'no filter: nothing to explain')
+})
+
+test('<coverage_refresh> queues the held name to the house analyst with the question; a refusal or a throw is an answer, never a throw', async () => {
+    const { queueCoverageRefresh } = await import('../../services/desks/portfolio.desk.js')
+    const seen = []
+    const r = await queueCoverageRefresh({ ticker: 'NVDA', question: 'Is the datacenter thesis intact?' }, async (s, c) => { seen.push([s, c]); return { ok: true, queued: true } })
+    assert.deepEqual(r, { ok: true, queued: true })
+    assert.deepEqual(seen, [['NVDA', 'A portfolio manager reviewing a holding asks for a fresh look. Is the datacenter thesis intact?']])
+    assert.equal((await queueCoverageRefresh({ ticker: 'NVDA' }, async () => ({ ok: false, reason: 'off' }))).reason, 'off')
+    assert.equal((await queueCoverageRefresh({ ticker: 'NVDA' }, async () => { throw new Error('db down') })).reason, 'db down')
+})

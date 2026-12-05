@@ -15,6 +15,21 @@ import { keepMarkers } from './markers.js'
 const LOG = '[portfolio:desk]'
 
 /**
+ * `<coverage_refresh>` → the name in the house analyst's queue, the manager's question as its context (§11 step 3; any
+ * role). → the queue's answer, or `{ ok: false, reason }`. Never throws: a refresh not queued is logged, the turn goes on.
+ */
+export async function queueCoverageRefresh({ ticker, question } = {}, queue = async (s, c) => (await import('../prometheus/layer.js')).queueName(s, c)) {
+    try {
+        const r = await queue(ticker, ['A portfolio manager reviewing a holding asks for a fresh look.', question].filter(Boolean).join(' '))
+        if (!r?.ok) logger.warn(LOG, 'refresh not queued', { ticker, reason: r?.reason ?? null })
+        return r ?? { ok: false, reason: 'no answer' }
+    } catch (err) {
+        logger.warn(LOG, 'refresh not queued', { ticker, error: err.message })
+        return { ok: false, reason: err.message }
+    }
+}
+
+/**
  * The working state after a turn: the conversation-long fields carry over; the mandate and thesis the
  * turn stated replace the old ones (a built book also persists them to portfolio_books, as today); the
  * plan or review update on the table is the latest one.
@@ -139,13 +154,7 @@ export const portfolioDesk = {
         // G1: the manager asked for a fresh look at a held name — since 2026-12-05 it goes in the house analyst's queue
         // (prometheus-company-layer.md §11): his next run revises his trade on it. Any role: it writes nothing a user
         // owns, and his runs are the house's, under his day's ceiling. Never blocks the response; best-effort.
-        if (result.coverageRefresh?.ticker) {
-            const { ticker, question } = result.coverageRefresh
-            import('../prometheus/layer.js')
-                .then(({ queueName }) => queueName(ticker, ['A portfolio manager reviewing a holding asks for a fresh look.', question].filter(Boolean).join(' ')))
-                .then(r => { if (!r?.ok) logger.warn(LOG, 'refresh not queued', { ticker, reason: r?.reason ?? null }) })
-                .catch(err => logger.warn(LOG, 'refresh not queued', { ticker, error: err.message }))
-        }
+        if (result.coverageRefresh?.ticker) queueCoverageRefresh(result.coverageRefresh)
 
         // SLEEVE SOURCING — the autonomous Atlas → Argus → Prometheus → Atlas hop, for ANY role. An
         // empty pool for a sleeve is not the end of the turn any more: each <screen_request> Atlas

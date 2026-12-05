@@ -117,7 +117,7 @@ export const TOOL_SCHEMAS = {
             "school": {
                 "type": "string",
                 "enum": ["quality-value", "growth-durability", "income", "passive"],
-                "description": "optional — narrow to names the analyst tagged for this selection school; combine with industry for the mandate-build pre-filter"
+                "description": "ignored since 2026-12-05 — the house analyst tags no schools; judge the mandate's school yourself on each name"
             }
         }
     },

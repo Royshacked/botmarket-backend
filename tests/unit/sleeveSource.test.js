@@ -432,3 +432,29 @@ test('sleevesOut: a session\'s sleeve counts from the first line of sourcing unt
     await sourceSleeve(req({ sessionId: 'ses3', sector: null }), h2.deps)
     assert.equal(sleevesOut('ses3'), 0, 'refused: released')
 })
+
+test('a name whose first try since the ask FAILED is this build\'s answer — the sleeve does not wait days on his retries (CR 2026-12-05)', async () => {
+    const h = harness({ screened: ['AAA', 'BBB'] })
+    await sourceSleeve(req(), h.deps)
+    const later = new Date(Date.now() + 1000).toISOString()
+    h.queue.set('AAA', { status: 'done', at: later })
+    h.queue.set('BBB', { status: 'queued', at: later, error: 'no price' })   // tried, failed, queued for tomorrow
+    await settleSleeves(h.deps)
+    assert.equal(h.posted.length, 1)
+    assert.deepEqual([h.posted[0].payload.covered, h.posted[0].payload.failed], [['AAA'], ['BBB']])
+    // An error from BEFORE the ask is an older run's, not this build's answer.
+    const g = harness({ screened: ['CCC'] })
+    _resetSleeves()
+    await sourceSleeve(req(), g.deps)
+    g.queue.set('CCC', { status: 'queued', at: new Date(Date.now() - 3_600_000).toISOString(), error: 'old' })
+    await settleSleeves(g.deps)
+    assert.equal(g.posted.length, 0)
+})
+
+test('two settles at once settle a sleeve once', async () => {
+    const h = harness({ screened: ['AAA'] })
+    await sourceSleeve(req(), h.deps)
+    h.queue.set('AAA', { status: 'done', at: new Date(Date.now() + 1000).toISOString() })
+    await Promise.all([settleSleeves(h.deps), settleSleeves(h.deps)])
+    assert.equal(h.posted.length, 1)
+})

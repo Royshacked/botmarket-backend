@@ -27,8 +27,8 @@ const { getDb, getDbName, getSiblingDb, closeDb } = await import('../providers/m
 const { readHead } = await import('../services/situation/networkView.js')
 const { liveTrades } = await import('../services/prometheus/store.js')
 
-/** A stock symbol (no FX pair, crypto, index or future): letters, an optional class suffix. Pure. */
-export const isStock = (s) => /^[A-Z]{1,5}([.-][A-Z])?$/.test(String(s ?? ''))
+// A stock symbol (no FX pair, crypto, index or future) and a company to cover (no fund) — one check with a fill's stamp.
+const { isStockSymbol: isStock, isCompanyToCover } = await import('../services/prometheus/positions.js')
 const CLOSED = /closed|cancel|delet|archiv|expired|stopped|rejected|dismiss|failed|invalid|retired/i
 
 /** The names a database holds in portfolios and positions → Set of symbols. */
@@ -53,12 +53,10 @@ const mine = await portfolioNames(db)
 let prod = new Set()
 if (PROD_DB && PROD_DB !== getDbName()) prod = await portfolioNames(await getSiblingDb(PROD_DB)).catch(err => { console.log(`prod (${PROD_DB}) not read: ${err.message}`); return new Set() })
 // Companies only: a fund (an ETF — SPY, GLD, XLU…) is a basket, not a company of his (the listing's own flag, FMP).
-const { getListingFacts } = await import('../providers/fmp.provider.js')
 const funds = []
 const portfolio = []
 for (const s of [...new Set([...mine, ...prod])].filter(x => !network.includes(x))) {
-    const f = await getListingFacts(s).catch(() => null)
-    if (f?.fund) funds.push(s); else portfolio.push(s)
+    if (await isCompanyToCover(s)) portfolio.push(s); else funds.push(s)
 }
 
 const plan = [
@@ -68,7 +66,7 @@ const plan = [
 
 console.log(`[${getDbName()}] network run ${head.run_id} (${head.as_of})`)
 console.log(`network companies ${network.length} · portfolio names ${portfolio.length} (here ${mine.size}, ${PROD_DB} ${prod.size}) · his live trades ${held.size}`)
-if (funds.length) console.log(`funds left out (not companies): ${funds.join(' ')}`)
+if (funds.length) console.log(`left out (a fund, or a listing that could not be read): ${funds.join(' ')}`)
 console.log(`to run: ${plan.length} — ~$${(plan.length * 0.015).toFixed(2)} at ~1.5¢ a run; this call stops at $${MAX_USD}`)
 console.log(plan.map(n => `${n.symbol}${n.why === 'portfolio' ? '*' : ''}`).join(' '), '\n(* = a portfolio name)')
 

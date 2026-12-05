@@ -94,3 +94,36 @@ test('restateHisTrades: saves the restated state, marks his earlier states, queu
     const raced = await restateHisTrades([SPLIT], { ...deps, save: async () => ({ ok: false, reason: 'stale' }), mark: async () => 0 })
     assert.deepEqual(raced, [])
 })
+
+test('revenue and EBITDA are company totals: only a P/E scenario\'s forward metric moves; a reprice read after the split is not divided again (CR 2026-12-05)', () => {
+    const t = trade()
+    const h0 = t.horizons[0]
+    const ev = { ...t, horizons: [{ ...h0, scenarios: h0.scenarios.map((s, i) => (i === 0 ? { ...s, method: 'ev_sales', forward_metric: 5000, valued: { multiple: 3, forward_metric: 5000 } } : s)) }] }
+    const n = splitTrade(ev, SPLIT, NOW)
+    assert.deepEqual([n.horizons[0].scenarios[0].forward_metric, n.horizons[0].scenarios[0].valued.forward_metric], [5000, 5000])
+    assert.equal(n.horizons[0].scenarios[0].price, Math.round(h0.scenarios[0].price / 4 * 100) / 100, 'its price still moves')
+    assert.equal(n.horizons[0].scenarios[1].forward_metric, 1, 'a P/E one (4 → 1)')
+    const before = splitTrade({ ...t, repriced: { at: '2026-12-08T10:00:00.000Z', price: 104 } }, SPLIT, NOW)
+    const after = splitTrade({ ...t, repriced: { at: '2026-12-10T12:00:00.000Z', price: 26 } }, SPLIT, NOW)
+    assert.deepEqual([before.repriced.price, after.repriced.price], [26, 26])
+})
+
+test('the Book\'s set-day marks from before a split: restated once; one read after the split day is stamped, not divided (CR 2026-12-05)', async () => {
+    const { restateMarksForSplit } = await import('../../services/houseBook.service.js')
+    const rows = [
+        { key: 'ACME|a', symbol: 'ACME', day: '2026-11-02', price: 400, tried_at: Date.parse('2026-11-03T00:00:00Z') },
+        { key: 'ACME|b', symbol: 'ACME', day: '2026-11-20', price: 100, tried_at: Date.parse('2026-12-11T00:00:00Z') },   // read after: adjusted
+        { key: 'ACME|c', symbol: 'ACME', day: '2026-12-11', price: 26, tried_at: Date.parse('2026-12-11T00:00:00Z') },    // after the split
+        { key: 'ACME|d', symbol: 'ACME', day: '2026-10-01', price: null, tried_at: 0 },                                  // a miss
+    ]
+    const match = (r, q) => Object.entries(q).every(([k, v]) => k === '$or' ? v.some(o => match(r, o))
+        : v && typeof v === 'object' ? ('$lt' in v ? r[k] < v.$lt : '$exists' in v ? (r[k] !== undefined) === v.$exists : false) : r[k] === v)
+    const db = { collection: () => ({
+        find: (q) => ({ toArray: async () => rows.filter(r => match(r, q)).map(r => ({ ...r })) }),
+        updateOne: async (q, { $set }) => { const r = rows.find(x => match(x, q)); if (r) Object.assign(r, $set); return { matchedCount: r ? 1 : 0 } },
+    }) }
+    assert.equal(await restateMarksForSplit(SPLIT, db), 1)
+    assert.deepEqual(rows.map(r => [r.price, r.split_through ?? null]), [[100, '2026-12-10'], [100, '2026-12-10'], [26, null], [null, '2026-12-10']])
+    assert.equal(await restateMarksForSplit(SPLIT, db), 0, 'once')
+    assert.equal(rows[0].price, 100)
+})

@@ -903,19 +903,15 @@ services/
                             low-impact dropped, 10d horizon. Never throws. A monitor reads it to hold
                             off entering into an unresolved binary
   tradeCapture.service.js   append-only `trades` history (captureOpen / captureOpenBare / captureClose)
-  sleeveSource.service.js   the autonomous Atlas → Argus → Prometheus → Atlas hop. One <screen_request>
-                            = one sleeve: FMP screen under the school's pond (SCHOOL_SCREEN, a proxy —
-                            Prometheus applies the real bar) → drop covered → research_queue rows
-                            (source 'argus', context.sleeve) → researchRun.startRun AS THE HOUSE
-                            (userId null: no budget degrade — and no spend booked to anyone, a known gap) → onRunSettled → an Atlas
-                            card `sleeve_sourced` to the requester; the run researches the sleeve's own
-                            names only (startRun({symbols})). Pending sleeves are in-process
-                            memory, like the run. See docs/desks/roles-and-sourcing.md. HOUSE FIRST (houseFirst):
-                            Pythia's long-term industries in the sector lead, found inside a 50-wide screen, up to
-                            SLEEVE_HOUSE_MAX (6) of SLEEVE_HITS; the card counts them (argus-on-pythia.md §3.5).
-                            sleevesOut(sessionId): a session's sleeves being sourced or pending — a build waits on them.
-                            A name passed on within 30 days (researchQueue.recentPasses) counts as passed, not queued;
-                            dead claims go back to the line (requeueStale) before a sleeve's run
+  sleeveSource.service.js   the autonomous Atlas → screen → house analyst → Atlas hop (since 2026-12-05,
+                            prometheus-company-layer.md §11 step 3). One <screen_request> = one sleeve: FMP screen under the
+                            school's pond (SCHOOL_SCREEN) → drop the names he has a live trade on (liveSymbols) → each name into
+                            HIS queue (layer.queueName, the sleeve as context; his runs are the house's spend) → settleSleeves (from
+                            his tick's settle, beside the trader's reads) reads queueState: done after the ask → covered, failed →
+                            failed, no row → unresolved → an Atlas card `sleeve_sourced`. Pending sleeves are in-process memory.
+                            HOUSE FIRST (houseFirst): Pythia's long-term industries in the sector lead, up to SLEEVE_HOUSE_MAX (6)
+                            of SLEEVE_HITS (argus-on-pythia.md §3.5). sleevesOut(sessionId): a session's sleeves being sourced or
+                            pending — a build waits on them.
   lastPrice.service.js      fetchLastPrice(symbol): THE last-price read — quote first, a 1-minute-candle
                             fallback second, null only when both fail; a non-positive price is NO price.
                             The input to every zone gate, baseline stamp and coherence check. Lived in
@@ -928,25 +924,12 @@ services/
                             "Find one for me" (desks/candidates.js) → the horizon's house list read in code
                             (horizonList), the network's line under each name, one call on the house chat model, only
                             listed names kept (gatePicks), ≤ 3. In chat Mentor reads get_horizon_list himself.
-  mentorReads.service.js    MENTOR'S READS (argus-rework.md step 3, 2026-11-11) — before Mentor builds, Prometheus's read
-                            for the name and the CONFIRMED horizon (readTarget: the ledger's settled horizon): coverage
-                            for swing / long term, a catalyst read for short term swing, none intraday. readFor →
-                            ready · passed (a pass is an answer) · waiting (with names ahead) · missing · failed
-                            (held a day) · unknown. requestRead queues a missing one (source `mentor`, the session on
-                            the row) and starts the house run BY SYMBOL; it waits in line on the one run. On
-                            onRunSettled, settlePending hands a landed read to the runner's readSettled (onReadSettled).
-                            readPending = the Generate gate; resumePending at boot; onReadWaiting (2026-11-14) — a
-                            still-waiting read's place in line, handed to the runner's readWaiting at each settle
-                            A covered name's OTHER horizon (two targets, stage 1): the main target answers its own
-                            book; else a <horizon_view> under 30 days; else need 'view'. Retired / watchlist → 'reinit'.
-                            PROMETHEUS_LAYER (§9.6): the read is his live TRADE (tradeRead: the build's book's horizon
-                            via prometheus/asCoverage + all his horizons; against unless a BUY), a missing one waits in
-                            HIS queue (layer.queueName, the session + horizon on the row) — no research run started
-                            THE DECIDING READ (horizon null, 2026-11-12, argus-rework.md §2.3): no horizon settled →
-                            coverage on any book, fresh (freshness: researchedAt within FRESH_RESEARCH_DAYS 30 and no
-                            report since — lastReport) or re-researched ('reinit'); decisionRead adds the views and the
-                            research date. A day board's hand-off (claimed intraday / day) needs none.
-  researchRun.service.js    headless Prometheus over the research queue, one name at a time, writes
+  mentorReads.service.js    MENTOR'S READS — since 2026-12-05 (prometheus-company-layer.md §11) his live TRADE only: readFor
+                            → ready (the build's horizon via prometheus/asCoverage) · waiting (his queue, with names ahead) · failed ·
+                            missing · unknown; requestRead puts a missing name in HIS queue (layer.queueName, the session + horizon on the
+                            row); settlePending (serialized, from his tick's settle) hands a landed read to the runner's readSettled;
+                            readPending = the Generate gate; resumePending at boot (waitingSessions). The research queue is not used.
+  researchRun.service.js    NO LONGER CALLED BY ATLAS OR MENTOR (2026-12-05, §11; deleted at step 6). headless Prometheus over the research queue, one name at a time, writes
                             the coverage. ONE run per process; onRunSettled(fn) is how sleeveSource (and mentorReads)
                             learns a run ended (and chains the next when its names were queued after
                             the run listed the queue). The abort controller is cleared only if still
@@ -1077,10 +1060,20 @@ services/
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
                             targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
-  prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6), pure: with PROMETHEUS_LAYER the Book (houseBook,
-                            bookSeed), bookTiming and Mentor's reads read his live trades through it — bookOfHorizon (ends
-                            within SWING_MONTHS 6.5 of the day set → swing, else long term), horizonOn (a book's first
-                            non-HOLD), coverageOfHorizon / tradeCoverages / coverageOfTrade (coverage-shaped docs)
+  prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6, §11), pure: the Book (houseBook, bookSeed), bookTiming,
+                            Mentor's reads and the readers of "covered" read his live trades through it — bookOfHorizon (ends within
+                            SWING_MONTHS 6.5 → swing, else long term), horizonOn (a book's first non-HOLD), coverageOfHorizon /
+                            tradeCoverages / coverageOfTrade (coverage-shaped docs, the MAIN horizon = the first non-HOLD); atlasCoverage
+                            (Atlas's get_coverage row: conviction.score = the odds of his UP scenarios, gap vs input.street, no schools).
+  prometheus/positions.js   POSITIONS ON HIS TRADES (§11 step 4): captureResearchBasis (a fill's research_basis = his main
+                            horizon { source 'prometheus', tradeId, coveragePt, band, ends_on, at }; an uncovered name queued to him),
+                            reviewRows/reviewRow (portfolioChat → computeReviewTriggers: sell · edge_gone (a BUY at the stamp, HOLD now) ·
+                            ended; a steady HOLD quiet; the stamped horizon read by its day), restampOf (scripts/restamp-research-basis.mjs — the old
+                            stamp → research_basis_prev), isCompanyToCover (stock-shaped, not a fund — a fill and the seed).
+  prometheus/split.js       HIS TRADES THROUGH A SPLIT (§11 step 5): splitTrade (a new trade state, trigger 'split', model
+                            code, every per-share number ÷ the ratio, split_through once), restateHisTrades (from splitSweep: restate, mark his
+                            earlier states `splits`, queue a re-model; a forward metric moves only on a P/E), splitFactor (the grades' PT ÷ the
+                            splits since). houseBook.restateMarksForSplit restates the Book's set-day closes (each process's db).
   prometheus/diff.js        THE STATE DIFF (§7.1; step 7), pure: diffState (the state now vs a trade's `input` → light (odds on
                             his paths) / material (a path or a calendar event that could move a target ¼σ, or his
                             scenarios name it) / minor; a path's weight = BUCKET_PCT[effect] × odds), restsOn, diffText
@@ -1093,7 +1086,7 @@ services/
                             horizonSummary, baselineOf (prometheus_calls on the same names); gradePass (daily from layer's
                             tick: `situation_prometheus_trade_grades`, code repricings not graded, then refitCalibration);
                             gradesCard → GET /api/situation/prometheus/grades (admin)
-  prometheus/layer.js       THE SWITCH (§9.6; step 6), PROMETHEUS_LAYER=true on a process that runs the company layer
+  prometheus/layer.js       THE COMPANY LAYER (§9.6; step 6; NO FLAG since 2026-12-05 — on wherever SITUATION_NETWORK + SITUATION_COMPANY run, not a reader; his tick's settle settles Mentor's reads then Atlas's sleeves), on a process that runs the company layer
                             (SITUATION_NETWORK + SITUATION_COMPANY, not a reader): queueFeed (every name the network calls,
                             WIN or LOSE, into `situation_prometheus_queue` — a situation_ collection, so a reader's reads and
                             queueing reach the SOURCE's; one queued row a name, unique index), drainQueue (a few runs a tick,
@@ -1145,7 +1138,7 @@ services/
                             σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every question the lines cite, once,
                             with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
-                            claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades
+                            claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
   prometheusCalls.service.js PROMETHEUS'S SCORECARD (2026-10-27): every coverage call (a new rating, target or
                             horizon) FROZEN in `prometheus_calls` when made — coverage.service logs it on initiate /
                             update (loaded lazily: a static import is a cycle via houseBook) — graded vs SPY at
@@ -1166,7 +1159,7 @@ services/
                             research_basis.coveragePt, scenarios + flat legs, Talos guards, position_state, Mentor's
                             draft); restatePaperPosition / restatePaperOrder / restateLedgerRow; memoWithSplit (Talos is
                             told). restateOpenTrades(split, io) runs it once per row (`split_through`). Driven hourly by
-                            monitoring/splitSweep.service.js (loop 'splitSweep'; only names something is open on);
+                            monitoring/splitSweep.service.js (loop 'splitSweep'; only names something is open on — the house analyst's trades on every split, prometheus/split.js);
                             a LIVE trade then goes through execution.reconciler reconcileSplit (broker size onto the
                             link; each working exit kept / amended / re-placed; a resting entry amended); the user's card
                             is tradeNotify buildSplitRestated. price.service dropCandleCache(ticker) on every split. A
@@ -1872,14 +1865,14 @@ monitoring/
   pythiaCalls.monitor.service.js  The grader — every 6h from boot, scores Pythia's logged calls at 3 and 12
                             months (pythiaCalls.gradeDue). Quotes only, no model; ungated
   echoReads.monitor.service.js, echoPipeline.monitor.service.js  (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it)
-  prometheusScorecard.monitor.service.js  Every 6h from boot: Prometheus's calls due a mark
+  prometheusScorecard.monitor.service.js  STOPPED 2026-12-05 (§11: not started in server.js; its calls frozen). Every 6h from boot: Prometheus's calls due a mark
                             (prometheusCalls.gradeDue, paced 400 ms a name) + the catalyst reads' window marks. Ungated
   dailyScreener.monitor.service.js  Every 5 min: the overnight STATS pass when a trading day's is due and not done
                             (runNightly), then the trader's timing read on the lists (bookTiming). The Hotlist's
                             boards it once carried were DELETED 2026-11-29. Opt-in DAILY_SCREENER
   pythiaWeekly.monitor.service.js  Every 3h: runs (or resumes) Pythia's week when the engine's latest complete
                             price run has none. Opt-in PYTHIA_WEEKLY (replaced INDUSTRY_SCREEN, 2026-10-11)
-  coverage.monitor.service.js  Prometheus's slow loop (dueLoop, hourly tick, ~daily per name, every
+  coverage.monitor.service.js  STOPPED 2026-12-05 (§11: not started in server.js; deleted at step 6). Prometheus's slow loop (dueLoop, hourly tick, ~daily per name, every
                             status but retired). Cheap tier: price + the Street's PT distribution →
                             coverage.assess.classifyGapState (target_hit / target_hit_early /
                             validating / diverging / stable) → a revision + a coverage_event card to

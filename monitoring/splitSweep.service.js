@@ -42,6 +42,8 @@ const _io = {
     splits: () => corporateActionsService.recentSplits(),
     notify: (trade, split, summary) => notifySplitRestated(trade, split, summary),
     his: async (splits) => (await import('../services/prometheus/split.js')).restateHisTrades(splits),
+    // The Book's set-day closes from before a split (houseBook.restateMarksForSplit) — this process's database, like the Book.
+    marks: async (split, db) => (await import('../services/houseBook.service.js')).restateMarksForSplit(split, db),
 }
 /** Test seam. */
 export function _setSplitSweepIO(io) { Object.assign(_io, io) }
@@ -99,9 +101,14 @@ export async function ensureRestated(id) {
 export async function _tick() {
     const splits = await _io.splits()
     if (!splits.length) return { splits: 0, restated: [], his: [] }
+    const db = await _io.db()
     // His trades first, on their own: a failure there never holds up a position's restatement.
     const his = await Promise.resolve().then(() => _io.his(splits)).catch(err => { logger.warn(LOG, 'his trades not restated', err.message); return [] })
-    const db = await _io.db()
+    // Every split, whichever process restated his trade: the Book's marks are each database's own.
+    for (const split of splits) {
+        const n = await Promise.resolve().then(() => _io.marks(split, db)).catch(err => { logger.warn(LOG, `${split.symbol}: book marks not restated`, err.message); return 0 })
+        if (n) logger.info(LOG, `${split.symbol}: ${n} book mark(s) restated for the ${split.date} split`)
+    }
     const syms = [...new Set(splits.map(s => s.symbol))]
     // Only the names something is open on — one query each side, not one per split. A find with a projection, NOT
     // `distinct`: the client runs the Stable API strictly (apiStrict), and `distinct` is not in API Version 1 — every

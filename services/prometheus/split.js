@@ -33,13 +33,17 @@ export function needsSplit(trade, split) {
     return Number.isFinite(set) && set < splitDayMs(split.date)
 }
 
-/** One scenario through a split. Pure. */
+/**
+ * One scenario through a split. Pure. Its forward metric moves only when it is PER SHARE — earnings on a P/E; revenue and
+ * EBITDA (ev_sales / ev_ebitda, pricing.FWD_FIELD) are the company's totals, which a split leaves alone (CR 2026-12-05).
+ */
 function _scenario(s, ratio) {
+    const perShareMetric = (s.method ?? 'pe') === 'pe'
     return {
         ...s,
         price: _ps(s.price, ratio),
-        forward_metric: _ps(s.forward_metric, ratio),
-        ...(s.valued ? { valued: { ...s.valued, forward_metric: _ps(s.valued.forward_metric, ratio) } } : {}),
+        ...(perShareMetric ? { forward_metric: _ps(s.forward_metric, ratio) } : {}),
+        ...(s.valued && perShareMetric ? { valued: { ...s.valued, forward_metric: _ps(s.valued.forward_metric, ratio) } } : {}),
     }
 }
 
@@ -58,7 +62,9 @@ export function splitTrade(trade, split, now) {
             price: _ps(trade.input?.price, r),
             ...(st ? { street: { ...st, consensus: _ps(st.consensus, r), high: _ps(st.high, r), low: _ps(st.low, r), median: _ps(st.median, r) } } : {}),
         },
-        ...(trade.repriced ? { repriced: { ...trade.repriced, price: _ps(trade.repriced.price, r) } } : {}),
+        // A light reprice saved after the split day read a post-split price already: not divided again (CR 2026-12-05;
+        // its verdict, if the odds moved it in that hour, is set right by the re-model queued below).
+        ...(trade.repriced ? { repriced: { ...trade.repriced, price: Date.parse(trade.repriced.at ?? '') >= splitDayMs(split.date) ? trade.repriced.price : _ps(trade.repriced.price, r) } } : {}),
         horizons: (trade.horizons ?? []).map(h => ({
             ...h, pt: _ps(h.pt, r), pt_low: _ps(h.pt_low, r), pt_high: _ps(h.pt_high, r),
             scenarios: (h.scenarios ?? []).map(s => _scenario(s, r)),

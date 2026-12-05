@@ -89,18 +89,23 @@ export function computeReviewTriggers({ state = null, fingerprint = null, delta 
         else if (c?.status === 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: research price target hit` })
         // The price at his target — only for a target the position was BOUGHT FOR (his BUY at the stamp). A HOLD's target
         // sits about at the price by definition: reaching it says nothing (Roy, 2026-12-05).
+        // The checks below read his target as a destination: a LONG bought on his BUY that he still rates a BUY (a BUY gone
+        // to HOLD is edge_gone above; a steady HOLD's target sits at the price; a short's target runs the other way —
+        // CR 2026-12-05).
+        const BUYS = ['buy', 'strong_buy']
+        const boughtFor = BUYS.includes(c?.basisBand) && c?.direction !== 'short'
+        const stillBuy = boughtFor && BUYS.includes(c?.band)
         const price = _n(c?.currentPrice)
-        const boughtFor = c?.basisBand === 'buy' || c?.basisBand === 'strong_buy'
         if (boughtFor && pt !== null && price !== null && price >= pt && c?.status !== 'target_hit') triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: the price ${round2(price)} has reached our target ${pt}` })
 
         const entry = _n(c?.entryPrice)
-        if (pt !== null && entry !== null && entry > 0 && pt <= entry) {
+        if (stillBuy && pt !== null && entry !== null && entry > 0 && pt <= entry) {
             triggers.push({ kind: 'coverage', severity: 'high', label: `${c.symbol}: our price target ${pt} is at or below our entry ${round2(entry)} — no upside left on our own numbers` })
             continue   // the harder finding already covers the softer one
         }
 
         const basis = _n(c?.basisPt)
-        if (pt !== null && basis !== null && basis > 0) {
+        if (stillBuy && pt !== null && basis !== null && basis > 0) {
             const cutPct = (basis - pt) / basis * 100
             if (cutPct >= PT_CUT_PCT) {
                 triggers.push({ kind: 'coverage', severity: 'medium', label: `${c.symbol}: our price target cut ${Math.round(cutPct)}% since entry (${round2(basis)} → ${round2(pt)})` })

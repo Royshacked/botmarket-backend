@@ -271,3 +271,17 @@ test('the Forecast mode with the layer on: a company question is his trade, the 
     assert.match(off.reply, /not taking new names just now/)
     assert.doesNotMatch(`${ceiling.reply} ${off.reply}`, /\((off|ceiling)\)/)
 })
+
+test('what waits on his runs is settled on EVERY tick: layer off, writes off, a tick with no runs (CR 2026-12-05)', async () => {
+    _resetDay()
+    let settled = 0
+    const settle = () => { settled++ }
+    await prometheusTick({ on: () => false, settled: settle })
+    await prometheusTick({ on: () => true, off: () => true, settled: settle })
+    const f = fakeDb()
+    await prometheusTick({ on: () => true, db: f.db, run: async () => ({ ok: true }), revise: async () => ({ ok: true }), settled: settle, now: () => new Date('2026-12-07T05:00:00Z') })
+    assert.equal(settled, 3)
+    // A settle that throws never breaks the tick.
+    assert.deepEqual(await prometheusTick({ on: () => false, settled: async () => { throw new Error('boom') } }), { off: true })
+    _resetDay()
+})

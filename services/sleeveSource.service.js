@@ -360,6 +360,9 @@ async function _settleSleeves(deps) {
             if (!q) sleeve.outcomes[symbol] = 'unresolved'
             else if (q.status === 'done' && !(at < sleeve.requestedMs)) sleeve.outcomes[symbol] = 'covered'
             else if (q.status === 'failed' && !(at < sleeve.requestedMs)) sleeve.outcomes[symbol] = 'failed'
+            // A try since the ask that FAILED is this build's answer: his queue retries it a day later (MAX_TRIES), the build
+            // does not wait days for it — a later success is in get_coverage like any trade (CR 2026-12-05).
+            else if (q.status === 'queued' && q.error && !(at < sleeve.requestedMs)) sleeve.outcomes[symbol] = 'failed'
         }
         if (!_remaining(sleeve).length) await _settle(sleeve, deps).catch(err => logger.warn(LOG, 'sleeve not settled', { sleeve: sleeve.id, error: err.message }))
     }
