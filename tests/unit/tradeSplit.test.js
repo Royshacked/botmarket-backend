@@ -314,16 +314,6 @@ test('days are New York days: the evening before a split is still before it; DST
     assert.equal(splitsAfter([{ symbol: 'X', date: '2026-11-20', numerator: 2, denominator: 1 }], 'X', '2026-11-19', '2026-11-20').length, 1)
 })
 
-test('a call made the evening before a split is pre-split; a coverage target set then is caught', async () => {
-    const { splitAdjustedCall } = await import('../../services/prometheusCalls.service.js')
-    const call = { id: 'c', made_at: '2026-11-20T01:30:00.000Z', pt: 1710, entry: { day: '2026-11-20', price: 104 }, done: false }
-    assert.deepEqual(splitAdjustedCall(call, { date: '2026-11-20', ratio: 8 }), { splits_applied: ['2026-11-20'], pt: 213.75 }, 'its entry is the split day close, post-split')
-    const { _catchSplits } = await import('../../monitoring/coverage.monitor.service.js')
-    const asked = []
-    await _catchSplits({ id: 'k', symbol: 'SNDK', price_target: { value: 1710, set_at: '2026-11-20T01:30:00.000Z' } }, { getSplits: async (s, since) => { asked.push(since); return [] }, applySplit: async () => ({}) })
-    assert.deepEqual(asked, ['2026-11-19'])
-})
-
 test('estimates: only a per-share key is restated, word by word, nested too; a growth % never; an EV/sales metric never', async () => {
     const { perShareKey, splitAdjustment } = await import('../../api/analyst/coverage.service.js')
     for (const k of ['eps', 'eps_fy1', 'EPS_NTM', 'dps_fy2', 'bvps', 'fcf_per_share', 'book_value_per_share']) assert.equal(perShareKey(k), true, k)

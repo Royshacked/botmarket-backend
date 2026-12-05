@@ -104,9 +104,9 @@ const _io = {
     // Each symbol's GICS classification (industryData.readCompaniesBySymbol). Imported lazily: industryData imports
     // from this module, so a static import back would be a cycle.
     companies: async (symbols) => (await import('./industryData.service.js')).readCompaniesBySymbol(symbols),
-    // A changed verdict re-models the coverage it reaches (services/industryVerdictCoverage, 2026-11-22). Lazy for the
-    // same reason; never awaited by the publish, never failing it.
-    published: async (doc, changed) => (await import('../../services/industryVerdictCoverage.service.js')).onAssessmentPublished(doc, changed),
+    // A changed verdict used to re-model the old coverage it reached (industryVerdictCoverage — DELETED 2026-12-05 with the
+    // old coverage, prometheus-company-layer.md §11 step 6). Nothing is told now; a test may pass its own.
+    published: null,
 }
 // The repo reads the same seam, so a test's fake database sees the revision write too.
 const _repo = makeHouseArtifactRepo({ collection: COLLECTION, getDb: () => _io.db() })

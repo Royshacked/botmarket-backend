@@ -5,7 +5,6 @@ import { _setClientFactory, closeDb } from '../../providers/mongodb.provider.js'
 import { ratingBand, bandsText, MARKET_PA, MARGIN_PA, SIGMA_MARGIN, RERATE_KIND, horizonSigmaPct, horizonSigmaPctFromDaily, stickyBand, HYSTERESIS } from '../../services/ratingBands.js'
 import { coverageService, _setCoverageIO, houseRatingNote, withTargetRef } from '../../api/analyst/coverage.service.js'
 import { targetWay, classifyGapState } from '../../monitoring/coverage.assess.js'
-import { _dailyRerate } from '../../monitoring/coverage.monitor.service.js'
 import { callBand, refPriceFromCalls } from '../../services/prometheusCalls.service.js'
 
 // The house's rating bands (Roy, 2026-10-28: "relative to SPY, build it"): a rating is the band of the target's implied
@@ -258,20 +257,6 @@ test('a target is hit by the way it POINTED when set — a hold\'s too; a re-ban
     // DVN: a strong sell at $49.36 from $50.31 — re-banded to strong buy at $41.54 it is still a target reached.
     assert.equal(classifyGapState(cov('strong_buy', 49.36, 50.31), { price: 41.54 }).state, 'target_hit')
     assert.equal(classifyGapState(cov('hold', 110, 100), { price: 105 }).state, 'stable')
-})
-
-test('the monitor\'s daily re-rate stands down on a reached target, and a failure leaves the label', async () => {
-    const seen = []
-    const deps = { rerate: async (id, price) => { seen.push([id, price]); return { outcome: 'rerated', from: 'buy', to: 'hold' } } }
-    assert.equal((await _dailyRerate({ id: 'a', symbol: 'A' }, 50, { state: 'stable' }, deps)).outcome, 'rerated')
-    assert.deepEqual(seen, [['a', 50]], 'today\'s price handed on — no second read')
-    for (const [cov, v] of [[{ id: 'b' }, { state: 'target_hit' }], [{ id: 'c' }, { state: 'target_hit_early' }], [{ id: 'd', status: 'target_hit' }, { state: 'stable' }]]) {
-        assert.equal(await _dailyRerate(cov, 50, v, deps), null, `${cov.id} stands down`)
-    }
-    assert.equal(await _dailyRerate({ id: 'e' }, null, { state: 'stable' }, deps), null, 'no price, no re-rate')
-    assert.equal(await _dailyRerate({ id: 'f' }, 50, { state: 'stable' }, {}), null, 'no rerate dep (a test harness): nothing')
-    assert.equal(await _dailyRerate({ id: 'g' }, 50, { state: 'stable' }, { rerate: async () => { throw new Error('db') } }), null)
-    assert.equal(seen.length, 1)
 })
 
 test('the scorecard reads a call in the band it was made in — its σ and its conviction', () => {

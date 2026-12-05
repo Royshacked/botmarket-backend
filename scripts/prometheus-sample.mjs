@@ -27,14 +27,14 @@ let symbols = args.filter((a, i) => !a.startsWith('--') && (outAt < 0 || i !== o
 const { runTrade, _setDeps } = await import('../services/prometheus/run.js')
 const { companyState } = await import('../services/prometheus/state.js')
 const { readHead } = await import('../services/situation/networkView.js')
-const { feedPlan } = await import('../services/situation/feed.js')
+const { planNames } = await import('../services/prometheus/layer.js')
 
 if (!symbols.length) {
     const head = await readHead(undefined, { fresh: true })
-    const plan = feedPlan(head)
-    const fromParts = [...head.companies.entries()].map(([s, r]) => ({ s, k: Math.max(r.p_win ?? 0, r.p_lose ?? 0) })).sort((a, b) => b.k - a.k).map(x => x.s)
-    const fromBaskets = plan.baskets.flatMap(b => b.members ?? []).filter(Boolean)
-    symbols = [...new Set([...fromParts.slice(0, 6), ...fromBaskets.slice(0, 3)])].slice(0, 9)
+    // His feed's plan (layer.planNames — situation/feed.js went 2026-12-05): the named companies by odds; baskets'
+    // members are not read here (no member lookup), so the sample is the network's own company calls.
+    const plan = await planNames(head, async () => [])
+    symbols = plan.map(x => x.symbol).slice(0, 9)
     symbols.push('COST')
     console.log(`the sample: ${symbols.join(', ')}`)
 }

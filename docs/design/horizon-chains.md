@@ -262,7 +262,7 @@ the whole book. Now:
 tab is gone; the panel opens on **This week**. Swing and Long term keep the chain's two views (Prometheus confirmed ·
 Argus's names). **Covered companies** is the fourth tab: **All coverage** — the whole live book, both horizons, the
 desk's names, holds and sells too (`coveredRows`; a row hands off to Mentor/Argus as the book it sits in) — and
-**Prometheus's scorecard** (prometheus-coverage.md, "The scorecard"). An archived day horizon (Open, Mid-day…) still
+**Prometheus's scorecard** (archive/docs/prometheus-coverage.md, "The scorecard" — frozen 2026-12-05). An archived day horizon (Open, Mid-day…) still
 shows as a tab on a past day that has its names; when it empties, the panel falls back to This week.
 
 **Off the list when Pythia stops calling it (2026-10-28).** Roy: "if a name is not relevant anymore to swing or long

@@ -929,25 +929,12 @@ services/
                             missing · unknown; requestRead puts a missing name in HIS queue (layer.queueName, the session + horizon on the
                             row); settlePending (serialized, from his tick's settle) hands a landed read to the runner's readSettled;
                             readPending = the Generate gate; resumePending at boot (waitingSessions). The research queue is not used.
-  researchRun.service.js    NO LONGER CALLED BY ATLAS OR MENTOR (2026-12-05, §11; deleted at step 6). headless Prometheus over the research queue, one name at a time, writes
-                            the coverage. ONE run per process; onRunSettled(fn) is how sleeveSource (and mentorReads)
-                            learns a run ended (and chains the next when its names were queued after
-                            the run listed the queue). The abort controller is cleared only if still
-                            ours — a run chained from a listener must stay stoppable. An ACCOUNT refusal
-                            (isRunFatal: no credit, bad key) aborts the run and puts the name back in line
-                            (2026-10-28; scripts/requeue-refused-claims.mjs freed the ones stranded before)
   houseArtifact.repo.js     The write pipe under the two HOUSE ARTIFACTS (coverage, industry_view) — a standing
                             view with no owner, kept as a publication log. revise(id, $set, revision)
                             prepends the revision and sets the patched fields atomically; a $set carrying
                             `revisions` is refused. recordMonitorState = the monitor's quiet bookkeeping,
                             no revision. The schema, the gates and what counts as a revision stay in each
                             service; injectable getDb so the update's shape is testable
-  coverageNotify.service.js Prometheus's cards. coverage_event = the monitor's material verdict,
-                            fanned out to EVERY ADMIN (listAdminUserIds, visibility 'admin') — house
-                            coverage has no owner, so the audience is derived at delivery.
-                            coverage_refreshed = the ping after a
-                            headless refresh: to the ONE user whose <coverage_refresh> hop asked, or
-                            — for the monitor's scheduled re-model, which has no user — to every admin
   industryReview.service.js A headless Pythia review of ONE sub-industry (the desk with userId null):
                             publishes the <industry_view> it gets, or records a pass / a refused answer
                             on the trail. Never throws — the caller is a monitor tick
@@ -955,20 +942,10 @@ services/
                             (or theme, or a proposal run), run AS an admin so the spend is booked; returns
                             cost_usd (ledger after − before, desk + sidecar). One run per subject (409).
                             A weekly run passes the scan's reasons as `trigger` — to the turn and the doc
-  houseScan.service.js      The HOUSE SCAN on Pythia's verdicts (step 7; docs/design/house-research-chain.md): after a
-                            completed week, every FOR SWING / FOR LONG TERM industry (and approved theme — supplier
-                            links first) gets its candidate list and ARGUS'S PICKS (HOUSE_SCAN_PER_INDUSTRY 5,
-                            HOUSE_SCAN_WEEKLY_MAX 50), queued for Prometheus with the verdict's thesis, risks and
-                            Argus's why on the row; picks frozen on the call (pythiaCalls.attachPicks) for grading.
   houseScan.candidates.js   The candidate list (code): an industry's companies above a liquidity floor with returns vs
                             the industry, beta to its basket, $ volume, ROIC/growth (long term), Street EPS growth,
                             insiders, next report; named first, then the book's order, cut to 40.
   houseScan.argus.js        (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
-  houseResearch.service.js  Filter 2, by itself: a house research run over the week's names inside
-                            HOUSE_RESEARCH_MAX_USD (read back from the queue rows' cost_usd); resumeWeek puts a dead
-                            run's claims back in line (the weekly monitor's tick).
-                            Queue source 'pythia'; a name rejected in the last 8 weeks is not queued again;
-                            a rerun stays inside the week's ceiling (alreadyQueued)
   houseLabel.service.js     (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   industryLimits.service.js The house's industry CAP on a book (step 7), one mechanism for construction (_sizePlan)
                             and every add: no sub-industry above a third (water-filled, the rest cash). The hype
@@ -1059,7 +1036,7 @@ services/
                             on every save (houseRatingNote on the trail when it differs) and keeps the target's
                             `ref_price` / `sigma_pct`; the coverage monitor re-rates daily (_dailyRerate, stands down on
                             a reached target; stickyBand holds the label 0.2 × the margin past an edge); coverage.assess.
-                            targetWay reads `ref_price` for a hit (old targets: scripts/backfill-coverage-ref-price.mjs)
+                            targetWay reads `ref_price` for a hit
   prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6, §11), pure: the Book (houseBook, bookSeed), bookTiming,
                             Mentor's reads and the readers of "covered" read his live trades through it — bookOfHorizon (ends within
                             SWING_MONTHS 6.5 → swing, else long term), horizonOn (a book's first non-HOLD), coverageOfHorizon /
@@ -1144,7 +1121,7 @@ services/
                             update (loaded lazily: a static import is a cycle via houseBook) — graded vs SPY at
                             1/3/6/12/18/24 months up to its horizon (`signed` by the rating; holds apart) and
                             target_reached. `source` forward | backfill (prometheusCalls.backfill callsFromTrail,
-                            scripts/backfill-prometheus-calls.mjs — the revision trail walked back). scorecard():
+                            the backfill script — the revision trail walked back; deleted 2026-12-05). scorecard():
                             coverage by source/mark/rating + catalyst reads backed vs passed. GET /api/hotlist/scorecard.
                             A split restates open calls' pt / entry.price once (splitAdjustedCall, adjustCallsForSplit)
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
@@ -1462,11 +1439,6 @@ services/
   situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
                             SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
                             here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
-  situation/feed.js         THE NETWORK'S NAMES TO PROMETHEUS (forecast-view.md §4), companyWatch's weekly 'feed' step
-                            after the parts: companies called to win, then PER_BASKET names (houseScan.candidates, any
-                            GICS level; a theme's members) of each called basket with no open part; MAX_NAMES a week;
-                            research_queue source `network` → houseResearch.researchQueued; resumeFeed = the daily
-                            pick-up. houseBook keeps a network name on its list while networkStill (leadCall now).
   tools/longRunReturns.tools.js  get_long_run_returns (Atlas): longRunReturns.service formatted, each block shown, what is
                             left out said.
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
@@ -1865,28 +1837,11 @@ monitoring/
   pythiaCalls.monitor.service.js  The grader — every 6h from boot, scores Pythia's logged calls at 3 and 12
                             months (pythiaCalls.gradeDue). Quotes only, no model; ungated
   echoReads.monitor.service.js, echoPipeline.monitor.service.js  (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it)
-  prometheusScorecard.monitor.service.js  STOPPED 2026-12-05 (§11: not started in server.js; its calls frozen). Every 6h from boot: Prometheus's calls due a mark
-                            (prometheusCalls.gradeDue, paced 400 ms a name) + the catalyst reads' window marks. Ungated
   dailyScreener.monitor.service.js  Every 5 min: the overnight STATS pass when a trading day's is due and not done
                             (runNightly), then the trader's timing read on the lists (bookTiming). The Hotlist's
                             boards it once carried were DELETED 2026-11-29. Opt-in DAILY_SCREENER
   pythiaWeekly.monitor.service.js  Every 3h: runs (or resumes) Pythia's week when the engine's latest complete
                             price run has none. Opt-in PYTHIA_WEEKLY (replaced INDUSTRY_SCREEN, 2026-10-11)
-  coverage.monitor.service.js  STOPPED 2026-12-05 (§11: not started in server.js; deleted at step 6). Prometheus's slow loop (dueLoop, hourly tick, ~daily per name, every
-                            status but retired). Cheap tier: price + the Street's PT distribution →
-                            coverage.assess.classifyGapState (target_hit / target_hit_early /
-                            validating / diverging / stable) → a revision + a coverage_event card to
-                            every admin on a material verdict, bookkeeping only on a quiet one. The
-                            early-hit ratchet is scoped to the TARGET it silenced (early_hit_at vs
-                            price_target.set_at). Expensive tier = a RE-MODEL: coverage.remodel.
-                            remodelDecision (catalyst passed / edge changed category / 90-day floor /
-                            early hit, under a 14-day cooldown) →
-                            _runRemodels after the tick, held names first, MAX 3 → claimRemodel (a
-                            compare-and-swap on last_remodel_at, so a second process stands down) →
-                            coverageRefresh.refreshCoverage({ userId: null }) — a HOUSE run: no venue,
-                            no audience level, the refreshed card to every admin. That call answered
-                            bad_args from the coverage pivot (2026-08-26) to 2026-09-16 and the
-                            tier did nothing; _runRemodels reads its answer now
   coverage.assess.js        the PURE gap classifier + recomputeGap (our PT's percentile in the Street's
                             low–high range, not a % off the mean) + statusForState (only target_hit
                             moves status) + nextCheckAt (ALWAYS a next check — a thesis lives until

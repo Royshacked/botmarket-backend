@@ -2,8 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { applyIndustryLimits, industriesFor, INDUSTRY_CAP, _setDeps as setLimitsDeps } from '../../services/industryLimits.service.js'
-import { runHouseScan, pythiaContext } from '../../services/houseScan.service.js'
-import { codePicks } from '../../services/houseScan.service.js'
 import { _industryLimitsForAdd } from '../../api/portfolio/portfolioRebalance.service.js'
 import { industryAssessmentService, _setAssessmentIO } from '../../api/strategy/industryAssessment.service.js'
 import { industryViewService, _setViewIO } from '../../api/strategy/industryView.service.js'
@@ -106,76 +104,6 @@ test('The portfolio manager and Axl read the verdict on each name\'s line', () =
 })
 
 // ── the house scan ───────────────────────────────────────────────────────────
-
-// The pre-Argus seams through the new ones (house-research-chain.md): the list is the named, then the largest, and the
-// pick answers in the code order — what these tests check is the queue's rules, not Argus's choice.
-const viaCode = (largest) => ({
-    sub: async (code) => ({ code }),
-    candidates: async (sub, book, { named = [], covered = new Set() } = {}) => ({ rows: [...new Set([...named, ...(await largest(sub.code))])].map(symbol => ({ symbol, covered: covered.has(symbol), named: named.includes(symbol) })) }),
-    pick: async ({ rows, max }) => ({ picks: codePicks(rows, max), source: 'code' }),
-    attachPicks: async () => ({}),
-})
-
-function houseDeps(over = {}) {
-    const queued = []
-    const assessments = {
-        'industry:11': { id: 'ia_ind_11', subject: { kind: 'industry', name: 'Steel' }, verdict: 'swing', horizon: 'months', thesis: 'Tariffs lift prices.', risks: ['demand', 'imports', 'a', 'b'] },
-        'theme:th_ai': { id: 'ia_th_ai', subject: { kind: 'theme', name: 'AI compute' }, verdict: 'long_term', horizon: 'years', thesis: 'Capex.', risks: [] },
-        'industry:22': { id: 'ia_ind_22', subject: { kind: 'industry', name: 'Coal' }, verdict: 'avoid' },
-    }
-    const largest = { 11: ['NUE', 'STLD', 'CLF', 'X', 'CMC'], 31: ['NVDA', 'AVGO', 'AMD', 'MU'], 32: ['LRCX', 'AMAT', 'KLAC', 'TER'] }
-    return {
-        queued,
-        deps: {
-            covered: async () => new Set(['NUE']),
-            ...viaCode(async (code) => largest[code] ?? []),
-            theme: async () => ({ links: [{ code: '31', name: 'Semis', order: 1 }, { code: '32', name: 'Chip equipment', order: 2 }, { code: '33', name: 'Copper', order: 3 }] }),
-            assessment: async (r) => assessments[`${r.kind}:${r.code ?? r.id}`],
-            enqueue: async (row) => { queued.push(row); return { ok: true, id: 'x' } },
-            perIndustry: () => 3, weeklyMax: () => 30,
-            ...over,
-        },
-    }
-}
-
-test('the house scan queues the largest uncovered names of this week\'s swing and long-term verdicts, and nothing else', async () => {
-    const { queued, deps } = houseDeps()
-    const results = [
-        { kind: 'industry', code: '11', name: 'Steel', outcome: 'published', verdict: 'swing' },
-        { kind: 'industry', code: '22', name: 'Coal', outcome: 'published', verdict: 'avoid' },
-        { kind: 'theme', id: 'th_ai', name: 'AI compute', outcome: 'published', verdict: 'long_term' },
-        { kind: 'industry', code: '44', name: 'X', outcome: 'refused', verdict: null },
-    ]
-    const r = await runHouseScan(results, deps)
-    assert.deepEqual(queued.map(q => q.symbol), ['STLD', 'CLF', 'X', 'LRCX', 'AMAT', 'KLAC', 'NVDA', 'AVGO', 'AMD'],
-        'Steel minus the covered NUE; the theme\'s SUPPLIERS first, then its direct link; never order 3, never Avoid')
-    assert.equal(r.queued.length, 9)
-    assert.equal(queued[0].source, 'pythia', "The industry strategist's verdict picked it, not the stock picker")
-    assert.equal(queued[0].context.reason, 'The industry strategist: Steel for swing')
-    assert.equal(queued[0].requestedBy, 'house')
-    assert.deepEqual(queued[0].context, pythiaContext({ id: 'ia_ind_11', subject: { kind: 'industry', name: 'Steel' }, verdict: 'swing', horizon: 'months', thesis: 'Tariffs lift prices.', risks: ['demand', 'imports', 'a', 'b'] }))
-    assert.equal(queued[0].context.risks.length, 3)
-    assert.equal(queued[3].context.link, 'Chip equipment')
-})
-
-test('the weekly ceiling holds, a duplicate does not count, and a verdict changed since sends nothing', async () => {
-    const capped = houseDeps({ weeklyMax: () => 4 })
-    const r = await runHouseScan([
-        { kind: 'industry', code: '11', name: 'Steel', outcome: 'published', verdict: 'swing' },
-        { kind: 'theme', id: 'th_ai', name: 'AI compute', outcome: 'published', verdict: 'long_term' },
-    ], capped.deps)
-    assert.equal(r.queued.length, 4)
-
-    const dup = houseDeps({ inLine: async () => [{ symbol: 'STLD' }], enqueue: async (row) => ({ ok: true, duplicate: row.symbol === 'STLD' }) })
-    const d = await runHouseScan([{ kind: 'industry', code: '11', name: 'Steel', outcome: 'published', verdict: 'swing' }], dup.deps)
-    assert.deepEqual(d.queued.map(q => q.symbol), ['CLF', 'X', 'CMC'], 'STLD was already queued — the next name takes its place')
-
-    const changed = houseDeps({ assessment: async () => ({ verdict: 'watch' }) })
-    assert.equal((await runHouseScan([{ kind: 'industry', code: '11', outcome: 'published', verdict: 'swing' }], changed.deps)).queued.length, 0)
-
-    const broken = houseDeps({ covered: async () => { throw new Error('coverage down') } })
-    assert.deepEqual((await runHouseScan([{ kind: 'industry', code: '11', outcome: 'published', verdict: 'swing' }], broken.deps)).queued, [], 'never throws')
-})
 
 // ── the fixes of 2026-10-11 (Roy: fix 1-3; a single-industry mandate overrides the cap) ─
 

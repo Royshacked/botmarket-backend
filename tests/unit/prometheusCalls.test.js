@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isNewCall, callFromCoverage, marksFor, entryDay, gradeCall, coverageRecord, summarise, MIN_JUDGE } from '../../services/prometheusCalls.service.js'
 import { callsFromTrail } from '../../services/prometheusCalls.backfill.js'
-import { _tick } from '../../monitoring/prometheusScorecard.monitor.service.js'
 
 // Prometheus's scorecard (Roy, 2026-10-27: "do the scorecard") — every call frozen, graded vs SPY.
 
@@ -92,11 +91,6 @@ test('the seed: every call in a trail, oldest first, from today’s document wal
     assert.deepEqual(calls.map(c => [c.at.slice(0, 10), c.state.rating, c.state.price_target.value]), [['2026-01-01', 'hold', 120], ['2026-02-01', 'buy', 120], ['2026-03-01', 'buy', 130]])
     assert.equal(calls[1].prev.rating, 'hold')
     assert.deepEqual(callsFromTrail({ ...doc, revisions: [] }).map(c => c.at), ['2026-03-01T00:00:00.000Z'], 'no trail: today’s call at its set_at')
-})
-
-test('the grader runs the calls pass', async () => {
-    const r = await _tick({ calls: async () => ({ graded: 1 }) })
-    assert.deepEqual(r, { calls: { graded: 1 } })
 })
 
 // Roy, 2026-10-28: "if I want to see how the coverages did with the new rating, I need to see it in the scorecard".

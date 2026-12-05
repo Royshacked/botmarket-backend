@@ -91,7 +91,7 @@ instances.
 
 ### 3. Duplicated LLM work — cost, and duplicate history
 
-- `coverage.monitor` writes its bookkeeping with unconditional `updateOne`, so both instances run
+- ~~`coverage.monitor`~~ (deleted 2026-12-05) wrote its bookkeeping with unconditional `updateOne`, so both instances run
   the same assessment. (The tilt monitor had the same problem and was deleted with the tilt on
   2026-10-05; its successor, `industryView.monitor`, reviews through `dueLoop`'s conditional claim,
   so a due view is reviewed once.) That is two model runs, and two appended revisions on a

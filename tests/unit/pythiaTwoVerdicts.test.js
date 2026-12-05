@@ -7,8 +7,7 @@ import {
 } from '../../api/strategy/industryAssessment.service.js'
 import { pythiaCallsService, _setCallsIO } from '../../api/strategy/pythiaCalls.service.js'
 import { scanIndustry, longTermDue } from '../../api/strategy/changeScan.service.js'
-import { bookSends, asBook, pythiaContext } from '../../services/houseScan.service.js'
-import { longTermResult, engineAge, engineStaleCard, checkEngine, runWeekly, _setDeps as setWeekly, _resetActive, ENGINE_STALE_DAYS } from '../../services/pythiaWeekly.service.js'
+import { engineAge, engineStaleCard, checkEngine, runWeekly, _setDeps as setWeekly, _resetActive, ENGINE_STALE_DAYS } from '../../services/pythiaWeekly.service.js'
 import { _tick, _setDeps as setMonitor, _resetDuePass } from '../../monitoring/pythiaWeekly.monitor.service.js'
 import { verdictLine } from '../../services/tools/industryViews.tools.js'
 import { memDb } from '../helpers/memDb.js'
@@ -150,25 +149,6 @@ test('the change scan: a long-term call never made, or past its review, is due',
     assert.deepEqual(f.reasons.map(r => r.key), ['long_term_due'])
 })
 
-test('the chain: a swing sends to the swing book, a NEW long-term yes to the long-term book — a reaffirmed yes sends nothing', () => {
-    const sends = bookSends([
-        { code: 'A', outcome: 'published', verdict: 'swing', long_term: 'yes', long_term_new: true },
-        { code: 'B', outcome: 'published', verdict: 'no_case', long_term: 'yes', long_term_new: false },
-        { code: 'C', outcome: 'refused', verdict: 'swing' },
-        { code: 'D', outcome: 'published', verdict: 'long_term' },
-    ])
-    assert.deepEqual(sends.map(s => `${s.r.code}:${s.book}`), ['A:swing', 'A:long_term', 'D:long_term'])
-    const a = { id: 'ia', subject: { name: 'Semis', kind: 'industry' }, verdict: 'swing', horizon: 'months', thesis: 'near', long_term: { call: 'yes', thesis: 'durable', reviewed_at: new Date().toISOString() } }
-    const view = asBook(a, 'long_term')
-    assert.deepEqual([view.verdict, view.horizon, view.thesis], ['long_term', 'years', 'durable'])
-    assert.equal(pythiaContext(view).verdict, 'long_term', "Prometheus's target horizon reads the book")
-    assert.equal(asBook({ ...a, verdict: 'avoid' }, 'swing'), null, 're-assessed since: the swing is gone')
-    assert.equal(asBook({ ...a, long_term: { call: 'no' } }, 'long_term'), null)
-    assert.deepEqual(longTermResult({ assessed_at: NOW, long_term: { call: 'yes', previous: 'no', reviewed_at: NOW } }), { long_term: 'yes', long_term_new: true })
-    assert.deepEqual(longTermResult({ assessed_at: NOW, long_term: { call: 'yes', previous: 'yes', reviewed_at: NOW } }), { long_term: 'yes', long_term_new: false })
-    assert.deepEqual(longTermResult({ assessed_at: NOW, long_term: { call: 'yes', reviewed_at: '2026-10-01' } }), {}, 'a call from an earlier publish is not this run\'s')
-})
-
 test('the stale engine: one card per stale run to every admin, never twice', async () => {
     assert.deepEqual(engineAge({ asof: '2026-10-27' }, NOW), { stale: false, days: 4, asof: '2026-10-27' })
     assert.deepEqual(engineAge({ asof: '2026-10-07' }, NOW), { stale: true, days: 24, asof: '2026-10-07' })
@@ -205,7 +185,7 @@ test('the monitor: a stale engine gets one due pass a day; a fresh one none', as
     assert.equal(dues, 2)
 })
 
-test('a due pass re-opens a done week for what is due by the clock only, and hands on only its own results', async () => {
+test('a due pass re-opens a done week for what is due by the clock only (her research hand-off was cut 2026-12-05)', async () => {
     _resetActive()
     const m = memDb()
     await m.db.collection('pythia_weekly').insertOne({ id: 'pw_2026-10-07', asof: '2026-10-07', status: 'done', results: [], started_at: '2026-10-11T00:00:00Z' })
@@ -227,7 +207,7 @@ test('a due pass re-opens a done week for what is due by the clock only, and han
     const r = await runWeekly({ dueOnly: true })
     assert.equal(r.outcome, 'done')
     assert.deepEqual(assessed, ['DUE'], 'only what is due by the clock — not a "change" read off the old prices')
-    assert.deepEqual(handed, [['DUE']])
+    assert.deepEqual(handed, [], 'no names are handed on: her research step was cut (§11 step 6)')
     const week = await m.db.collection('pythia_weekly').findOne({ id: 'pw_2026-10-07' })
     assert.deepEqual(week.results.map(x => [x.code, x.long_term, x.long_term_new]), [['DUE', 'yes', true]])
 

@@ -229,13 +229,8 @@ export const config = {
     // it OpenRouter's own web_search server tool — native search on Luna; `gnews` the old news-only stand-in.
     get openrouterWebSearch() { return _str('OPENROUTER_WEB_SEARCH', 'server') },
     get pythiaWeekly()       { return _bool('PYTHIA_WEEKLY', 'opt-in') },
-    // The house scan after each week (services/houseScan.service.js; docs/design/house-research-chain.md): Argus's
-    // picks per FOR SWING / FOR LONG TERM industry (per theme LINK) — Roy 2026-10-23: the best 5; DOUBLED 2026-10-24
-    // ("more Argus checks and Prometheus checks — double": more names, more record) — at most this many a week,
-    // researched by Prometheus automatically up to the weekly $ ceiling (a research name is ~$0.04 on Luna).
-    get houseScanPerIndustry() { return _num('HOUSE_SCAN_PER_INDUSTRY', 10) },
-    get houseScanWeeklyMax()   { return _num('HOUSE_SCAN_WEEKLY_MAX', 100) },
-    get houseResearchMaxUsd()  { return _num('HOUSE_RESEARCH_MAX_USD', 10) },
+    // HOUSE_SCAN_PER_INDUSTRY, HOUSE_SCAN_WEEKLY_MAX and HOUSE_RESEARCH_MAX_USD went with Pythia's research step (the
+    // house scan and research, deleted 2026-12-05 with the old coverage, prometheus-company-layer.md §11 step 6).
     // ECHO_READS, ECHO_RESEARCH_MAX_USD and ECHO_PIPELINE went with Echo, the event analyst (deleted 2026-11-30).
     // THE SITUATION NETWORK (docs/design/situation-network.md, Roy 2026-11-23) — the weekly house job that grows the
     // current state into a network of event trees and scores industries over every path. Opt-in until its forward test

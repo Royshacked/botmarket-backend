@@ -7,14 +7,11 @@
 // (or resumes) one. A run the engine marked PARTIAL is never scanned (latestRun reads complete runs only).
 // Opt-in (PYTHIA_WEEKLY): off, no week is scanned or assessed.
 //
-// THE PICK-UP RUNS EITHER WAY (2026-10-28). A finished week's names are researched whether or not the switch is on: on
-// prod a week run by hand (2026-10-20, PYTHIA_WEEKLY unset) handed its 30 names on once, found a run going, left them
-// "to the monitor's next tick" — and the tick, off, never came: eight days queued, never claimed. The switch gates
-// starting Pythia's weeks (her assessments' spend); the names of a week someone already ran are inside the research
-// budget (HOUSE_RESEARCH_MAX_USD) like any other.
+// (The research pick-up — the week's names researched whether or not the switch is on — was CUT 2026-12-05 with her
+// research step, prometheus-company-layer.md §11 step 6.)
 
 import { createPollLoop } from './pollLoop.js'
-import { runWeekly, resumeResearch, checkEngine } from '../services/pythiaWeekly.service.js'
+import { runWeekly, checkEngine } from '../services/pythiaWeekly.service.js'
 import { config } from '../services/config.js'
 
 const LOG = '[pythiaWeeklyMonitor]'
@@ -29,17 +26,13 @@ let _duePassAt = 0
 /** Test seam. */
 export function _resetDuePass() { _duePassAt = 0 }
 
-const _deps = { enabled: () => config.pythiaWeekly, run: () => runWeekly(), resume: () => resumeResearch(),
+const _deps = { enabled: () => config.pythiaWeekly, run: () => runWeekly(),
     engine: () => checkEngine(), runDue: () => runWeekly({ dueOnly: true }), now: () => Date.now() }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
-/**
- * One check. → the run's result (with the research pick-up's as `research`), or `{ outcome: 'off', research }`. Never
- * throws (neither callee does). After the week, the recent done weeks' research is picked up (house-research-chain.md
- * step 6): names a dead run left, or a budget that waited on a busy run — the switch off too (above).
- */
+/** One check. → the run's result, or `{ outcome: 'off' }`. Never throws (neither callee does). */
 export async function _tick(deps = _deps) {
-    if (!deps.enabled()) return { outcome: 'off', research: await deps.resume() }
+    if (!deps.enabled()) return { outcome: 'off' }
     const week = await deps.run()
     const engine = await (deps.engine?.() ?? null)
     let due = null
@@ -47,8 +40,7 @@ export async function _tick(deps = _deps) {
         _duePassAt = deps.now()
         due = await deps.runDue()
     }
-    const research = await deps.resume()
-    return { ...week, research, ...(engine ? { engine } : {}), ...(due ? { due } : {}) }
+    return { ...week, ...(engine ? { engine } : {}), ...(due ? { due } : {}) }
 }
 
 const _loop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => _tick(), eager: false, log: LOG, name: 'pythia weekly' })

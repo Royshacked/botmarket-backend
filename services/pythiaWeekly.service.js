@@ -22,8 +22,6 @@ import { factsFor, industryAssessmentService } from '../api/strategy/industryAss
 import { themeService } from '../api/strategy/theme.service.js'
 import { scanIndustry, scanTheme, pickForWeek } from '../api/strategy/changeScan.service.js'
 import { assessIndustry, assessTheme } from './industryAssessmentRun.service.js'
-import { runHouseScan } from './houseScan.service.js'
-import { houseResearchService, RESUME_WEEKS } from './houseResearch.service.js'
 import { houseLedgerUserId, listAdminUserIds } from '../api/user/user.model.js'
 import { postCard } from './notifyCard.js'
 import { getDb } from '../providers/mongodb.provider.js'
@@ -53,12 +51,9 @@ const _deps = {
     bookTo: () => houseLedgerUserId(),
     cap: () => config.pythiaWeeklyCap,
     maxUsd: () => config.pythiaWeeklyMaxUsd,
-    // Step 7: the week's FOR SWING / FOR LONG TERM verdicts send names to Prometheus's research queue.
-    // Argus's picks also get Proteus's measured profile, in the background (proteus.md §4.5) — never holds up the week.
-    houseScan: (results, opts) => runHouseScan(results, undefined, opts),
-    // ...and Prometheus researches them by himself (house-research-chain.md steps 5-6).
-    research: (week) => houseResearchService.researchWeek(week),
-    resumeResearch: (weeks) => houseResearchService.resumeWeeks(weeks),
+    // Her week's research hand-off (houseScan → the research queue → houseResearch) was CUT on 2026-12-05 with the old
+    // coverage (prometheus-company-layer.md §11 step 6; Roy: "cut her research step"): her week keeps its assessments and
+    // sends no names. `git log` before that day has it.
     // The covered book's weekly profile (the Hotlist badges, proteus.md step 5).
     db: () => getDb(),
     now: () => new Date().toISOString(),
@@ -345,21 +340,6 @@ export async function runWeekly({ force = false, dueOnly = false, by = null, lim
             cost_usd: spentBefore + spent,
         } })
         if (!paused && (!dueOnly || results.length)) {
-            // The hand-off (step 7): the whole week's results, a resumed week's earlier chunks included — a due pass hands
-            // on only its own (the week's earlier ones were handed on when it finished). Never fatal — the week is done
-            // whether or not the queue took its names.
-            const before = week?.house_scan?.queued ?? []
-            const house = await Promise.resolve(deps.houseScan?.(dueOnly ? results : [...prior, ...results], { alreadyQueued: before.length, bookTo: userId })).catch(err => ({ error: err.message }))
-            if (house) {
-                const house_scan = { queued: [...before, ...(house.queued ?? [])], considered: house.considered ?? 0, skipped_full: house.skipped_full ?? 0,
-                    // Argus's lists — what he saw, chose and passed (house-research-chain.md step 4) — and their spend.
-                    picks: [...(week?.house_scan?.picks ?? []), ...(house.picks ?? [])],
-                    cost_usd: (Number(week?.house_scan?.cost_usd) || 0) + (Number(house.cost_usd) || 0),
-                    ...(house.error ? { error: house.error } : {}) }
-                await coll.updateOne({ id }, { $set: { house_scan } })
-                // Filter 2 starts by itself (step 5); a run already going leaves it to the monitor's next tick.
-                await Promise.resolve(deps.research?.({ ...(week ?? {}), id, asof, started_at: week?.started_at ?? started, house_scan })).catch(() => null)
-            }
             await _prune(coll)
         }
         const published = results.filter(r => r.outcome === 'published').length
@@ -388,22 +368,4 @@ export async function latestWeek(deps = _deps) {
     return week ? { ...week, status: weekStatus(week, { active: _active, now: Date.parse(deps.now()) }) } : null
 }
 
-/**
- * The monitor's pick-up of the recent DONE weeks' research (house-research-chain.md step 6): their dead claims back
- * in line, and a run over what still waits — a name left by one week is not orphaned when the next finishes. Never
- * throws.
- */
-export async function resumeResearch(deps = _deps) {
-    try {
-        const db = await deps.db()
-        const weeks = await db.collection(COLLECTION).find({ status: 'done' }, { projection: { _id: 0, asof: 1, started_at: 1, house_scan: 1 } })
-            .sort({ asof: -1 }).limit(RESUME_WEEKS).toArray()
-        if (!weeks.some(w => w.house_scan?.queued?.length)) return { ok: true, outcome: 'no_names' }
-        return await deps.resumeResearch(weeks)
-    } catch (err) {
-        logger.warn(LOG, 'research pick-up failed', { error: err.message })
-        return { ok: false, outcome: 'error', detail: err.message }
-    }
-}
-
-export const pythiaWeeklyService = { runWeekly, latestWeek, scanWeek, weeklyRunning, resumeResearch }
+export const pythiaWeeklyService = { runWeekly, latestWeek, scanWeek, weeklyRunning }

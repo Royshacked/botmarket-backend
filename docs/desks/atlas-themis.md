@@ -142,7 +142,7 @@ would take an open position off monitoring to rewrite a plan the market has alre
 below the line — a parked order is not a position. One client-side gate (`isPortfolioReview`), after
 four paths disagreed. A held name Atlas judges stale can be sent back to Prometheus mid-review
 (`<coverage_refresh>`, admin-only because it rewrites house coverage) — route-and-return, Atlas re-reads
-the doc on resume ([prometheus-coverage.md](prometheus-coverage.md)).
+the doc on resume ([prometheus-coverage.md](../../archive/docs/prometheus-coverage.md), archived 2026-12-05).
 
 ## Themis — the doorbell
 

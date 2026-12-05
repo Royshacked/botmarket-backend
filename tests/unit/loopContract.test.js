@@ -70,10 +70,11 @@ test('server.js registers the full fleet', () => {
         // registers everywhere and does nothing until turned on (daily-names.md §11).
         // 'prometheusScorecard' (2026-10-27) grades Prometheus's frozen calls vs SPY and the catalyst reads' windows.
         // 'echoReads' and 'echoPipeline' (2026-11-19) left this list on 2026-11-30, deleted with Echo.
-        'coverage', 'dailyScreener', 'entries', 'exits', 'guardSweep', 'industryView', 'marketBrief', 'marketOpen', 'paperEquity',
+        // 'coverage' and 'prometheusScorecard' left on 2026-12-05 with the old coverage (prometheus-company-layer.md §11).
+        'dailyScreener', 'entries', 'exits', 'guardSweep', 'industryView', 'marketBrief', 'marketOpen', 'paperEquity',
         // 'splitSweep' (2026-11-22) restates open trades through a stock split (tradeSplit.service).
         // 'situationNetwork' (2026-11-23) builds and updates the situation network (situation-network.md); opt-in, SITUATION_NETWORK.
-        'paperFill', 'paperMark', 'prometheusScorecard', 'pythiaCalls', 'pythiaWeekly', 'reconciler', 'situationNetwork', 'splitSweep', 'talos', 'themis',
+        'paperFill', 'paperMark', 'pythiaCalls', 'pythiaWeekly', 'reconciler', 'situationNetwork', 'splitSweep', 'talos', 'themis',
     ])
 })
 

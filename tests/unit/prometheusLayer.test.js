@@ -285,3 +285,12 @@ test('what waits on his runs is settled on EVERY tick: layer off, writes off, a 
     assert.deepEqual(await prometheusTick({ on: () => false, settled: async () => { throw new Error('boom') } }), { off: true })
     _resetDay()
 })
+
+test('behindOf: a call\'s strongest helping paths, at most BEHIND (moved here from situation/feed.js, deleted 2026-12-05)', async () => {
+    const { behindOf, BEHIND } = await import('../../services/prometheus/layer.js')
+    const paths = [{ question: 'Q1', label: 'a', weight: 0.2 }, { question: 'Q2', label: 'b', weight: 0.9 }, { question: 'Q3', label: 'c', weight: -0.5 },
+        { question: 'Q4', label: 'd', weight: 0.5 }, { question: 'Q5', label: 'e', weight: 0.1 }]
+    assert.deepEqual(behindOf(paths).map(p => p.question), ['Q2', 'Q4', 'Q1'].slice(0, BEHIND))
+    assert.equal(behindOf(paths).every(p => p.helps), true)
+    assert.deepEqual(behindOf(), [])
+})

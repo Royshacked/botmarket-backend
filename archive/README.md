@@ -5,6 +5,9 @@ desk can come back as a decision rather than as an archaeology project.
 
 ## What is in here
 
+**The old coverage desk's doc** (`archive/docs/prometheus-coverage.md`) was archived on 2026-12-05 when his trades
+became the coverage (docs/design/prometheus-company-layer.md §11); its code was deleted, not archived.
+
 **Kairos** (the `call` desk) and **Hermes** (its monitor) were archived here on 2026-08-18 and
 **deleted on 2026-11-10** with their data (`scripts/delete-kairos.mjs`). `git log` before that date
 has them. A new trade is always Mentor's.

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { buildAudienceSection } from '../../services/agentUtils.js'
 import { portfolioAgentService } from '../../services/agents/portfolio.agent.service.js'
 import { analystAgentService } from '../../services/agents/analyst.agent.service.js'
-import { refreshCoverage } from '../../services/coverageRefresh.service.js'
 
 // The block that tells a desk WHO it is talking to.
 //
@@ -86,24 +85,3 @@ test('the block sits in the UNCACHED tail, so no cached prefix is invalidated', 
 })
 
 // ─── the headless path must not get it ────────────────────────────────────────
-
-test('the headless coverage refresh passes NO audience — it has no reader', async () => {
-    // It runs the real Analyst through the same chatStream with a server-composed prompt, and what
-    // it writes is a durable coverage thesis Atlas re-reads later. A beginner-voice block here would
-    // rewrite a stored artifact on a machine-to-machine run — the same class of bug this path has
-    // already had once, when the scheduler's own context silently rewrote the thesis's language.
-    //
-    // This is precisely why the level travels on the CONTROLLER path rather than being injected
-    // centrally in runAgentStream: a central seam would need this caller to remember an opt-out,
-    // and so would every headless caller written after it. Here it simply never fetches one.
-    let seenArgs = null
-    await refreshCoverage({ userId: 'u1', ticker: 'NVDA' }, {
-        research: async (args) => { seenArgs = args; return { reply: '', coverage: null } },
-        existing: async () => null,
-        initiate: async () => ({ ok: false }),
-        update: async () => ({ ok: false }),
-        notify: async () => {},
-    })
-    assert.ok(seenArgs, 'the research dep was called')
-    assert.equal(seenArgs.audience, undefined, `the headless refresh must carry no audience, got: ${seenArgs.audience}`)
-})

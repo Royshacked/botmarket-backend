@@ -33,7 +33,6 @@ import { liveTrades } from './store.js'
 import { runTrade } from './run.js'
 import { revisePass } from './revision.js'
 import { gradePass } from './grading.js'
-import { behindOf } from '../situation/feed.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusLayer]'
@@ -104,6 +103,14 @@ export async function planNames(head, members, perBasket = PER_BASKET) {
         }
     }
     return [...out.values()]
+}
+
+/** How many of a call's paths travel with a name (was situation/feed.js's, deleted 2026-12-05). */
+export const BEHIND = 3
+/** A call's strongest paths that help it → `[{ question, label, helps }]`, at most BEHIND. Pure. */
+export function behindOf(paths = []) {
+    return [...paths].filter(p => p.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, BEHIND)
+        .map(p => ({ question: String(p.question ?? '').slice(0, 200), label: String(p.label ?? '').slice(0, 120), helps: true }))
 }
 
 const _deps = {

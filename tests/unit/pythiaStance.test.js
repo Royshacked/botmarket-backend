@@ -1,9 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bookOf, verdictAt, stanceFor, pythiaOnCall, agreement } from '../../services/pythiaStance.js'
-import { verdictChange, coveragesToRevise, onAssessmentPublished, REVISION_STATE } from '../../services/industryVerdictCoverage.service.js'
 import { formatIndustryCase } from '../../services/tools/industryCase.tools.js'
-import { remodelDecision, REVISE_STATES } from '../../monitoring/coverage.remodel.js'
 
 // Roy, 2026-11-22: "pythia analyse the industries — is prometheus looking at its analysis and data it brings?" → her
 // case as his tool, a re-model when her stance changes, and her stance frozen on every call.
@@ -57,47 +55,6 @@ test('the frozen record on a call', () => {
         { code: '45301010', industry: 'Semiconductor Materials & Equipment', book: 'swing', verdict: 'avoid', long_term: 'no', stance: 'against', assessed_at: '2026-11-01T06:00:00.000Z' })
     assert.equal(pythiaOnCall({ company: null, horizon: '6m', at: 'x' }).why, 'not classified')
     assert.equal(pythiaOnCall({ company, doc: DOC, horizon: '6m', at: '2026-10-01T00:00:00.000Z' }).why, 'not assessed then')
-})
-
-test('a changed verdict re-models only the coverage whose book it moved', () => {
-    const changed = DOC.revisions[0].changed
-    const change = verdictChange(DOC, changed)
-    assert.deepEqual(change, { before: { verdict: 'avoid', long_term: 'no' }, after: { verdict: 'swing', long_term: 'yes' } })
-    assert.equal(verdictChange(DOC, { horizon: { from: 'weeks', to: 'months' } }), null, 'no verdict changed')
-    const todo = coveragesToRevise([
-        { id: 'a', symbol: 'AMAT', price_target: { horizon: '6m' } },
-        { id: 'b', symbol: 'LRCX', price_target: { horizon: '12m' } },
-    ], change, 'Semis')
-    assert.deepEqual(todo.map(t => t.symbol), ['AMAT', 'LRCX'])
-    assert.match(todo[0].reason, /swing stance AGAINST → FOR/)
-    assert.match(todo[1].reason, /long-term stance AGAINST → FOR/)
-    // swing → watch moves the swing book only.
-    const watch = verdictChange({ ...DOC, verdict: 'watch' }, { verdict: { from: 'swing', to: 'watch' } })
-    assert.deepEqual(coveragesToRevise([{ id: 'a', symbol: 'AMAT', price_target: { horizon: '6m' } }, { id: 'b', symbol: 'LRCX', price_target: { horizon: '24m' } }], watch, 'Semis').map(t => t.symbol), ['AMAT'])
-})
-
-test('after a publish: the names in that sub-industry queued, the rest left alone; a failure never throws', async () => {
-    const queued = []
-    const deps = {
-        liveCoverage: async () => [{ id: 'a', symbol: 'AMAT', price_target: { horizon: '6m' } }, { id: 'n', symbol: 'NVDA', price_target: { horizon: '6m' } }],
-        companies: async () => ({ AMAT: { sub_code: '45301010' }, NVDA: { sub_code: '45301020' } }),
-        queue: async (id, opts) => { queued.push([id, opts.state]); return true },
-        now: () => '2026-11-08T07:00:00.000Z',
-    }
-    const r = await onAssessmentPublished(DOC, DOC.revisions[0].changed, deps)
-    assert.deepEqual(r, { queued: 1, symbols: ['AMAT'] })
-    assert.deepEqual(queued, [['a', REVISION_STATE]])
-    assert.equal((await onAssessmentPublished({ ...DOC, subject: { kind: 'theme', id: 't' } }, DOC.revisions[0].changed, deps)).queued, 0, 'themes: not here')
-    const bad = await onAssessmentPublished(DOC, DOC.revisions[0].changed, { ...deps, liveCoverage: async () => { throw new Error('db down') } })
-    assert.equal(bad.queued, 0)
-    assert.equal(bad.error, 'db down')
-})
-
-test('the queued revision is a verdict the monitor re-models under the short cooldown', () => {
-    assert.ok(REVISE_STATES.has(REVISION_STATE))
-    const d = remodelDecision({ monitor: { pending_revision: { state: REVISION_STATE, reason: 'Semis: her swing stance AGAINST → FOR', at: '2026-11-08T07:00:00.000Z' } } }, { nowMs: Date.parse('2026-11-08T08:00:00.000Z') })
-    assert.equal(d.due, true)
-    assert.match(d.reason, /industry strategist changed her stance.*Semis: her swing stance/)
 })
 
 test('her case as Prometheus reads it: the verdicts, the thesis, the stance on his book', () => {

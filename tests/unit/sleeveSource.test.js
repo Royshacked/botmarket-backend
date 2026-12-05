@@ -401,17 +401,6 @@ test('a named request gets its card too — no sector needed, named by its note,
     assert.equal(buildSleeveSourced({ ...base, named: false }), null, 'an unnamed sleeve still needs its sector')
 })
 
-test('isFreshPass: a pass for a reason that means "researched, and passed", within the window — the one rule', async () => {
-    const { isFreshPass, PASS_FRESH_DAYS } = await import('../../services/researchQueue.service.js')
-    const now = Date.parse('2026-12-02T12:00:00Z')
-    const day = 86_400_000
-    const row = (over) => ({ status: 'rejected', reason: 'no_edge', updated_at: new Date(now - day).toISOString(), ...over })
-    assert.equal(isFreshPass(row(), now), true)
-    assert.equal(isFreshPass(row({ reason: 'failed' }), now), false, 'a failure is not an answer')
-    assert.equal(isFreshPass(row({ status: 'done' }), now), false)
-    assert.equal(isFreshPass(row({ updated_at: new Date(now - (PASS_FRESH_DAYS + 1) * day).toISOString() }), now), false, 'stale')
-})
-
 test('sleevesOut: a session\'s sleeve counts from the first line of sourcing until it settles — a build waits on it (2026-12-02)', async () => {
     const { sleevesOut } = await import('../../services/sleeveSource.service.js')
     let gate

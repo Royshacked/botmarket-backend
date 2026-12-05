@@ -1,3 +1,7 @@
+> **ARCHIVED 2026-12-05** (docs/design/prometheus-company-layer.md §11, step 6). The old `coverage` desk this describes —
+> the thesis documents, the coverage monitor, the research queue and run, the refresh — was replaced by the house
+> analyst's TRADES (`situation_trades`, services/prometheus/*) and deleted. Kept as history; nothing here is live.
+
 # Prometheus + the coverage monitor — the `coverage` artifact
 
 The house's research: **Prometheus** forms a differentiated view on a name and writes it down as a

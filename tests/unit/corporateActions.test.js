@@ -5,7 +5,6 @@ import { _setClientFactory, closeDb } from '../../providers/mongodb.provider.js'
 import { splitRatio, perShare, splitsAfter, splitsSince, _setCorporateActionsIO, LOOKBACK_DAYS } from '../../services/corporateActions.service.js'
 import { coverageService, splitAdjustment, SPLIT_KIND } from '../../api/analyst/coverage.service.js'
 import { splitAdjustedCall, prometheusCallsService } from '../../services/prometheusCalls.service.js'
-import { _catchSplits } from '../../monitoring/coverage.monitor.service.js'
 import { remodelDecision, REVISE_STATES } from '../../monitoring/coverage.remodel.js'
 
 // 2026-11-22 — a stock split caught on the coverage monitor's daily check (SNDK 8-for-1 on 2026-11-20).
@@ -97,23 +96,6 @@ test('a split is a revision that needs Prometheus — the re-model is queued und
     const d = remodelDecision(cov, { nowMs })
     assert.equal(d.due, true)
     assert.match(d.reason, /the stock split.*8-for-1 split on 2026-11-20/)
-})
-
-test('the monitor\'s split check: since the last restated split, else the target\'s day; restates and goes on with the new doc', async () => {
-    const asked = []
-    const deps = {
-        getSplits: async (sym, since) => { asked.push(since); return since < '2026-11-20' ? [{ ...SNDK_SPLIT, ratio: 8 }] : [] },
-        applySplit: async (id, split) => ({ ok: true, outcome: 'restated', doc: { ...SNDK(), price_target: { value: 213.75 } }, calls: 1 }),
-    }
-    const out = await _catchSplits(SNDK(), deps)
-    assert.equal(out.price_target.value, 213.75)
-    assert.deepEqual(asked, ['2026-11-06'])
-    await _catchSplits({ ...SNDK(), monitor: { split_through: '2026-11-20' } }, deps)
-    assert.equal(asked[1], '2026-11-20')
-    // A failed restate: checked as it was. A throwing read: the same. No deps (a test harness): nothing.
-    assert.equal((await _catchSplits(SNDK(), { ...deps, applySplit: async () => ({ ok: false, reason: 'db' }) })).price_target.value, 1710)
-    assert.equal((await _catchSplits(SNDK(), { ...deps, getSplits: async () => { throw new Error('x') } })).price_target.value, 1710)
-    assert.equal((await _catchSplits(SNDK(), {})).price_target.value, 1710)
 })
 
 const { db, rows } = memDb()
