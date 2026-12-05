@@ -96,7 +96,8 @@ export function makeStartTurn({
         const mention = agent ? null : parseMention(text)
         // A floor left on a desk that no longer exists (Proteus, deleted 2026-11-21 — proteus-v2.md P1) is Axl's: the
         // session would otherwise refuse every turn (canSpeak knows no such desk).
-        const floor   = session.floor && deskOf(session.floor) ? session.floor : null
+        // The same for a RETIRED desk (the analyst's, 2026-12-05): its key is kept, but it speaks no turn.
+        const floor   = session.floor && deskOf(session.floor) && !deskOf(session.floor).retired ? session.floor : null
         const asked   = agent ?? mention?.agent ?? floor ?? 'axl'
         if (!canSpeak(asked, session, user)) return { reason: 'forbidden' }
         // Who actually answers (modes-and-builders.md M2/M16): a subagent's turn — "@role", a floor

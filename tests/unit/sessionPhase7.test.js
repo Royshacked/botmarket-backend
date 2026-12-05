@@ -244,12 +244,12 @@ test('a desk hands a question that is not its own back to Axl, who runs on it an
     assert.equal(r.queued.length, 1)
     assert.deepEqual({ agent: r.queued[0].agent, text: r.queued[0].text, origin: r.queued[0].origin, turnId: r.queued[0].turnId },
         { agent: 'axl', text: 'is NVDA a good business?', origin: 'reception', turnId: 't1_axl' })
-    // Axl, on that turn, routes it to Prometheus: followed, as an opening.
-    await after('axl', 'reception', { reply: 'Prometheus will look at it.', route: 'research', opening: 'is NVDA a good business?' }, 't1_axl')
+    // Axl, on that turn, routes it to the portfolio manager: followed, as an opening (the analyst's desk went 2026-12-05).
+    await after('axl', 'reception', { reply: 'The portfolio manager will look at it.', route: 'portfolio', opening: 'is NVDA a good business?' }, 't1_axl')
     assert.equal(r.queued.length, 2)
-    assert.deepEqual({ agent: r.queued[1].agent, origin: r.queued[1].origin }, { agent: 'analyst', origin: 'opening' })
-    // Prometheus's opening turn hands back again → not followed: two automatic turns at most.
-    await after('analyst', 'opening', { reply: 'x', route: 'reception', opening: 'is NVDA a good business?' }, 't1_axl_open')
+    assert.deepEqual({ agent: r.queued[1].agent, origin: r.queued[1].origin }, { agent: 'portfolio', origin: 'opening' })
+    // Its opening turn hands back again → not followed: two automatic turns at most.
+    await after('portfolio', 'opening', { reply: 'x', route: 'reception', opening: 'is NVDA a good business?' }, 't1_axl_open')
     // And a reception turn naming reception (a model slip past the gate) is not followed either.
     await after('axl', 'reception', { reply: 'x', route: 'reception', opening: 'y' }, 't2_axl')
     assert.equal(r.queued.length, 2)

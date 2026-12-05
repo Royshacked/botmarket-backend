@@ -12,24 +12,11 @@
 import { sessionService } from '../session.service.js'
 import { userProfileService } from '../userProfile.service.js'
 import { withSessionLock } from './turnLock.js'
-import { questionsFor, checkAnswers, answersText, nameOf, SYMBOL_RE, UPDATE_IT, BY_HOUSE, isDiscussFirst } from './questions.js'
+import { questionsFor, checkAnswers, answersText, BY_HOUSE, isDiscussFirst, ASKS } from './questions.js'
 import { builds as defaultBuilds, buildTitle } from './builds.js'
 import { candidates as defaultCandidates, pickQuestion, FIND_ONE } from './candidates.js'
-import { coverageService } from '../../api/analyst/coverage.service.js'
 import { logger } from '../logger.service.js'
 
-
-/** A new coverage's first turn (the analyst's card answered with a name the house does not cover). Pure. */
-export function coverNote(symbol) {
-    return `Cover ${symbol}: write the thesis and the price target. If you cannot defend a number, say so in one line that starts with "PASS —" and why.`
-}
-
-// The analyst's desk (stateFromEntity, the revision's note), imported when a revision starts — the desk pulls in the
-// analyst's agent, which this module (imported by sessionTurn and modes) has no need to load up front.
-const defaultAnalyst = async () => {
-    const m = await import('./analyst.desk.js')
-    return { stateFromEntity: m.analystDesk.stateFromEntity, revisionNote: m.revisionNote, revisionTitle: m.revisionTitle }
-}
 
 const LOG = '[asking]'
 export const CARD_LINE = 'A few questions before I build it.'
@@ -44,7 +31,7 @@ const sameName = (ticker, a) => String(a?.other || a?.choice || '').toUpperCase(
 // The turn path, imported when an answer runs its turn: turns.js → … → sessionTurn → here would otherwise be a cycle.
 const defaultRunTurn = async (args) => (await import('./turns.js')).runQueued(args)
 
-export function makeAsking({ sessions = sessionService, profiles = userProfileService, lock = withSessionLock, runTurn = defaultRunTurn, builds = defaultBuilds, finder = defaultCandidates, coverage = coverageService, analyst = defaultAnalyst } = {}) {
+export function makeAsking({ sessions = sessionService, profiles = userProfileService, lock = withSessionLock, runTurn = defaultRunTurn, builds = defaultBuilds, finder = defaultCandidates } = {}) {
     /**
      * THE FORECAST CARD ANSWERED (forecast-questions.md §1–§2; Roy, 2026-11-29: "it should be pulsing checking or building
      * under the user prompt box and when finished offering a summary like with other builders; Axl can talk about it after
@@ -66,39 +53,6 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         const started = await builds.start({ user, sessionId, agent, state: { ...rest, asked: true, question: q }, title: buildTitle(agent, checked.answers), text: question, input })
         await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
         return { agent, text: question, input, run: started.run, build: started.build, picking: false }
-    }
-
-    /**
-     * THE ANALYST'S CARD ANSWERED (Roy, 2026-11-21) — inside the lock. The card leaves nothing in the chat (hidden), the
-     * floor goes back to Axl, and: a name the house does not cover → a new coverage build in the background; a covered
-     * one with "Update it" → its revision build (the item's own edit, without the reopened line in the chat); "Leave it
-     * as is" → nothing runs.
-     */
-    async function answerAnalyst({ user, sessionId, card, state, checked }) {
-        const sym = nameOf(checked.answers.name)
-        if (!SYMBOL_RE.test(sym)) return { reason: 'bad_symbol' }
-        const marked = await sessions.updateRef({ sessionId, userId: user._id, seq: card.seq, ref: { ...card.ref, state: 'answered', answers: checked.answers, hidden: true }, match: { 'ref.state': 'open' } })
-        if (marked.reason) return { reason: 'already_answered' }
-        const { asking: _answered, ...rest } = state ?? {}
-        const agent = 'analyst'
-        // Covered NOW (the card's list was the book when it was posted): the live doc decides.
-        const doc = await coverage.getCoverageBySymbol(sym).catch(() => null)
-        if (doc && checked.answers.update?.choice !== UPDATE_IT) {
-            await sessions.setAgentState({ sessionId, userId: user._id, agent, state: rest })
-            await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
-            return { agent, none: true }
-        }
-        if (doc) {
-            const desk = await analyst()
-            const editState = { ...desk.stateFromEntity(doc), editing: { kind: 'coverage', entityId: String(doc.id) } }
-            const started = await builds.begin({ user, sessionId, agent, state: editState, title: desk.revisionTitle(sym), text: desk.revisionNote(sym) })
-            return { agent, began: true, build: started.build }
-        }
-        const text = coverNote(sym)
-        const input = { answered: true }
-        const started = await builds.start({ user, sessionId, agent, state: { ...rest, asked: true, active_symbol: sym }, title: `${sym} coverage`, text, input })
-        await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
-        return { agent, text, input, run: started.run, build: started.build, picking: false }
     }
 
     /**
@@ -128,9 +82,7 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         const profile = await profiles.read(user._id).catch(() => null)
         // The name the build came with: a hand-off's seed, the route's ticker (runner.followRoute), the desk's own.
         const symbol  = input.seed?.ticker ?? input.routeSymbol ?? state?.active_asset ?? state?.active_symbol ?? null
-        // The analyst's card asks "update it?" only for a name in the book — so it carries the book's names.
-        const covered = agent === 'analyst' ? await coverage.listSymbols().catch(() => []) : []
-        const questions = questionsFor(agent, { symbol, size: profile?.size ?? null, covered })
+        const questions = questionsFor(agent, { symbol, size: profile?.size ?? null })
         if (!questions) return { reason: 'no_questions' }
         const row = await sessions.append({ sessionId, userId: user._id, message: {
             agent, role: 'assistant', kind: 'questions', content: CARD_LINE, ref: { state: 'open', questions },
@@ -174,6 +126,8 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             if (!card || card.seq !== Number(seq) || card.kind !== 'questions') return { reason: 'not_found' }
             if (card.ref?.state !== 'open') return { reason: 'already_answered' }
             const agent = card.agent
+            // A card of a builder that is gone (the analyst's, 2026-12-05) is answered by no one: Not now still clears it.
+            if (!ASKS.includes(agent)) return { reason: 'stale_card' }
             const state = session.agentState?.[agent] ?? null
             // A BUILD's question, mid-build (step 8): the answer sends it back to work, the chat stays where it is.
             if (card.ref.mid) {
@@ -193,7 +147,6 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
             if (state?.asking?.seq !== card.seq) return { reason: 'stale_card' }
             const checked = checkAnswers(card.ref.questions, answers)
             if (!checked.ok) return { reason: checked.reason }
-            if (agent === 'analyst') return answerAnalyst({ user, sessionId, card, state, checked })
             if (agent === 'forecast') return answerForecast({ user, sessionId, card, state, checked })
             // The accounts the turn binds to are the ones the user picked — and only those.
             const picked = Object.values(checked.answers).flatMap(a => a.accountIds ?? [])
@@ -234,7 +187,6 @@ export function makeAsking({ sessions = sessionService, profiles = userProfileSe
         if (ready.reason) return ready
         if (ready.mid) return { agent: ready.agent, resumed: true }
         if (ready.none) return { agent: ready.agent, none: true }
-        if (ready.began) return { agent: ready.agent, build: ready.build?.id ?? null, revision: true }
         if (ready.talk) {
             const turnId = `answers_${sessionId}_${Date.now()}`
             runTurn({ user, sessionId, agent: ready.agent, text: ready.text, input: ready.input, origin: 'opening', turnId })

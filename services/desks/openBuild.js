@@ -9,10 +9,10 @@
 // the session service. The client's twin is botmarket-frontend SidePane/buildStatus.js (openBuildOf).
 
 /** The builders the rule holds for. */
-export const GUARDED = Object.freeze(['mentor', 'portfolio', 'analyst'])
+export const GUARDED = Object.freeze(['mentor', 'portfolio'])
 
 /** What each builder's build makes, in the user's words. */
-const WHAT = { mentor: 'setup', portfolio: 'portfolio', analyst: 'coverage' }
+const WHAT = { mentor: 'setup', portfolio: 'portfolio' }
 
 /** Is this builder's build open? `agent` given: only a guarded builder's counts. Pure. */
 export function isBuildOpen(state, agent = null) {

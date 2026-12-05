@@ -54,7 +54,9 @@ export function routeNote(result, roleWord) {
 
 // `desks` resolves at call time: index.js → axl.desk → here → index.js is a cycle, and DESK_DEFS is not yet defined while
 // this module evaluates.
-export function makeAskSpecialist({ sessions = sessionService, desks = null } = {}) {
+// `roles`: the tool's enum key → the agent (the registry's SUBAGENTS — EMPTY since the analyst's desk went, 2026-12-05,
+// so Axl is not offered the tool; a test passes its own).
+export function makeAskSpecialist({ sessions = sessionService, desks = null, roles = SUBAGENTS } = {}) {
     /**
      * The `ask_specialist` handler for ONE Axl turn.
      * @param {{ user: object, sessionId: string, emit: Function, signal?: AbortSignal, audience?: object|null }} turn
@@ -62,9 +64,9 @@ export function makeAskSpecialist({ sessions = sessionService, desks = null } = 
      */
     return function forTurn({ user, sessionId, emit = () => {}, signal, audience = null }) {
         return async function askSpecialist(args = {}) {
-            const agent = SUBAGENTS[args.specialist]
+            const agent = roles[args.specialist]
             const desk  = agent ? (desks ?? DESK_DEFS)[agent] : null
-            if (!desk) return toolError(`specialist must be one of: ${Object.keys(SUBAGENTS).join(', ')}`)
+            if (!desk) return toolError(`specialist must be one of: ${Object.keys(roles).join(', ')}`)
             if (!String(args.question ?? '').trim()) return toolError('question is required — the user\'s ask, written to stand alone')
             if (!Array.isArray(args.companies)) return toolError('companies is required — ticker and name for each company (empty only when none is listed)')
             const roleWord = DESKS[agent].role

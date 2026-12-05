@@ -72,7 +72,6 @@ test('the session\'s refusals mean the same on every desk; a desk\'s own words c
     assert.equal(_reasonsFor('mentor')('stale_state')[0], 409)
     assert.equal(_reasonsFor('mentor')('missing_target')[1], 'missing_target', 'Mentor\'s own lookup')
     assert.equal(_reasonsFor('portfolio')('book_live')[0], 409, 'a desk table')
-    assert.equal(_reasonsFor('analyst')('rating_contradicts_target')[0], 422)
     assert.equal(_reasonsFor('axl')('whatever'), null)
 })
 

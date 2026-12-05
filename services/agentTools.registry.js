@@ -293,8 +293,8 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["question", "context"]
     },
-    // Axl's SUBAGENTS (docs/design/modes-and-builders.md §3): the analyst answers through Axl (the event analyst did too,
-    // until Echo was deleted, 2026-11-30). `companies` is REQUIRED with the name beside the ticker — a bare "ANT" was read as Ant Group
+    // Axl's SUBAGENTS (docs/design/modes-and-builders.md §3): the analyst answered through Axl until his desk went on
+    // 2026-12-05 (the event analyst until 2026-11-30); no role is askable now, so Axl is not offered the tool (toolsForUser). `companies` is REQUIRED with the name beside the ticker — a bare "ANT" was read as Ant Group
     // (Roy, 2026-11-19), and a prompt rule alone did not hold on Luna; the schema does.
     ask_specialist: {
         "type": "object",
@@ -554,6 +554,7 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["ticker"]
     },
+    // The house analyst's comp set (prometheus/tools.js RUN_TOOL_SPECS).
     get_stock_peers: {
         "type": "object",
         "properties": {

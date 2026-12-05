@@ -9,7 +9,8 @@ import { makeAsking } from '../../services/desks/asking.js'
 
 // Prod, 2026-11-24 (Roy, on mobile): Axl sent "which semiconductor names?" to the analyst; "Why not nvidia" started an
 // NVDA coverage build; its card's "I don't want to update Nvidia" was told "carry on building … then go"; and the card
-// had no way back to Axl.
+// had no way back to Axl. (The analyst's desk went on 2026-12-05; the rules these tests keep are every builder's, so they
+// run on the trader.)
 
 const user = { _id: 'u1', role: 'user' }
 
@@ -24,53 +25,37 @@ function rig() {
 const st = async (sessions, s) => (await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentState
 const rows = (sessions, s) => sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
 
-test('a question to the analyst in a conversation is a chat turn, never a coverage build (no card was open)', async () => {
-    const { db, sessions, builds } = rig()
-    const contexts = makeAgentContextService({ getDb: async () => db })
-    const analyst = { agent: 'analyst', run: async () => ({ reply: 'It is covered already — rated buy.' }), done: (r) => ({ reply: r.reply }), nextState: (p) => p ?? {} }
-    const noCards = { post: async () => ({ reason: 'off' }), setAside: async ({ state }) => state }
-    const turn = makeSessionTurn({ sessions, contexts, desks: { analyst }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks: noCards, buildsSvc: builds })
-    const s = await sessions.getActive({ userId: 'u1' })
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
-    await turn({ user, sessionId: s.sessionId, agent: 'analyst', text: 'Why not nvidia', origin: 'user' })
-    const ses = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-    assert.equal(ses.agentState?.analyst?.build, undefined, 'no build')
-    assert.equal(ses.floor, 'analyst', 'the conversation stays where it is')
-    assert.deepEqual((await rows(sessions, s)).map(r => `${r.role}:${r.ref?.build ? 'build' : '-'}`), ['user:-', 'assistant:-'], 'the reply is in the chat')
-})
-
 test("the card's answer may be NO: the note lets the builder stop, and the user's no takes the build off the table", async () => {
-    const note = answerNote('analyst', "My answer:\n- I don't want to update Nvidia")
-    assert.match(note, /I don't want to update Nvidia/)
-    assert.match(note, /do not want this built[\s\S]*PASS — the user does not want this built/)
-    assert.match(answerNote('mentor', 'x'), /No trade: the user does not want this built/)
+    const note = answerNote('mentor', "My answer:\n- I don't want to trade Nvidia")
+    assert.match(note, /I don't want to trade Nvidia/)
+    assert.match(note, /do not want this built[\s\S]*No trade: the user does not want this built/)
     assert.ok(USER_DECLINED.test('the user does not want this built.'))
     assert.ok(!USER_DECLINED.test("I can't defend a price target"))
 
     const { sessions, builds, turns } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await builds.start({ user, sessionId: s.sessionId, agent: 'analyst', state: {}, title: 'coverage', text: 't', input: {} })
-    const id = (await st(sessions, s)).analyst.build.id
-    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'analyst', role: 'assistant', content: 'PASS — the user does not want this built.', ref: { build: id } } })
-    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'analyst', out: { payload: {} } }), 'dropped')
-    assert.equal((await st(sessions, s)).analyst.build, undefined, 'off the table — nothing to Change or Dismiss')
+    await builds.start({ user, sessionId: s.sessionId, agent: 'mentor', state: {}, title: 'NVDA trade', text: 't', input: {} })
+    const id = (await st(sessions, s)).mentor.build.id
+    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'mentor', role: 'assistant', content: 'No trade: the user does not want this built.', ref: { build: id } } })
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'mentor', out: { payload: {} } }), 'dropped')
+    assert.equal((await st(sessions, s)).mentor.build, undefined, 'off the table — nothing to Change or Dismiss')
     assert.equal(turns.length, 0, 'not carried on')
 })
 
 test("Not now on a build's card: the card is dismissed, the build dropped, nothing runs, the chat is Axl's", async () => {
     const { sessions, builds, asks, turns } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
-    await builds.start({ user, sessionId: s.sessionId, agent: 'analyst', state: { active_symbol: 'NVDA' }, title: 'coverage', text: 't', input: {} })
-    const id = (await st(sessions, s)).analyst.build.id
-    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'analyst', role: 'assistant', content: "Would you like me to update Nvidia's thesis?", ref: { build: id } } })
-    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'analyst', out: { payload: {} } }), 'awaiting')
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
+    await builds.start({ user, sessionId: s.sessionId, agent: 'mentor', state: { active_asset: 'NVDA' }, title: 'NVDA trade', text: 't', input: {} })
+    const id = (await st(sessions, s)).mentor.build.id
+    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'mentor', role: 'assistant', content: 'Would you like a long or a short on Nvidia?', ref: { build: id } } })
+    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'mentor', out: { payload: {} } }), 'awaiting')
+    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor' })
     const card = (await rows(sessions, s)).at(-1)
-    assert.deepEqual(await asks.dismiss({ user, sessionId: s.sessionId, seq: card.seq }), { agent: 'analyst', dismissed: true })
+    assert.deepEqual(await asks.dismiss({ user, sessionId: s.sessionId, seq: card.seq }), { agent: 'mentor', dismissed: true })
     const ses = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
     assert.equal(ses.floor, 'axl')
-    assert.equal(ses.agentState.analyst.build, undefined)
-    assert.equal(ses.agentState.analyst.active_symbol, 'NVDA', 'the rest of the table stays')
+    assert.equal(ses.agentState.mentor.build, undefined)
+    assert.equal(ses.agentState.mentor.active_asset, 'NVDA', 'the rest of the table stays')
     assert.equal((await rows(sessions, s)).at(-1).ref.state, 'dismissed')
     assert.equal(turns.length, 0)
     assert.equal((await asks.dismiss({ user, sessionId: s.sessionId, seq: card.seq })).reason, 'already_answered')
@@ -90,21 +75,22 @@ test('Not now on the up-front card: dismissed, the ask off the table, back to Ax
 })
 
 // The root of the same prod chat: the picker had left the analyst's card PARKED; the research route's opening then ran as
-// a chat turn with the analyst. A route's opening is a new ask: the old card aside, a fresh one with the route's name.
+// a chat turn with the analyst. A route's opening is a new ask: the old card aside, a fresh one with the route's name
+// (on the trader since the analyst's desk went, 2026-12-05).
 test("a route's opening to a builder with a parked card posts a fresh card — never a chat turn with the builder", async () => {
     const { db, sessions, builds } = rig()
     const contexts = makeAgentContextService({ getDb: async () => db })
     let ran = 0
-    const analyst = { agent: 'analyst', run: async () => { ran++; return { reply: 'TSM, ASML, ADI.' } }, done: (r) => ({ reply: r.reply }), nextState: (p) => p ?? {} }
-    const asks = makeAsking({ sessions, profiles: { read: async () => ({ notes: [], size: null }) }, runTurn: async () => {}, builds, coverage: { listSymbols: async () => ['NVDA'] } })
-    const turn = makeSessionTurn({ sessions, contexts, desks: { analyst }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks, buildsSvc: builds })
+    const mentor = { agent: 'mentor', run: async () => { ran++; return { reply: 'TSM, ASML, ADI.' } }, done: (r) => ({ reply: r.reply }), nextState: (p) => p ?? {} }
+    const asks = makeAsking({ sessions, profiles: { read: async () => ({ notes: [], size: null }) }, runTurn: async () => {}, builds })
+    const turn = makeSessionTurn({ sessions, contexts, desks: { mentor }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks, buildsSvc: builds })
     const s = await sessions.getActive({ userId: 'u1' })
-    const parked = await asks.post({ user, sessionId: s.sessionId, agent: 'analyst', state: null })
-    await turn({ user, sessionId: s.sessionId, agent: 'analyst', text: 'I want coverage on NVDA.', origin: 'opening', input: { routeSymbol: 'NVDA' } })
-    assert.equal(ran, 0, 'the analyst did not chat')
+    const parked = await asks.post({ user, sessionId: s.sessionId, agent: 'mentor', state: null })
+    await turn({ user, sessionId: s.sessionId, agent: 'mentor', text: 'I want to trade NVDA.', origin: 'opening', input: { routeSymbol: 'NVDA' } })
+    assert.equal(ran, 0, 'the trader did not chat')
     const cards = (await rows(sessions, s)).filter(r => r.kind === 'questions')
     assert.deepEqual(cards.map(c => [c.seq === parked.seq, c.ref.state]), [[true, 'set_aside'], [false, 'open']])
     assert.equal(cards[1].ref.questions[0].default, 'NVDA', "the route's name")
     const ses = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-    assert.deepEqual([ses.floor, ses.agentState.analyst.asking.seq], ['analyst', cards[1].seq])
+    assert.deepEqual([ses.floor, ses.agentState.mentor.asking.seq], ['mentor', cards[1].seq])
 })

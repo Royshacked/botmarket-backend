@@ -170,10 +170,10 @@ test('a tap that is not on offer is refused', async () => {
 
 // ── the tables and the briefs ───────────────────────────────────────────────
 
-test('receivers: a read → Mentor, a queue → Prometheus, a coverage set → Atlas; an unqueued list → nobody (Argus deleted 2026-11-28)', () => {
+test('receivers: a read → Mentor, a coverage set → Atlas; a candidate list → nobody (Argus deleted 2026-11-28, the analyst\'s desk 2026-12-05)', () => {
     assert.equal(receiverOf(makeArtifact({ kind: KIND.PROMETHEUS_READ, items: [{ ticker: 'X' }] })), 'mentor')
     assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }] })), null)
-    assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }], context: { queued: true } })), 'analyst')
+    assert.equal(receiverOf(makeArtifact({ kind: KIND.CANDIDATE_LIST, items: [{ ticker: 'X' }], context: { queued: true } })), null, "the research queue went with the analyst's desk (2026-12-05)")
     assert.equal(receiverOf(makeArtifact({ kind: KIND.COVERAGE_SET })), 'portfolio')
     assert.throws(() => makeArtifact({ kind: 'mandate' }), /unknown artifact kind/)
 })
@@ -339,9 +339,9 @@ test('BUSY is about real work: Atlas’s own sleeve never asks, and a state that
     assert.equal(r.queued.at(-1).agent, 'mentor')
 })
 
-// A COVERAGE reopened through Axl's <edit> is a REVISION BUILD (Roy, 2026-11-21: "I am revising NVDA — instead of the
-// building line it only put a chip"): the analyst re-models it in the background; other kinds reopen as before.
-test('an <edit> of coverage starts the analyst\'s revision build; a setup\'s edit does not', async () => {
+// A COVERAGE reopened through Axl's <edit> was a REVISION BUILD (2026-11-21) until the analyst's desk went (2026-12-05):
+// no edit starts a build now.
+test('no <edit> starts a build: the analyst\'s revision went with his desk', async () => {
     const { db } = memDb()
     const sessions = makeSessionService({ getDb: async () => db })
     const begun = []
@@ -354,10 +354,7 @@ test('an <edit> of coverage starts the analyst\'s revision build; a setup\'s edi
     runner.bindRunQueued(async () => ({}))
     const s = await sessions.getActive({ userId: 'u1' })
     await runner.afterTurn({ user, sessionId: s.sessionId, agent: 'axl', origin: 'user', out: { payload: { reply: 'Reopening it.', edit: { kind: 'coverage', ref: 'NVDA' } } } })
-    assert.equal(begun.length, 1)
-    assert.equal(begun[0].agent, 'analyst')
-    assert.equal(begun[0].title, 'NVDA revision')
-    assert.match(begun[0].text, /REVISE the NVDA thesis/)
+    assert.equal(begun.length, 0)
     await runner.afterTurn({ user, sessionId: s.sessionId, agent: 'axl', origin: 'user', out: { payload: { reply: 'Reopening it.', edit: { kind: 'setup', ref: 'AMD' } } } })
-    assert.equal(begun.length, 1, 'a setup reopens on its desk, no build')
+    assert.equal(begun.length, 0, 'a setup reopens on its desk, no build')
 })

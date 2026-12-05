@@ -73,12 +73,14 @@ test('who answers: the tapped agent, else an @mention (stripped), else the floor
     const s = await sessions.getActive({ userId: 'u1' })
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor' })
     await startTurn({ user, sessionId: s.sessionId, text: 'next', turnId: 'a' })
-    await startTurn({ user, sessionId: s.sessionId, text: '@analyst is NVDA cheap?', turnId: 'b' })
+    await startTurn({ user, sessionId: s.sessionId, text: '@portfolio manager is my book ok?', turnId: 'b' })
+    // The analyst's desk went 2026-12-05: "@analyst" is plain words, to the floor.
+    await startTurn({ user, sessionId: s.sessionId, text: '@analyst is NVDA cheap?', turnId: 'd' })
     await startTurn({ user, sessionId: s.sessionId, text: 'hi', agent: 'axl', turnId: 'c' })
     await tick()
     // (This used "@Argus" until the stock picker was deleted on 2026-11-28 — forecast-view.md §7.) Each agent runs on
     // its own lane, so the order across agents is not fixed.
-    assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`).sort(), ['analyst:is NVDA cheap?', 'axl:hi', 'mentor:next'])
+    assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`).sort(), ['axl:hi', 'mentor:@analyst is NVDA cheap?', 'mentor:next', 'portfolio:is my book ok?'])
 })
 
 // The subagent case (its tab, "@event analyst", a floor left on it → Axl, marked `via`) was Echo's, the one true subagent,
@@ -188,4 +190,16 @@ test("a turn behind another on its lane says it is QUEUED — without taking the
     assert.deepEqual(notices.map(n => [n.turnId, n.agent, n.status]), [['t2', 'analyst', 'queued']])
     release()
     await Promise.all([first, second])
+})
+
+// The analyst's desk RETIRED on 2026-12-05 (prometheus-company-layer.md §11 step 6): his key stays in the registry, but
+// a floor left on him (6 dev sessions had one) is Axl's, and his tab is refused — never a turn no desk can run.
+test("the retired analyst: a floor left on him is Axl's; his tab is refused", async () => {
+    const { sessions, startTurn, ran } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    assert.equal((await startTurn({ user, sessionId: s.sessionId, text: 'cover AMD', agent: 'analyst', turnId: 'a' })).reason, 'forbidden')
+    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
+    await startTurn({ user, sessionId: s.sessionId, text: 'how is NVDA?', turnId: 'b' })
+    await tick()
+    assert.deepEqual(ran.map(r => `${r.agent}:${r.text}`), ['axl:how is NVDA?'])
 })

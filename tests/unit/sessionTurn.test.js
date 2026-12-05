@@ -376,15 +376,14 @@ test('every role reads ABOUT THE USER: what they told any role, the size they la
     const seen = []
     const stub = (agent) => ({ agent, run: async (ctx) => { seen.push(ctx); return { reply: 'ok' } }, done: (r) => ({ reply: r.reply }), nextState: (prev) => prev })
     const profiles = { read: async () => ({ notes: [{ text: 'no low-float names' }], size: { unit: 'risk_pct', value: 1, asset: 'NVDA' } }) }
-    // The analyst's first message starts a coverage build (step 9) — on this memDb, not the real store.
     const { makeBuilds } = await import('../../services/desks/builds.js')
     const buildsSvc = makeBuilds({ sessions, depth: () => 0, runTurn: async () => {} })
-    const turn = makeSessionTurn({ sessions, contexts, desks: { analyst: stub('analyst'), mentor: stub('mentor') }, experience: async () => null, profiles, summarize: async () => 'S', buildsSvc })
+    const turn = makeSessionTurn({ sessions, contexts, desks: { portfolio: stub('portfolio'), mentor: stub('mentor') }, experience: async () => null, profiles, summarize: async () => 'S', buildsSvc })
     const s = await sessions.getActive({ userId: 'u1' })
     await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { draft: { asset: 'nvda', direction: 'LONG' } } })
-    // Its card set aside (the user typed instead): the message starts the build in words.
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { asked: true } })
-    await turn({ user, sessionId: s.sessionId, agent: 'analyst', text: 'is it cheap?' })
+    // Its card set aside (the user typed instead): the user talking on with the portfolio manager.
+    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { asked: true, mandate: { goal: 'growth' } } })
+    await turn({ user, sessionId: s.sessionId, agent: 'portfolio', text: 'is it cheap?' })
     const about = seen[0].common.audience.about
     assert.match(about, /^ABOUT THE USER/)
     assert.match(about, /1% of the account at risk \(on NVDA\)/)

@@ -311,14 +311,12 @@ test('"Find one for me" (M18): the trader\'s candidates on a card; the pick runs
     assert.deepEqual(turns[0].input.accounts, [{ id: 'p1', broker: 'paper' }], "the card's account rides on")
 })
 
-test("each builder's own \"done\" (step 9): a trade's readiness, a new book's sized plan, a review's verdict, a standing coverage draft", async () => {
+test("each builder's own \"done\" (step 9): a trade's readiness, a new book's sized plan, a review's verdict (the analyst's draft went 2026-12-05)", async () => {
     const { generatable } = await import('../../services/desks/builds.js')
     assert.equal(generatable({ pendingPlan: { holdings: [] } }, 'portfolio'), true)
     assert.equal(generatable({ mandate: {} }, 'portfolio'), false)
     assert.equal(generatable({ reviewMode: true, reviewed: true }, 'portfolio'), true, 'a review that found nothing is a hold — done too')
     assert.equal(generatable({ reviewMode: true, pendingPlan: {} }, 'portfolio'), false, 'not reviewed yet')
-    assert.equal(generatable({ draft: { symbol: 'MSFT' }, standing: true }, 'analyst'), true)
-    assert.equal(generatable({ draft: { symbol: 'MSFT' }, standing: false }, 'analyst'), false, 'a withdrawn draft')
 })
 
 test("a done build that ends asking \"shall I apply it?\" is READY — the question IS the Confirm (step 9)", async () => {
@@ -366,26 +364,6 @@ test('a review opened from its card runs in the background: begin starts it, run
     assert.deepEqual([turns[0].agent, turns[0].origin, turns[0].input.answered], ['portfolio', 'opening', true])
 })
 
-test("Analyst mode (M17): the user typing over the analyst's open card starts a coverage build — this turn is its first, its reply the pane's, the chat back with Axl", async () => {
-    const { db, sessions, builds } = rig()
-    const contexts = makeAgentContextService({ getDb: async () => db })
-    const analyst = { agent: 'analyst', run: async () => ({ reply: 'Researching MSFT.' }), done: (r) => ({ reply: r.reply }), nextState: (p) => ({ ...(p ?? {}), draft: { symbol: 'MSFT' }, standing: true }) }
-    const noCards = { post: async () => ({ reason: 'off' }), setAside: async ({ state }) => state }
-    const turn = makeSessionTurn({ sessions, contexts, desks: { analyst }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks: noCards, buildsSvc: builds })
-    const s = await sessions.getActive({ userId: 'u1' })
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { asking: { seq: 1 } } })
-    await turn({ user, sessionId: s.sessionId, agent: 'analyst', text: 'Research MSFT into coverage', origin: 'user' })
-    const ses = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
-    assert.equal(ses.floor, 'axl')
-    assert.equal(ses.agentState.analyst.build.status, 'building')
-    const rows = await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
-    assert.deepEqual(rows.map(r => `${r.role}:${r.ref?.build ? 'build' : '-'}`), ['user:-', 'assistant:build'], "the user's ask in the chat, the analyst's work in the pane")
-    // Then it is ready: a standing draft; titled by its name.
-    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'analyst', out: { payload: {} } }), 'ready')
-    assert.equal((await st(sessions, s)).analyst.build.title, 'MSFT coverage')
-})
-
 test('at boot, a build a restart cut off is marked failed (Retry) and the queue moves (step 10 — the drive found it)', async () => {
     const { sessions, builds, turns } = rig()
     const s = await sessions.getActive({ userId: 'u1' })
@@ -429,34 +407,6 @@ test("a NO TRADE verdict beats a draft left from before it — declined, never c
     assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'mentor', out: { payload: {} } }), 'declined')
 })
 
-// The TSLA prod build (2026-11-21): the analyst PASSED ("PASS — I can't defend a price target…"), the build carried it on
-// twice with the TRADE wording, and it answered "No trade: I can't build a TSLA trade setup with the tools available in
-// this analyst role" — the screen said "no trade on coverage".
-test('the analyst\'s PASS ends a coverage build the first time — declined with its reason, named, never carried on', async () => {
-    const { passReason, declineReason, carryLine, buildLines } = await import('../../services/desks/builds.js')
-    assert.equal(passReason("PASS — I can't defend a price target: my $360 base uses speculative FY2026 EPS."), "I can't defend a price target: my $360 base uses speculative FY2026 EPS.")
-    assert.equal(passReason('**PASS** - the filings contradict each other.'), 'the filings contradict each other.')
-    assert.equal(passReason('I would pass on this for now.'), null, 'only the verdict line, in capitals')
-    assert.equal(declineReason('PASS — no defensible number.', 'mentor'), null, "a PASS is the analyst's word, not the trader's")
-    assert.equal(declineReason('No trade: x.', 'analyst'), 'x.', "the older wording still ends the analyst's build")
-    assert.match(carryLine('analyst'), /starts with "PASS —"/)
-    assert.doesNotMatch(carryLine('analyst'), /trade/i, 'no trade wording for the analyst')
-    assert.match(carryLine(), /starts with "No trade:"/)
-    assert.match(carryLine('portfolio'), /A sleeve still being researched is NOT a reason to stop[\s\S]*Only if the book cannot be built at all/, "the portfolio manager's own words (Milestone A drive)")
-
-    const { sessions, builds, turns } = rig()
-    const s = await sessions.getActive({ userId: 'u1' })
-    await builds.start({ user, sessionId: s.sessionId, agent: 'analyst', state: { active_symbol: 'TSLA' }, title: 'coverage', text: 'Tsla', input: {} })
-    const id = (await st(sessions, s)).analyst.build.id
-    await sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'analyst', role: 'assistant', content: "PASS — I can't defend a price target: my $360 base uses speculative FY2026 EPS of $2.00 versus Street's $1.68.", ref: { build: id } } })
-    assert.equal(await builds.settle({ user, sessionId: s.sessionId, agent: 'analyst', out: { payload: {} } }), 'declined')
-    assert.equal(turns.length, 0, 'not carried on')
-    const b = (await st(sessions, s)).analyst.build
-    assert.deepEqual([b.status, b.title], ['declined', 'TSLA coverage'])
-    assert.match(b.reason, /^I can't defend a price target/)
-    assert.match(buildLines({ analyst: { build: b } })[0], /the analyst: TSLA coverage — PASSED — no price target it can defend/)
-})
-
 test("another desk's turn queued on the lane is not the build's work — the build settles (the drive, 2026-11-20: it sat \"building\" for good)", async () => {
     const { sessions, builds } = rig({ depth: (_s, agent) => (agent === 'mentor' ? 1 : 2) })
     const s = await sessions.getActive({ userId: 'u1' })
@@ -477,19 +427,20 @@ test('trackTurn counts one agent\'s turns on a session, released once', async ()
     assert.equal(agentDepth('sX', 'analyst'), 0)
 })
 
+// (Found on the analyst's coverage build, 2026-11-21; his desk went 2026-12-05 — the rule is every builder's.)
 test("a build never hands the user to another desk — a route out of one is dropped (prod 2026-11-21: the TSLA coverage build routed to the trader)", async () => {
     const { db, sessions, builds } = rig()
     const contexts = makeAgentContextService({ getDb: async () => db })
-    const analyst = { agent: 'analyst', run: async () => ({ reply: 'Researching TSLA.', route: 'trade', opening: 'Build a TSLA trade setup.' }), done: (r) => ({ reply: r.reply }), nextState: (p) => ({ ...(p ?? {}), draft: { symbol: 'TSLA' } }) }
+    const portfolio = { agent: 'portfolio', run: async () => ({ reply: 'Building the book.', route: 'trade', opening: 'Build a TSLA trade setup.' }), done: (r) => ({ reply: r.reply }), nextState: (p) => ({ ...(p ?? {}) }) }
     const noCards = { post: async () => ({ reason: 'off' }), setAside: async ({ state }) => state }
-    const turn = makeSessionTurn({ sessions, contexts, desks: { analyst }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks: noCards, buildsSvc: builds })
+    const turn = makeSessionTurn({ sessions, contexts, desks: { portfolio }, experience: async () => 'novice', profiles: { read: async () => ({ notes: [], size: null }) }, summarize: async () => 'S', asks: noCards, buildsSvc: builds })
     const s = await sessions.getActive({ userId: 'u1' })
-    await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst' })
-    await sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { asking: { seq: 1 } } })
-    const out = await turn({ user, sessionId: s.sessionId, agent: 'analyst', text: 'Build tsla', origin: 'user' })
+    await builds.start({ user, sessionId: s.sessionId, agent: 'portfolio', state: { asked: true }, title: 'a portfolio', text: 't', input: {} })
+    const id = (await st(sessions, s)).portfolio.build.id
+    const out = await turn({ user, sessionId: s.sessionId, agent: 'portfolio', text: 'Build it', origin: 'opening', input: { buildId: id, answered: true } })
     const ses = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
     assert.equal(ses.floor, 'axl', 'the chat back with Axl, not the trader')
-    assert.equal(ses.agentState.analyst.build.status, 'building')
+    assert.equal(ses.agentState.portfolio.build.status, 'building')
     assert.equal(out?.payload?.route ?? null, null, 'no route in the payload')
     const rows = await sessions.allMessagesSince({ sessionId: s.sessionId, userId: 'u1', afterSeq: 0 })
     assert.ok(!rows.some(r => r.agent === 'mentor'), 'no trader opening')

@@ -1,5 +1,5 @@
 // THE MODE the chat is in (docs/design/modes-and-builders.md M3/M4, step 3 — Roy, 2026-11-20): General (Axl) or one of
-// the BUILDERS — the trader, the portfolio manager, the analyst. The picker on the prompt box shows it and switches it;
+// the BUILDERS — the trader, the portfolio manager, the forecast. The picker on the prompt box shows it and switches it;
 // Axl switches it himself when the prompt asks to build (his route to a builder moves the floor there).
 //
 // The mode is DERIVED from the floor, never stored beside it — a second copy would drift: a builder on the floor is that
@@ -15,7 +15,8 @@ import { asking as defaultAsking } from './asking.js'
 import { needsQuestions } from './questions.js'
 
 /** The modes the picker offers → the agent that holds the floor in each. */
-export const MODES = Object.freeze({ general: 'axl', mentor: 'mentor', portfolio: 'portfolio', analyst: 'analyst', forecast: 'forecast' })
+// `analyst` (the Coverage mode) left on 2026-12-05 with the analyst's desk (prometheus-company-layer.md §11 step 6).
+export const MODES = Object.freeze({ general: 'axl', mentor: 'mentor', portfolio: 'portfolio', forecast: 'forecast' })
 
 /** The mode a floor means. Pure; exported for tests and the client's twin (mode.utils). */
 export function modeOf(floor) {

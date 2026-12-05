@@ -449,7 +449,7 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
     async function findBuilding() {
         const db = await getDb()
         return db.collection(SESSIONS)
-            .find({ status: 'active', $or: ['mentor', 'portfolio', 'analyst'].map(a => ({ [`agentState.${a}.build.status`]: 'building' })) },
+            .find({ status: 'active', $or: ['mentor', 'portfolio'].map(a => ({ [`agentState.${a}.build.status`]: 'building' })) },
                 { projection: { _id: 0, sessionId: 1, userId: 1, agentState: 1 } })
             .toArray()
     }

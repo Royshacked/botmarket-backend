@@ -29,21 +29,6 @@ function briefMentorRead(artifact) {
     return { text: `The analyst's read on ${on} is in: ${trimDot(r.facts)}. Check the trade against it and carry on building.`, input: {} }
 }
 
-/** A research queue → Prometheus researches ONE name per turn, told what follows and what else is on the list. */
-function briefAnalyst(artifact, index = 0) {
-    const names  = artifact.items.map(c => c.ticker).filter(Boolean)
-    const ticker = names[index]
-    const rest   = names.slice(index + 1)
-    const { bySector = [], sector = null, pool = [] } = artifact.context ?? {}
-    const sleeve = bySector.find(s => s.names?.includes(ticker))?.sector ?? sector
-    const cand   = artifact.items.find(c => c?.ticker === ticker) ?? {}
-    const others = pool.filter(t => t !== ticker && !names.includes(t))
-    const lines  = [`Research ${ticker} for coverage${sleeve ? ` — it is a candidate for the ${sleeve} sleeve` : ''}.`]
-    if (rest.length)   lines.push(`This is one of ${names.length - index} from the same sleeve — ${rest.join(', ')} follow after it. Do ${ticker} only for now.`)
-    if (others.length) lines.push(`Also on the list but not queued: ${others.join(', ')}. Only research one of those if the user asks.`)
-    return { text: lines.join(' '), input: { seed: { ticker, sector: sleeve, thesis: cand.thesis ?? null, analysis: cand.analysis ?? null } } }
-}
-
 /**
  * A finished research run → the words Atlas opens the allocation on. What it must carry is what did NOT
  * come back — Atlas reads the coverage itself, but cannot see an empty sleeve or a declined name.
@@ -75,16 +60,15 @@ function briefPortfolio(artifact) {
 export function receiverOf(artifact) {
     if (artifact?.kind === KIND.COVERAGE_SET) return 'portfolio'
     if (artifact?.kind === KIND.PROMETHEUS_READ) return 'mentor'
-    // A candidate list is the research queue's (dormant); the single pick for Mentor was Argus's (deleted 2026-11-28).
-    if (artifact?.kind === KIND.CANDIDATE_LIST) return artifact.context?.queued ? 'analyst' : null
+    // A candidate list was the research queue's, to the analyst (his desk went 2026-12-05) and the single pick for Mentor
+    // Argus's (deleted 2026-11-28): no one receives one now.
     return null
 }
 
-/** The receiver's opening for this artifact (and, for a queue, this position in it). */
-export function briefFor(artifact, { index = 0 } = {}) {
+/** The receiver's opening for this artifact. */
+export function briefFor(artifact) {
     const to = receiverOf(artifact)
     if (to === 'mentor')    return artifact.kind === KIND.PROMETHEUS_READ ? briefMentorRead(artifact) : null
-    if (to === 'analyst')   return briefAnalyst(artifact, index)
     if (to === 'portfolio') return briefPortfolio(artifact)
     return null
 }

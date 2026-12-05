@@ -71,7 +71,8 @@ test('sanitize: junk the model may have attached → null (the desk opens empty)
 // starts a second thesis on a name already covered. A route names a desk; an edit names a document.
 
 test('split edit: kind + handle, and the desk that owns the kind', () => {
-    assert.deepEqual(_splitEdit('coverage 3f9c1a2b'), { kind: 'coverage', ref: '3f9c1a2b', desk: 'research' })
+    // `coverage` left on 2026-12-05 with the analyst's desk (prometheus-company-layer.md §11 step 6): nothing reopens it.
+    assert.equal(_splitEdit('coverage 3f9c1a2b'), null)
     assert.deepEqual(_splitEdit('setup s1'), { kind: 'setup', ref: 's1', desk: 'assist' })
     // A kind with no desk (`call` was deleted 2026-11-10) splits to null, which is the same guard as any other unroutable kind two tests below.
     assert.equal(_splitEdit('call c1'), null, 'a deleted kind has no desk')
@@ -81,7 +82,7 @@ test('split edit: kind + handle, and the desk that owns the kind', () => {
 })
 
 test('split edit: tolerant separators + a capitalized kind, and a UUID survives its dashes', () => {
-    assert.deepEqual(_splitEdit('Coverage:3f9c'), { kind: 'coverage', ref: '3f9c', desk: 'research' })
+    assert.deepEqual(_splitEdit('Setup:3f9c'), { kind: 'setup', ref: '3f9c', desk: 'assist' })
     assert.deepEqual(_splitEdit(' setup , 1b4d-9f2c-aa01 '), { kind: 'setup', ref: '1b4d-9f2c-aa01', desk: 'assist' })
 })
 
@@ -118,7 +119,8 @@ test('sanitize ref: anything that is not a handle → null', () => {
 })
 
 test('validate edit: the whole hand-off survives, or none of it does', () => {
-    assert.deepEqual(_validateEdit({ kind: 'coverage', ref: 'c1', desk: 'research' }), { kind: 'coverage', ref: 'c1', desk: 'research' })
+    assert.deepEqual(_validateEdit({ kind: 'setup', ref: 's1', desk: 'assist' }), { kind: 'setup', ref: 's1', desk: 'assist' })
+    assert.equal(_validateEdit({ kind: 'coverage', ref: 'c1', desk: 'research' }), null, 'the analyst\'s old edit')
     assert.equal(_validateEdit(null), null)
     assert.deepEqual(_validateEdit({ kind: 'portfolio', ref: 'p1', desk: 'portfolio' }), { kind: 'portfolio', ref: 'p1', desk: 'portfolio' })
     assert.equal(_validateEdit({ kind: 'idea', ref: 'i1', desk: 'trade' }), null, 'kind not openable')
@@ -312,7 +314,8 @@ test('the routing section itself demands an opening, and says the desk name is n
     assert.match(routing, /EVERY\s+route\s+carries\s+an\s+`<open>`/, 'the opening is not optional here')
     assert.match(routing, /Naming\s+the\s+desk\s+is\s+not\s+the\s+ask/,
         'a user who says where still said what — the verb is the opening')
-    assert.match(routing, /<route>research NVDA<\/route>/, 'and it is shown on a named-desk route')
+    assert.match(routing, /<route>assist NVDA<\/route>/, 'and it is shown on a named-desk route')
+    assert.doesNotMatch(prompt, /<route>research/, 'the analyst\'s desk went 2026-12-05: no route reaches it')
     assert.doesNotMatch(prompt, /<route>strategy<\/route>/, 'Pythia sleeps (2026-11-28): no route reaches her')
 
     // The escape hatch must read as the exception. "No opening is better than a wrong one" was being
@@ -336,8 +339,8 @@ test('the prompt teaches the return turn, and forbids routing on it', () => {
     // The note's shape, as the client composes it (AxlHub `_sendReturn` + `_lastWordAt`). If one
     // side's wording moves the other has to move with it — the model recognises this turn by nothing
     // else, and it branches on who the quote is attributed to.
-    // "from the research", not a desk's name (one-axl.md §5, 2026-11-13: no desk names reach the user, even via an example).
-    assert.match(section, /\[The user has come back to reception from the research\. Last said there — the analyst: "/,
+    // "from the trade", not a desk's name (one-axl.md §5, 2026-11-13: no desk names reach the user, even via an example).
+    assert.match(section, /\[The user has come back to reception from the trade\. Last said there — the trader: "/,
         'the app note is shown verbatim, quote and all, in the shape the client sends')
     assert.match(section, /is\s+the\s+APP\s+speaking,\s+not\s+the\s+user/,
         'a bracketed note is not something the user said')
@@ -402,12 +405,16 @@ test('turn: the tag becomes route + routeSymbol and never shows up in the reply'
 
 test('turn: an edit tag becomes the item hand-off, and never shows up in the reply', async () => {
     const result = await axlAgentService.chatStream({
-        messages: [{ role: 'user', content: 'edit that NVDA coverage' }],
-        _run: runWith('Reopening it in the analyst. <edit>coverage cov_9</edit>'),
+        messages: [{ role: 'user', content: 'change the entry on my NVDA setup' }],
+        _run: runWith('Reopening it with the trader. <edit>setup st_9</edit>'),
     })
-    assert.deepEqual(result.edit, { kind: 'coverage', ref: 'cov_9', desk: 'research' })
+    assert.deepEqual(result.edit, { kind: 'setup', ref: 'st_9', desk: 'assist' })
     assert.equal(result.route, null, 'an edit is not a route — it carries its own desk')
-    assert.equal(result.reply, 'Reopening it in the analyst.')
+    assert.equal(result.reply, 'Reopening it with the trader.')
+    // The analyst's old edit (his desk went 2026-12-05) is dropped, and stripped from the reply all the same.
+    const old = await axlAgentService.chatStream({ messages: [{ role: 'user', content: 'edit that NVDA coverage' }], _run: runWith('Sure. <edit>coverage cov_9</edit>') })
+    assert.equal(old.edit, null)
+    assert.equal(old.reply, 'Sure.')
 })
 
 test('turn: a book edit reaches the portfolio manager as an item, not as a fresh mandate', async () => {
@@ -577,12 +584,13 @@ test('gate: a trader is never handed to an admin desk, whatever the model emitte
     assert.equal(_routeFor('trader', 'strategy'), null)
     assert.equal(_routeFor(undefined, 'strategy'), null)   // a role-less token is a trader
     assert.equal(_routeFor('trader', 'trade'), 'trade')
-    assert.equal(_routeFor('trader', 'research'), 'research')
+    assert.equal(_routeFor('trader', 'research'), null, 'the analyst\'s desk went 2026-12-05')
 })
 
 test('gate: an admin is handed to every desk, and junk is still junk', () => {
     assert.equal(_routeFor('admin', 'strategy'), null, 'Pythia sleeps (2026-11-28)')
-    assert.equal(_routeFor('admin', 'research'), 'research')
+    assert.equal(_routeFor('admin', 'research'), null, 'the analyst\'s desk went 2026-12-05')
+    assert.equal(_routeFor('admin', 'assist'), 'assist')
     assert.equal(_routeFor('admin', 'aether'), null)   // the event board's desk, deleted 2026-11-18
     assert.equal(_routeFor('admin', 'zeus'), null)
     assert.equal(_routeFor('admin', null), null)

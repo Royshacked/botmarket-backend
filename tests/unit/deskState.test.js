@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mentorNextState } from '../../services/desks/mentor.desk.js'
-import { analystNextState } from '../../services/desks/analyst.desk.js'
 import { portfolioNextState } from '../../services/desks/portfolio.desk.js'
 import { strategyDesk } from '../../services/desks/strategy.desk.js'
 import { buildConversation } from '../../services/desks/context.js'
@@ -28,11 +27,6 @@ test('Mentor: a turn with no setup keeps the draft and its readiness; the seed n
     assert.deepEqual(kept.view.readiness, { ready: false })
     assert.deepEqual(kept.drafts, {})
     assert.equal(mentorNextState(null, { coverage: [] }, { seed: { ticker: 'TSLA' } }).active_asset, 'TSLA')
-})
-
-test('Prometheus: the newest coverage draft and its symbol; the seed names it before a draft exists', () => {
-    assert.deepEqual(analystNextState({ draft: null }, { coverage: { symbol: 'NVDA' } }), { active_symbol: 'NVDA', draft: { symbol: 'NVDA' }, standing: true })
-    assert.deepEqual(analystNextState(null, {}, { seed: { ticker: 'CVX' } }), { active_symbol: 'CVX', draft: null, standing: false })
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.

@@ -116,14 +116,14 @@ test('a desk with no parse runs with null state and empty input', async () => {
 test('every done payload carries the routing fields, validated for the role — a desk cannot forget the gate', async () => {
     const handler = makeDeskStream({
         log: '[t]',
-        run: async () => ({ reply: 'go', route: 'research', routeSymbol: 'NVDA' }),
+        run: async () => ({ reply: 'go', route: 'assist', routeSymbol: 'NVDA' }),
         done: r => ({ reply: r.reply }),
     }, deps)
     const { req, res } = makeReqRes(hi)
     await handler(req, res)
     const done = events(res).find(e => e.event === 'done').data
     assert.equal(done.reply, 'go')
-    assert.equal(done.route, 'research')
+    assert.equal(done.route, 'assist')
     assert.equal(done.routeSymbol, 'NVDA')
 })
 

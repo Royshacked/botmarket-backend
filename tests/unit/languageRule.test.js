@@ -27,7 +27,6 @@ const SERVICES = join(ROOT, 'services')
 // (e.g. analyst_mode_catalyst.md) are deliberately absent: they are concatenated onto a base that already
 // carries the rule, and appending it again would repeat the same paragraph twice in one request.
 const DESKS = [
-    'analyst.agent.service.js',
     'axl.agent.service.js',
     'marketBrief.service.js',
     'mentor.agent.service.js',

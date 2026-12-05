@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { formatForecast, formatIndustry, formatCompany, timingWords, makeForecastHandlers, FORECAST_TOOL_SPEC } from '../../services/tools/forecast.tools.js'
 import { TOOLS as AXL_TOOLS } from '../../services/agents/axl.agent.service.js'
-import { TOOLS as ANALYST_TOOLS } from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
 
 const w = (p_win, p_lose, call = null) => ({ p_win, p_lose, call })
@@ -25,8 +24,8 @@ const CO = { symbol: 'JPM', run: { as_of: '2026-11-27' }, lead: { near: { on: 'i
     paths: { on: 'industry', name: 'Diversified Banks', near: IND.paths.near, far: [] } }
 
 test('the tool is Axl\'s, Prometheus\'s and (since atlas-on-network.md §10 step 1) Atlas\'s; Pythia\'s tools are gone from all three', () => {
-    for (const tools of [AXL_TOOLS, ANALYST_TOOLS, PORTFOLIO_TOOLS]) assert.ok(tools.some(t => t.name === 'get_forecast'))
-    for (const tools of [AXL_TOOLS, ANALYST_TOOLS, PORTFOLIO_TOOLS]) {
+    for (const tools of [AXL_TOOLS, PORTFOLIO_TOOLS]) assert.ok(tools.some(t => t.name === 'get_forecast'))
+    for (const tools of [AXL_TOOLS, PORTFOLIO_TOOLS]) {
         for (const gone of ['get_industry_views', 'get_industry_case', 'get_house_industries', 'list_themes', 'get_theme']) assert.ok(!tools.some(t => t.name === gone), gone)
     }
     assert.match(FORECAST_TOOL_SPEC.get_forecast, /forecast in TEST, untested/)

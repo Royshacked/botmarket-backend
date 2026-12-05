@@ -15,7 +15,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { attachTurnContext } from '../../services/agentUtils.js'
-import { _buildTurnContext as analystTurnContext } from '../../services/agents/analyst.agent.service.js'
 import { _buildTurnContext as mentorTurnContext } from '../../services/agents/mentor.agent.service.js'
 
 const user = (content) => ({ role: 'user', content })
@@ -85,20 +84,6 @@ test('block-array content gets a block, string content gets a string', () => {
 
 // ─── the two live desks ───────────────────────────────────────────────────────
 
-test('Prometheus moves its coverage draft and nothing else', () => {
-    const ctx = analystTurnContext({ draft: { symbol: 'ZTS', rating: 'hold' } })
-    assert.match(ctx, /Draft coverage so far/)
-    assert.match(ctx, /carry set fields forward/)
-    assert.equal(analystTurnContext({}), '')
-})
-
-test('Prometheus leaves EXISTING coverage in the system prompt', () => {
-    // The stored thesis is fetched once per session and byte-identical after — moving it would add
-    // turns of duplicated JSON to the history for no cache gain. It is the DRAFT that changes, not
-    // everything that happens to be JSON.
-    assert.equal(analystTurnContext({ existing_coverage: { symbol: 'ZTS' } }), '')
-})
-
 test('Talos moves all THREE of its per-turn pieces', () => {
     // Any one left behind would have been enough to keep the history breakpoint from hitting — the
     // prefix does not care how small the volatile block is, only that it precedes the conversation.
@@ -117,6 +102,5 @@ test('Talos still emits the coverage line with no draft and no coverage', () => 
 
 test('every desk survives a null chatState', () => {
     // These run on the first turn of a fresh conversation, before any state exists.
-    assert.doesNotThrow(() => analystTurnContext(null))
     assert.doesNotThrow(() => mentorTurnContext(null, null))
 })

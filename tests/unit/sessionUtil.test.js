@@ -112,7 +112,7 @@ test('"@role, …" reaches that role — full roles first, so "@event analyst" i
     assert.deepEqual(parseMention('@Portfolio Manager: rebalance'), { agent: 'portfolio', text: 'rebalance' })
     assert.equal(parseMention('@event analyst who does it reach?'), null, 'Echo (the event analyst) was deleted on 2026-11-30 — and never the analyst')
     assert.equal(parseMention('@technical analyst how does TSLA trade?'), null, 'no technical analyst since 2026-11-21 — and never the analyst')
-    assert.deepEqual(parseMention('@analyst is it cheap?'), { agent: 'analyst', text: 'is it cheap?' })
+    assert.equal(parseMention('@analyst is it cheap?'), null, "the analyst's desk went 2026-12-05 — plain words to Axl")
     assert.equal(parseMention('@stock picker find me one'), null, 'Argus (the stock picker) was deleted on 2026-11-28')
     assert.deepEqual(parseMention('@mentor go'), { agent: 'mentor', text: 'go' }, 'the internal key still works')
     assert.equal(parseMention('@manager hi'), null, 'a word that is not a role on its own')

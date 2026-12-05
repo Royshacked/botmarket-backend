@@ -185,10 +185,10 @@ test('Mentor rebuilds its draft from a setup with no stored draft — the fallba
     assert.equal(st.active_asset, 'TSLA')
 })
 
-test('Prometheus reopens a thesis as its draft; Atlas needs only the book id', () => {
+test('Atlas reopens a book by its id; nobody reopens a thesis (the analyst\'s desk went 2026-12-05)', () => {
     // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his desk went with him.
     assert.equal(DESK_DEFS.scanner, undefined)
-    assert.deepEqual(DESK_DEFS.analyst.stateFromEntity({ id: 'c', symbol: 'CVX' }), { active_symbol: 'CVX', draft: { id: 'c', symbol: 'CVX' }, standing: false, editingSymbol: 'CVX' })
+    assert.equal(DESK_DEFS.analyst, undefined)
     assert.equal(DESK_DEFS.portfolio.stateFromEntity({ portfolioId: 'p1' }).portfolioId, 'p1')
 })
 

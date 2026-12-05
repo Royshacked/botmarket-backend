@@ -19,19 +19,15 @@ import { isBuildOpen } from './openBuild.js'
  * the questions window like in trader and portfolio; the user clicks a name; if the name exists the user decides whether
  * to update; after send we are back in Axl's chat, without remnants of the analyst chat or the user's choices".
  */
-export const ASKS = Object.freeze(['mentor', 'portfolio', 'analyst', 'forecast'])
-
-/** A ticker as the analyst's card takes it. */
-export const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/
-/** The analyst's answer to "update it?" that re-models the coverage. */
-export const UPDATE_IT = 'Update it'
+// The analyst's card left on 2026-12-05 with his desk (prometheus-company-layer.md §11 step 6).
+export const ASKS = Object.freeze(['mentor', 'portfolio', 'forecast'])
 
 /** The name a card's answer gives (typed "Other" wins over a choice), upper-cased. */
 export const nameOf = (a) => String(a?.other || a?.choice || '').toUpperCase().trim()
 
 /**
  * Is a question shown? One with `when: { id, in }` only while the answer to `id` names one of `in` (the analyst's "update
- * it?" — only for a name the house covers already). The client shows it by the same rule.
+ * it?" was the first, until 2026-12-05). The client shows it by the same rule.
  */
 export function isShown(q, answers) {
     if (!q?.when) return true
@@ -143,30 +139,6 @@ export function portfolioQuestions() {
     ]
 }
 
-/**
- * The analyst's card: the company, and — only when the house covers it already (`covered`, every symbol in the book) —
- * whether to update it. `symbol`: the name the build came with (a route's), offered and picked already.
- */
-export function analystQuestions({ symbol = null, covered = [] } = {}) {
-    const sym = String(symbol ?? '').toUpperCase().trim()
-    const book = [...new Set((covered ?? []).map(s => String(s).toUpperCase().trim()).filter(Boolean))]
-    return [
-        {
-            id: 'name', header: 'Company', question: 'Which company?', multiSelect: false, other: true,
-            ...(sym ? { default: sym } : {}),
-            options: sym ? [{ label: sym, description: book.includes(sym) ? 'Covered already' : 'The name you came with' }] : [],
-        },
-        {
-            id: 'update', header: 'Update', question: 'We cover it already — update the coverage?', multiSelect: false, other: false,
-            when: { id: 'name', in: book },
-            options: [
-                { label: UPDATE_IT, description: "Re-model the thesis and the target on today's data" },
-                { label: 'Leave it as is', description: 'Nothing runs — the coverage stays as it is' },
-            ],
-        },
-    ]
-}
-
 /** The Forecast card's answers (docs/design/forecast-questions.md §1). */
 export const BY_HOUSE = 'Let the house choose'
 export const SHOW_HOUSE = "Show me the house's"
@@ -190,7 +162,6 @@ export function forecastQuestions() {
 export function questionsFor(agent, ctx = {}) {
     if (agent === 'mentor') return traderQuestions(ctx)
     if (agent === 'portfolio') return portfolioQuestions(ctx)
-    if (agent === 'analyst') return analystQuestions(ctx)
     if (agent === 'forecast') return forecastQuestions()
     return null
 }
@@ -215,7 +186,6 @@ export function needsQuestions(agent, state, origin, input = null) {
     if (s.asked && origin === 'user' && !input?.seed?.ticker) return false
     if (agent === 'mentor') return !s.draft
     if (agent === 'portfolio') return !s.mandate && !s.portfolioId && !s.reviewMode && !s.adoptDraftId && !s.pendingPlan && !s.reviewUpdate
-    if (agent === 'analyst') return !s.draft
     if (agent === 'forecast') return !s.draft
     return false
 }

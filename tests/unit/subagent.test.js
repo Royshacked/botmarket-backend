@@ -10,9 +10,11 @@ import { isToolError, toolErrorText } from '../../services/toolResult.util.js'
 
 // Axl's subagents (docs/design/modes-and-builders.md §3): the roles Axl asks answer INSIDE Axl's turn — as themselves, kept
 // as their own rows, the floor never moving. The event analyst was the one true subagent until Echo was deleted
-// (2026-11-30); the analyst, asked, runs the same mechanism, so these tests ask him.
+// (2026-11-30), the analyst the one askable builder until his desk went (2026-12-05). NO role is askable now — the
+// mechanism stays for the next, so these tests ask a STUB under the analyst's old key (`roles`).
 
 const user = { _id: 'u1', role: 'user' }
+const ROLES = { research_analyst: 'analyst' }
 
 function rig(deskImpl) {
     const { db } = memDb()
@@ -21,7 +23,7 @@ function rig(deskImpl) {
     const desks = {
         analyst: { agent: 'analyst', ask: async (args) => { runs.push(args); return deskImpl(args) } },
     }
-    const ask = makeAskSpecialist({ sessions, desks })
+    const ask = makeAskSpecialist({ sessions, desks, roles: ROLES })
     const emit = (type, data, as) => frames.push({ type, data, as })
     return { sessions, ask, runs, frames, emit }
 }
@@ -147,7 +149,7 @@ test('the analyst, asked: his ask answers (not his build), with the companies; t
     const desks = { analyst: { agent: 'analyst', run: async (a) => { built.push(a); return { reply: 'a build' } }, ask: async (a) => { asked.push(a); return { reply: 'Strong buy, because Blackwell is sold out.' } } } }
     const s = await sessions.getActive({ userId: 'u1' })
     await sessions.setFloor({ sessionId: s.sessionId, userId: 'u1', agent: 'axl' })
-    const out = await makeAskSpecialist({ sessions, desks })({ user, sessionId: s.sessionId, emit: () => {} })({ specialist: 'research_analyst', question: 'How is NVDA for investment?', companies: [{ ticker: 'NVDA', name: 'NVIDIA' }] })
+    const out = await makeAskSpecialist({ sessions, desks, roles: ROLES })({ user, sessionId: s.sessionId, emit: () => {} })({ specialist: 'research_analyst', question: 'How is NVDA for investment?', companies: [{ ticker: 'NVDA', name: 'NVIDIA' }] })
     assert.match(out, /^THE ANALYST'S ANSWER — your MATERIAL/)
     assert.equal(built.length, 0)
     assert.deepEqual(asked[0].asked.companies, [{ ticker: 'NVDA', name: 'NVIDIA' }])
@@ -156,4 +158,14 @@ test('the analyst, asked: his ask answers (not his build), with the companies; t
     const after = await sessions.get({ sessionId: s.sessionId, userId: 'u1' })
     assert.equal(after.floor, 'axl')
     assert.equal(after.agentState?.analyst ?? null, null)
+})
+
+test('no role is askable since 2026-12-05: the real tool refuses every specialist, and Axl is not offered it', async () => {
+    const { db } = memDb()
+    const sessions = makeSessionService({ getDb: async () => db })
+    const s = await sessions.getActive({ userId: 'u1' })
+    const r = await makeAskSpecialist({ sessions })({ user, sessionId: s.sessionId, emit: () => {} })({ specialist: 'research_analyst', question: 'x', companies: [] })
+    assert.ok(isToolError(r)); assert.match(toolErrorText(r), /specialist must be one of: $/)
+    const { toolsForUser } = await import('../../services/agents/axl.agent.service.js')
+    assert.equal(toolsForUser('u1').some(t => t.name === 'ask_specialist'), false)
 })

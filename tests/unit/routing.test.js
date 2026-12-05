@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildRouteRule, makeRouteCapture, mayRoute, routeFields, ROUTABLE_DESKS, ROUTE_TAGS } from '../../services/routing.util.js'
-import { analystAgentService }   from '../../services/agents/analyst.agent.service.js'
 import { mentorAgentService }    from '../../services/agents/mentor.agent.service.js'
 import { portfolioAgentService } from '../../services/agents/portfolio.agent.service.js'
 import { strategyAgentService }  from '../../services/agents/strategy.agent.service.js'
@@ -17,18 +16,17 @@ import { strategyAgentService }  from '../../services/agents/strategy.agent.serv
 test('the rule lists every routable desk but the sender\'s own', () => {
     const atlas = buildRouteRule('portfolio')
     assert.match(atlas, /Sending the user to another role/)
-    assert.match(atlas, /\*\*the analyst\*\* \(`research`\)/)
+    // The analyst's desk went on 2026-12-05 (prometheus-company-layer.md §11 step 6): no rule offers `research`.
+    assert.doesNotMatch(atlas, /`research`/)
     assert.match(atlas, /\*\*the trader\*\* \(`assist`\)/)
     assert.doesNotMatch(atlas, /\*\*the portfolio manager\*\* \(`portfolio`\)/, 'The portfolio manager offers its own door')
 
-    const prometheus = buildRouteRule('analyst')
-    assert.doesNotMatch(prometheus, /\*\*the analyst\*\* \(`research`\)/)
     // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — no rule offers `scan`.
-    for (const agent of ['mentor', 'analyst', 'portfolio']) assert.doesNotMatch(buildRouteRule(agent), /`scan`/, agent)
+    for (const agent of ['mentor', 'portfolio']) assert.doesNotMatch(buildRouteRule(agent), /`scan`|`research`/, agent)
 })
 
 test('the rule never offers an admin desk, and teaches the grammar and the ask-gate', () => {
-    for (const agent of ['mentor', 'analyst', 'portfolio', 'strategy']) {
+    for (const agent of ['mentor', 'portfolio', 'strategy']) {
         const rule = buildRouteRule(agent)
         assert.doesNotMatch(rule, /`strategy`|`aether`|the industry strategist/, `${agent}'s rule offers an admin desk`)
         assert.match(rule, /<route>\w+ NVDA<\/route>/)
@@ -39,8 +37,8 @@ test('the rule never offers an admin desk, and teaches the grammar and the ask-g
         assert.match(rule, /Only when the user asked/)
         assert.match(rule, /never your own desk/)
     }
-    // `scan` went with Argus (2026-11-28), `events` with Echo (2026-11-30).
-    assert.deepEqual(Object.keys(ROUTABLE_DESKS).sort(), ['assist', 'portfolio', 'research'])
+    // `scan` went with Argus (2026-11-28), `events` with Echo (2026-11-30), `research` with the analyst's desk (2026-12-05).
+    assert.deepEqual(Object.keys(ROUTABLE_DESKS).sort(), ['assist', 'portfolio'])
 })
 
 test('the rule is constant per agent — the cached spine stays byte-identical across turns', () => {
@@ -58,8 +56,8 @@ function drive(route, { open = null, edit = null, show = null } = {}) {
 }
 
 test('capture: route + opening travel together; the opening is collapsed', () => {
-    assert.deepEqual(drive(' research NVDA ', { open: 'Look at NVDA.\n  It is basing.' }),
-        { route: 'research', routeSymbol: 'NVDA', opening: 'Look at NVDA. It is basing.', edit: null, show: null })
+    assert.deepEqual(drive(' assist NVDA ', { open: 'Look at NVDA.\n  It is basing.' }),
+        { route: 'assist', routeSymbol: 'NVDA', opening: 'Look at NVDA. It is basing.', edit: null, show: null })
 })
 
 test('capture: a desk routing to ITSELF is dropped, opening and all', () => {
@@ -67,7 +65,7 @@ test('capture: a desk routing to ITSELF is dropped, opening and all', () => {
     cap.captures.route('portfolio NVDA'); cap.captures.open('back to where you are')
     assert.deepEqual(cap.result(), { route: null, routeSymbol: null, opening: null, edit: null, show: null })
     // …and Axl, which stands at no desk, may route anywhere a desk is open to him.
-    assert.equal(drive('research NVDA').route, 'research')
+    assert.equal(drive('assist NVDA').route, 'assist')
 })
 
 // Echo (the event analyst, 2026-11-19) was deleted on 2026-11-30 — nobody routes or asks there any more.
@@ -79,15 +77,28 @@ test("no route reaches the deleted event analyst (`events` is no desk: Axl's rou
     const { readFileSync } = await import('node:fs')
     const prompt = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
     assert.doesNotMatch(prompt, /event_analyst|the event analyst|<route>events/)
-    assert.match(prompt, /`\[\{"ticker": "ANT", "name": "Anthropic"\}\]`/, 'every company still named with its ticker AND name')
+})
+
+// The analyst's desk was deleted on 2026-12-05 (prometheus-company-layer.md §11 step 6): his trades are made in the
+// background and read by Axl (get_company_view) — no route, no edit, no ask reaches him.
+test("no route, edit or ask reaches the deleted analyst desk (`research` is no desk: an old route is dropped)", async () => {
+    assert.equal(ROUTABLE_DESKS.research, undefined)
+    const { routeFor, splitEdit } = await import('../../services/routing.util.js')
+    assert.equal(routeFor('trader', 'research'), null)
+    assert.equal(routeFor('admin', 'research'), null)
+    assert.equal(splitEdit('coverage c1'), null, 'a coverage is no item an <edit> reopens')
+    const { readFileSync } = await import('node:fs')
+    const prompt = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
+    assert.doesNotMatch(prompt, /<route>research|<edit>coverage|ask_specialist|research_analyst/)
+    assert.match(prompt, /the Forecast mode \(the picker in the prompt box\)/, 'a name the house does not cover goes to the Forecast mode')
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
 
 test('mayRoute: every open desk stays open to everyone', () => {
-    for (const desk of ['research', 'assist', 'portfolio']) {
+    for (const desk of ['assist', 'portfolio']) {
         assert.equal(mayRoute(null, desk), true, `Axl → ${desk}`)
-        assert.equal(mayRoute('analyst', desk), true, `The analyst → ${desk}`)
+        assert.equal(mayRoute('mentor', desk), true, `The trader → ${desk}`)
     }
     // A desk that does not exist is not this gate's business — routeFor drops it.
     assert.equal(mayRoute(null, 'nowhere'), true)
@@ -105,7 +116,7 @@ test('mayRoute: nobody routes to `technicals` any more — the desk is gone; Axl
     const { routeFor } = await import('../../services/routing.util.js')
     assert.equal(routeFor('trader', 'technicals'), null)
     assert.equal(routeFor('admin', 'technicals'), null)
-    for (const desk of ['assist', 'research', 'portfolio']) {
+    for (const desk of ['assist', 'portfolio']) {
         const c = makeRouteCapture('axl'); c.captures.route(`${desk} NVDA`)
         assert.equal(c.result().route, desk)
     }
@@ -115,7 +126,7 @@ test('mayRoute: nobody routes to `technicals` any more — the desk is gone; Axl
 })
 
 test('no desk\'s rule offers the technical analyst', () => {
-    for (const agent of ['analyst', 'mentor', 'portfolio', 'strategy']) {
+    for (const agent of ['mentor', 'portfolio', 'strategy']) {
         assert.doesNotMatch(buildRouteRule(agent), /`technicals`|the technical analyst/, `${agent}'s rule offers the technical analyst`)
     }
 })
@@ -124,8 +135,7 @@ test("Axl's prompt: how a stock trades is the measured profile in get_company_vi
     const { readFileSync } = await import('node:fs')
     const axl = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
     assert.doesNotMatch(axl, /<route>technicals|technical_analyst/)
-    assert.match(axl, /\*\*How a stock trades is not a specialist's\*\*/)
-    assert.match(axl, /gives you material, not a reply/)
+    assert.match(axl, /\*\*How a stock trades\*\* — the measured profile in `get_company_view`/)
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.
@@ -140,15 +150,15 @@ test("Axl's prompt teaches no route to the stock picker and no the stock picker 
 
 test('capture: no route → no opening; an edit → no opening either', () => {
     assert.deepEqual(drive(null, { open: 'orphan' }), { route: null, routeSymbol: null, opening: null, edit: null, show: null })
-    const r = drive('research NVDA', { open: 'talks over the page', edit: 'coverage c1' })
+    const r = drive('assist NVDA', { open: 'talks over the page', edit: 'setup s1' })
     assert.equal(r.opening, null)
-    assert.deepEqual(r.edit, { kind: 'coverage', ref: 'c1', desk: 'research' })
+    assert.deepEqual(r.edit, { kind: 'setup', ref: 's1', desk: 'assist' })
 })
 
 // ── the controller tier ──────────────────────────────────────────────────────
 test('routeFields: validates the desk for the role, sanitizes the symbol, gates the opening on a desk', () => {
-    const ok = routeFields({ route: 'research', routeSymbol: 'nvda', opening: 'Look at it.', edit: null }, 'trader')
-    assert.deepEqual(ok, { route: 'research', routeSymbol: 'NVDA', edit: null, show: null, opening: 'Look at it.' })
+    const ok = routeFields({ route: 'assist', routeSymbol: 'nvda', opening: 'Look at it.', edit: null }, 'trader')
+    assert.deepEqual(ok, { route: 'assist', routeSymbol: 'NVDA', edit: null, show: null, opening: 'Look at it.' })
 
     const junk = routeFields({ route: 'zeus', routeSymbol: 'NVDA', opening: 'Look at it.' }, 'admin')
     assert.deepEqual(junk, { route: null, routeSymbol: null, edit: null, show: null, opening: null })
@@ -160,7 +170,8 @@ test('routeFields: validates the desk for the role, sanitizes the symbol, gates 
         assert.deepEqual([r.route, r.opening], [null, null])
     }
     assert.equal(routeFields({ route: 'aether' }, 'admin').route, null)
-    assert.equal(routeFields({ route: 'research', routeSymbol: 'Nvidia Corp' }, 'trader').routeSymbol, null)
+    assert.equal(routeFields({ route: 'assist', routeSymbol: 'Nvidia Corp' }, 'trader').routeSymbol, null)
+    assert.equal(routeFields({ route: 'research', routeSymbol: 'NVDA', opening: 'Cover it.' }, 'trader').route, null, 'the analyst\'s old door')
     assert.equal(routeFields(null, 'trader').route, null)
 })
 
@@ -169,7 +180,6 @@ test('routeFields: validates the desk for the role, sanitizes the symbol, gates 
 // adding one row.
 const DESKS = [
     { key: 'mentor',    own: 'assist',    chatStream: mentorAgentService.chatStream,    args: { messages: [{ role: 'user', content: 'send nvda to prometheus' }] } },
-    { key: 'analyst',   own: 'research',  chatStream: analystAgentService.chatStream,   args: { messages: [{ role: 'user', content: 'send nvda to mentor' }] } },
     { key: 'portfolio', own: 'portfolio', chatStream: portfolioAgentService.chatStream, args: { messages: [{ role: 'user', content: 'send nvda to prometheus' }] } },
     { key: 'strategy',  own: null,        chatStream: strategyAgentService.chatStream,  args: { messages: [{ role: 'user', content: 'send nvda to prometheus' }] } },
 ]
@@ -206,7 +216,7 @@ for (const { key, own, chatStream, args } of DESKS) {
     })
 
     test(`${key}: a routing turn returns the fields and strips the tags from the reply`, async () => {
-        const to = own === 'research' ? 'assist' : 'research'
+        const to = own === 'assist' ? 'portfolio' : 'assist'
         const { _run } = seam(reply(to))
         const result = await chatStream({ ...args, _run })
         assert.equal(result.route, to)

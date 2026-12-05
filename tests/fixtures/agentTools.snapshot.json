@@ -705,391 +705,6 @@
             }
         }
     ],
-    "analyst": [
-        {
-            "type": "web_search_20260209",
-            "name": "web_search"
-        },
-        {
-            "name": "get_consensus",
-            "description": "What the Street thinks about a stock — forward consensus estimates (EPS/revenue/EBITDA, next fiscal year), the consensus price target + range, the rating distribution, and the RATING REVISION TREND (are ratings migrating up or down). This is the variant-perception anchor: form your own view, then compare it here. US equities.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "compute_valuation",
-            "description": "Compute OUR price target for a stock, deterministically: a justified multiple × a forward metric, with the GAP vs the Street consensus. Supply `multiple` to express your justified re-rating (the edge lives here) — omit it to anchor on the stock’s own historical range — or, when that history is unstable (a revenue ramp), on its PEERS’ forward range (the reply lists each peer’s multiple). `forward_metric` overrides the consensus estimate with your own number (the other place an edge can live). Supply `scenarios` to get a REAL bear/bull — each leg priced off its own multiple AND its own earnings; without it the band is only a ±15% re-rate on unchanged earnings, which is NOT a downside case and must never be read as one (the reply states which you got). method: pe (× forward EPS), ev_sales / ev_ebitda (× forward revenue/EBITDA, needs shares_out + net_debt for the equity bridge).",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA"
-                    },
-                    "method": {
-                        "type": "string",
-                        "enum": [
-                            "pe",
-                            "ev_sales",
-                            "ev_ebitda"
-                        ],
-                        "description": "pe (default) | ev_sales | ev_ebitda"
-                    },
-                    "multiple": {
-                        "type": "number",
-                        "description": "Your justified multiple (e.g. 28 for 28x). Omit to derive from the stock’s own historical range."
-                    },
-                    "forward_metric": {
-                        "type": "number",
-                        "description": "Your own forward metric (EPS / revenue / EBITDA per method). Omit to use the consensus estimate."
-                    },
-                    "current_price": {
-                        "type": "number",
-                        "description": "Optional OVERRIDE — spot is fetched for you and the reply always reports the implied return vs the market. Pass this only to value off a different price."
-                    },
-                    "shares_out": {
-                        "type": "number",
-                        "description": "Shares outstanding — required for ev_* (the EV→equity bridge)."
-                    },
-                    "net_debt": {
-                        "type": "number",
-                        "description": "Net debt — for ev_* (defaults 0)."
-                    },
-                    "scenarios": {
-                        "type": "object",
-                        "description": "Your bear/bull CASES. In a real downturn the multiple compresses AND earnings fall — model both. Each leg takes its own `multiple` and/or `forward_metric`; whichever you omit inherits the base. Omit a leg to leave that side as plain ±15% sensitivity.",
-                        "properties": {
-                            "bear": {
-                                "type": "object",
-                                "properties": {
-                                    "multiple": {
-                                        "type": "number",
-                                        "description": "Trough multiple in your downside case"
-                                    },
-                                    "forward_metric": {
-                                        "type": "number",
-                                        "description": "Downside EPS / revenue / EBITDA"
-                                    }
-                                }
-                            },
-                            "bull": {
-                                "type": "object",
-                                "properties": {
-                                    "multiple": {
-                                        "type": "number",
-                                        "description": "Peak multiple in your upside case"
-                                    },
-                                    "forward_metric": {
-                                        "type": "number",
-                                        "description": "Upside EPS / revenue / EBITDA"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "compute_event_delta",
-            "description": "What ONE event is worth to the price, alone: Δ net income = forward revenue × exposed share × shock × incremental margin × (quarters/4), expressed as Δ EPS % = Δ price % at a CONSTANT multiple, with a band from the shock range, then netted against the move since the event to say what is still open. Deterministic — you supply the four judgement inputs and it does the arithmetic on the Street’s forward revenue and net income (fetched, with spot). First-order only: no re-rating, no sentiment. Persistence caps at 4 quarters (forward EPS is annual). A loss-maker gets a dollar impact and no percentage.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. CVX"
-                    },
-                    "exposed_revenue_pct": {
-                        "type": "number",
-                        "description": "Share of revenue the event reaches, 0–1 — your read of the segment or concentration note, or a figure the filing states. Say which in your text."
-                    },
-                    "shock_pct": {
-                        "type": "number",
-                        "description": "Change to THAT line, signed, as a fraction: −0.30 = that revenue falls 30%; +0.15 = it rises 15%. Your central case."
-                    },
-                    "shock_low": {
-                        "type": "number",
-                        "description": "Optional: the milder end of the shock (same sign convention). Gives the band."
-                    },
-                    "shock_high": {
-                        "type": "number",
-                        "description": "Optional: the harsher end of the shock."
-                    },
-                    "incremental_margin": {
-                        "type": "number",
-                        "description": "How much of a dollar on that line reaches net income, 0–1. A pass-through fee line is high (0.6–0.9); a full-cost product line is near the segment margin; a hedged line is low."
-                    },
-                    "persistence_quarters": {
-                        "type": "number",
-                        "description": "How many quarters the shock lasts, 0.25–8 (capped at 4 in the math)."
-                    },
-                    "moved_pct": {
-                        "type": "number",
-                        "description": "The excess move since the event in percent, vs SPY (\"0.5% vs SPY\" → 0.5). Omit if none was measured."
-                    }
-                },
-                "required": [
-                    "ticker",
-                    "exposed_revenue_pct",
-                    "shock_pct",
-                    "incremental_margin",
-                    "persistence_quarters"
-                ]
-            }
-        },
-        {
-            "name": "get_fundamentals",
-            "description": "Company fundamentals for a single ticker: sector/industry, market cap, valuation, margins, ROE, growth. The Phase-1 profile read.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA, SPY"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_sec_filings",
-            "description": "What the company actually filed with the SEC: latest 8-K (2.02 = earnings release), 10-Q, 10-K, with dates + links. Free EDGAR read — confirm what happened, don't rely on memory. US filers only.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA, TSLA"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_earnings",
-            "description": "Next earnings date + EPS estimate, and the last 4 quarterly EPS actuals vs estimates (surprise %). Use it for the catalyst calendar and the beat/miss track record.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA, TSLA"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_stock_peers",
-            "description": "The fundamental peer cohort (same sector/size) for a ticker — the comp set for a relative-multiple argument.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NVDA"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_sector_snapshot",
-            "description": "Today’s sector rotation — every sector ranked leaders→laggards. Backdrop for whether the group is a tailwind or headwind. No arguments.",
-            "input_schema": {
-                "type": "object",
-                "properties": {}
-            }
-        },
-        {
-            "name": "get_macro_snapshot",
-            "description": "Hard macro regime: treasury curve, key econ indicators, sector move. The top-down backdrop for a long-horizon thesis. No arguments.",
-            "input_schema": {
-                "type": "object",
-                "properties": {}
-            }
-        },
-        {
-            "name": "get_short_interest",
-            "description": "Short % of float + days-to-cover for a US single stock (FINRA, ~2-week lag). Crowded-bearish / squeeze context for the thesis. No ETFs/crypto.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. GME, TSLA, AAPL"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_options_context",
-            "description": "Options positioning for a US equity/ETF: put/call ratio + ATM implied vol (nearest expiry). How big a move the market is pricing around a catalyst.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. NVDA, SPY, AAPL"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "check_broker_symbol",
-            "description": "Check whether a name is actually TRADABLE at the user's connected live broker, and what the broker calls it. Coverage on a name the user physically cannot buy is research nobody can act on — check before initiating, and say so in the thesis if the name is unavailable. tradable null means the broker could not be reached: UNKNOWN, never treat as unavailable.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "The instrument to check, as the user says it e.g. AVGO, NQ, BTCUSD"
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_market_hours",
-            "description": "Whether an instrument's market is OPEN right now, and if not, exactly when it next opens. Asset-class aware: crypto is 24/7, forex is 24/5, index futures run near-24/5 on CME hours, and stocks/ETFs only trade the 09:30–16:00 ET regular session. Every get_quote already comes back with this line attached, so call this only when you need the answer WITHOUT pricing something — \"is the market open?\", \"when does it reopen?\", \"can we still get in today?\". Note it does not know about exchange holidays or half-days.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ticker": {
-                        "type": "string",
-                        "description": "e.g. AAPL, NQ, BTCUSD, EURUSD"
-                    },
-                    "asset_class": {
-                        "type": "string",
-                        "enum": [
-                            "stock",
-                            "etf",
-                            "futures",
-                            "forex",
-                            "crypto"
-                        ],
-                        "description": "the instrument's class, when you know it — it picks the right trading calendar. Omit it and the class is inferred from the ticker."
-                    }
-                },
-                "required": [
-                    "ticker"
-                ]
-            }
-        },
-        {
-            "name": "get_forecast",
-            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "view": {
-                        "type": "string",
-                        "enum": [
-                            "summary",
-                            "industry",
-                            "company",
-                            "book"
-                        ],
-                        "description": "summary (default), one industry or theme, one company, or book (a portfolio's read: one window)"
-                    },
-                    "name": {
-                        "type": "string",
-                        "description": "the industry's or theme's name (view industry)"
-                    },
-                    "symbol": {
-                        "type": "string",
-                        "description": "one ticker (view company)"
-                    },
-                    "window": {
-                        "type": "string",
-                        "enum": [
-                            "near",
-                            "far"
-                        ],
-                        "description": "view book: near (0–6 months, a swing book) or far (6–24 months, default)"
-                    },
-                    "symbols": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        },
-                        "description": "view book: candidates or holdings to read on that window (up to 40)"
-                    }
-                }
-            }
-        },
-        {
-            "name": "remember_about_user",
-            "description": "Keep a LASTING fact about the user that they STATED, so every role knows it next time — \"I never trade low-float names\", \"I only trade the first hour\", \"I hold through earnings\", \"call me by my first name\". What you keep shows in ABOUT THE USER on every role's turns.\n- Only what THEY said about themselves, as a lasting rule or preference — never your read of them, never this trade's levels or size (the build keeps those), never a mood.\n- Never ask questions to fill it. Keep it the moment they say it, and say in a few words that you will remember.\n- They take one back (\"I do trade small caps now\") → call it with `forget: true` and the words of the old note.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "note": {
-                        "type": "string",
-                        "description": "The fact, in a short third-person line, as the user put it: \"never trades low-float names\", \"only trades the open\". To take one back, the words of the note to remove."
-                    },
-                    "forget": {
-                        "type": "boolean",
-                        "description": "true when the user takes a fact back (\"I do trade small caps now\") — removes the note matching `note`."
-                    }
-                },
-                "required": [
-                    "note"
-                ]
-            }
-        },
-        {
-            "name": "consult",
-            "description": "Put ONE decision to a more capable desk head and get a straight answer back. It cannot see this conversation and cannot fetch anything — you hand it the question and every number it needs, and it thinks harder than you can in-line.\n\nReach for it in exactly three situations: **the price target you are about to publish** — our number against the Street IS the edge, so the multiple and the arithmetic behind it have to hold up to someone attacking them; **a variant perception you cannot separate from consensus** — the bull and bear cases read as evenly weighted and you must say which way the evidence actually leans rather than splitting the difference; and **two valuation methods that disagree materially** (a DCF against comps, say) where you have to decide which one governs the target and defend that choice.\n\nDo NOT reach for it to look something up, to double-check work you are already confident in, to summarize, or because a question feels big. A consult costs a full model call and adds seconds to the turn: if you already know the answer, or a tool call would settle it, that is the cheaper and better move. Most turns should end without it.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "question": {
-                        "type": "string",
-                        "description": "The single decision to make, stated as a question. One decision per call — not a list, and not 'what do you think'."
-                    },
-                    "context": {
-                        "type": "string",
-                        "description": "Everything needed to answer it: the levels, the account size and risk rule, the two readings that disagree. The consulted desk head cannot see your conversation and cannot fetch anything, so whatever you leave out simply is not considered."
-                    }
-                },
-                "required": [
-                    "question",
-                    "context"
-                ]
-            }
-        }
-    ],
     "trading": [
         {
             "type": "web_search_20260209",
@@ -2515,6 +2130,606 @@
                 },
                 "required": [
                     "question"
+                ]
+            }
+        }
+    ],
+    "prometheus": [
+        {
+            "type": "web_search_20260209",
+            "name": "web_search"
+        },
+        {
+            "name": "get_fundamentals",
+            "description": "Company fundamentals for a single ticker: sector/industry, market cap, valuation, margins, ROE, growth, the latest quarters and the balance sheet.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. AAPL, NVDA, SPY"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_sec_filings",
+            "description": "The company's recent SEC filings (8-K, 10-Q, 10-K) with dates, items and links — the list; read_filing reads one.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. AAPL, NVDA, TSLA"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_earnings",
+            "description": "The next earnings date + EPS estimate, and the last quarters' EPS actuals vs estimates (surprise %).",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. AAPL, NVDA, TSLA"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_stock_peers",
+            "description": "The fundamental peer cohort for a ticker — the comp set for a multiple, and the sides (peers) a question may go out to.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. AAPL, NVDA"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_short_interest",
+            "description": "Short % of float + days-to-cover (FINRA, ~2-week lag).",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. GME, TSLA, AAPL"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_options_context",
+            "description": "Options positioning: put/call ratio + ATM implied vol (nearest expiry) — how big a move is priced around an event.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. NVDA, SPY, AAPL"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_analyst_actions",
+            "description": "Recent analyst rating changes and price-target moves on the name — upgrades, downgrades, initiations, with the firm and the date. Pass `symbols` with the ticker.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "symbols": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "optional — narrow to these tickers for a per-name read; omit for the market-wide discovery feed"
+                    },
+                    "limit": {
+                        "type": "number",
+                        "description": "max rows for the market-wide feed, 1–50 (default 25)"
+                    }
+                }
+            }
+        },
+        {
+            "name": "get_consensus",
+            "description": "What the Street thinks about a stock — forward consensus estimates (EPS/revenue/EBITDA, next fiscal year), the consensus price target + range, the rating distribution, and the RATING REVISION TREND (are ratings migrating up or down). This is the variant-perception anchor: form your own view, then compare it here. US equities.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. AAPL, NVDA"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "compute_event_delta",
+            "description": "What ONE event is worth to the price, alone: Δ net income = forward revenue × exposed share × shock × incremental margin × (quarters/4), expressed as Δ EPS % = Δ price % at a CONSTANT multiple, with a band from the shock range, then netted against the move since the event to say what is still open. Deterministic — you supply the four judgement inputs and it does the arithmetic on the Street’s forward revenue and net income (fetched, with spot). First-order only: no re-rating, no sentiment. Persistence caps at 4 quarters (forward EPS is annual). A loss-maker gets a dollar impact and no percentage.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string",
+                        "description": "e.g. CVX"
+                    },
+                    "exposed_revenue_pct": {
+                        "type": "number",
+                        "description": "Share of revenue the event reaches, 0–1 — your read of the segment or concentration note, or a figure the filing states. Say which in your text."
+                    },
+                    "shock_pct": {
+                        "type": "number",
+                        "description": "Change to THAT line, signed, as a fraction: −0.30 = that revenue falls 30%; +0.15 = it rises 15%. Your central case."
+                    },
+                    "shock_low": {
+                        "type": "number",
+                        "description": "Optional: the milder end of the shock (same sign convention). Gives the band."
+                    },
+                    "shock_high": {
+                        "type": "number",
+                        "description": "Optional: the harsher end of the shock."
+                    },
+                    "incremental_margin": {
+                        "type": "number",
+                        "description": "How much of a dollar on that line reaches net income, 0–1. A pass-through fee line is high (0.6–0.9); a full-cost product line is near the segment margin; a hedged line is low."
+                    },
+                    "persistence_quarters": {
+                        "type": "number",
+                        "description": "How many quarters the shock lasts, 0.25–8 (capped at 4 in the math)."
+                    },
+                    "moved_pct": {
+                        "type": "number",
+                        "description": "The excess move since the event in percent, vs SPY (\"0.5% vs SPY\" → 0.5). Omit if none was measured."
+                    }
+                },
+                "required": [
+                    "ticker",
+                    "exposed_revenue_pct",
+                    "shock_pct",
+                    "incremental_margin",
+                    "persistence_quarters"
+                ]
+            }
+        },
+        {
+            "name": "compute_valuation",
+            "description": "Price your SCENARIOS for one horizon before you hand them in — code's arithmetic, the same as the trade's: each scenario's price (its multiple × its forward metric; what it leaves out is TODAY'S — the Street's next-twelve-months metric, the multiple paid today; a flat scenario with neither is today's price), the PT (Σ odds × price), its σ band, and the verdict the house bands give it against SPY in the stock's σ. Fix what it refuses before submit_trade.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ends_on": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD — the horizon's end"
+                    },
+                    "conviction": {
+                        "type": "string",
+                        "enum": [
+                            "low",
+                            "medium",
+                            "high"
+                        ]
+                    },
+                    "scenarios": {
+                        "type": "array",
+                        "description": "2–8 paths, odds summing to 1, at least one up and one down",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": {
+                                    "type": "string",
+                                    "description": "lower_snake"
+                                },
+                                "label": {
+                                    "type": "string",
+                                    "description": "the path in words"
+                                },
+                                "direction": {
+                                    "type": "string",
+                                    "enum": [
+                                        "up",
+                                        "down",
+                                        "flat"
+                                    ]
+                                },
+                                "p": {
+                                    "type": "number",
+                                    "description": "your odds for this path, 0–1"
+                                },
+                                "answers": {
+                                    "type": "array",
+                                    "description": "the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "node_id": {
+                                                "type": "string"
+                                            },
+                                            "option": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "node_id",
+                                            "option"
+                                        ]
+                                    }
+                                },
+                                "method": {
+                                    "type": "string",
+                                    "enum": [
+                                        "pe",
+                                        "ev_sales",
+                                        "ev_ebitda"
+                                    ]
+                                },
+                                "multiple": {
+                                    "type": "number",
+                                    "description": "the multiple on this path; omit for today's"
+                                },
+                                "forward_metric": {
+                                    "type": "number",
+                                    "description": "EPS / revenue / EBITDA on this path (per method); omit for the Street's next twelve months"
+                                }
+                            },
+                            "required": [
+                                "key",
+                                "label",
+                                "direction",
+                                "p",
+                                "answers"
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "ends_on",
+                    "scenarios"
+                ]
+            }
+        },
+        {
+            "name": "read_filing",
+            "description": "The WORDS of a filing or an earnings call (get_sec_filings only lists them). `form`: 10-K, 10-Q, 8-K (the latest of each) or call (the latest earnings call); or `url` (an EDGAR document from get_sec_filings). With `find` (words or a phrase): the passages that hold them. Without: the text from `offset` in a window, with the Item headings and where they start, so you can page to a section.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string"
+                    },
+                    "form": {
+                        "type": "string",
+                        "enum": [
+                            "10-K",
+                            "10-Q",
+                            "8-K",
+                            "call"
+                        ]
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "find": {
+                        "type": "string",
+                        "description": "words to find (e.g. \"backlog\", \"going concern\", \"guidance\")"
+                    },
+                    "offset": {
+                        "type": "number",
+                        "description": "where to start reading, in characters (from the headings list)"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_company_news",
+            "description": "The name's headlines over the last `days` (default 30, at most 120), newest first, noise out.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string"
+                    },
+                    "days": {
+                        "type": "number"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "get_events",
+            "description": "The company's DATED calendar from the data the house holds: the next earnings date, the dates its network questions are decided by, the Fed's meetings ahead. A date the data does not hold (a PDUFA, a court date, an investor day, a lock-up, an index change) — find it with web_search and make it a question's decided_by.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "read_company_state",
+            "description": "The network's STATE for a company: its call, every answer from above that moves its baskets and every company question on it (named N1, N2, … with every answer key), its calendar, the Street, its facts. Your own company's is in your first message; use this for a NEIGHBOUR — a peer, a supplier, a customer — whose questions may reach yours.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "ticker"
+                ]
+            }
+        },
+        {
+            "name": "find_question",
+            "description": "Does the network ALREADY ask it? Your question in words → the network's nearest live questions (its own and the company parts'), each with its name (N…), answers (option keys) and odds. A question it asks is LINKED (rest a scenario on its name / option key), never written again.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "question"
+                ]
+            }
+        },
+        {
+            "name": "write_question",
+            "description": "Write a NEW question into the network — only after find_question found nothing like it. An EVENT, never a price: dated (decided_by), who will say how it ended (source), 2–4 answers that cover what can happen, each with YOUR odds and what to watch. About your company, or going out sideways to a peer, a supplier or a customer (about). It may hang under a network answer (under: { node_id: its name N…, option }) when it only matters on that branch. Returns its id (pq1, pq2, …) — rest a scenario on it with that id.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "one event, decided by a date (\"Does the FDA approve X for Y by 2027-06-30?\")"
+                    },
+                    "decided_by": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "who will say how it ended — the company's release, an agency, a court, an index provider"
+                    },
+                    "about": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "tickers — your company first when it is about it"
+                    },
+                    "options": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "key": {
+                                    "type": "string"
+                                },
+                                "label": {
+                                    "type": "string"
+                                },
+                                "p": {
+                                    "type": "number"
+                                },
+                                "watch": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "key",
+                                "label",
+                                "p",
+                                "watch"
+                            ]
+                        }
+                    },
+                    "why": {
+                        "type": "string",
+                        "description": "one line: why it moves the company"
+                    },
+                    "impact": {
+                        "type": "string",
+                        "enum": [
+                            "medium",
+                            "high"
+                        ]
+                    },
+                    "under": {
+                        "type": "object",
+                        "properties": {
+                            "node_id": {
+                                "type": "string"
+                            },
+                            "option": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "required": [
+                    "question",
+                    "decided_by",
+                    "source",
+                    "options",
+                    "why"
+                ]
+            }
+        },
+        {
+            "name": "submit_trade",
+            "description": "Hand in THE TRADE — once, at the end. Code completes it (prices the scenarios, the PT, the band and the verdict per horizon), writes your new questions into the network, and saves it. A refusal says what to fix: fix it and submit again.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "horizons": {
+                        "type": "array",
+                        "description": "1–4 horizons, in date order, set for THIS company (1–24 months; usually 1–3)",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "ends_on": {
+                                    "type": "string",
+                                    "description": "YYYY-MM-DD — the date tied to what decides it"
+                                },
+                                "decided_by": {
+                                    "type": "string",
+                                    "description": "what decides it (the print after next, the readout, the cycle)"
+                                },
+                                "quiet": {
+                                    "type": "string",
+                                    "description": "ONLY when there is no path up or down on this horizon: why. Then no scenarios, no conviction, no breaks."
+                                },
+                                "conviction": {
+                                    "type": "string",
+                                    "enum": [
+                                        "low",
+                                        "medium",
+                                        "high"
+                                    ]
+                                },
+                                "breaks": {
+                                    "type": "string",
+                                    "description": "the answer that, if it lands, ends this horizon's call"
+                                },
+                                "scenarios": {
+                                    "type": "array",
+                                    "description": "2–8 paths, odds summing to 1, at least one up and one down",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "key": {
+                                                "type": "string",
+                                                "description": "lower_snake"
+                                            },
+                                            "label": {
+                                                "type": "string",
+                                                "description": "the path in words"
+                                            },
+                                            "direction": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "up",
+                                                    "down",
+                                                    "flat"
+                                                ]
+                                            },
+                                            "p": {
+                                                "type": "number",
+                                                "description": "your odds for this path, 0–1"
+                                            },
+                                            "answers": {
+                                                "type": "array",
+                                                "description": "the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.",
+                                                "items": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "node_id": {
+                                                            "type": "string"
+                                                        },
+                                                        "option": {
+                                                            "type": "string"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "node_id",
+                                                        "option"
+                                                    ]
+                                                }
+                                            },
+                                            "method": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "pe",
+                                                    "ev_sales",
+                                                    "ev_ebitda"
+                                                ]
+                                            },
+                                            "multiple": {
+                                                "type": "number",
+                                                "description": "the multiple on this path; omit for today's"
+                                            },
+                                            "forward_metric": {
+                                                "type": "number",
+                                                "description": "EPS / revenue / EBITDA on this path (per method); omit for the Street's next twelve months"
+                                            }
+                                        },
+                                        "required": [
+                                            "key",
+                                            "label",
+                                            "direction",
+                                            "p",
+                                            "answers"
+                                        ]
+                                    }
+                                }
+                            },
+                            "required": [
+                                "ends_on",
+                                "decided_by"
+                            ]
+                        }
+                    },
+                    "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "the names (N1, N2, …, or pq ids) of every question the trade rests on"
+                    },
+                    "why": {
+                        "type": "string",
+                        "description": "one line: the trade, or why there is none"
+                    },
+                    "story": {
+                        "type": "string",
+                        "description": "the company's whole story in words: what could lift it, what could sink it, the odds and the dates, what the trade is and what breaks it"
+                    }
+                },
+                "required": [
+                    "horizons",
+                    "why",
+                    "story"
                 ]
             }
         }

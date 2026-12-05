@@ -7,7 +7,6 @@ import { INTERNAL_NAMES, VOICE_RULE } from '../../services/agentUtils.js'
 import { buildRouteRule, RECEPTION_RULE } from '../../services/routing.util.js'
 import { DESKS } from '../../services/desks/registry.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
-import { TOOLS as ANALYST_TOOLS } from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS } from '../../services/agents/axl.agent.service.js'
 import { TOOLS as STRATEGY_TOOLS } from '../../services/agents/strategy.agent.service.js'
 import { MENTOR_TOOLS } from '../../services/agents/mentor.agent.service.js'
@@ -32,11 +31,11 @@ test('no prompt file names an internal agent', () => {
 test('every desk\'s route rule lists roles, and the hand-back rule names no one', () => {
     for (const agent of Object.keys(DESKS).filter(a => a !== 'axl')) clean(buildRouteRule(agent), `buildRouteRule('${agent}')`)
     clean(RECEPTION_RULE, 'RECEPTION_RULE')
-    assert.match(buildRouteRule('mentor'), /\*\*the analyst\*\* \(`research`\)/)
+    assert.match(buildRouteRule('mentor'), /\*\*the portfolio manager\*\* \(`portfolio`\)/)
 })
 
 test('no tool a chat agent is given names an internal agent', () => {
-    const LIVE = { portfolio: PORTFOLIO_TOOLS, analyst: ANALYST_TOOLS, axl: AXL_TOOLS,
+    const LIVE = { portfolio: PORTFOLIO_TOOLS, axl: AXL_TOOLS,
         strategy: STRATEGY_TOOLS, mentor: MENTOR_TOOLS }
     for (const [agent, tools] of Object.entries(LIVE)) {
         for (const t of tools) clean(JSON.stringify({ d: t.description, s: t.input_schema }), `${agent}.${t.name}`)

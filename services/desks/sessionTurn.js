@@ -46,7 +46,7 @@ const LOG = '[sessionTurn]'
  */
 export function canSpeak(agent, session, user) {
     const d = deskOf(agent)
-    if (!d) return false
+    if (!d || d.retired) return false
     if (d.scope !== session.scope) return false
     if (d.admin && user?.role !== 'admin') return false
     return true
@@ -246,16 +246,6 @@ export function makeSessionTurn({
         if (state?.build?.status === 'building' && origin === 'user') {
             state = { ...state, build: { ...state.build, status: 'awaiting' } }
             await sessions.setAgentState({ sessionId, userId: user._id, agent, state })
-        }
-        // ANALYST MODE (step 9, M17; the card since 2026-11-21): the user TYPING in place of the analyst's open card, with
-        // nothing on his table, starts a coverage build in words — this very turn is its first. Queued behind another
-        // build: it waits. Only then: a question to the analyst in a conversation ("Why not nvidia", after he listed
-        // semiconductor names — prod, 2026-11-24) is a chat turn, never a build.
-        if (agent === 'analyst' && origin === 'user' && typedOverCard && !state?.build && !state?.draft && !state?.editing) {
-            const started = await buildsSvc.start({ user, sessionId, agent, state, title: 'coverage', text, input: {} })
-            await sessions.setFloor({ sessionId, userId: user._id, agent: 'axl' })
-            if (!started.run) return { payload: { reply: '', queued: true }, reply: null }
-            state = { ...(state ?? {}), build: started.build }
         }
         let building = state?.build?.status === 'building' ? state.build.id : null
         // A build's turn binds to the account(s) picked on its card, whatever turn it is (a chain step carries none).

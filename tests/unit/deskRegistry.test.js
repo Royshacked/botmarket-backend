@@ -9,8 +9,9 @@ import { SESSION_AGENTS, CONTEXT_KINDS } from '../../services/session.util.js'
 
 test("the pipelines a route may name: the seven it always was less Aether's (2026-11-18), Proteus's `technicals` (2026-11-12, gone 2026-11-21 — proteus-v2.md), and `reception`, back to Axl (2026-11-13)", () => {
     // Pythia's `strategy` left with her sleep (2026-11-28, `asleep` in the registry).
-    // Argus's `scan` left with him (2026-11-28, forecast-view.md §7); Echo's `events` (2026-11-19) with Echo (2026-11-30).
-    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'portfolio', 'reception', 'research', 'trade'])
+    // Argus's `scan` left with him (2026-11-28, forecast-view.md §7); Echo's `events` (2026-11-19) with Echo (2026-11-30);
+    // the analyst's `research` with his desk (2026-12-05, prometheus-company-layer.md §11 step 6).
+    assert.deepEqual([...VALID_PIPELINES].sort(), ['assist', 'portfolio', 'reception', 'trade'])
     assert.deepEqual([...PIPELINE_KEYS].sort(), [...VALID_PIPELINES].sort())
 })
 
@@ -19,24 +20,24 @@ test('no admin-only desk: Pythia sleeps (2026-11-28; Aether went with the event 
     assert.deepEqual([...ADMIN_PIPELINE_KEYS], [])
 })
 
-test('the routable desks, IN PROMPT ORDER — research, assist, portfolio (Proteus no desk since 2026-11-21, Argus deleted 2026-11-28, Echo 2026-11-30)', () => {
+test('the routable desks, IN PROMPT ORDER — assist, portfolio (Proteus no desk since 2026-11-21, Argus deleted 2026-11-28, Echo 2026-11-30, the analyst 2026-12-05)', () => {
     // buildRouteRule lists them in this order inside every desk's prompt; a reorder is a prompt change.
-    assert.deepEqual(Object.keys(ROUTABLE_DESKS), ['research', 'assist', 'portfolio'])
-    assert.deepEqual(Object.values(ROUTABLE_DESKS).map(d => d.agent), ['analyst', 'mentor', 'portfolio'])
+    assert.deepEqual(Object.keys(ROUTABLE_DESKS), ['assist', 'portfolio'])
+    assert.deepEqual(Object.values(ROUTABLE_DESKS).map(d => d.agent), ['mentor', 'portfolio'])
     for (const d of Object.values(ROUTABLE_DESKS)) assert.ok(d.brand && d.does, d.agent)
     // All open. (Argus's `scan` — Mentor's only — was deleted 2026-11-28; Echo's `events` — nobody's — 2026-11-30.)
     assert.deepEqual(Object.fromEntries(Object.entries(ROUTABLE_DESKS).map(([k, d]) => [k, d.routedFrom])),
-        { research: null, assist: null, portfolio: null })
+        { assist: null, portfolio: null })
 })
 
-test('the roles Axl ASKS (modes-and-builders.md M2): the analyst (a builder, askable 2026-11-21); the event analyst, the one subagent, deleted 2026-11-30', async () => {
+test('the roles Axl ASKS (modes-and-builders.md M2): none — the analyst (askable 2026-11-21) went 2026-12-05, the event analyst 2026-11-30', async () => {
     const { SUBAGENTS, isSubagent } = await import('../../services/desks/registry.js')
-    assert.deepEqual({ ...SUBAGENTS }, { research_analyst: 'analyst' })
+    assert.deepEqual({ ...SUBAGENTS }, {})
     for (const a of ['axl', 'echo', 'mentor', 'portfolio', 'analyst', 'scanner', 'strategy', 'proteus', 'nobody']) assert.equal(isSubagent(a), false, a)
 })
 
-test('an <edit> reopens the three editable kinds at the desk that owns each — `scan` left with Argus’s lists (2026-11-09)', () => {
-    assert.deepEqual({ ...EDIT_KIND_DESKS }, { coverage: 'research', setup: 'assist', portfolio: 'portfolio' })
+test('an <edit> reopens the two editable kinds at the desk that owns each — `scan` left with Argus’s lists (2026-11-09), `coverage` with the analyst\'s desk (2026-12-05)', () => {
+    assert.deepEqual({ ...EDIT_KIND_DESKS }, { setup: 'assist', portfolio: 'portfolio' })
 })
 
 test('the session store speaks for every agent and seals onto every kind a desk produces', () => {
@@ -80,4 +81,18 @@ test('lookups: agent at a desk, agent for a kind, entry for an agent', () => {
     assert.equal(agentForKind('call'), null)          // deleted 2026-11-10
     assert.equal(deskOf('axl').desk, null)
     assert.equal(deskOf('zeus'), null)
+})
+
+test('the analyst\'s desk is RETIRED (2026-12-05): his key stays for old messages and his work\'s lines, but he never speaks, is never mentioned, never holds the floor', async () => {
+    const d = deskOf('analyst')
+    assert.deepEqual([d.retired, d.routable, d.editable, d.desk, d.askable], [true, false, false, null, undefined])
+    const { canSpeak } = await import('../../services/desks/sessionTurn.js')
+    assert.equal(canSpeak('analyst', { scope: 'main' }, { role: 'admin' }), false)
+    assert.equal(canSpeak('mentor', { scope: 'main' }, { role: 'trader' }), true)
+    const { parseMention } = await import('../../services/session.util.js')
+    assert.equal(parseMention('@analyst how is NVDA?'), null, 'plain words to Axl')
+    assert.equal(parseMention('@prometheus how is NVDA?'), null)
+    assert.equal(parseMention('@trader NVDA long').agent, 'mentor')
+    const { DESK_DEFS } = await import('../../services/desks/index.js')
+    assert.equal(DESK_DEFS.analyst, undefined, 'no desk runs: a press or a turn for him answers invalid_agent')
 })

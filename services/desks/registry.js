@@ -23,7 +23,9 @@
  *                                     sender cannot
  * @property {string}      [subagent]   set on a role Axl CALLS (ask_specialist's enum key) — it never holds the floor
  * @property {string}      [askable]    set on a BUILDER Axl may also ask (ask_specialist's enum key): it answers a question
- *                                     through Axl and keeps its mode — the analyst (Roy, 2026-11-21)
+ *                                     through Axl and keeps its mode — the analyst was the one, until 2026-12-05
+ * @property {boolean}     [retired]    the desk is DELETED but its key stays (old messages, the work that still speaks as it):
+ *                                     it never speaks in a turn, is never mentioned, never holds the floor
  * @property {string|null} does         the one line a sender's prompt shows (routable desks only)
  * @property {'main'|'strategy'} scope  the session it talks in
  * @property {boolean}     admin        admin-only (the route gate and the prompts both hold it)
@@ -39,13 +41,14 @@ export const DESKS = Object.freeze({
     }),
     // ORDER IS LOAD-BEARING for the routable desks: buildRouteRule lists them in this order inside every
     // desk's prompt, and a reorder changes every prompt (and its cache).
-    // ASKABLE as well as a builder (Roy, 2026-11-21: "how is NVDA for investment" — Axl should turn it to the analyst, not
-    // answer about investments himself): a question about a company goes to him through ask_specialist; a thesis to write
-    // or revise is his mode.
+    // THE HOUSE ANALYST — no desk since 2026-12-05 (prometheus-company-layer.md §11 step 6; Roy: the old coverage dies).
+    // His chat, his Coverage builder mode, his <route>research</route>, the <edit> of a thesis and Axl's ask_specialist on
+    // him are DELETED; his trades are made in the background (services/prometheus/*) and read by Axl (get_company_view),
+    // Mentor and Atlas. The key stays: his old messages, and the lines his work still posts as `analyst` (the chain's
+    // PROMETHEUS_READ / COVERAGE_SET hops). `entityKind` stays for old coverage cards until the kind goes (step 6c).
     analyst: Object.freeze({
-        agent: 'analyst', desk: 'research', brand: 'Prometheus', role: 'analyst', entityKind: 'coverage', editable: true, routable: true, askable: 'research_analyst',
-        does: 'researches a company into house coverage — a thesis and a price target vs the Street',
-        scope: 'main', admin: false, maxMessages: 8,
+        agent: 'analyst', desk: null, brand: 'Prometheus', role: 'analyst', entityKind: 'coverage', editable: false, routable: false,
+        does: null, scope: 'main', admin: false, maxMessages: 8, retired: true,
     }),
     mentor: Object.freeze({
         agent: 'mentor', desk: 'assist', brand: 'Mentor', role: 'trader', entityKind: 'setup', editable: true, routable: true,

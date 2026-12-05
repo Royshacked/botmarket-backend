@@ -66,12 +66,10 @@ export function midQuestion(text) {
 
 /**
  * Could the build be confirmed now? Each builder's own "done" (step 9): a trade — the readiness the pane's Generate reads;
- * a new book — a sized plan on the table; a review — reviewed (its changes, or none = hold); coverage — a draft the
- * analyst stands behind. Pure.
+ * a new book — a sized plan on the table; a review — reviewed (its changes, or none = hold); a forecast question — built. Pure.
  */
 export function generatable(state, agent = 'mentor') {
     if (agent === 'portfolio') return state?.reviewMode ? state?.reviewed === true : !!state?.pendingPlan
-    if (agent === 'analyst') return state?.standing === true && !!state?.draft
     // The Forecast mode (forecast-questions.md): a built question on the table.
     if (agent === 'forecast') return !!state?.draft
     return !!state?.draft && state?.view?.readiness?.ready === true
@@ -93,19 +91,15 @@ export function limitsReason(blocking) {
 }
 
 /**
- * The app's note that carries a stalled build on — in the BUILDER's own words for "nothing to build". The analyst's is a
- * PASS (analyst_system_prompt: a line beginning "PASS —", no coverage) — the TSLA prod build, 2026-11-21: told the trade
- * wording, the analyst that had PASSED twice answered "No trade: I can't build a TSLA trade setup with the tools
- * available in this analyst role", and the screen said "no trade on coverage". Pure.
+ * The app's note that carries a stalled build on — in the BUILDER's own words for "nothing to build" (the analyst's PASS
+ * went with his desk, 2026-12-05). Pure.
  */
 export function carryLine(agent = 'mentor') {
-    const none = agent === 'analyst'
-        ? 'If you cannot defend a number, say so in ONE line that starts with "PASS —" and why.'
-        // The portfolio manager's own words (the Milestone A drive: told the trade wording while his sleeves were still being
+    // The portfolio manager's own words (the Milestone A drive: told the trade wording while his sleeves were still being
         // researched, he answered "No trade: … no eligible covered names").
-        : agent === 'portfolio'
-            ? 'A sleeve still being researched is NOT a reason to stop: its research comes back to you on its own. Only if the book cannot be built at all, say so in ONE line that starts with "No trade:" and why.'
-            : 'If there is no trade to build, say so in ONE line that starts with "No trade:" and why.'
+    const none = agent === 'portfolio'
+        ? 'A sleeve still being researched is NOT a reason to stop: its research comes back to you on its own. Only if the book cannot be built at all, say so in ONE line that starts with "No trade:" and why.'
+        : 'If there is no trade to build, say so in ONE line that starts with "No trade:" and why.'
     return "[App note, not the user's words: the user is not here — the build runs in the background. Carry on building from where you stopped: " +
         "call your tools again for any figure you need (a previous turn's numbers are not repeated to you), and finish it. Ask the user only " +
         `what their answers do not settle. ${none}]`
@@ -120,7 +114,7 @@ export const DECIDE_ANSWER = '[App note, not the user\'s words: you asked a ques
  * A no ends the build in the builder's own "nothing to build" line (declineReason), which the bar offers to Dismiss. Pure.
  */
 export function answerNote(agent, text) {
-    const stop = agent === 'analyst' ? 'one line that starts with "PASS — the user does not want this built"' : 'one line that starts with "No trade: the user does not want this built"'
+    const stop = 'one line that starts with "No trade: the user does not want this built"'
     return `[App note: the user answered your question on the card, in the background build.]\n${text}\n` +
         `If that answer says they do not want this built (no, leave it, not now, nothing), do not build it: reply with only ${stop}. ` +
         'Otherwise carry on building with it — call your tools again for any figure you need — then go.'
@@ -135,21 +129,17 @@ export function noTradeReason(text) {
     return m ? m[1].replace(/\*\*/g, '').trim().slice(0, 300) : null
 }
 
-/** The analyst's verdict that it cannot defend a number — a line starting "PASS —". → its reason, or null. Pure. */
-export function passReason(text) {
-    const m = String(text ?? '').match(/(?:^|\n)\s*(?:\*\*)?PASS(?:\*\*)?\s*[:—–-]\s*(.+)/)
-    return m ? m[1].replace(/\*\*/g, '').trim().slice(0, 300) : null
-}
-
 /** The Forecast mode's "nothing to build" — a line starting "NOT BUILT —" (forecast.desk). → its reason, or null. Pure. */
 export function notBuiltReason(text) {
     const m = String(text ?? '').match(/(?:^|\n)\s*NOT BUILT\s*[:—–-]\s*(.+)/)
     return m ? m[1].trim().slice(0, 300) : null
 }
 
-/** A builder's "nothing to build", in its own words: the analyst's PASS, the forecast's NOT BUILT, anyone's "No trade:". → its reason, or null. */
-export const declineReason = (text, agent) => (agent === 'analyst' ? passReason(text) ?? noTradeReason(text) : agent === 'forecast' ? notBuiltReason(text) : noTradeReason(text))
-export const BUILDERS = Object.freeze(['mentor', 'portfolio', 'analyst', 'forecast'])
+/** A builder's "nothing to build", in its own words: the forecast's NOT BUILT, anyone's "No trade:". → its reason, or null. */
+export const declineReason = (text, agent) => (agent === 'forecast' ? notBuiltReason(text) : noTradeReason(text))
+// `analyst` (the Coverage mode) left on 2026-12-05 with his desk: an old analyst build in a session is no builder's now —
+// it holds nobody's queue, and the old-coverage clean-up (§11 step 7) takes it off the session.
+export const BUILDERS = Object.freeze(['mentor', 'portfolio', 'forecast'])
 export const ACTIVE = Object.freeze(['building', 'awaiting'])
 const now = () => Date.now()
 
@@ -189,11 +179,10 @@ export function stillWorking(session, agent, depth = 0) {
 
 /** The builds in a session, for Axl's turn context — one line each. Pure. */
 export function buildLines(agentState = {}) {
-    const ROLE = { mentor: 'the trader', portfolio: 'the portfolio manager', analyst: 'the analyst', forecast: "the forecast (a user's question built into it)" }
+    const ROLE = { mentor: 'the trader', portfolio: 'the portfolio manager', forecast: "the forecast (a user's question built into it)" }
     const SAY = { queued: 'queued behind another build', building: 'building in the background', awaiting: 'has a question for the user — on the card above the prompt box, answered there', declined: 'found NO TRADE — the user may Change it or Dismiss it', ready: 'READY — waiting for the user to review and Generate it in the pane', failed: 'failed — the user can try it again' }
     return BUILDERS.map(a => [a, agentState?.[a]?.build]).filter(([, b]) => b && SAY[b.status])
-        .map(([a, b]) => `- ${ROLE[a]}: ${b.title} — ${a === 'analyst' && b.status === 'declined' ? `PASSED — no price target it can defend${b.reason ? ` (${b.reason})` : ''}; the user may Change it or Dismiss it`
-            : a === 'forecast' && b.status === 'declined' ? `NOT BUILT${b.reason ? ` — ${b.reason}` : ''}; the user may Dismiss it`
+        .map(([a, b]) => `- ${ROLE[a]}: ${b.title} — ${a === 'forecast' && b.status === 'declined' ? `NOT BUILT${b.reason ? ` — ${b.reason}` : ''}; the user may Dismiss it`
                 : a === 'forecast' && b.status === 'ready' ? (agentState?.forecast?.draft?.kind === 'answer' ? 'ANSWERED from what the house already tracks — its summary is shown; nothing to confirm' : "READY — the user reviews it and Confirms it into the house's forecast") : SAY[b.status]}`)
 }
 
@@ -280,9 +269,7 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
             await startNext({ user, sessionId })
             return 'declined'
         }
-        // Coverage is named once the analyst has drafted it ("MSFT coverage").
-        const title = agent === 'analyst' && state.draft?.symbol ? `${String(state.draft.symbol).toUpperCase()} coverage` : state.build.title
-        await write(user, sessionId, agent, { ...state, build: { ...state.build, title, status: 'ready', readyAt: now() } })
+        await write(user, sessionId, agent, { ...state, build: { ...state.build, status: 'ready', readyAt: now() } })
         logger.info(LOG, 'build ready', { sessionId, agent, title: state.build.title })
         await startNext({ user, sessionId })
         return true
@@ -318,7 +305,6 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
         // asking him to build what he has ruled out), not a question: the bar says it — Change or Dismiss. FIRST: a verdict
         // of no trade beats a draft still left from before it (the drive: after a Change, "No trade: …", and the old draft
         // was confirmed and armed).
-        // The analyst's PASS is its "no trade": it ends the build the first time, with its reason — never carried on.
         const declined = declineReason(last?.content, agent)
         // The user's own NO on the card (answerNote): nothing to Change or Dismiss — the build is simply off the table.
         if (declined && USER_DECLINED.test(declined)) {
@@ -329,9 +315,7 @@ export function makeBuilds({ sessions = sessionService, depth = agentDepth, runT
             return 'dropped'
         }
         if (declined) {
-            const sym = String(state?.draft?.symbol ?? state?.active_symbol ?? '').toUpperCase()
-            const title = agent === 'analyst' && sym && b.title === 'coverage' ? `${sym} coverage` : b.title
-            await write(user, sessionId, agent, { ...state, build: { ...b, title, status: 'declined', reason: declined } })
+            await write(user, sessionId, agent, { ...state, build: { ...b, status: 'declined', reason: declined } })
             await startNext({ user, sessionId })
             logger.info(LOG, 'build declined', { sessionId, agent, title: b.title })
             return 'declined'

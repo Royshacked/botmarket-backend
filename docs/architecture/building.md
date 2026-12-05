@@ -268,7 +268,7 @@ Orchestrated by `pages/MainPage.jsx`.
 | Mentor | `cmps/MentorSurface/MentorSurface.jsx` | a session commit → `services/desks/actions/mentor.actions.js` |
 | Atlas | `cmps/PortfolioSurface/PortfolioSurface.jsx` | a session commit → `portfolio.actions.js` → `portfolioCommit.createBook` |
 | Argus | `cmps/ScannerSurface/ScannerSurface.jsx` → `cmps/Radar/*` | a session commit → `scanner.actions.js` → scan CRUD |
-| Prometheus | `cmps/AnalystSurface/AnalystSurface.jsx` | a session commit → `analyst.actions.js` → coverage CRUD |
+| ~~Prometheus~~ | (his chat desk was deleted 2026-12-05 — prometheus-company-layer.md §11 step 6; the surface goes in 6d) | — |
 
 The desk's working state on the session drives its Generate button (`POST /api/sessions/:id/act`). Emitted/saved items surface in `cmps/TradeIdeas/*`
 (`TradeIdeasList`, the shared `EntityCard` shell with its status dropdown — every kind's card is

@@ -29,21 +29,6 @@ test('the bands scale with the horizon — a 3-month target needs a quarter of i
     assert.match(bandsText('6m'), /^6m: SPY ~\+4% — strong buy from \+12%, buy from \+8%, sell at \+0% or under/)
 })
 
-// 2026-11-21: the prompt states the σ bands; its row must be the code's margin, and its worked example the code's answer.
-test('the prompt\'s table is the code\'s σ bands, and its worked example adds up', async () => {
-    const { readFileSync } = await import('node:fs')
-    const prompt = readFileSync(new URL('../../prompts/analyst_system_prompt.md', import.meta.url), 'utf8')
-    const line = prompt.split(/\r?\n/).find(l => l.trim().startsWith('| in the stock\'s σ'))
-    assert.ok(line, 'the σ row')
-    const g = SIGMA_MARGIN, s = (k) => `${k * g}σ`.replace(/^0\./, '0.')
-    assert.deepEqual(line.split('|').map(x => x.trim()).filter(Boolean),
-        ['in the stock\'s σ over the horizon', `≥ +${s(2)}`, `≥ +${s(1)}`, 'between', `≤ −${s(1)}`, `≤ −${s(2)}`])
-    // "a stock with a 20% three-month σ needs about +7% for a buy and +12% for a strong buy; a quiet one with 8% +4% and +6%"
-    const at = (pct, sig) => ratingBand({ target: 100 + pct, price: 100, horizon: '3m', sigma_pct: sig }).rating
-    assert.deepEqual([at(7, 20), at(6.9, 20), at(12, 20), at(4, 8), at(6, 8)], ['buy', 'hold', 'strong_buy', 'buy', 'strong_buy'])
-    assert.match(prompt, /`low` conviction is never "strong"/)
-})
-
 // Roy, 2026-11-21 (263 open calls on prod): the margin in the stock's own σ over the horizon, 0.25σ / 0.5σ.
 test('σ bands: the margin is 0.25σ over the horizon, strong at 0.5σ — the same % is a buy on a quiet name, a hold on a wild one', () => {
     assert.equal(SIGMA_MARGIN, 0.25)

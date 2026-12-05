@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildAudienceSection } from '../../services/agentUtils.js'
 import { portfolioAgentService } from '../../services/agents/portfolio.agent.service.js'
-import { analystAgentService } from '../../services/agents/analyst.agent.service.js'
 
 // The block that tells a desk WHO it is talking to.
 //
@@ -67,7 +66,7 @@ test('...and of a desk that assembles a section array', async () => {
 })
 
 test('no audience leaves every desk’s prompt exactly as it was', async () => {
-    for (const [name, svc] of [['portfolio', portfolioAgentService], ['analyst', analystAgentService]]) {
+    for (const [name, svc] of [['portfolio', portfolioAgentService]]) {
         assert.doesNotMatch(await tailOf(svc, {}), /WHO YOU ARE TALKING TO/, name)
     }
 })

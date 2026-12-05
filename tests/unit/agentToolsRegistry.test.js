@@ -5,13 +5,13 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { TOOL_SCHEMAS, TOOL_NAMES, toolsFor } from '../../services/agentTools.registry.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
-import { TOOLS as ANALYST_TOOLS }   from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS }       from '../../services/agents/axl.agent.service.js'
 import { TOOLS as STRATEGY_TOOLS } from '../../services/agents/strategy.agent.service.js'
 import { TRADING_TOOLS }             from '../../services/tools/trading.tools.js'
 import { MENTOR_TOOLS }             from '../../services/agents/mentor.agent.service.js'
 import { SMC_TOOLS }                from '../../services/tools/smc.tools.js'
 import { VALUATION_TOOLS }          from '../../services/tools/valuation.tools.js'
+import { RUN_TOOL_SPECS }           from '../../services/prometheus/tools.js'
 
 // EQUIVALENCE HARNESS for the tool-registry consolidation.
 //
@@ -46,10 +46,11 @@ const SNAPSHOT  = JSON.parse(fs.readFileSync(join(__dirname, '../fixtures/agentT
 const LIVE = {
     strategy:  STRATEGY_TOOLS,
     portfolio: PORTFOLIO_TOOLS,
-    analyst:   ANALYST_TOOLS,
     trading:   TRADING_TOOLS,
     mentor:    MENTOR_TOOLS,
     axl:       AXL_TOOLS,
+    // The house analyst's run (services/prometheus/run.js) — no chat since 2026-12-05, but his tools come from the registry too.
+    prometheus: RUN_TOOL_SPECS,
 }
 
 /** Structure only — everything a model can ACT on, with human prose stripped out. */
@@ -97,7 +98,9 @@ for (const [agent, live] of Object.entries(LIVE)) {
 // Tools owned by a dedicated shared module already have exactly one home, so they stay there —
 // copying them into the registry would recreate the duplication this whole change removes. Agents
 // spread those arrays in directly.
-const MODULE_OWNED = new Set([...SMC_TOOLS, ...VALUATION_TOOLS].map(t => t.name))
+// The house analyst's run tools that are his alone (read_filing, the network's reads …) live in services/prometheus/tools.js.
+const PROMETHEUS_OWN = RUN_TOOL_SPECS.filter(t => !t.type && !TOOL_NAMES.includes(t.name))
+const MODULE_OWNED = new Set([...SMC_TOOLS, ...VALUATION_TOOLS, ...PROMETHEUS_OWN].map(t => t.name))
 
 test('every tool an agent uses has exactly one home — registry or a shared module', () => {
     const used = new Set(Object.values(LIVE).flat().map(t => t.name))
@@ -137,7 +140,7 @@ test('the registry has no orphans — every schema is used by some agent', () =>
 //   • axl    — reception authors nothing, and its clause would have ruled out routing/explaining,
 //     i.e. nearly everything it does. A declaration read on every turn and reached for almost never
 //     loses money. See the note at the foot of axl.agent.service.js's TOOLS.
-const CONSULTS = new Set(['strategy', 'portfolio', 'analyst', 'mentor'])
+const CONSULTS = new Set(['strategy', 'portfolio', 'mentor'])
 
 for (const [agent, live] of Object.entries(LIVE)) {
     test(`${agent}: ${CONSULTS.has(agent) ? 'declares' : 'does not declare'} the reasoning sidecar`, () => {

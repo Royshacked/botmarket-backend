@@ -11,16 +11,16 @@ import { withSessionLock, laneKey } from '../../services/desks/turnLock.js'
 const user = { _id: 'u1', role: 'user' }
 
 test('the mode a floor means: a builder on the floor is its mode, anyone else is General', () => {
-    assert.deepEqual(Object.keys(MODES), ['general', 'mentor', 'portfolio', 'analyst', 'forecast'])
-    for (const b of ['mentor', 'portfolio', 'analyst', 'forecast']) assert.equal(modeOf(b), b)
-    for (const f of ['axl', 'echo', 'proteus', 'scanner', 'strategy', null, undefined]) assert.equal(modeOf(f), 'general', String(f))
+    // `analyst` (the Coverage mode) left on 2026-12-05 with his desk: an old floor on him is General.
+    assert.deepEqual(Object.keys(MODES), ['general', 'mentor', 'portfolio', 'forecast'])
+    for (const b of ['mentor', 'portfolio', 'forecast']) assert.equal(modeOf(b), b)
+    for (const f of ['axl', 'analyst', 'echo', 'proteus', 'scanner', 'strategy', null, undefined]) assert.equal(modeOf(f), 'general', String(f))
 })
 
 function rig() {
     const { db } = memDb()
     const sessions = makeSessionService({ getDb: async () => db })
-    // The analyst's card (2026-11-21) reads the coverage book — a stub, never the real store.
-    const asks = makeAsking({ sessions, profiles: { read: async () => null }, runTurn: async () => {}, coverage: { listSymbols: async () => [], getCoverageBySymbol: async () => null } })
+    const asks = makeAsking({ sessions, profiles: { read: async () => null }, runTurn: async () => {} })
     return { sessions, modes: makeModes({ sessions, asks }) }
 }
 
@@ -36,7 +36,7 @@ test('picking a mode moves the floor — General is Axl; a builder keeps its par
     assert.equal(after.floor, 'axl')
     assert.deepEqual(after.agentState.mentor, { draft: { asset: 'NVDA' } }, 'the trade on the table is kept')
     r = await modes.setMode({ user, sessionId: s.sessionId, mode: 'analyst' })
-    assert.equal((await r.done).floor, 'analyst', 'Analyst mode is for every user (M17)')
+    assert.equal(r.reason ?? (await r.done)?.reason, 'invalid_mode', 'the Coverage mode went 2026-12-05')
 })
 
 test("a switch waits for Axl's running turn — never for a builder's (lanes, step 5a)", async () => {

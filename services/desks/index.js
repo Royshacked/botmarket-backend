@@ -5,7 +5,6 @@
 import { axlDesk } from './axl.desk.js'
 import { mentorDesk } from './mentor.desk.js'
 import { portfolioDesk } from './portfolio.desk.js'
-import { analystDesk } from './analyst.desk.js'
 import { strategyDesk } from './strategy.desk.js'
 import { forecastDesk } from './forecast.desk.js'
 
@@ -30,5 +29,6 @@ export function framePayload(agent, payload) {
 
 export const DESK_DEFS = Object.freeze({
     axl: axlDesk, mentor: mentorDesk, portfolio: portfolioDesk,
-    analyst: analystDesk, strategy: strategyDesk, forecast: forecastDesk,
+    // `analyst`: no desk since 2026-12-05 (registry: retired) — a press or a turn for it answers invalid_agent.
+    strategy: strategyDesk, forecast: forecastDesk,
 })

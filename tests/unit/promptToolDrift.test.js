@@ -16,7 +16,6 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
-import { TOOLS as ANALYST_TOOLS }   from '../../services/agents/analyst.agent.service.js'
 import { TOOLS as AXL_TOOLS }       from '../../services/agents/axl.agent.service.js'
 import { MENTOR_TOOLS }             from '../../services/agents/mentor.agent.service.js'
 
@@ -27,7 +26,6 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../prompts/')
 // exemption is a deliberate line in a file rather than a hole in the check.
 const DESKS = [
     { prompt: 'portfolio_system_prompt.md',       tools: PORTFOLIO_TOOLS },
-    { prompt: 'analyst_system_prompt.md',         tools: ANALYST_TOOLS },
     { prompt: 'axl_system_prompt.md',             tools: AXL_TOOLS },
     // Mentor's guided build names a tool at nearly every rung, so it is the prompt most likely to
     // outrun its kit — it was missing from this list until the ladder was written.

@@ -4,7 +4,7 @@ import { logger }         from '../logger.service.js'
 import { normalizeMessages, makePromptLoader, cleanReply, buildAudienceSection, attachTurnContext, LANGUAGE_RULE, VOICE_RULE, BREVITY_RULE, VENUE_RULE, cachedBlock } from '../agentUtils.js'
 import { buildTagCaptures } from '../llmStream.util.js'
 import { makeSuggestionCapture } from '../suggestions.service.js'
-import { DESKS } from '../desks/registry.js'
+import { DESKS, SUBAGENTS } from '../desks/registry.js'
 import { makeRouteCapture, ADMIN_DESKS } from '../routing.util.js'
 import { runAgentStream } from '../agentIO.js'
 import { toolsFor } from '../agentTools.registry.js'
@@ -83,8 +83,9 @@ export const TOOLS = toolsFor({
     web_search: '',
     // ABOUT THE USER (one-axl.md step 3): a lasting fact the user states — the handler is runAgentStream's. Appended LAST.
     remember_about_user: REMEMBER_DESCRIPTION,
-    // SUBAGENTS (docs/design/modes-and-builders.md §3, 2026-11-20): the analyst — asked, a builder still (2026-11-21) —
-    // answers through Axl (the event analyst did too until Echo was deleted, 2026-11-30): no route, no floor. Appended last, per the rule above. Its handler is the turn's (desks/subagent.js).
+    // SUBAGENTS (docs/design/modes-and-builders.md §3, 2026-11-20): a role that answers through Axl — no route, no floor.
+    // NONE today: the analyst was the last (his desk went 2026-12-05; the event analyst's, 2026-11-30), so the tool is not
+    // offered (toolsForUser); the mechanism stays for the next role. Appended last, per the rule above. Its handler is the turn's (desks/subagent.js).
     ask_specialist: `Ask the analyst — his answer comes back to YOU as material (nothing of it is on screen), and you write the reply in your own voice, its findings said as the house's. research_analyst — a deeper question on a company's case the coverage in get_company_view does not answer: a margin trend, a valuation argument, the latest print against the thesis. How a stock trades is not a specialist's: the measured profile in get_company_view is the house's technical read. Write the question to stand alone (the specialist sees none of this conversation, only its own earlier answers), and name every company with its ticker AND name.`,
     // THE HOUSE'S WORK on one company — coverage and technicals, with verdicts; builds what is missing in the background
     // (docs/design/axl-one-voice.md, Roy 2026-11-21). Appended last, per the rule above.
@@ -105,12 +106,14 @@ export const TOOLS = toolsFor({
     ask_forecast: FORECAST_TOOL_SPEC.ask_forecast,
 })
 
-// Without the turn's handler (the social chat — a DM, no session to write the specialist's row into) the tool is not offered.
+// Without the turn's handler (the social chat — a DM, no session to write the specialist's row into) the tool is not offered;
+// nor while no role is askable (SUBAGENTS empty — since 2026-12-05).
 const TOOLS_NO_SPECIALIST = TOOLS.filter(t => t.name !== 'ask_specialist')
+const ANY_SPECIALIST = Object.keys(SUBAGENTS).length > 0
 
 /** The list this user is sent: get_situation only for the situation network's allow-list. Pure. */
 export function toolsForUser(userId, { specialist = true } = {}) {
-    const base = specialist ? TOOLS : TOOLS_NO_SPECIALIST
+    const base = specialist && ANY_SPECIALIST ? TOOLS : TOOLS_NO_SPECIALIST
     return canSeeSituation(userId) ? base : base.filter(t => t.name !== 'get_situation')
 }
 

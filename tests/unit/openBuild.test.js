@@ -39,18 +39,18 @@ const turnWith = (r, desks) => makeSessionTurn({ sessions: r.sessions, contexts:
 
 // ── the one helper ─────────────────────────────────────────────────────────
 
-test('a build is open in ANY status, for the trader, the portfolio manager and the analyst — not the forecast', () => {
-    assert.deepEqual(GUARDED, ['mentor', 'portfolio', 'analyst'])
+test('a build is open in ANY status, for the trader and the portfolio manager — not the forecast (the analyst\'s went 2026-12-05)', () => {
+    assert.deepEqual(GUARDED, ['mentor', 'portfolio'])
     for (const status of ['queued', 'building', 'awaiting', 'ready', 'declined', 'failed']) {
         assert.equal(isBuildOpen({ build: { id: 'b', status } }, 'mentor'), true, status)
     }
     assert.equal(isBuildOpen({ draft: {} }, 'mentor'), false)
-    assert.equal(isBuildOpen(null, 'analyst'), false)
+    assert.equal(isBuildOpen(null, 'portfolio'), false)
+    assert.equal(isBuildOpen({ build: { id: 'b', status: 'ready' } }, 'analyst'), false, "an old analyst build holds nobody")
     assert.equal(isBuildOpen({ build: { id: 'b', status: 'failed' } }, 'forecast'), false, 'Forecast is out of the rule')
-    assert.deepEqual(openBuilds({ analyst: { build: { status: 'failed' } }, mentor: { build: { status: 'ready' } }, forecast: { build: { status: 'ready' } } }), ['mentor', 'analyst'])
+    assert.deepEqual(openBuilds({ analyst: { build: { status: 'failed' } }, mentor: { build: { status: 'ready' } }, forecast: { build: { status: 'ready' } } }), ['mentor'])
     assert.equal(buildOpenMessage('portfolio'), 'Finish the open portfolio build first — Generate or Dismiss it')
     assert.equal(buildOpenMessage('mentor'), 'Finish the open setup build first — Generate or Dismiss it')
-    assert.equal(buildOpenMessage('analyst'), 'Finish the open coverage build first — Generate or Dismiss it')
     assert.equal(SHARED_REASONS.build_open[0], 409)
 })
 
@@ -70,7 +70,7 @@ test('Dismiss takes a build off the table whatever its status — nothing on it 
     const act = makeAct({ sessions: r.sessions, sealing: { putAside: async () => {} }, builds: { startNext: async (x) => { started.push(x.sessionId) } },
         stopTurns: (prefix, uid) => { stopped.push([prefix, uid]) } })
     const rev = async (agent) => (await r.sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentRev?.[agent] ?? 0
-    for (const [agent, status] of [['mentor', 'building'], ['portfolio', 'queued'], ['analyst', 'awaiting']]) {
+    for (const [agent, status] of [['mentor', 'building'], ['portfolio', 'queued'], ['mentor', 'awaiting']]) {
         await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent, state: { asked: true, build: { id: `b_${agent}`, status, title: 't', since: 1 } } })
         const out = await act.act({ user, sessionId: s.sessionId, agent, action: 'discard', args: {}, rev: await rev(agent) })
         assert.equal(out.reason, undefined, `${agent}: ${JSON.stringify(out)}`)
@@ -87,12 +87,12 @@ test("Later on a build being EDITED (an editing build's Dismiss) frees the slot 
     const s = await r.sessions.getActive({ userId: 'u1' })
     const started = []
     const act = makeAct({ sessions: r.sessions, sealing: { putAside: async () => {} }, builds: { startNext: async (x) => { started.push(x.sessionId) } }, stopTurns: () => 0 })
-    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { editing: { kind: 'coverage', entityId: 'c1' }, editingSymbol: 'MSFT', build: { id: 'b1', status: 'building', title: 'MSFT revision', since: 1 } } })
-    const rev = (await r.sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentRev?.analyst ?? 0
-    assert.equal((await act.act({ user, sessionId: s.sessionId, agent: 'analyst', action: 'discard', args: {}, rev })).reason, 'editing_use_later')
-    const out = await act.act({ user, sessionId: s.sessionId, agent: 'analyst', action: 'later', args: {}, rev })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'mentor', state: { editing: { kind: 'setup', entityId: 's1' }, draft: { asset: 'MSFT' }, build: { id: 'b1', status: 'building', title: 'MSFT trade', since: 1 } } })
+    const rev = (await r.sessions.get({ sessionId: s.sessionId, userId: 'u1' })).agentRev?.mentor ?? 0
+    assert.equal((await act.act({ user, sessionId: s.sessionId, agent: 'mentor', action: 'discard', args: {}, rev })).reason, 'editing_use_later')
+    const out = await act.act({ user, sessionId: s.sessionId, agent: 'mentor', action: 'later', args: {}, rev })
     assert.equal(out.reason, undefined, JSON.stringify(out))
-    assert.equal(await stateOf(r.sessions, s, 'analyst'), null)
+    assert.equal(await stateOf(r.sessions, s, 'mentor'), null)
     assert.deepEqual(started, [s.sessionId])
 })
 
@@ -244,11 +244,11 @@ test('New session (the user\'s) is refused while a builder has an open build —
     const r = rig()
     const s = await r.sessions.getActive({ userId: 'u1' })
     await r.sessions.append({ sessionId: s.sessionId, userId: 'u1', message: { agent: 'axl', role: 'user', content: 'hi' } })
-    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: { build: { id: 'b1', status: 'declined', title: 'TSLA coverage' } } })
-    assert.deepEqual(await r.sessions.startNew({ userId: 'u1', guardBuilds: true }), { reason: 'build_open', agent: 'analyst', agents: ['analyst'] })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: { build: { id: 'b1', status: 'declined', title: 'Growth book' } } })
+    assert.deepEqual(await r.sessions.startNew({ userId: 'u1', guardBuilds: true }), { reason: 'build_open', agent: 'portfolio', agents: ['portfolio'] })
     assert.equal((await r.sessions.getActive({ userId: 'u1' })).sessionId, s.sessionId, 'the live session is kept')
     // Dismissed → New session goes through.
-    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'analyst', state: null })
+    await r.sessions.setAgentState({ sessionId: s.sessionId, userId: 'u1', agent: 'portfolio', state: null })
     const next = await r.sessions.startNew({ userId: 'u1', guardBuilds: true })
     assert.notEqual(next.sessionId, s.sessionId)
 })
