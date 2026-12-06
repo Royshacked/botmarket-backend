@@ -70,8 +70,12 @@ export function sideMove(bars, window, noisePct, short = false) {
     const best = short ? bars[b].low : bars[b].high, close = bars[n - 1].close
     const rebound = short ? 1 - best / end : best / end - 1
     const span = Math.abs(best - end)
+    // The window's first bar as the start, with a bar before it at least as far: the move began before the window — its
+    // real start is older than the scale looks.
+    const before = s === from && from > 0 && (short ? bars[from - 1].low <= start : bars[from - 1].high >= start)
     return {
         start: { date: day(bars[s].timestamp), price: r2(start), sessions_ago: n - 1 - s },
+        began_before_window: before,
         end: { date: day(bars[e].timestamp), price: r2(end), sessions_ago: n - 1 - e },
         move_pct: r3(move),
         noise_pct: r3(noisePct),
@@ -161,7 +165,7 @@ export function factsText(f, { side = 'long' } = {}) {
         const m = s[side === 'short' ? 'short' : 'long']
         if (!m) continue
         const what = side === 'short' ? 'rise' : 'fall'
-        L.push(`- ${s.label} (σ ${pc(s.sigma)} a ${s.per}, the last ${s.window} sessions): the ${what} from ${px(m.start.price)} (${m.start.date}) to ${px(m.end.price)} (${m.end.date}) is ${pc(m.move_pct)} — ${m.used}× this scale's normal counter-move (${pc(m.noise_pct)}; a normal one from the start ends at ${px(m.noise_from_start)})${m.exceeded ? ' — it EXCEEDED it: a trend against the ' + side + ' on this scale' : ''}.${m.rebound ? ` Since: to ${px(m.rebound.best.price)} (${m.rebound.best.date}, ${pc(m.rebound.pct)}), ${pc(m.rebound.given_back)} of that given back.` : ' It is at that end now.'}`)
+        L.push(`- ${s.label} (σ ${pc(s.sigma)} a ${s.per}, the last ${s.window} sessions): the ${what} from ${px(m.start.price)} (${m.start.date}${m.began_before_window ? ` — it began before this window` : ''}) to ${px(m.end.price)} (${m.end.date}) is ${pc(m.move_pct)} — ${m.used}× this scale's normal counter-move (${pc(m.noise_pct)}; a normal one from the start ends at ${px(m.noise_from_start)})${m.exceeded ? ' — it EXCEEDED it: a trend against the ' + side + ' on this scale' : ''}.${m.rebound ? ` Since: to ${px(m.rebound.best.price)} (${m.rebound.best.date}, ${pc(m.rebound.pct)}), ${pc(m.rebound.given_back)} of that given back.` : ' It is at that end now.'}`)
     }
     const v = f.volume
     if (v) {
