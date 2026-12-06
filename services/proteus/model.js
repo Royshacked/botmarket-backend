@@ -1,0 +1,192 @@
+// THE SETUP'S SHAPE AND CODE'S CHECK (docs/design/proteus-setup-layer.md §4–§6; build step 4). Pure.
+//
+// Proteus hands in, per BUY / SELL horizon of the trade (candidateLevels' horizons), a SETUP or none:
+//   { key, setup, why, scale, scale_why, short_why?, relation?, relation_why?, questions: [...], scenarios: [...] }
+// Every price is an ID from the candidates (§2: he never invents a number); a question's level is one of the prices the
+// candidates name. Code completes it — the ids into prices, reward : risk, the expected value from HIS odds — and refuses:
+//   - a horizon missing, unknown, or a HOLD;
+//   - an id not among the candidates, a stop or target on the wrong side of the entry;
+//   - a scenario whose EV — p(target first) × R:R to its first target − p(stop first) — is under +MIN_EV R (§6 1);
+//   - a short without its reason (§6 4); dates outside today … the horizon's end; odds that do not add up.
+// The event exit is Prometheus's "breaks if" (§2), the time exit the horizon's end — both from the trade, not from him.
+
+export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
+/** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
+export const MIN_EV = 0.2
+export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 5, MAX_TARGETS = 2
+export const RELATIONS = Object.freeze(['alternatives', 'together'])
+export const WHEN_KINDS = Object.freeze(['now', 'date', 'close'])
+export const QUESTION_KINDS = Object.freeze(['first', 'reaction', 'calm'])
+/** The fixed answers of the fixed-answer kinds. `reaction` — the close on the day against the close before: over 1 ATR up /
+ *  within / over 1 ATR down; `calm` — the ATR(14) back within 1.1× its normal by the date. */
+export const FIXED_ANSWERS = Object.freeze({ reaction: ['up', 'within', 'down'], calm: ['yes', 'no'] })
+export const SUM_TOLERANCE = 0.011
+/** How near a question's level must be to a candidate's price (a fraction of it). */
+export const LEVEL_TOLERANCE = 0.001
+
+const fin = Number.isFinite
+const r2 = (x) => (fin(x) ? Math.round(x * 100) / 100 : null)
+const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T12:00:00Z`))
+const str = (x, n = 1200) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, n) : null)
+const p01 = (x) => fin(x) && x >= 0 && x <= 1
+
+/** The prices a question may name on a horizon: every candidate's, the charts' swing points and the fall's ends. Pure. */
+export function levelVocabulary(cands, h) {
+    const out = [cands.close]
+    for (const x of [...h.stops, ...h.targets, ...h.entries]) out.push(x.price)
+    for (const f of Object.values(cands.charts ?? {})) {
+        if (!f) continue
+        out.push(f.last_swing_low?.price, f.last_swing_high?.price, f.fall?.from?.price, f.fall?.low?.price)
+    }
+    return [...new Set(out.filter(fin))]
+}
+const inVocab = (vocab, x) => fin(x) && vocab.some(v => Math.abs(v - x) <= LEVEL_TOLERANCE * v)
+
+/** Expected value in R from his odds. Pure. */
+export const evOf = (pTarget, rr, pStop) => (fin(pTarget) && fin(rr) && fin(pStop) ? Math.round((pTarget * rr - pStop) * 100) / 100 : null)
+
+function checkQuestion(q, { today, ends, vocab, ids }) {
+    const id = str(q?.id, 12)
+    if (!id) return 'a question without an id'
+    if (ids.has(id)) return `question ${id}: its id is used twice`
+    ids.add(id)
+    if (!QUESTION_KINDS.includes(q.kind)) return `question ${id}: kind must be one of ${QUESTION_KINDS.join(' / ')}`
+    if (!str(q.text)) return `question ${id}: say the question in words (text)`
+    if (!isDay(q.by) || q.by <= today || q.by > ends) return `question ${id}: \`by\` must be a date after ${today} and no later than the horizon's end ${ends}`
+    const answers = Array.isArray(q.answers) ? q.answers : []
+    if (answers.length < 2) return `question ${id}: at least two answers`
+    const sum = answers.reduce((a, x) => a + (fin(x?.odds) ? x.odds : NaN), 0)
+    if (!answers.every(x => p01(x?.odds)) || Math.abs(sum - 1) > SUM_TOLERANCE) return `question ${id}: each answer's odds between 0 and 1, adding up to 1 (they add up to ${r2(sum)})`
+    const aIds = answers.map(x => str(x?.id, 12))
+    if (aIds.some(x => !x) || new Set(aIds).size !== aIds.length) return `question ${id}: every answer needs its own id`
+    if (q.kind === 'reaction') {
+        if (!isDay(q.on) || q.on <= today || q.on > q.by) return `question ${id}: a reaction question needs \`on\` — the day whose close is read, after ${today}, no later than \`by\``
+    }
+    if (FIXED_ANSWERS[q.kind]) {
+        const want = FIXED_ANSWERS[q.kind]
+        if (aIds.length !== want.length || !want.every(w => aIds.includes(w))) return `question ${id}: a ${q.kind} question's answers are exactly ${want.join(' / ')}`
+        return null
+    }
+    // first: each answer a close past a level on a chart; exactly one `none` (neither by the date).
+    if (answers.filter(a => a.none === true).length !== 1) return `question ${id}: a "first" question has exactly one answer with none: true (neither by the date)`
+    for (const a of answers) {
+        if (a.none === true) continue
+        if (!['day', 'week'].includes(a.chart) || !['over', 'under'].includes(a.dir)) return `question ${id} answer ${a.id}: chart day / week and dir over / under`
+        if (!inVocab(vocab, a.level)) return `question ${id} answer ${a.id}: level ${a.level} is not a price the candidates name`
+    }
+    return null
+}
+
+/** One horizon's hand-in → `{ ok, value }` or `{ ok: false, reason }`. `h` — candidateLevels' horizon. Pure. */
+export function checkHorizon(d, h, { cands, today }) {
+    const k = h.key
+    const why = str(d?.why, 2000)
+    if (!why) return { ok: false, reason: `${k}: say why (why)` }
+    const base = { key: k, ends_on: h.ends_on, side: h.side, verdict: h.verdict, why }
+    if (d.setup !== true) {
+        if (d.setup !== false) return { ok: false, reason: `${k}: setup must be true or false` }
+        return { ok: true, value: { ...base, setup: false, scenarios: [], questions: [] } }
+    }
+    if (!SCALE_KEYS.includes(d.scale)) return { ok: false, reason: `${k}: scale must be one of ${SCALE_KEYS.join(' / ')}` }
+    if (d.scale !== h.default_scale && !str(d.scale_why)) return { ok: false, reason: `${k}: you read it on the ${d.scale} scale, not the default ${h.default_scale} — say why (scale_why)` }
+    if (h.side === 'short' && !str(d.short_why)) return { ok: false, reason: `${k}: a short setup needs its reason (short_why) — a SELL gets a short only when the case calls for one` }
+    const sg = h.side === 'short' ? -1 : 1
+    const byId = (list, id) => list.find(x => x.id === id)
+    const vocab = levelVocabulary(cands, h)
+    // His questions first: a scenario may rest on one of their answers.
+    const qs = Array.isArray(d.questions) ? d.questions : []
+    if (qs.length > MAX_QUESTIONS) return { ok: false, reason: `${k}: at most ${MAX_QUESTIONS} questions` }
+    const qIds = new Set()
+    for (const q of qs) { const e = checkQuestion(q, { today, ends: h.ends_on, vocab, ids: qIds }); if (e) return { ok: false, reason: `${k}: ${e}` } }
+    const sc = Array.isArray(d.scenarios) ? d.scenarios : []
+    if (!sc.length || sc.length > MAX_SCENARIOS) return { ok: false, reason: `${k}: a setup has 1 to ${MAX_SCENARIOS} scenarios (none at all → setup: false)` }
+    if (sc.length > 1 && (!RELATIONS.includes(d.relation) || !str(d.relation_why))) return { ok: false, reason: `${k}: with several scenarios say how they relate — relation (${RELATIONS.join(' / ')}) and relation_why` }
+    const out = [], seen = new Set()
+    for (const s of sc) {
+        const id = str(s?.id, 12)
+        if (!id || seen.has(id)) return { ok: false, reason: `${k}: every scenario needs its own id` }
+        seen.add(id)
+        const at = `${k} scenario ${id}`
+        if (!str(s.label, 200)) return { ok: false, reason: `${at}: a label` }
+        const E = byId(h.entries, s.entry), S = byId(h.stops, s.stop)
+        if (!E) return { ok: false, reason: `${at}: entry ${s.entry} is not one of the candidates' (${h.entries.map(e => e.id).join(', ')})` }
+        if (!S) return { ok: false, reason: `${at}: stop ${s.stop} is not one of the candidates' (${h.stops.map(x => x.id).join(', ')})` }
+        if (!(sg * (E.price - S.price) > 0)) return { ok: false, reason: `${at}: stop ${S.id} (${S.price}) is not ${sg > 0 ? 'under' : 'over'} entry ${E.id} (${E.price})` }
+        const tIds = Array.isArray(s.targets) ? [...new Set(s.targets)] : []
+        if (!tIds.length || tIds.length > MAX_TARGETS) return { ok: false, reason: `${at}: 1 or ${MAX_TARGETS} targets` }
+        const T = []
+        for (const t of tIds) {
+            const x = byId(h.targets, t)
+            if (!x) return { ok: false, reason: `${at}: target ${t} is not one of the candidates' (${h.targets.map(y => y.id).join(', ')})` }
+            if (!(sg * (x.price - E.price) > 0)) return { ok: false, reason: `${at}: target ${t} (${x.price}) is not ${sg > 0 ? 'over' : 'under'} the entry (${E.price})` }
+            T.push(x)
+        }
+        T.sort((a, b) => sg * (a.price - b.price))
+        // When it arms.
+        const w = s.when ?? { kind: 'now' }
+        if (!WHEN_KINDS.includes(w.kind)) return { ok: false, reason: `${at}: when.kind must be one of ${WHEN_KINDS.join(' / ')}` }
+        if (!isDay(s.valid_until) || s.valid_until <= today || s.valid_until > h.ends_on) return { ok: false, reason: `${at}: valid_until — the day an unfilled order is withdrawn, after ${today} and no later than ${h.ends_on}` }
+        if (w.kind === 'date' && (!isDay(w.on) || w.on <= today || w.on >= s.valid_until)) return { ok: false, reason: `${at}: when.on — the day it arms, after ${today} and before valid_until` }
+        if (w.kind === 'close' && (!['day', 'week'].includes(w.chart) || !['over', 'under'].includes(w.dir) || !inVocab(vocab, w.level))) return { ok: false, reason: `${at}: when — a close on chart day / week, dir over / under, at a level the candidates name` }
+        if (w.kind !== 'now' && !str(w.why)) return { ok: false, reason: `${at}: say why it waits (when.why)` }
+        if (E.kind === 'now' && w.kind !== 'now') return { ok: false, reason: `${at}: "now" is today's close — a scenario that waits enters at a limit or on the break` }
+        // The answer it rests on (a question of his, one of its answers).
+        let rests = null
+        if (s.answer != null) {
+            const [qid, aid] = String(s.answer).split('.')
+            const q = qs.find(x => x.id === qid)
+            if (!q || !q.answers.some(a => a.id === aid)) return { ok: false, reason: `${at}: answer ${s.answer} is not one of your questions' (write it q1.a)` }
+            rests = { question: qid, answer: aid }
+        }
+        // His odds, given a fill, and the EV.
+        const o = s.odds ?? {}
+        if (!p01(o.fill) || !p01(o.target_first) || !p01(o.stop_first) || o.target_first + o.stop_first > 1 + SUM_TOLERANCE) return { ok: false, reason: `${at}: odds — fill (the order fills by valid_until), and GIVEN a fill target_first and stop_first, each 0–1, the two at most 1 together (the rest: the time exit)` }
+        const rr = T.map(t => {
+            const risk = sg * (E.price - S.price), reward = sg * (t.price - E.price)
+            return r2(reward / risk)
+        })
+        const ev = evOf(o.target_first, rr[0], o.stop_first)
+        if (!(ev >= MIN_EV)) return { ok: false, reason: `${at}: its expected value is ${ev}R (${o.target_first} × ${rr[0]} : 1 to ${T[0].id} − ${o.stop_first}) — under +${MIN_EV}R. Drop it, or choose other candidates` }
+        out.push({
+            id, label: str(s.label, 200),
+            entry: { id: E.id, kind: E.kind, price: E.price, how: E.how },
+            stop: { id: S.id, price: S.price, chart: S.chart, assumed: S.assumed === true },
+            targets: T.map((t, j) => ({ id: t.id, price: t.price, rr: rr[j] })),
+            when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: r2(w.level) }), why: str(w.why, 600) },
+            valid_until: s.valid_until, odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, rests_on: rests,
+        })
+    }
+    return {
+        ok: true,
+        value: {
+            ...base, setup: true, scale: d.scale, scale_why: str(d.scale_why), short_why: h.side === 'short' ? str(d.short_why) : null,
+            relation: sc.length > 1 ? d.relation : null, relation_why: sc.length > 1 ? str(d.relation_why) : null,
+            questions: qs.map(q => ({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })) })),
+            scenarios: out,
+        },
+    }
+}
+
+/**
+ * His whole hand-in against the candidates → `{ ok, value: { horizons } }` or `{ ok: false, reason }`. Every candidate
+ * horizon answered once; the trade's event exit ("breaks if") and time exit carried in from the trade. Pure.
+ */
+export function checkSetups(draft, { cands, trade, today }) {
+    const hs = Array.isArray(draft?.horizons) ? draft.horizons : []
+    const want = cands.horizons.map(h => h.key)
+    const got = hs.map(x => x?.key)
+    const extra = got.filter(x => !want.includes(x))
+    if (extra.length) return { ok: false, reason: `no such BUY / SELL horizon: ${extra.join(', ')} (yours: ${want.join(', ')} — a HOLD has no setup)` }
+    const dup = got.filter((x, i) => got.indexOf(x) !== i)
+    if (dup.length) return { ok: false, reason: `one setup per horizon: ${[...new Set(dup)].join(', ')} twice` }
+    const missing = want.filter(x => !got.includes(x))
+    if (missing.length) return { ok: false, reason: `every BUY / SELL horizon answered — a setup or setup: false — missing: ${missing.join(', ')}` }
+    const out = []
+    for (const h of cands.horizons) {
+        const r = checkHorizon(hs.find(x => x.key === h.key), h, { cands, today })
+        if (!r.ok) return r
+        const th = (trade.horizons ?? []).find(x => x.key === h.key)
+        out.push({ ...r.value, pt: th?.pt ?? null, event_exit: th?.breaks ?? null, time_exit: h.ends_on })
+    }
+    return { ok: true, value: { horizons: out } }
+}
