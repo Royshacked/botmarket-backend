@@ -417,6 +417,12 @@ files read the old coverage; seven branch on the layer today.
    cleared — `research_basis_prev` (the old stamp kept beside his) and a `research_basis` that is not his — backed up
    first; it refuses if an open position's own stamp is the old one (none: the re-stamp gave every open one his). Dry
    runs: dev calls 1211, old stamps 31 (22 kept-beside, 9 on closed positions); prod 1258, 38 (16, 22).
+   **APPLIED 2026-12-06 on both DBs** (backups/old-coverage-<db>-2026-12-06T03-1*.json). Then his CARDS (Roy: "old chat
+   cards should go to"): every chat message he sent (`chat_messages` sender `analyst`, coverage_refreshed /
+   coverage_event — dev 1297, prod 679) and his cards in the session timelines (`session_messages` agent `analyst`, kind
+   sealed / questions / handoff — dev 95, prod 6), deleted on both DBs after a backup (…T03-21-*.json); the five
+   conversations on each whose preview was his card re-previewed. KEPT: the plain lines of a conversation with him in a
+   session (`kind: 'msg'` — dev 75, prod 20).
 
 ### 11.2 Open
 - Nothing open from step 3.

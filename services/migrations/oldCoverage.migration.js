@@ -14,8 +14,12 @@
 //   - in `entities`, a position's stamp from the old coverage: `research_basis_prev` (the old stamp kept beside his at the
 //     re-stamp) unset, and a `research_basis` that is not his (`source` ≠ 'prometheus') unset — none is on an open
 //     position (the re-stamp gave every open one his); a closed one keeps its trade, without the old analyst's target.
-// KEPT: chat cards and session messages from him (they render — a retired desk), `house_book_marks` (the Book's, on his
-// trades), Mentor's own `agentState.mentor.coverage` (his markets).
+//   - his CARDS (Roy, 2026-12-06: "old chat cards should go to"): every chat message he sent (`chat_messages`, sender
+//     `analyst` — `coverage_refreshed` / `coverage_event`), and his cards in the session timelines (`session_messages`
+//     of agent `analyst`, kind sealed / questions / handoff); a conversation whose preview was one of them is re-previewed
+//     from its newest remaining message. A session's seq may have gaps after: its readers page by `seq > n`.
+// KEPT: the plain chat lines between a user and him in a session (`kind: 'msg'` — words, not cards), `house_book_marks`
+// (the Book's, on his trades), Mentor's own `agentState.mentor.coverage` (his markets).
 //
 // Pure planning here; scripts/delete-old-coverage.mjs reads, backs up and applies.
 
@@ -23,6 +27,12 @@ export const DROP = Object.freeze(['coverage', 'coverage_tombstones', 'coverage_
 export const CONTEXTS = Object.freeze({ kind: 'coverage' })
 export const ANALYST = 'analyst'
 const PER_DESK = ['agentState', 'seals', 'summaries', 'agentRev']
+
+/** His cards in the chat (`chat_messages`): everything he sent. */
+export const CHAT_CARDS = Object.freeze({ senderId: ANALYST })
+/** His cards in the session timelines (`session_messages`): what he posted as a card, not the words of a conversation. */
+export const SESSION_CARD_KINDS = Object.freeze(['sealed', 'questions', 'handoff'])
+export const SESSION_CARDS = Object.freeze({ agent: ANALYST, kind: { $in: SESSION_CARD_KINDS } })
 
 /** The entities the pass touches (a Mongo filter): an old stamp kept beside his, or a stamp that is not his. */
 export const ENTITY_FILTER = Object.freeze({
