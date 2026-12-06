@@ -5,7 +5,7 @@ import { tradeWakes, barWake, proteusTick, dailyUsd, _reset, RUNS_PER_TICK, MAX_
 
 // Proteus's wakes (docs/design/proteus-setup-layer.md §7 step 5).
 
-const T = (symbol, id, verdicts = ['buy']) => ({ symbol, id, horizons: verdicts.map((v, i) => ({ key: `h${i + 1}`, verdict: v })) })
+const T = (symbol, id, verdicts = ['buy'], ends_on = '2027-12-31') => ({ symbol, id, horizons: verdicts.map((v, i) => ({ key: `h${i + 1}`, verdict: v, ends_on })) })
 const sc = (over = {}) => ({ id: 'A', entry: { kind: 'limit', price: 95 }, stop: { price: 90, chart: 'day' }, targets: [{ price: 110 }], when: { kind: 'now' }, valid_until: '2027-03-31', ...over })
 const doc = (scenarios, over = {}) => ({ symbol: 'ACME', trade_id: 't1', as_of: '2026-12-04', horizons: [{ key: 'h1', setup: true, side: 'long', ends_on: '2027-03-31', scenarios }], ...over })
 function rows(bars, start = '2026-12-07') {
@@ -22,15 +22,18 @@ const flat = (p, n) => Array.from({ length: n }, () => [p, p + 1, p - 1, p])
 
 test('trade wakes: no setups or setups on another trade wake him; a trade with no BUY / SELL retires its setups', () => {
     const r = tradeWakes([T('A', 't1'), T('B', 't2'), T('C', 't3'), T('D', 't4', ['hold']), T('E', 't5', ['hold'])],
-        [{ symbol: 'B', trade_id: 't2' }, { symbol: 'C', trade_id: 'old' }, { symbol: 'D', trade_id: 'old' }])
-    assert.deepEqual(r.wakes.map(w => `${w.symbol} ${w.detail}`), ['A a new trade', 'C the trade was revised'])
-    assert.deepEqual(r.retire, ['D'])
+        [{ symbol: 'B', trade_id: 't2' }, { symbol: 'C', trade_id: 'old' }, { symbol: 'D', trade_id: 'old' }, { symbol: 'Z', trade_id: 'gone' }])
+    assert.deepEqual(r.wakes.map(w => `${w.symbol} ${w.detail} ${w.trade_id}`), ['A a new trade t1', 'C the trade was revised t3'])
+    assert.deepEqual(r.retire, ['D', 'Z'], 'a name with no live trade at all retires too')
 })
 
 test('bar wakes: due (its day came), died (all over), expired (all unfilled), nothing while a fill is open', () => {
     assert.equal(barWake(doc([sc()]), rows(flat(100, 3))), null, 'armed from the start: nothing came due')
-    const due = barWake(doc([sc({ when: { kind: 'date', on: '2026-12-08', why: 'after the report' } })]), rows(flat(100, 3)))
+    const due = barWake(doc([sc({ when: { kind: 'date', on: '2026-12-08', why: 'after the report' } })]), rows(flat(100, 2)))
     assert.equal(due.kind, 'due')
+    assert.equal(barWake(doc([sc({ when: { kind: 'date', on: '2026-12-08', why: 'x' } })]), rows(flat(100, 3))).kind, 'due', 'a pass that missed the evening still wakes it')
+    assert.equal(barWake(doc([sc({ when: { kind: 'date', on: '2026-12-08', why: 'x' } })]), rows(flat(100, 3)), new Set(['h1:A'])), null, 'once per doc and scenario')
+    assert.equal(due.due, 'h1:A')
     assert.match(due.detail, /h1 A: its day 2026-12-08 came/)
     const died = barWake(doc([sc()]), rows([...flat(100, 1), [104, 111, 103, 108]]))
     assert.equal(died.kind, 'died')
@@ -47,7 +50,7 @@ function fakeDb() {
     return {
         rowsLog,
         collection: () => ({
-            find: (q) => ({ toArray: async () => rowsLog.filter(r => r.day === q.day) }),
+            find: (q) => ({ toArray: async () => rowsLog.filter(r => (q.doc_id ? r.trigger === q.trigger && q.doc_id.$in.includes(r.doc_id) : typeof q.day === 'string' ? r.day === q.day : r.day >= q.day.$gte)) }),
             insertOne: async (r) => { rowsLog.push(r) },
         }),
     }
@@ -114,4 +117,61 @@ test('a trade without a BUY / SELL retires its setups — no run', async () => {
     assert.deepEqual(x.retired, ['ACME'])
     assert.deepEqual(r.retired, ['ACME'])
     assert.equal(x.runs.length, 0)
+})
+
+test('a trade revised again the same day is run again; the bar wakes once a day', async () => {
+    const x = deps({ trades: [T('A', 't1')] })
+    assert.equal((await proteusTick(x.d)).ran.length, 1)
+    assert.equal((await proteusTick(x.d)).ran.length, 0, 'the same trade: not again today')
+    x.d.trades = async () => [T('A', 't2')]
+    assert.deepEqual((await proteusTick(x.d)).ran.map(r => r.symbol), ['A'], 'a new trade id: its own run')
+})
+
+test('backoff: a trade whose runs failed MAX_FAILS times in a week is left', async () => {
+    const x = deps({ trades: [T('A', 't1')], run: async () => ({ ok: false, reason: 'every hand-in was refused', cost_usd: 0.004 }) })
+    for (const d of ['2026-12-03', '2026-12-04', '2026-12-05']) x.db.rowsLog.push({ symbol: 'A', key: 'A|trade|t1', trade_id: 't1', day: d, ok: false })
+    const r = await proteusTick(x.d)
+    assert.equal(r.ran.length, 0)
+    assert.deepEqual(r.held, ['A'])
+})
+
+test('a trade whose BUY / SELL horizons have all ended retires its setups', () => {
+    const r = tradeWakes([T('A', 't1', ['buy'], '2026-12-01'), T('B', 't2', ['buy'], '2027-01-31')], [{ symbol: 'A', trade_id: 't1' }, { symbol: 'B', trade_id: 't2' }], '2026-12-07')
+    assert.deepEqual(r.retire, ['A'])
+    assert.deepEqual(r.wakes, [])
+})
+
+test('the bar pass reads from the OLDEST horizon\'s close: a carried fill is seen, not taken as expired', async () => {
+    const carried = { key: 'h1', setup: true, side: 'long', ends_on: '2027-03-31', as_of: '2026-11-20', carried: true,
+        scenarios: [sc({ id: 'A', entry: { kind: 'limit', price: 95 }, valid_until: '2026-12-01' })] }
+    const d = doc([], { id: 'd2', as_of: '2026-12-04', horizons: [carried] })
+    let from = null
+    const bars = async (s, f) => {
+        from = f
+        return rows([[100, 101, 94, 96], ...flat(100, 15)], '2026-11-23').map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 }))
+    }
+    const x = deps({ trades: [T('ACME', 't1')], setups: [d], bars, hour: 23 })
+    const r = await proteusTick(x.d)
+    assert.equal(new Date(from).toISOString().slice(0, 10), '2026-11-15')
+    assert.deepEqual(r.ran, [], 'filled on the 23rd and open: nothing wakes')
+})
+
+test('a due wake runs once per doc and scenario — the log remembers it', async () => {
+    const d = doc([sc({ when: { kind: 'date', on: '2026-12-08', why: 'x' } })], { id: 'd1' })
+    const bars = async () => rows(flat(100, 4)).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 }))
+    const x = deps({ trades: [T('ACME', 't1')], setups: [d], bars, hour: 23, run: async () => ({ ok: false, reason: 'every hand-in was refused', cost_usd: 0.003 }) })
+    assert.deepEqual((await proteusTick(x.d)).ran.map(r => r.kind), ['due'])
+    assert.equal(x.db.rowsLog[0].doc_id, 'd1')
+    _reset()
+    x.d.now = () => new Date('2026-12-08T23:00:00Z')
+    assert.deepEqual((await proteusTick(x.d)).ran, [], 'the next evening: already run for this doc')
+})
+
+test('backoff resets after a good run', async () => {
+    const x = deps({ trades: [T('A', 't1')] })
+    const row = (day, at, ok) => ({ symbol: 'A', key: 'A|trade|t1', trade_id: 't1', day, at, ok })
+    x.db.rowsLog.push(row('2026-12-02', '2026-12-02T10:00:00Z', false), row('2026-12-03', '2026-12-03T10:00:00Z', false), row('2026-12-04', '2026-12-04T10:00:00Z', true), row('2026-12-05', '2026-12-05T10:00:00Z', false), row('2026-12-06', '2026-12-06T10:00:00Z', false))
+    const r = await proteusTick(x.d)
+    assert.deepEqual(r.held, [])
+    assert.equal(r.ran.length, 1)
 })

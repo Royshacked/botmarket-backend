@@ -24,7 +24,8 @@ import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
 import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
-import { saveSetups } from './store.js'
+import { saveSetups, liveSetups } from './store.js'
+import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusRun]'
@@ -94,6 +95,7 @@ const _deps = {
         return rows.length ? { date: rows[0].date, hour: rows[0].hour || null } : null
     },
     save: (d) => saveSetups(d),
+    live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -108,18 +110,40 @@ export function _resetBusy() { _busy.clear() }
 const etToday = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
 /** The run's first message. Pure. */
-export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger }) {
+const STATE_WORDS = { waiting: 'waiting to start', armed: 'active, not filled', open: 'FILLED, open', closed: 'closed', died: 'over before a fill', expired: 'expired unfilled', cancelled: 'cancelled' }
+
+/** HIS LAST SETUP and what became of each plan (review 2026-12-06: a redraw was blind to the plan that came due). Pure. */
+export function lastSetupText(prev, tracks = {}) {
+    if (!prev) return 'YOUR LAST SETUP: none — your first on this company.'
+    const L = [`YOUR LAST SETUP (made ${String(prev.made_at).slice(0, 10)} on the close of ${prev.as_of}):`]
+    for (const h of prev.horizons ?? []) {
+        if (!h.setup) { L.push(`- ${h.key} (to ${h.ends_on}): no setup — ${h.why ?? ''}`); continue }
+        L.push(`- ${h.key} (to ${h.ends_on}, ${h.side}, ${h.scale ?? '—'} scale${h.relation ? `, ${h.relation}` : ''}): ${h.why ?? ''}`)
+        for (const s of h.scenarios ?? []) {
+            const t = tracks[h.key]?.scenarios?.[s.id]
+            const how = !t ? '' : t.state === 'closed' ? ` — filled ${t.filled.date} at ${t.filled.price}, closed ${t.exit.date} at ${t.exit.price} (${t.exit.why}, ${t.r}R)`
+                : t.state === 'open' ? ` — filled ${t.filled.date} at ${t.filled.price}, open`
+                : t.died ? ` — ${t.died.why} ${t.died.date}` : t.armed_on ? ` — active since ${t.armed_on}` : ''
+            L.push(`  · ${s.id} "${s.label}": ${s.entry.how ?? `${s.entry.kind} ${s.entry.price}`}, stop ${s.stop.price}, target ${(s.targets ?? []).map(x => x.price).join(' / ')}${s.when && s.when.kind !== 'now' ? `, when ${s.when.kind === 'date' ? s.when.on : `a ${s.when.chart} close ${s.when.dir} ${s.when.level}`}` : ''}; ${t ? STATE_WORDS[t.state] ?? t.state : 'not tracked'}${how}`)
+        }
+    }
+    return L.join('\n')
+}
+
+export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger, prev = null, tracks = {}, held = [] }) {
     const sides = [...new Set(cands.horizons.map(h => h.side))]
     return [
         `TODAY: ${today}. COMPANY: ${trade.symbol}. WHY THIS RUN: ${trigger.kind}${trigger.detail ? ` — ${trigger.detail}` : ''}.`,
         `HORIZONS TO ANSWER: ${cands.horizons.map(h => `${h.key} (${h.verdict.toUpperCase()} to ${h.ends_on})`).join(', ')}.`,
+        held.length ? `HELD — not yours to redo now: ${held.map(k => `${k} (a plan of it is filled and open; it runs to its own exits)`).join(', ')}.` : null,
+        '', lastSetupText(prev, tracks),
         '', tradeText(trade, { price: cands.close, story: true }),
         '', 'THE CALENDAR:', ...(calendar.length ? calendar.map(e => `- ${e.date} ${e.kind}: ${e.what}`) : ['- nothing dated']),
         report ? `THE NEXT REPORT: ${report.date}, ${HOUR_WORDS[report.hour] ?? 'at an hour not known'} — the first close that holds it: ${firstCloseAfter(report)} (a reaction question on it: report: true).` : 'THE NEXT REPORT: no date known.',
         '', ...sides.map(s => `${factsText(facts, { side: s })}${sides.length > 1 ? ` [read for the ${s} side]` : ''}`),
         '', levelsText(cands),
         '', 'Judge each horizon, then hand in the setups with submit_setups.',
-    ].join('\n')
+    ].filter(x => x !== null).join('\n')
 }
 
 /** THE BLIND SETUP per horizon (§6 7: the grader's yardstick, never shown to him): code's levels with no judgment, placed
@@ -154,12 +178,44 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         const trade = await deps.trade(sym)
         if (!trade) return { ok: false, reason: 'no live trade', cost_usd: 0 }
         if (!(trade.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict))) return { ok: false, reason: 'no_horizons', cost_usd: 0 }
-        const bars = await deps.bars(sym, started.getTime())
+        // Closed bars only: a session still trading is no close (review 2026-12-06).
+        const bars = closedOnly(await deps.bars(sym, started.getTime()), started.getTime())
         if (bars.length < 260) return { ok: false, reason: `too few daily bars (${bars.length})`, cost_usd: 0 }
         const today = etToday(started)
         const facts = behaviourFacts(bars)
-        const cands = candidateLevels({ trade, bars, facts, today, now: started.getTime() })
-        if (!cands?.horizons.length) return { ok: false, reason: 'no candidates', cost_usd: 0 }
+        const all = candidateLevels({ trade, bars, facts, today, now: started.getTime() })
+        if (!all?.horizons.length) return { ok: false, reason: 'no candidates', cost_usd: 0 }
+        // HIS LAST SETUP, tracked; a horizon with a FILLED plan still open is HELD — carried into the new doc as it is, on
+        // its own close, while the trade still has that horizon the same way (review 2026-12-06: a wake on another horizon
+        // superseded the doc and dropped a live paper trade).
+        const prev = await Promise.resolve(deps.live?.(sym)).catch(() => null)
+        const rows = rowsOf(bars)
+        const tracks = {}
+        for (const h of prev?.horizons ?? []) if (h.setup) tracks[h.key] = trackHorizon(h, rows, h.as_of ?? prev.as_of)
+        const sideOf = (v) => (v === 'sell' ? 'short' : 'long')
+        // The SAME horizon: its key, its side AND its end (keys are only positions — a revision's h1 can end elsewhere).
+        const sameHorizon = (h) => (trade.horizons ?? []).some(t => t.key === h.key && ['buy', 'sell'].includes(t.verdict) && sideOf(t.verdict) === h.side && t.ends_on === h.ends_on)
+        const openH = (prev?.horizons ?? []).filter(h => tracks[h.key]?.open)
+        // Carried with its FILLED scenarios only: the others' orders were withdrawn when that doc was superseded — as the
+        // grader cuts them (review 2026-12-06: a held "together" plan filled live after grading had cancelled it).
+        const held = openH.filter(sameHorizon).map(h => ({
+            ...h, as_of: h.as_of ?? prev.as_of, made_at: h.made_at ?? prev.made_at, carried: true, carried_from: h.carried_from ?? prev.id,
+            scenarios: (h.scenarios ?? []).filter(s => tracks[h.key].scenarios[s.id]?.filled).map(s => ({ ...s, filled: tracks[h.key].scenarios[s.id].filled })),
+        }))
+        // An open fill NOT held — the trade turned the other way, or that horizon is gone or changed: the revision is its
+        // event exit; it closes at the close of the day this doc is superseded (graded on the doc that made it).
+        const closes = openH.filter(h => !sameHorizon(h)).map(h => ({ doc_id: h.carried_from ?? prev.id, key: h.key }))
+        const cands = { ...all, horizons: all.horizons.filter(h => !held.some(x => x.key === h.key)) }
+        const docOf = (horizons) => ({
+            id: `setup_${randomUUID()}`, symbol: sym, trade_id: trade.id, trade_made_at: trade.made_at,
+            made_at: deps.now().toISOString(), today, model: RUN_MODEL, trigger, close: all.close, as_of: all.as_of, report: null, closes,
+            horizons: (trade.horizons ?? []).map(t => [...horizons, ...held].find(h => h.key === t.key)).filter(Boolean),
+        })
+        if (!cands.horizons.length) {
+            // Every horizon held: the doc moves onto this trade with no run, no cost.
+            const saved = await deps.save({ ...docOf([]), model: 'code' })
+            return saved.ok ? { ok: true, setups: saved.value, cost_usd: 0, attempts: 0, reply: 'every horizon held' } : { ok: false, reason: saved.reason, cost_usd: 0 }
+        }
         const [state, report] = await Promise.all([
             Promise.resolve(deps.state(sym)).catch(() => null),
             Promise.resolve(deps.report ? deps.report(sym, today) : null).catch(() => null),
@@ -174,11 +230,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
             const c = checkSetups(draft, { cands, trade, today, report })
             if (!c.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
-            const doc = {
-                id: `setup_${randomUUID()}`, symbol: sym, trade_id: trade.id, trade_made_at: trade.made_at,
-                made_at: deps.now().toISOString(), today, model: RUN_MODEL, trigger, close: cands.close, as_of: cands.as_of, report,
-                horizons: c.value.horizons.map(h => ({ ...h, blind: blind[h.key] ?? null })),
-            }
+            const doc = { ...docOf(c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null }))), report }
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
             out.doc = saved.value
@@ -188,7 +240,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev, tracks, held: held.map(h => h.key) }) }],
                 systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

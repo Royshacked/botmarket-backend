@@ -27,6 +27,28 @@ export function rowsOf(bars) {
         .filter(b => b.close > 0).sort((a, b) => a.date.localeCompare(b.date))
 }
 
+/** The ET date and minute of the day of `ms`. */
+const etNow = (ms) => {
+    const d = new Date(ms)
+    const [h, m] = d.toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour12: false }).split(':').map(Number)
+    return { day: d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), min: (h % 24) * 60 + m }
+}
+/** The minute (ET) after which today's daily bar is taken as closed (16:00 + a margin for the provider). */
+export const CLOSED_AFTER_MIN = 16 * 60 + 15
+
+/**
+ * CLOSED BARS ONLY (review 2026-12-06): a daily bar dated today (ET) before CLOSED_AFTER_MIN is the session still
+ * trading — a run would take an intraday price as its close and its `as_of` as today. Works on bars (`timestamp` s) or
+ * rows (`date`). Pure.
+ */
+export function closedOnly(bars, now = Date.now()) {
+    if (!bars?.length) return bars ?? []
+    const { day, min } = etNow(now)
+    const last = bars.at(-1)
+    const d = last.date ?? etDay(last.timestamp > 1e12 ? last.timestamp / 1000 : last.timestamp)
+    return d === day && min < CLOSED_AFTER_MIN ? bars.slice(0, -1) : bars
+}
+
 /** Is row `i` a finished week's last close: the next row starts another week, or it is a Friday. Pure. */
 export function weekClosed(rows, i) {
     if (i + 1 < rows.length) return monday(rows[i + 1].date) !== monday(rows[i].date)
@@ -67,7 +89,8 @@ export function trackScenario(sc, rows, { as_of, side = 'long', time_exit }) {
             if (b.date > sc.valid_until) { out.state = 'expired'; out.died = { date: b.date, why: 'expired' }; return out }
             if (sc.entry.kind === 'break') {
                 // A break fills on its close past the line (its stop is assumed for AFTER the break: no death before it).
-                if (armed && closedPast(j, E, sg > 0 ? 'over' : 'under', sc.stop.chart === 'week' ? 'week' : 'day')) {
+                // Its own chart (review 2026-12-06: it was read from the stop's — a weekly break filled on a daily close).
+                if (armed && closedPast(j, E, sg > 0 ? 'over' : 'under', (sc.entry.chart ?? sc.stop.chart) === 'week' ? 'week' : 'day')) {
                     out.filled = { date: b.date, price: r2(b.close) }
                     from = j + 1
                 }
@@ -108,11 +131,33 @@ function close(out, b, price, why, sg, risk) {
     return out
 }
 
+/**
+ * ALTERNATIVES (review 2026-12-06): the first scenario to fill cancels the rest — each one not filled by then, and not
+ * over before it, is `cancelled` that day (one filled the same day: the first in his order stands). `together` keeps
+ * them all. → the tracks, the cancelled ones replaced. Pure.
+ */
+export function cancelAlternatives(tracks, relation, order = Object.keys(tracks)) {
+    if (relation === 'together') return tracks
+    const fills = order.filter(id => tracks[id]?.filled).sort((a, b) => tracks[a].filled.date.localeCompare(tracks[b].filled.date) || order.indexOf(a) - order.indexOf(b))
+    if (!fills.length) return tracks
+    const first = fills[0], day = tracks[first].filled.date
+    const out = { ...tracks }
+    for (const id of order) {
+        if (id === first) continue
+        const t = tracks[id]
+        const overBefore = t.died && t.died.date < day && !t.filled
+        if (overBefore) continue
+        out[id] = { ...t, state: 'cancelled', filled: null, exit: null, r: null, died: { date: day, why: 'alternative filled' } }
+    }
+    return out
+}
+
 /** A horizon's scenarios tracked → `{ scenarios: { [id]: track }, live, open, done }`: `live` — one still waiting, armed or
- *  open; `done` — every one died, expired or closed. Pure. */
+ *  open; `done` — every one over (died, expired, closed, cancelled). Alternatives cancel at the first fill. Pure. */
 export function trackHorizon(h, rows, as_of) {
-    const scenarios = {}
-    for (const s of h.scenarios ?? []) scenarios[s.id] = trackScenario(s, rows, { as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on })
+    const raw = {}
+    for (const s of h.scenarios ?? []) raw[s.id] = trackScenario(s, rows, { as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on })
+    const scenarios = cancelAlternatives(raw, h.relation, (h.scenarios ?? []).map(s => s.id))
     const st = Object.values(scenarios).map(t => t.state)
-    return { scenarios, live: st.some(x => ['waiting', 'armed', 'open'].includes(x)), open: st.includes('open'), done: st.length > 0 && st.every(x => ['died', 'expired', 'closed'].includes(x)) }
+    return { scenarios, live: st.some(x => ['waiting', 'armed', 'open'].includes(x)), open: st.includes('open'), done: st.length > 0 && st.every(x => ['died', 'expired', 'closed', 'cancelled'].includes(x)) }
 }

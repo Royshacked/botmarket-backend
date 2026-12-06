@@ -65,8 +65,9 @@ export function sideMove(bars, window, noisePct, short = false) {
     const end = short ? bars[e].high : bars[e].low
     const move = short ? end / start - 1 : 1 - end / start
     // The rebound: from the far end, the best for the side since, and the close now against it.
-    let b = e
-    for (let i = e; i < n; i++) if (short ? bars[i].low < bars[b].low : bars[i].high > bars[b].high) b = i
+    // From the session AFTER the far end (review: the far end's own high was read as a rebound when none followed).
+    let b = e + 1 < n ? e + 1 : e
+    for (let i = e + 1; i < n; i++) if (short ? bars[i].low < bars[b].low : bars[i].high > bars[b].high) b = i
     const best = short ? bars[b].low : bars[b].high, close = bars[n - 1].close
     const rebound = short ? 1 - best / end : best / end - 1
     const span = Math.abs(best - end)

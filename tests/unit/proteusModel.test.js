@@ -139,3 +139,20 @@ test('a reaction to the report: code sets its day (report: true); the report\'s 
     assert.equal(checkSetups({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-11' }] })] }, { cands: CANDS, trade: TRADE, today: TODAY, report }).ok, true)
     assert.match(checkSetups(draft, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no report date is known/)
 })
+
+test('a wait already true at today\'s close is refused; a break entry carries its chart', () => {
+    const r = check(setup({ scenarios: [{ ...A, when: { kind: 'close', chart: 'day', dir: 'under', level: 346.06, why: 'x' } }] }))
+    assert.match(r.reason, /a close under 346\.06 is already true at today's close \(317\.18\)/)
+    const H2 = { ...H1, entries: H1.entries.map(e => (e.kind === 'break' ? { ...e, chart: 'week' } : e)) }
+    const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], when: { kind: 'close', chart: 'week', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
+    const ok = checkSetups({ horizons: [setup({ scenarios: [brk] })] }, { cands: { ...CANDS, horizons: [H2] }, trade: TRADE, today: TODAY })
+    assert.equal(ok.value.horizons[0].scenarios[0].entry.chart, 'week')
+})
+
+test('a weekly close-wait is refused only on a closed week', () => {
+    const w = { ...A, when: { kind: 'close', chart: 'week', dir: 'under', level: 346.06, why: 'x' } }
+    const midweek = checkSetups({ horizons: [setup({ scenarios: [w] })] }, { cands: { ...CANDS, as_of: '2026-12-02' }, trade: TRADE, today: TODAY })
+    assert.doesNotMatch(midweek.reason ?? '', /already true/)
+    const friday = checkSetups({ horizons: [setup({ scenarios: [w] })] }, { cands: { ...CANDS, as_of: '2026-12-04' }, trade: TRADE, today: TODAY })
+    assert.match(friday.reason, /already true/)
+})

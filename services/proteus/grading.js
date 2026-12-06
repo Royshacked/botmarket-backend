@@ -14,10 +14,11 @@
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
-import { trackScenario, rowsOf, weekClosed } from './track.js'
+import { trackScenario, rowsOf, weekClosed, cancelAlternatives, closedOnly } from './track.js'
+import { firstCloseAfter } from './model.js'
 import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
-import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
+import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusGrades]'
@@ -27,6 +28,7 @@ export const REPLAY_YEARS = 5, REPLAY_STEP = 5, MIN_REPLAYS = 20
 export const CALM_X = 1.1
 const FINAL = ['closed', 'died', 'expired', 'cancelled']
 const DAY_MS = 86_400_000
+const etDate = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null)
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
 const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null)
@@ -84,26 +86,24 @@ export function resolveQuestion(q, rows, as_of, today) {
 
 /**
  * THE BLIND BASE RATE: the same question on the stock's own past before `as_of` → `{ [answer]: share }` with `n`, or null
- * under MIN_REPLAYS. `reports` — past report dates (a report reaction is read on them: the larger move of the report's
- * day and the next, the hour unknown). Pure.
+ * under MIN_REPLAYS. `reports` — past reports `{ date, hour }` (a report reaction is read on each one's first close). Pure.
  */
 export function baseRate(q, rows, as_of, { reports = [] } = {}) {
     const iNow = rows.findLastIndex(b => b.date <= as_of)
     if (iNow < 1) return null
     const counts = Object.fromEntries(q.answers.map(a => [a.id, 0]))
     let n = 0
-    const len = Math.max(1, rows.filter(b => b.date > as_of && b.date <= q.by).length || sessions(as_of, q.by))
+    // The question's whole length, whatever is known yet (review 2026-12-06: an early answer shortened the replay).
+    const len = Math.max(1, sessions(as_of, q.by))
     const from = Math.max(1, iNow - REPLAY_YEARS * 252)
     if (q.kind === 'reaction') {
         const atr = atrSeries(rows)
-        const days = q.report ? reports.filter(d => d < as_of) : null
-        const idx = days ? days.map(d => rows.findIndex(b => b.date >= d)).filter(i => i > 15 && i < iNow) : rows.map((_, i) => i).filter(i => i >= Math.max(15, from) && i <= iNow)
+        // A report reaction: each past report read on ITS first close, by its hour — as the live question is read
+        // (review 2026-12-06: the larger of two days leaned the base away from "within").
+        const days = q.report ? reports.filter(r => r?.date && r.date < as_of).map(r => firstCloseAfter(r)) : null
+        const idx = days ? days.map(d => rows.findIndex(b => b.date >= d)).filter(i => i > 15 && i <= iNow) : rows.map((_, i) => i).filter(i => i >= Math.max(15, from) && i <= iNow)
         for (const i of idx) {
-            let a = reactionOf(rows, i, atr)
-            if (days && i + 1 <= iNow) {
-                const b = reactionOf(rows, i + 1, atr)
-                if (Math.abs(rows[i + 1].close / rows[i].close - 1) > Math.abs(rows[i].close / rows[i - 1].close - 1)) a = b
-            }
+            const a = reactionOf(rows, i, atr)
             if (a && a in counts) { counts[a]++; n++ }
         }
         return n >= (days ? 4 : MIN_REPLAYS) ? { ...shares(counts, n), n, on: days ? 'past reports' : 'all sessions' } : null
@@ -129,9 +129,20 @@ function sessions(a, b) { let n = 0; for (let t = Date.parse(`${a}T12:00:00Z`) +
 /** Brier over a question's answers. Pure. */
 export const brier = (p, got) => r3(Object.entries(p).reduce((a, [k, v]) => a + ((v ?? 0) - (k === got ? 1 : 0)) ** 2, 0))
 
-/** A scenario tracked, cut at the doc's supersession: unfilled by then → cancelled. Pure. */
-export function trackCut(s, rows, { as_of, side, time_exit, cut = null }) {
+/**
+ * A scenario tracked, cut at the doc's supersession: unfilled by then → cancelled. `close` — the day the trade's
+ * revision ended this horizon (the doc's `closed_at`): a fill still open then exits at that day's close, why 'revised'
+ * (the spec's event exit). Pure.
+ */
+export function trackCut(s, rows, { as_of, side, time_exit, cut = null, close = null }) {
     const t = trackScenario(s, rows, { as_of, side, time_exit })
+    if (close && t.filled && t.filled.date <= close && (t.state === 'open' || (t.exit && t.exit.date > close))) {
+        const row = rows.filter(b => b.date <= close).at(-1)
+        if (row) {
+            const sg = side === 'short' ? -1 : 1, risk = Math.abs(t.filled.price - s.stop.price)
+            return { ...t, state: 'closed', exit: { date: row.date, price: row.close, why: 'revised' }, r: risk > 0 ? r2(sg * (row.close - t.filled.price) / risk) : 0 }
+        }
+    }
     if (!cut) return t
     // Filled, or over, by the day the doc was superseded: it stands. Otherwise its order was withdrawn that day.
     if ((t.filled && t.filled.date <= cut) || (['died', 'expired'].includes(t.state) && t.died.date <= cut)) return t
@@ -142,9 +153,11 @@ export function trackCut(s, rows, { as_of, side, time_exit, cut = null }) {
  * One horizon of one doc graded → the row, or null while a scenario (or the blind) is still going. Pure.
  */
 export function gradeHorizon(doc, h, rows, today) {
-    const cut = doc.status === 'superseded' ? String(doc.superseded_at ?? '').slice(0, 10) || null : null
-    const opts = { as_of: doc.as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on }
-    const tracks = Object.fromEntries((h.scenarios ?? []).map(s => [s.id, trackCut(s, rows, { ...opts, cut })]))
+    // The cut in ET — the bars' dates (review 2026-12-06: a UTC date cut an evening's supersession a day late).
+    const cut = doc.status === 'superseded' && doc.superseded_at ? etDate(doc.superseded_at) : null
+    const opts = { as_of: h.as_of ?? doc.as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on }
+    const close = doc.closed_at?.[h.key] ? etDate(doc.closed_at[h.key]) : null
+    const tracks = cancelAlternatives(Object.fromEntries((h.scenarios ?? []).map(s => [s.id, trackCut(s, rows, { ...opts, cut, close })])), h.relation, (h.scenarios ?? []).map(s => s.id))
     const blind = h.blind ? trackScenario(h.blind, rows, opts) : null
     const over = (t) => FINAL.includes(t.state)
     const horizonEnded = today > (h.time_exit ?? h.ends_on)
@@ -171,10 +184,10 @@ export function gradeHorizon(doc, h, rows, today) {
 
 /** A question's row, or null while open. Pure. */
 export function gradeQuestion(doc, h, q, rows, today, reports) {
-    const got = resolveQuestion(q, rows, doc.as_of, today)
+    const got = resolveQuestion(q, rows, h.as_of ?? doc.as_of, today)
     if (got == null) return null
     const his = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
-    const base = baseRate(q, rows, doc.as_of, { reports })
+    const base = baseRate(q, rows, h.as_of ?? doc.as_of, { reports })
     return {
         _id: `${doc.id}|${h.key}|${q.id}`, type: 'question', setup_id: doc.id, symbol: doc.symbol, key: h.key, side: h.side, scale: h.scale ?? null,
         kind: q.kind, text: q.text, by: q.by, answer: got, his, base: base?.p ?? null, base_n: base?.n ?? null, base_on: base?.on ?? null,
@@ -212,7 +225,12 @@ const _deps = {
         const raw = await fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to })
         return (raw ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp }))
     },
-    reports: async (s) => (await getEarningsRowsRaw(s, 40)).map(r => String(r.date ?? '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+    // Past reports with their hour (Finnhub's calendar, the shared fetch) — read as a live reaction question is.
+    reports: async (s, now) => {
+        const from = new Date(now - (REPLAY_YEARS + 1) * 365 * DAY_MS).toISOString().slice(0, 10), to = new Date(now).toISOString().slice(0, 10)
+        const cal = await fetchEarningsCalendarByDate(from, to, { symbol: s })
+        return (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && /^\d{4}-\d{2}-\d{2}$/.test(r.date ?? '')).map(r => ({ date: r.date, hour: r.hour || null }))
+    },
     now: () => new Date(),
 }
 /** Test seam. */
@@ -228,13 +246,14 @@ export async function gradePass(deps = _deps) {
         const docs = await db.collection(SETUPS).find({ as_of: { $lt: today } }, { projection: { _id: 0 } }).toArray()
         const cache = new Map()
         for (const d of docs) {
-            const pending = (d.horizons ?? []).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !done.has(`${d.id}|${h.key}|${q.id}`)))
+            // A horizon carried into a later doc (held — a fill open) is graded once, on the doc that made it.
+            const pending = (d.horizons ?? []).filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !done.has(`${d.id}|${h.key}|${q.id}`)))
             if (!pending.length) continue
             if (!cache.has(d.symbol)) {
                 const from = Date.parse(`${d.as_of}T00:00:00Z`) - (REPLAY_YEARS + 1.5) * 365 * DAY_MS
                 cache.set(d.symbol, {
-                    rows: rowsOf(await deps.bars(d.symbol, from, now.getTime()).catch(() => [])),
-                    reports: await Promise.resolve(deps.reports(d.symbol)).catch(() => []),
+                    rows: rowsOf(closedOnly(await deps.bars(d.symbol, from, now.getTime()).catch(() => []), now.getTime())),
+                    reports: await Promise.resolve(deps.reports(d.symbol, now.getTime())).catch(() => []),
                 })
             }
             const { rows, reports } = cache.get(d.symbol)

@@ -117,3 +117,9 @@ test('behaviourFacts + factsText: every fact scale, the volume and the range, in
     assert.equal(behaviourFacts([]), null)
     assert.equal(factsText(null), 'PRICE BEHAVIOUR: not read.')
 })
+
+test('the rebound is read from the session after the far end — none when nothing rose past it', () => {
+    const bars = barsOf([...wiggle(30, 100), ...ramp(100, 120, 10), ...ramp(120, 90, 10), 90.6, 90.4], { spread: 0.01 })
+    const m = sideMove(bars, 40, 0.2)
+    assert.ok(m.rebound.best.date > m.end.date, `the far end's own range is no rebound: ${JSON.stringify(m.rebound)}`)
+})

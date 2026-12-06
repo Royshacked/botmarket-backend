@@ -1,9 +1,15 @@
 # Proteus — the setup layer: from THE TRADE to THE SETUP (draft, 2026-12-06)
 
-**Status: SPEC AGREED with Roy, step by step (2026-12-06) — §3 and §6's decisions; §7 the build plan. BUILDING: steps
-1–5 built 2026-12-06 (services/proteus/: facts, levels, model, run, store, track, layer; prompts/proteus_setup.md). A
-reaction question on the next report gets its day from code (`report: true` — the first close that holds it, from the
-report's hour). The paper tracker (track.js) is the one mechanism the wakes and the grading share.**
+**Status: SPEC AGREED with Roy, step by step (2026-12-06) — §3 and §6's decisions; §7 the build plan. BUILT: steps
+1–8 done 2026-12-06 (services/proteus/: facts, levels, model, run, store, track, layer, grading, view;
+prompts/proteus_setup.md; the company page's "How we would trade it"). A reaction question on the next report gets its
+day from code (`report: true` — the first close that holds it, from the report's hour). The paper tracker (track.js) is
+the one mechanism the wakes and the grading share. Step 8's two reviews added (Roy, 2026-12-06: "fix all"): a horizon
+with a FILLED plan still open is HELD — carried into the next doc with its filled plans only, never redrawn, while the
+trade keeps that horizon (key, side and end); an open fill on a horizon the trade changed closes at the revision's close
+(`closed_at`, why `revised`); alternatives cancel at the first fill; his last setup and its fate open every run; a due
+wake once per doc and scenario; failed runs back off (3 since the last good one); only closed bars; and users see no
+odds (Roy: "remove the chance").**
 
 The next layer under Prometheus in the state chain (state-chain.md §4.3). Prometheus's trade says which way, how far and
 by when — the business. Proteus says where to get in and out, and when — the price path. Worked on AVGO's live trade

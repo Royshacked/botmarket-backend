@@ -5,7 +5,7 @@ flow diagrams see [README.md](README.md); for file layout see [CODE_MAP.md](CODE
 
 The app turns natural-language chat into **monitored trade ideas** that route to a
 broker. Seven desks produce work — Axl (reception) · Mentor (`setup`, the trader) ·
-Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (the house's trades, `situation_trades`; his chat desk RETIRED 2026-12-05, §11 of prometheus-company-layer.md) · Pythia (`industry_view`, `industry_assessment`) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21) — and each
+Atlas (portfolio) · Argus (one name for Mentor; his scan lists archived 2026-11-09) · Prometheus (the house's trades, `situation_trades`; his chat desk RETIRED 2026-12-05, §11 of prometheus-company-layer.md) · Pythia (`industry_view`, `industry_assessment`) — plus Proteus (how a stock moves — a stored profile read by code, no desk since 2026-11-21; and since 2026-12-06 THE HOUSE'S SETUP on each BUY / SELL horizon of Prometheus's trade — entry, stop, targets, when, picked by him from code's levels, `situation_setups`, shown on the company page; docs/design/proteus-setup-layer.md) — and each
 authored kind is watched by its desk's own background monitor. The `idea` execution tier
 has no desk, so it is watched by two kind-blind loops instead (§2). One reconciler keeps
 entity state honest against the broker. Nothing reaches a broker while its venue is shut

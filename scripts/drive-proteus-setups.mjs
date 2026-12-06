@@ -45,7 +45,9 @@ try {
     const n = (trade.match(/How we would trade it/g) ?? []).length
     check(`${SYM}: a setup under each BUY / SELL horizon`, n >= 1, `${n} setup(s)`)
     check(`${SYM}: plans in plain words`, /Plan A — [^\n]+(Buy|Sell short) (at|on) [^\n]+; stop at \$[\d,.]+; take profit at \$/.test(trade), (trade.match(/Plan A — [^\n]+/) ?? [''])[0].slice(0, 220))
-    check(`${SYM}: how long a plan stands, its chance`, /Stands until \w{3} \d+, \d{4}\. Once in, reaching the target before the stop: (very likely|likely|a real chance|possible|unlikely) \(about \d+%\)/.test(trade))
+    check(`${SYM}: how long a plan stands`, /Stands until \w{3} \d+, \d{4}\./.test(trade))
+    // No odds on a plan (Roy, 2026-12-06: "remove the chance").
+    check(`${SYM}: no chance on a plan`, !/Plan [A-D] —[^\n]*\(about \d+%\)/.test(trade) && !/reaching the target before the stop/.test(trade))
     check(`${SYM}: no machinery`, !/\b(E\d+|S\d+|T\d+|EV|[+-]?\d+(\.\d+)?R\b|σ|blind|scenario|horizon|Proteus|Prometheus)\b/.test(trade), (trade.match(/\b(E\d+|S\d+|T\d+|EV|σ|blind|scenario|horizon|Proteus|Prometheus)\b/) ?? [''])[0])
     await page.locator('.fv-setup').first().scrollIntoViewIfNeeded()
     await shot(page, '1-first')

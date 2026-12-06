@@ -97,7 +97,8 @@ test('companyStory: the house\'s setups on the LIVE trade only; none on another 
     }
     const s = await companyStory('QUBT', d)
     const sc = s.setups.horizons[0].scenarios[0]
-    assert.deepEqual([sc.entry.price, sc.stop, sc.targets, sc.chance, sc.rr], [15, 13, [20], 0.5, 2.5])
+    assert.deepEqual([sc.entry.price, sc.stop, sc.targets, sc.rr], [15, 13, [20], 2.5])
+    assert.equal('chance' in sc || 'odds' in sc, false, 'no odds for users (Roy, 2026-12-06: "remove the chance")')
     assert.equal(JSON.stringify(s.setups).includes('E1') || JSON.stringify(s.setups).includes('q1') || JSON.stringify(s.setups).includes('blind') || JSON.stringify(s.setups).includes('"ev"'), false, 'no machinery')
     assert.equal((await companyStory('QUBT', { ...d, setups: async () => ({ ...doc, trade_id: 'old' }) })).setups, null)
     assert.equal((await companyStory('QUBT', { ...d, setups: async () => { throw new Error('down') } })).setups, null)

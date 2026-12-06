@@ -1104,6 +1104,43 @@ services/
                             with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
+  proteus/                  THE SETUP LAYER (docs/design/proteus-setup-layer.md; built 2026-12-06): Prometheus's trade → per BUY /
+                            SELL horizon THE SETUP (entry, stop, targets, when, his odds). Code builds every level; he picks.
+  proteus/facts.js          PRICE BEHAVIOUR FACTS (§1, step 2), pure: per scale (short / swing / long / year) and side sideMove (the
+                            move against the side from its start, `used` = ÷ the scale's noise, exceeded, noise_from_start, the
+                            rebound + given back, began_before_window), volumePhases (fall / rebound / since vs the 50 sessions
+                            before), atrNow, behaviourFacts, factsText
+  proteus/levels.js         THE CANDIDATE LEVELS (§2, step 3), pure: candidateLevels — day + week chart (thesisStructure.
+                            structureOfRows, the right way up), stops checked vs each scale's noise from the start (from the
+                            rebound's high, flagged, when exceeded — §6 9), targets (chart, break, his PT, the scale's natural),
+                            entries (now · a 1/1.5/2/3 limit ladder · the break), base / break scenarios with R:R; levelsText (ids)
+  proteus/model.js          CODE'S CHECK (step 4), pure: checkSetups / checkHorizon — every BUY / SELL horizon once, ids only,
+                            sides, dates inside the horizon, questions (first / reaction / calm; a report reaction's day set by
+                            code: report: true → firstCloseAfter the report's hour), EV from his odds ≥ MIN_EV (+0.2R), a short's reason
+  proteus/run.js            ONE RUN (step 4): runSetups(symbol, { trigger }) on Luna, one tool (submit_setups), no reading tools —
+                            the trade, the calendar + the next report (Finnhub, its hour), facts, candidates in the opening;
+                            blindSetups (the grader's yardstick, stored on the doc, never shown to him); his last setup and
+                            each plan's fate in the opening (lastSetupText); HELD horizons (a filled plan open, the trade's
+                            same key + side + end) carried with their filled plans, no run when all are held; `closes` —
+                            an open fill on a horizon the trade changed (stamped `closed_at` on its doc by the store)
+  proteus/store.js          `situation_setups` (the network's database rule): saveSetups (one live a name, supersedes), liveSetups,
+                            allLiveSetups, retireSetups
+  proteus/track.js          THE PAPER TRACKER (steps 5–6), pure: trackScenario (waiting · armed · filled — a limit at it or the gap
+                            open, a break on its close, now at once · died (stop / ran) · expired · closed (stop / target at the
+                            real price, time) · r), trackHorizon (alternatives cancel at the first fill — cancelAlternatives),
+                            weekClosed, rowsOf, closedOnly (today's bar dropped before 16:15 ET). Shared by the wakes and the grades
+  proteus/layer.js          HIS WAKES (step 5): proteusTick (its own loop in situationNetwork.monitor, the company layer's gate):
+                            tradeWakes every tick (setups on another trade / none; retire a trade with no BUY / SELL), barWake once a
+                            day after WAKE_HOUR_UTC (due — once per doc and scenario, from the log / died / expired; nothing
+                            while a fill is open; bars from the oldest horizon's close), then gradePass; one run a day per
+                            name and trade, RUNS_PER_TICK, PROTEUS_DAILY_USD ("0" off), MAX_FAILS since the last good run →
+                            held, the log `situation_proteus_runs`; a trade whose BUY / SELL horizons all ended retires
+  proteus/grading.js        HIS GRADES (§6 7, step 6): resolveQuestion on the bars, baseRate (the same question replayed on the
+                            stock's past — the blind base rate), brier, gradeHorizon (his R — alternatives: first fill, together:
+                            mean — vs the blind setup; a superseded doc's unfilled cancelled, trackCut), summary (sides, scales,
+                            kinds apart); `situation_proteus_grades`; gradesCard → GET /api/situation/proteus/grades (admin)
+  proteus/view.js           HIS SETUPS AS USERS SEE THEM: setupsView (only on the live trade; no ids / questions / EV) —
+                            forecast.companyStory's `setups`, the company page's "How we would trade it" (FE HouseSetup)
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit
@@ -1151,6 +1188,9 @@ services/
                             an EPS beat of 5%+ reported the session before, from the calendar's actuals). The
                             summary rides GET /api/hotlist/outcomes as `backtest`
   stockProfile.engine.js    PROTEUS v2 — HOW A STOCK MOVES, IN ITS OWN σ (docs/design/proteus-v2.md, 2026-11-21; replaced
+                            [VERSION 3, 2026-12-06 (proteus-setup-layer.md §7 step 1): the YEARLY scale `year` (a year's σ, stop /
+                            target 0.60 / 0.46) and each scale's SHORT side's own constants (short_stop / short_target; lab
+                            scripts/lab-proteus-v3-scales.mjs); scripts/rebuild-stock-profiles.mjs rebuilds the covered names]
                             behaviourProfile.engine / moveSteps.engine, deleted). PURE, bars in → profile out. SCALES
                             day (15-minute bars, a session's σ, resolves by the close) · and since VERSION 2 (2026-11-21) on the
                             DAILY bars, σ over the horizon H, trades capped at 3 × H: short (short term swing, a week)
@@ -1362,7 +1402,8 @@ services/
   situation/review.js       cardLines / postReviewCard (to Roy only, botId axl, type situation_review; the first build
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).
-  (monitoring/situationNetwork.monitor.service.js — hourly, eager; SITUATION_NETWORK opt-in.)
+  (monitoring/situationNetwork.monitor.service.js — every 10 minutes, eager; SITUATION_NETWORK opt-in. Its loops: the
+  network, the company layer, Prometheus's (prometheus/layer), Proteus's (proteus/layer, 2026-12-06).)
   situation/scorecard.js    the forward test (buildScorecard): nodeScores (Brier vs equal odds, calibration buckets; groups
                             accepted / overridden / Roy's), spreads (long ≥ 60% − short ≥ 60% vs the equal-weight basket; the ~3 MB basket
                             lines read only once a call is 88+ days old, cached 6 h —

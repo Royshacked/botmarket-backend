@@ -37,10 +37,13 @@ export async function saveSetups(doc, deps = _deps) {
     try {
         await coll.insertOne({ ...d })
     } catch (err) {
-        if (was) await coll.updateOne({ id: was.id }, { $set: { status: 'live', superseded_at: null } })   // give it back
+        // Give it back — unless another run's doc is live now (that restore would hit the same unique index and throw).
+        if (was) await coll.updateOne({ id: was.id }, { $set: { status: 'live', superseded_at: null } }).catch(() => {})
         if (err?.code === 11000) return { ok: false, reason: `stale: another run saved ${d.symbol}'s setups meanwhile` }
         throw err
     }
+    // The revision as an open fill's event exit (run.js `closes`): stamped on the doc whose grade carries it.
+    for (const c of d.closes ?? []) await coll.updateOne({ id: c.doc_id }, { $set: { [`closed_at.${c.key}`]: d.made_at } }).catch(() => {})
     logger.info(LOG, 'setups saved', { symbol: d.symbol, id: d.id, trade: d.trade_id, horizons: d.horizons.map(h => `${h.key} ${h.setup ? h.scenarios.map(s => s.id).join('+') : 'none'}`) })
     return { ok: true, value: d }
 }

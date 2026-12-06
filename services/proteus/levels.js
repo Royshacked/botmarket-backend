@@ -94,6 +94,8 @@ export function candidateLevels({ trade, bars, facts, today, now = Date.now() })
     const horizons = []
     for (const h of trade.horizons ?? []) {
         if (!['buy', 'sell'].includes(h.verdict)) continue
+        // A horizon already ended has no setup to make (review: every hand-in on one was refused — a wasted run).
+        if (!(h.ends_on > today)) continue
         const side = h.verdict === 'sell' ? 'short' : 'long', sg = side === 'short' ? -1 : 1
         const sessions = sessionsBetween(today, h.ends_on)
         const scale = defaultScale(sessions)
@@ -153,7 +155,7 @@ export function candidateLevels({ trade, bars, facts, today, now = Date.now() })
             if (b?.swing_to_break && fin(b.stop) && sg * (b.swing_to_break.price - close) > 0) {
                 const line = b.swing_to_break.price
                 const eId = `E${entries.length}`
-                entries.push({ id: eId, kind: 'break', price: r2(line), how: `a ${tf === 'week' ? 'weekly' : 'daily'} close ${side === 'short' ? 'under' : 'over'} ${r2(line)} (${b.context})` })
+                entries.push({ id: eId, kind: 'break', chart: tf, price: r2(line), how: `a ${tf === 'week' ? 'weekly' : 'daily'} close ${side === 'short' ? 'under' : 'over'} ${r2(line)} (${b.context})` })
                 const bs = `S${stops.length + 1}`
                 stops.push({ id: bs, chart: tf, price: r2(b.stop), pct: r2(sg * (1 - b.stop / line) * 100), from: `${tf}: the break's — assumed: past the first ${side === 'short' ? 'lower high' : 'higher low'} the break could leave`, assumed: true, noise: check(b.stop) })
                 const bt = addTarget(b.target, `${tf}: the break's target`)

@@ -5,7 +5,8 @@
 //   due      a scenario's "when" came: its date reached, or its close past a level printed;
 //   died     every scenario of a horizon is over before or after a fill (the stop, ran away, closed) — redraw or drop;
 //   expired  every scenario of a horizon expired unfilled (valid_until);
-// the last three on the bars (track.js), once a day after the close (WAKE_HOUR_UTC) — then his grades (grading.js). A horizon with a FILLED scenario
+// the last three on the bars (track.js), once a day after the close (WAKE_HOUR_UTC) — a due wake once per doc and scenario
+// (the run log's doc_id + due) — then his grades (grading.js). A horizon with a FILLED scenario
 // still open wakes nothing: the paper trade runs to its own exits. A trade revised to no BUY / SELL retires its setups
 // (no run). One run a name a day; at most RUNS_PER_TICK a tick; under the day's ceiling PROTEUS_DAILY_USD ("0": off —
 // nothing of his runs). The run log, `situation_proteus_runs`, holds every run (the spend, the day's one-a-name rule).
@@ -16,7 +17,7 @@ import { liveTrades } from '../prometheus/store.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { allLiveSetups, retireSetups } from './store.js'
 import { runSetups } from './run.js'
-import { trackHorizon, rowsOf } from './track.js'
+import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { gradePass } from './grading.js'
 import { logger } from '../logger.service.js'
 
@@ -27,6 +28,8 @@ export const MAX_USD_DAY = 5
 export const RUNS_PER_TICK = 5
 /** The hour (UTC) after which the day's bars are read for the wakes (the US close is 21:00 UTC). */
 export const WAKE_HOUR_UTC = 22
+/** Failed runs on one trade in BACKOFF_DAYS before its wakes stop (review 2026-12-06: a failing wake ran every day). */
+export const MAX_FAILS = 3, BACKOFF_DAYS = 7
 
 /** PROTEUS_DAILY_USD: the day's ceiling, $; "0" — off; unset or not a number — MAX_USD_DAY. */
 export const dailyUsd = () => {
@@ -35,36 +38,45 @@ export const dailyUsd = () => {
     return raw != null && raw.trim() !== '' && Number.isFinite(v) && v >= 0 ? v : MAX_USD_DAY
 }
 const etToday = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-const actionable = (t) => (t?.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict))
+/** A BUY / SELL horizon still running on `today` (review 2026-12-06: a trade whose horizons had all ended stayed live,
+ *  its runs failing on "no candidates"). No `today` — any BUY / SELL. */
+const actionable = (t, today = null) => (t?.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict) && (!today || !h.ends_on || h.ends_on > today))
 
 /** The trade wakes and the retirements → `{ wakes: [{ symbol, kind: 'trade', detail }], retire: [symbol] }`. Pure. */
-export function tradeWakes(trades, setups) {
+export function tradeWakes(trades, setups, today = null) {
     const bySym = new Map(setups.map(s => [s.symbol, s]))
     const wakes = [], retire = []
     for (const t of trades) {
         const s = bySym.get(t.symbol)
-        if (!actionable(t)) { if (s) retire.push(t.symbol); continue }
-        if (!s) wakes.push({ symbol: t.symbol, kind: 'trade', detail: 'a new trade' })
-        else if (s.trade_id !== t.id) wakes.push({ symbol: t.symbol, kind: 'trade', detail: 'the trade was revised' })
+        if (!actionable(t, today)) { if (s) retire.push(t.symbol); continue }
+        if (!s) wakes.push({ symbol: t.symbol, kind: 'trade', trade_id: t.id, detail: 'a new trade' })
+        else if (s.trade_id !== t.id) wakes.push({ symbol: t.symbol, kind: 'trade', trade_id: t.id, detail: 'the trade was revised' })
     }
+    // A name with no live trade at all: its setups retire too (review 2026-12-06: they stayed live and graded).
+    const traded = new Set(trades.map(t => t.symbol))
+    for (const s of setups) if (!traded.has(s.symbol)) retire.push(s.symbol)
     return { wakes, retire }
 }
 
-/** A setup doc on its bars → the wake it calls for (`{ symbol, kind, detail }`) or null. Pure. */
-export function barWake(doc, rows) {
+/**
+ * A setup doc on its bars → the wake it calls for (`{ symbol, kind, detail }`) or null. Pure. `dueSeen` — this doc's
+ * due wakes already run (`h1:A`, from the run log): a due wake fires once per doc and scenario, whenever the bars show
+ * it armed (review 2026-12-06: matching the exact evening lost it to a late provider, a missed pass or the ceiling).
+ */
+export function barWake(doc, rows, dueSeen = new Set()) {
     for (const h of doc.horizons ?? []) {
         if (!h.setup || !h.scenarios?.length) continue
-        const t = trackHorizon(h, rows, doc.as_of)
+        const t = trackHorizon(h, rows, h.as_of ?? doc.as_of)
         if (t.open) continue
         if (t.done) {
             const st = Object.entries(t.scenarios)
             const kind = st.every(([, x]) => x.state === 'expired') ? 'expired' : 'died'
-            return { symbol: doc.symbol, kind, detail: `${h.key}: ${st.map(([id, x]) => `${id} ${x.state}${x.died?.why && x.state === 'died' ? ` (${x.died.why})` : ''}${x.exit ? ` (${x.exit.why}, ${x.r}R)` : ''}`).join(', ')}` }
+            return { symbol: doc.symbol, kind, trade_id: doc.trade_id, detail: `${h.key}: ${st.map(([id, x]) => `${id} ${x.state}${x.died?.why && x.state === 'died' ? ` (${x.died.why})` : ''}${x.exit ? ` (${x.exit.why}, ${x.r}R)` : ''}`).join(', ')}` }
         }
         for (const s of h.scenarios) {
             const x = t.scenarios[s.id]
-            if (s.when && s.when.kind !== 'now' && x.armed_on && x.state === 'armed') {
-                return { symbol: doc.symbol, kind: 'due', detail: `${h.key} ${s.id}: ${s.when.kind === 'date' ? `its day ${s.when.on} came` : `a ${s.when.chart === 'week' ? 'weekly' : 'daily'} close ${s.when.dir} ${s.when.level}`} (${x.armed_on})` }
+            if (s.when && s.when.kind !== 'now' && x.armed_on && x.state === 'armed' && !dueSeen.has(`${h.key}:${s.id}`)) {
+                return { symbol: doc.symbol, kind: 'due', trade_id: doc.trade_id, doc_id: doc.id, due: `${h.key}:${s.id}`, detail: `${h.key} ${s.id}: ${s.when.kind === 'date' ? `its day ${s.when.on} came` : `a ${s.when.chart === 'week' ? 'weekly' : 'daily'} close ${s.when.dir} ${s.when.level}`} (${x.armed_on})` }
             }
         }
     }
@@ -98,18 +110,23 @@ export async function proteusTick(deps = _deps) {
         const now = deps.now(), today = etToday(now)
         const log = (await deps.db()).collection(RUNS)
         const [trades, setups] = await Promise.all([deps.trades(), deps.setups()])
-        const { wakes, retire } = tradeWakes(trades, setups)
-        for (const s of retire) { await deps.retire(s, 'the trade has no BUY / SELL horizon now'); out.retired.push(s) }
+        const { wakes, retire } = tradeWakes(trades, setups, today)
+        for (const s of retire) { await deps.retire(s, 'no live trade with a BUY / SELL horizon still running'); out.retired.push(s) }
         // The bars, once a day after the close: the due, died and expired wakes, kept until run.
         if (now.getUTCHours() >= WAKE_HOUR_UTC && _wakeDay !== today) {
             _wakeDay = today
             const tradeOf = new Map(trades.map(t => [t.symbol, t.id]))
             _pending = []
-            for (const d of setups) {
-                if (tradeOf.get(d.symbol) !== d.trade_id) continue   // a trade wake re-runs it anyway
+            const live = setups.filter(d => tradeOf.get(d.symbol) === d.trade_id)   // another trade: a trade wake re-runs it anyway
+            const seenRows = live.length ? await log.find({ trigger: 'due', doc_id: { $in: live.map(d => d.id) } }, { projection: { _id: 0, doc_id: 1, due: 1 } }).toArray() : []
+            for (const d of live) {
                 try {
-                    const bars = await deps.bars(d.symbol, Date.parse(`${d.as_of}T00:00:00Z`) - 5 * 86_400_000, now.getTime())
-                    const w = barWake(d, rowsOf((bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp }))))
+                    // From the OLDEST horizon's close: a carried horizon is tracked from its own (review 2026-12-06: the
+                    // doc's as_of cut off its fill, and an open plan read as expired).
+                    const from = [d.as_of, ...(d.horizons ?? []).map(h => h.as_of)].filter(Boolean).sort()[0]
+                    const bars = await deps.bars(d.symbol, Date.parse(`${from}T00:00:00Z`) - 5 * 86_400_000, now.getTime())
+                    const dueSeen = new Set(seenRows.filter(r => r.doc_id === d.id).map(r => r.due))
+                    const w = barWake(d, rowsOf(closedOnly((bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp })), now.getTime())), dueSeen)
                     if (w) _pending.push(w)
                 } catch (err) { logger.warn(LOG, 'bars not read', { symbol: d.symbol, error: err.message }) }
                 await deps.pause?.()
@@ -119,20 +136,33 @@ export async function proteusTick(deps = _deps) {
             out.graded = await Promise.resolve(deps.grade?.()).catch(err => ({ ok: false, reason: err.message })) ?? null
         }
         const queue = [...wakes, ..._pending.filter(w => !wakes.some(x => x.symbol === w.symbol))]
-        const ranToday = new Set((await log.find({ day: today }, { projection: { _id: 0, symbol: 1 } }).toArray()).map(r => r.symbol))
+        // One run a day per name and wake key: a trade wake per trade id (a trade revised again the same day is run again),
+        // the bar wakes once. A trade whose runs failed MAX_FAILS times in BACKOFF_DAYS is left (logged as held).
+        const keyOf = (w) => (w.kind === 'trade' ? `${w.symbol}|trade|${w.trade_id}` : `${w.symbol}|bars`)
+        const since = new Date(Date.parse(`${today}T12:00:00Z`) - BACKOFF_DAYS * 86_400_000).toISOString().slice(0, 10)
+        const recent = await log.find({ day: { $gte: since } }, { projection: { _id: 0 } }).toArray()
+        const ranToday = new Set(recent.filter(r => r.day === today).map(r => r.key ?? r.symbol))
+        // Failures since the trade's last good run (review 2026-12-06: a success did not reset the count).
+        const fails = (w) => {
+            const mine = recent.filter(r => r.symbol === w.symbol && r.trade_id === w.trade_id).sort((a, b) => String(a.at).localeCompare(String(b.at)))
+            const lastOk = mine.map(r => r.ok).lastIndexOf(true)
+            return mine.slice(lastOk + 1).filter(r => r.ok === false).length
+        }
         const spent = async () => (await log.find({ day: today }, { projection: { _id: 0, cost_usd: 1 } }).toArray()).reduce((a, r) => a + (r.cost_usd ?? 0), 0)
+        out.held = []
         for (const w of queue) {
             if (out.ran.length >= RUNS_PER_TICK) break
-            if (ranToday.has(w.symbol)) continue
+            if (ranToday.has(keyOf(w))) continue
+            if (fails(w) >= MAX_FAILS) { out.held.push(w.symbol); continue }
             if ((await spent()) >= ceiling) { out.waiting_on = `the day's ceiling ($${ceiling})`; break }
             const res = await deps.run(w.symbol, { trigger: { kind: w.kind, detail: w.detail } })
             if (res.reason === 'busy') continue
-            await log.insertOne({ symbol: w.symbol, day: today, at: deps.now().toISOString(), trigger: w.kind, detail: w.detail, ok: res.ok, reason: res.ok ? null : res.reason, setups: res.setups?.id ?? null, cost_usd: res.cost_usd ?? 0 })
-            ranToday.add(w.symbol)
+            await log.insertOne({ symbol: w.symbol, key: keyOf(w), trade_id: w.trade_id ?? null, doc_id: w.doc_id ?? null, due: w.due ?? null, day: today, at: deps.now().toISOString(), trigger: w.kind, detail: w.detail, ok: res.ok, reason: res.ok ? null : res.reason, setups: res.setups?.id ?? null, cost_usd: res.cost_usd ?? 0 })
+            ranToday.add(keyOf(w))
             _pending = _pending.filter(x => x.symbol !== w.symbol)
             out.ran.push({ symbol: w.symbol, kind: w.kind, ok: res.ok, ...(res.ok ? {} : { reason: res.reason }) })
         }
-        out.pending = queue.filter(w => !ranToday.has(w.symbol)).length
+        out.pending = queue.filter(w => !ranToday.has(keyOf(w)) && !out.held.includes(w.symbol)).length
         if (out.ran.length || out.retired.length || out.waiting_on) logger.info(LOG, 'tick', out)
         return out
     } catch (err) {

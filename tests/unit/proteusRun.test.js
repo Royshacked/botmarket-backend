@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { runSetups, openingText, _resetBusy } from '../../services/proteus/run.js'
+import { runSetups, openingText, lastSetupText, _resetBusy } from '../../services/proteus/run.js'
 
 // One Proteus run, with the model and the stores faked (docs/design/proteus-setup-layer.md §7 step 4).
 
@@ -113,4 +113,64 @@ test('openingText: a SELL horizon reads the facts on the short side too', () => 
     const t = openingText({ trade: TRADE, facts, cands, today: '2026-12-06', trigger: { kind: 'trade' } })
     assert.match(t, /\[read for the long side\]/)
     assert.match(t, /\[read for the short side\]/)
+})
+
+const dayOf = (b) => new Date(b.timestamp * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+const PREV = (scenario, over = {}) => ({ id: 'setup_prev', symbol: 'ACME', trade_id: 'trade_0', made_at: '2026-11-20T23:00:00Z', as_of: dayOf(BARS.at(-10)),
+    horizons: [{ key: 'h1', setup: true, side: 'long', scale: 'swing', ends_on: '2027-06-30', relation: null, why: 'the old plan',
+        scenarios: [{ id: 'A', label: 'the old one', stop: { price: 50, chart: 'day' }, targets: [{ price: 500 }], when: { kind: 'now' }, valid_until: '2027-06-30', ...scenario }] }], ...over })
+
+test('a horizon with a FILLED plan still open is held: carried into the new doc as it is — no run when every one is held', async () => {
+    const saved = []
+    const prev = PREV({ entry: { kind: 'now', price: 110 } })
+    let ran = false
+    const d = { ...deps({ saved }), live: async () => prev, stream: async () => { ran = true; return '' } }
+    const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, d)
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(ran, false, 'nothing to ask him')
+    assert.equal(r.cost_usd, 0)
+    const h1 = saved[0].horizons[0]
+    assert.equal(saved[0].trade_id, 'trade_1')
+    assert.equal(h1.carried, true)
+    assert.equal(h1.carried_from, 'setup_prev')
+    assert.equal(h1.as_of, prev.as_of, 'tracked on its own close')
+    assert.equal(h1.scenarios[0].entry.price, 110)
+})
+
+test('the opening shows his last setup and what became of each plan', async () => {
+    let opening = ''
+    const prev = PREV({ entry: { kind: 'limit', price: 60 }, valid_until: dayOf(BARS.at(-5)) })
+    const d = { ...deps({ hands: [(o) => { opening = o; return goodHand(o) }] }), live: async () => prev }
+    const r = await runSetups('ACME', { trigger: { kind: 'expired', detail: 'h1: A expired' } }, d)
+    assert.equal(r.ok, true, r.reason)
+    assert.match(opening, /YOUR LAST SETUP \(made 2026-11-20/)
+    assert.match(opening, /· A "the old one": limit 60, stop 50, target 500; expired unfilled/)
+    assert.doesNotMatch(opening, /HELD/)
+    assert.match(lastSetupText(null), /none — your first/)
+})
+
+test('an open fill on a horizon the trade CHANGED (another end, or the other side) is not held: redrawn, and closed on the old doc', async () => {
+    const saved = []
+    const prev = PREV({ entry: { kind: 'now', price: 110 } })
+    let ran = false
+    const hand = (o) => { ran = true; const g = goodHand(o); g.horizons[0].scenarios[0].valid_until = '2027-03-31'; return g }
+    const d = { ...deps({ saved, hands: [hand] }), live: async () => prev }
+    const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, { ...d, trade: async () => ({ ...TRADE, horizons: [{ ...TRADE.horizons[0], ends_on: '2027-03-31' }, TRADE.horizons[1]] }) })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(ran, true)
+    assert.equal(saved[0].horizons[0].carried, undefined)
+    assert.deepEqual(saved[0].closes, [{ doc_id: 'setup_prev', key: 'h1' }])
+})
+
+test('a held horizon carries its FILLED plans only, each with its fill', async () => {
+    const saved = []
+    const prev = PREV({ entry: { kind: 'now', price: 110 } })
+    prev.horizons[0].relation = 'together'
+    prev.horizons[0].scenarios.push({ id: 'B', label: 'never', entry: { kind: 'limit', price: 60 }, stop: { price: 50, chart: 'day' }, targets: [{ price: 500 }], when: { kind: 'now' }, valid_until: '2027-06-30' })
+    const d = { ...deps({ saved }), live: async () => prev }
+    await runSetups('ACME', { trigger: { kind: 'trade' } }, d)
+    const h1 = saved[0].horizons[0]
+    assert.deepEqual(h1.scenarios.map(s => s.id), ['A'])
+    assert.equal(h1.scenarios[0].filled.date, prev.as_of)
+    assert.equal(h1.made_at, prev.made_at)
 })

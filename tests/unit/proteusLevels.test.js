@@ -125,3 +125,9 @@ test('nothing to work on → null; too few bars → null', () => {
     assert.equal(candidateLevels({ trade: null, bars: BARS, facts: null, today: TODAY }), null)
     assert.equal(candidateLevels({ trade: trade([H('h1', 'buy', 135)]), bars: BARS.slice(0, 30), facts: null, today: TODAY }), null)
 })
+
+test('a horizon already ended gets no candidates; a break entry names its chart', () => {
+    const c = candidateLevels({ trade: trade([H('h1', 'buy', 135, TODAY), H('h2', 'buy', 135)]), bars: BARS, facts: behaviourFacts(BARS), today: TODAY })
+    assert.deepEqual(c.horizons.map(h => h.key), ['h2'])
+    for (const e of c.horizons[0].entries.filter(x => x.kind === 'break')) assert.ok(['day', 'week'].includes(e.chart))
+})

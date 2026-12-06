@@ -32,7 +32,10 @@ his old messages still render (a retired bot).
 profile measured by code in the stock's own σ on three scales (day / swing / long term) — services/stockProfile.*, stored
 in `stock_profiles` like coverage. Axl reads it (`get_company_view`), Mentor reads it on the trade's scale and asks
 `get_levels_for` for a requested reward : risk. A DESCRIPTION, never a rule that
-beats holding. The v1 engine (indicator / pattern tests, moves, steps) was DELETED, code and data.
+beats holding. **Since 2026-12-06 Proteus is also THE SETUP LAYER** (docs/design/proteus-setup-layer.md, services/proteus/): a
+headless run on Luna turns each BUY / SELL horizon of Prometheus's trade into the house's setup (picked from code's
+levels — he never invents a number), woken by events, paper-tracked and graded against a blind setup; shown on the
+company page only; Mentor reads it later. The v1 engine (indicator / pattern tests, moves, steps) was DELETED, code and data.
 
 **THE OLD COVERAGE ENDED on 2026-12-05** (docs/design/prometheus-company-layer.md §11; Roy: "a name is covered only if
 it lives in the network"): coverage is Prometheus's trades (`situation_trades`, services/prometheus/) — the house's, not a

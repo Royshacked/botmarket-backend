@@ -152,6 +152,10 @@ export function checkHorizon(d, h, { cands, today, report = null }) {
         if (!isDay(s.valid_until) || s.valid_until <= today || s.valid_until > h.ends_on) return { ok: false, reason: `${at}: valid_until — the day an unfilled order is withdrawn, after ${today} and no later than ${h.ends_on}` }
         if (w.kind === 'date' && (!isDay(w.on) || w.on <= today || w.on >= s.valid_until)) return { ok: false, reason: `${at}: when.on — the day it arms, after ${today} and before valid_until` }
         if (w.kind === 'close' && (!['day', 'week'].includes(w.chart) || !['over', 'under'].includes(w.dir) || !inVocab(vocab, w.level))) return { ok: false, reason: `${at}: when — a close on chart day / week, dir over / under, at a level the candidates name` }
+        // Already true at today's close: it would arm on the next session and wake him again each day (review 2026-12-06).
+        // A weekly wait: only when the last close is a week's last (a Friday) — midweek the week is not closed yet.
+        const weekShut = w.chart !== 'week' || new Date(`${cands.as_of ?? today}T12:00:00Z`).getUTCDay() === 5
+        if (w.kind === 'close' && weekShut && (w.dir === 'over' ? cands.close > w.level : cands.close < w.level)) return { ok: false, reason: `${at}: a close ${w.dir} ${w.level} is already true at today's close (${cands.close}) — it waits for nothing; use when.kind now, or another level` }
         if (w.kind !== 'now' && !str(w.why)) return { ok: false, reason: `${at}: say why it waits (when.why)` }
         if (E.kind === 'now' && w.kind !== 'now') return { ok: false, reason: `${at}: "now" is today's close — a scenario that waits enters at a limit or on the break` }
         // The answer it rests on (a question of his, one of its answers).
@@ -173,7 +177,7 @@ export function checkHorizon(d, h, { cands, today, report = null }) {
         if (!(ev >= MIN_EV)) return { ok: false, reason: `${at}: its expected value is ${ev}R (${o.target_first} × ${rr[0]} : 1 to ${T[0].id} − ${o.stop_first}) — under +${MIN_EV}R. Drop it, or choose other candidates` }
         out.push({
             id, label: str(s.label, 200),
-            entry: { id: E.id, kind: E.kind, price: E.price, how: E.how },
+            entry: { id: E.id, kind: E.kind, price: E.price, how: E.how, ...(E.chart ? { chart: E.chart } : {}) },
             stop: { id: S.id, price: S.price, chart: S.chart, assumed: S.assumed === true },
             targets: T.map((t, j) => ({ id: t.id, price: t.price, rr: rr[j] })),
             when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: r2(w.level) }), why: str(w.why, 600) },

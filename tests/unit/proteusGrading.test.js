@@ -140,3 +140,68 @@ test('blindSetups: in at the close, the default scale\'s chart base stop, its ne
     assert.equal(b.targets[0].price, 120)
     assert.equal(b.entry.kind, 'now')
 })
+
+test('a doc superseded in the ET evening is cut on that ET day, not the UTC one', () => {
+    // Superseded 2026-12-08 20:30 ET = 2026-12-09 01:30 UTC. The dip to 94 on the 9th must not fill the withdrawn limit.
+    const r = rows([...flat(100, 2), [98, 99, 94, 96], [100, 111, 99, 109]])
+    const h = H()
+    const g = gradeHorizon(DOC(h, { status: 'superseded', superseded_at: '2026-12-09T01:30:00Z' }), h, r, '2026-12-11')
+    assert.equal(g.scenarios.A.state, 'cancelled')
+    assert.equal(g.his_r, 0)
+})
+
+test('the base rate replays the question\'s whole length, even when it resolved early', () => {
+    const r = history(flat(100, 60))
+    const as_of = r[1499].date
+    const close = r[1499].close
+    const q = { ...FIRST, by: '2027-03-31', answers: [{ id: 'a', chart: 'day', dir: 'over', level: close * 1.15, odds: 0.3 }, { id: 'b', chart: 'day', dir: 'under', level: close * 0.85, odds: 0.3 }, { id: 'c', none: true, odds: 0.4 }] }
+    const early = baseRate(q, r.slice(0, 1503), as_of)
+    const later = baseRate(q, r, as_of)
+    assert.deepEqual(early.p, later.p, 'the same window whatever is known yet')
+})
+
+test('a report reaction\'s base rate reads each past report on its own first close — by its hour', () => {
+    // Quiet days, with a +20% jump on the session AFTER each report day: an after-the-close report reads it (up);
+    // a before-the-open one reads the report day itself (within).
+    const bars = []
+    let p = 100
+    const jumps = new Set()
+    for (let i = 0; i < 1500; i++) {
+        const j = i > 100 && i % 50 === 1
+        if (j) jumps.add(i)
+        p *= j ? 1.2 : 1 + 0.004 * rnd()
+        bars.push([p, p * 1.005, p * 0.995, p])
+    }
+    const r = rows(bars, '2021-01-04')
+    const days = [...jumps].map(i => r[i - 1].date)
+    const q = { id: 'q2', kind: 'reaction', report: true, text: 'r', by: '2027-01-21', on: '2027-01-21', answers: [{ id: 'up' }, { id: 'within' }, { id: 'down' }] }
+    const amc = baseRate(q, r, r.at(-1).date, { reports: days.map(date => ({ date, hour: 'amc' })) })
+    assert.equal(amc.n, days.length)
+    assert.equal(amc.p.up, 1)
+    const bmo = baseRate(q, r, r.at(-1).date, { reports: days.map(date => ({ date, hour: 'bmo' })) })
+    assert.equal(bmo.p.within, 1)
+})
+
+test('a horizon carried into a later doc is graded once — on the doc that made it', async () => {
+    const store = new Map()
+    const carried = { ...DOC(H({ carried: true }), { id: 'd2' }) }
+    const docs = [carried]
+    const coll = (name) => ({
+        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : [...store.keys()].map(k => ({ _id: k }))) }),
+        replaceOne: async (q, doc) => { store.set(q._id, doc) },
+    })
+    const deps = {
+        read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
+        bars: async () => rows([...flat(100, 1), [98, 99, 94, 96], [100, 111, 99, 109]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
+        reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
+    }
+    assert.deepEqual(await gradePass(deps), { ok: true, graded: 0, waiting: 0 })
+})
+
+test('a fill still open when the trade\'s revision ended its horizon exits at that day\'s close — revised', () => {
+    const r = rows([...flat(100, 1), [98, 99, 94, 96], [100, 103, 99, 102], ...flat(102, 3)])
+    const h = H({ blind: null })
+    const g = gradeHorizon(DOC(h, { status: 'superseded', superseded_at: '2026-12-09T23:00:00Z', closed_at: { h1: '2026-12-09T23:00:00Z' } }), h, r, '2026-12-14')
+    assert.deepEqual(g.scenarios.A.exit, { date: '2026-12-09', price: 102, why: 'revised' })
+    assert.equal(g.his_r, 1.4, '(102 − 95) ÷ 5')
+})
