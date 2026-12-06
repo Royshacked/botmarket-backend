@@ -134,6 +134,13 @@ from the session scratchpad (not kept in the repo).
 8. ~~Timing vs the plan~~ — **DECIDED (Roy, 2026-12-06): build NOW**, not after Prometheus's first-month review
    (~2027-01-04): his first setups rest on trades not yet graded, knowingly.
 
+9. **A fall BIGGER than a normal pullback — DECIDED (Roy, 2026-12-06): (c) both candidates, flagged.** When the fall
+   from where the pullback started exceeds the scale's noise (AVGO: −44% from $495 against a yearly normal of 36% and a
+   long one of 28% — a DOWNTREND on those scales, by the profile's own measure), code offers BOTH the base candidate
+   (the stop under the new low; the noise counted from the rebound's high) and the break candidate (a close over the
+   last swing high, the stop under the higher low it leaves), each flagged "the fall exceeded a normal pullback on this
+   scale". Proteus judges which is real — whether the fall is over — with his reason.
+
 ## 7. Build plan (proposed, 2026-12-06)
 
 1. **The profile** — the YEARLY scale (a year's σ, weekly bars) and the SHORT side's own noise, each constant measured
