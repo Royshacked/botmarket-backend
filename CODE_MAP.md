@@ -1100,7 +1100,8 @@ services/
                             makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
-                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past, price,
+                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past (his live trade + the old
+                            coverage's calls, shown as a fixed record ended OLD_COVERAGE_ENDED, never the house's view), price,
                             σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every question the lines cite, once,
                             with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision

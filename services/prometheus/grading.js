@@ -19,15 +19,15 @@ import { CNODES } from '../situation/companyNetDb.js'
 import { nodeScores } from '../situation/scorecard.js'
 import { refitCalibration } from './calibration.js'
 import { closeOn } from '../houseBook.service.js'
-import { entryDay, COLLECTION as CALLS } from '../prometheusCalls.service.js'
+import { entryDay, COLLECTION as CALLS, GIVE_UP_DAYS } from '../prometheusCalls.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { splitFactor } from './split.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusGrades]'
 export const GRADES = 'situation_prometheus_trade_grades'
-/** A horizon still unpriced this many days after its end is closed `unpriced`. */
-export const GIVE_UP_DAYS = 10
+/** A horizon still unpriced GIVE_UP_DAYS after its end is closed `unpriced` — the one rule the old calls were graded by. */
+export { GIVE_UP_DAYS }
 const DAY_MS = 86_400_000
 
 const etDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })

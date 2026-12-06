@@ -63,7 +63,6 @@ test('no target or no price → no band (his rating stands; market data never bl
 })
 
 
-// 2026-10-28: 84% of the book sat on 12m and nothing told a chosen 12m from a default.
 // 2026-11-21 — a save reads the σ and the conviction, and the target keeps the price and σ it was set against.
 // 2026-11-22 — the flip-flop guard: a label following the price leaves its band only once clearly past the edge.
 test('the guard holds a label within 0.2 × the margin past its edge, and lets it go beyond', () => {

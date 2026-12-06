@@ -32,6 +32,7 @@ import { getPriceTargetConsensus, getGradesConsensus, getRatingActions } from '.
 import { fetchLastPrice } from '../lastPrice.service.js'
 import { profileFor } from '../stockProfile.service.js'
 import { liveTrade } from './store.js'
+import { COLLECTION as CALLS } from '../prometheusCalls.service.js'
 import { MAX_PATHS, MAX_CALENDAR } from './model.js'
 import { logger } from '../logger.service.js'
 
@@ -44,6 +45,8 @@ export const ACTIONS_SHOWN = 10, ACTIONS_DAYS = 180
 export const K8_DAYS = 120
 /** His past calls shown. */
 export const CALLS_SHOWN = 5
+/** The day the old coverage ended and its calls froze (docs/design/prometheus-company-layer.md §11). */
+export const OLD_COVERAGE_ENDED = '2026-12-05'
 const SIZE = Object.freeze({ small: 1, medium: 2, large: 3 })
 const DAY_MS = 86_400_000
 /** The basket levels, nearest first — a question that moves two of them speaks through the nearest. */
@@ -259,7 +262,9 @@ export function stateText(st, { handle = (id) => id } = {}) {
     L.push('## His past on the name')
     const lv = st.past?.live
     L.push(lv ? `Live trade ${lv.made_at.slice(0, 10)}: ${lv.why} — ${lv.horizons.map(h => `${h.ends_on} ${h.verdict}${h.pt ? ` ${money(h.pt)}` : ''}`).join(' · ')}` : 'No trade yet.')
-    for (const c of st.past?.calls ?? []) L.push(`- coverage call ${String(c.made_at).slice(0, 10)}: ${c.rating ?? '?'} ${c.pt ? money(c.pt) : ''} ${c.horizon ?? ''}${c.superseded_at ? ' (superseded)' : ''}${c.target_reached ? ' — target reached' : ''}`)
+    // The old coverage's calls are a FIXED RECORD since it ended (2026-12-05, §11 step 8): history, never the house's view now.
+    if (st.past?.calls?.length) L.push(`The old coverage's calls on the name (it ended ${OLD_COVERAGE_ENDED} — a fixed record, not the house's view now):`)
+    for (const c of st.past?.calls ?? []) L.push(`- old call ${String(c.made_at).slice(0, 10)}: ${c.rating ?? '?'} ${c.pt ? money(c.pt) : ''} ${c.horizon ?? ''}${c.superseded_at ? ' (superseded)' : ''}${c.target_reached ? ' — target reached' : ''}`)
     if (st.gaps.length) { L.push(''); L.push(`(Not read: ${st.gaps.join(', ')})`) }
     return L.join('\n')
 }
@@ -341,7 +346,7 @@ export async function companyState(symbol, deps = _deps) {
     const view = head ? viewOf(sym, company, head) : null
     const lead = (w) => { const c = leadCall(view, w); return c ? { on: c.on, name: c.name, call: c.call, p: r3(c.p) } : null }
     const facts = factsOf(look, today)
-    const calls = await _safe(gaps, 'his_calls', async () => (await deps.ownDb()).collection('prometheus_calls')
+    const calls = await _safe(gaps, 'his_calls', async () => (await deps.ownDb()).collection(CALLS)
         .find({ symbol: sym }, { projection: { _id: 0, made_at: 1, rating: 1, pt: 1, horizon: 1, marks: 1, target_reached: 1, superseded_at: 1 } })
         .sort({ made_at: -1 }).limit(CALLS_SHOWN).toArray(), [])
 
