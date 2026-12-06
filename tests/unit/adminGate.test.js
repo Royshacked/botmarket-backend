@@ -111,9 +111,9 @@ const pythia   = { id: 'c2', participants: ['u1', 'strategy'] }
 const retired  = { id: 'c3', participants: ['u1', 'idea'] }
 const human    = { id: 'c4', participants: ['u1', 'u2'] }
 
-test('the strategy and analyst feeds are the admin-only ones; idea stays the retired one', () => {
-    assert.deepEqual(ADMIN_BOT_IDS, ['strategy', 'analyst'])
-    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos', 'scanner'])   // Argus retired with his deletion, 2026-11-28
+test('the strategy feed is the admin-only one; idea stays the retired one', () => {
+    assert.deepEqual(ADMIN_BOT_IDS, ['strategy'])   // Prometheus's old feed retired 2026-12-06
+    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos', 'scanner', 'analyst'])   // Argus 2026-11-28, Prometheus's old feed 2026-12-06
 })
 
 test('visibleConversationsFor: an admin sees every live thread, still never a retired one', () => {

@@ -421,8 +421,14 @@ files read the old coverage; seven branch on the layer today.
    cards should go to"): every chat message he sent (`chat_messages` sender `analyst`, coverage_refreshed /
    coverage_event — dev 1297, prod 679) and his cards in the session timelines (`session_messages` agent `analyst`, kind
    sealed / questions / handoff — dev 95, prod 6), deleted on both DBs after a backup (…T03-21-*.json); the five
-   conversations on each whose preview was his card re-previewed. KEPT: the plain lines of a conversation with him in a
-   session (`kind: 'msg'` — dev 75, prod 20).
+   conversations on each whose preview was his card re-previewed. Then (Roy: "delete both, and clean the frontend too")
+   the plain lines of a conversation with him in a session (dev 75, prod 20) and Axl's one "saved to Coverage" seal on
+   each DB. The card filters are BOUNDED to before 2026-12-04 (OLD_DESK_BEFORE): the new Prometheus still speaks in a
+   session as `analyst` (his read on a name, chain/runner.js) — the unbounded run took two such dev rows of the PWR drive
+   (2026-12-04), put back from its backup the same hour. Code: his feed retired (`analyst` out of BOT_IDS and
+   ADMIN_BOT_IDS, into RETIRED_BOT_IDS, both repos); the client's CoverageEventBubble / CoverageRefreshedBubble,
+   `OPEN_COVERAGE`, `closesOnOpen` and pages/openCompany.js deleted; AGENTS.analyst kept, trimmed to what his session
+   lines need (brand, role, hue, icon).
 
 ### 11.2 Open
 - Nothing open from step 3.

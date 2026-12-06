@@ -238,8 +238,7 @@ while only one started a revise turn was the same failure by another route. (202
 | `market_brief_offer` | Daily broadcast offer, one per user per weekday (`marketBrief.notify.js`) | Get the brief → routes to **Axl**, who writes it in his thread · Dismiss |
 | `industry_view` | RETIRED 2026-10-24 (Roy: "Pythia — stop posting cards"): Pythia posts no cards; her answers are read on the Forecasts board. Cards already posted still render. Was: a Pythia review CHANGED the house answer on a GICS sub-industry | Open industry → the Forecasts board — a READ. Every admin. Carries `industryViewId`, so it is superseded and completed like a coverage card |
 | `pythia_engine_stale` | The engine's latest industry price run finished more than 8 days ago (`pythiaWeekly.checkEngine`, 2026-10-31, `docs/design/pythia-two-verdicts.md` §3) — ONE card per stale run, claimed on that run's week document | None — plain text (the chat's fallback bubble). Every admin |
-| `coverage_event` | The coverage monitor's material verdict on a name — since 2026-10-25 only `validating` (the coverage monitor's gap classifier); the monitor and its service were DELETED 2026-12-05 (§11) — old cards still render. `target_hit` · `target_hit_early` · `diverging` post NO card: Prometheus re-models the name on his own and the `coverage_refreshed` card is the message (Roy: "only send a msg when it's done") | Since 2026-12-05 (§11): **Open company** — the company in the Forecast view, a READ, the card done on open (`closesOnOpen`). Was: Revise thesis, the revise doorway. Every admin |
-| `coverage_refreshed` | A headless Prometheus run rewrote a name's coverage — Atlas's `<coverage_refresh>` hop mid-review, or the monitor's re-model. Posted no more since 2026-12-05 (§11: the hop queues the name to his trades, nobody pinged); old cards still render | Since 2026-12-05: Resume review when a portfolioId rides along (stays pending), else **Open company** — the Forecast view, done on open. Was: Resume review (→ Atlas, when a portfolioId rides along); **Open thesis** on a house re-model that stored something or kept the target — a READ, done on open (2026-10-25); Revise thesis on a user's hop; **Dismiss only** when it stored nothing — a refresh that wrote nothing has no read behind a button, and its "Open coverage" merely switched to a desk still showing the last name worked on there. The hop's card goes to the ONE user who asked; the scheduled re-model has no user and goes to every admin |
+| `coverage_event` · `coverage_refreshed` | The old coverage's cards (Prometheus's old desk: a coverage verdict, a re-model). DELETED 2026-12-06 with the old coverage (prometheus-company-layer.md §11 step 9) — every card on both DBs, the client's bubbles and its `OPEN_COVERAGE` event; his feed (`analyst`) is a retired bot id | — |
 | `sleeve_sourced` | The research run finished the names a `<screen_request>` queued for a book's sleeve (`sleeveSource.service`) | Resume → Atlas, for the requester |
 
 One card is **not about the user** — `market_brief_offer`. It announces a BROADCAST (the daily
@@ -249,7 +248,7 @@ restart mid-fan-out resumes instead of double-posting. It is an **offer**: poste
 spent, the work only runs when someone confirms. Axl relays that same brief in chat via
 `get_market_brief`.
 
-The two HOUSE cards — `coverage_event` and the scheduled half of `coverage_refreshed` (neither posted since 2026-12-05)
+The two HOUSE cards — `coverage_event` and the scheduled half of `coverage_refreshed` (neither posted since 2026-12-05; every one deleted, and their bubbles with them, 2026-12-06)
 (`industry_view` retired 2026-10-24: Pythia posts no cards; old ones still render) — describe an
 artifact with no owner, so their audience is derived at
 delivery: the admin roster, every time. There is no narrower audience left in the data (coverage
@@ -1017,7 +1016,7 @@ the Nasdaq-100 as the **US100 cash CFD**, but levels are read off the **NQ futur
   stream and publishing — the industry reads are open to every user since 2026-10-05), (the coverage writes and the research queue under `/api/analyst` went 2026-12-05). (Aether's chat + discovery went with the
   event board, 2026-11-18.)
   Mentor, setups and trade-ideas routes are never role-gated (`tests/unit/adminGate.test.js`
-  pins both facts). Social-chat feeds of the admin desks (`ADMIN_BOT_IDS`: `strategy`, `analyst`)
+  pins both facts). Social-chat feeds of the admin desks (`ADMIN_BOT_IDS`: `strategy`; Prometheus's `analyst` feed retired 2026-12-06)
   are delivered to admins only and hidden from a non-admin on list and on read-by-id. Axl is told the
   role in its prompt tail and the controller drops an admin desk from a trader's route. The full
   matrix: `docs/desks/roles-and-sourcing.md`.

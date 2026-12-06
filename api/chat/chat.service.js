@@ -33,7 +33,8 @@ export const BOT_USER_ID = 'axl'   // the default + the one conversational bot
 //
 // A NEW BOT IS TWO ENTRIES, and an admin-only one is four: here, agentMeta BOT_IDS, and — when the
 // desk is admin-only — both ADMIN_BOT_IDS.
-export const BOT_IDS = ['axl', 'portfolio', 'mentor', 'analyst', 'strategy']
+// `analyst` (Prometheus) left on 2026-12-06: his feed's cards were deleted with the old coverage; nothing posts there.
+export const BOT_IDS = ['axl', 'portfolio', 'mentor', 'strategy']
 export const isBot = (id) => BOT_IDS.includes(String(id))
 
 // RETIRED bots. `idea` was dropped when the Idea desk was archived (its agent is gone and its
@@ -43,18 +44,18 @@ export const isBot = (id) => BOT_IDS.includes(String(id))
 // `idea` sender in chat_messages needs to see WHY nothing renders it.
 // `kairos` joined on 2026-11-10 when the call desk was deleted; its threads were deleted with it, and this
 // keeps any stray one hidden rather than rendered as a human DM (mirrors the client's RETIRED_BOT_IDS). `scanner` (Argus)
-// joined on 2026-11-28 when he was deleted (forecast-view.md §7).
-export const RETIRED_BOT_IDS = ['idea', 'kairos', 'scanner']
+// joined on 2026-11-28 when he was deleted (forecast-view.md §7). `analyst` (Prometheus's old desk) joined on 2026-12-06:
+// his feed's cards were deleted with the old coverage (prometheus-company-layer.md §11 step 9). The new Prometheus still
+// speaks in a SESSION as `analyst` (his reads, chain/runner.js) — a session line, never a chat feed.
+export const RETIRED_BOT_IDS = ['idea', 'kairos', 'scanner', 'analyst']
 export const isRetiredBot = (id) => RETIRED_BOT_IDS.includes(String(id))
 
-// ADMIN-ONLY feeds. Prometheus posts only to admins (coverageNotify narrows to `listAdminUserIds`; Pythia's
-// old cards were admin-only too, and she posts none since 2026-10-24), so a trader should never own one of these threads — but a demoted
-// admin still does, and the client dropping it (agentMeta ADMIN_BOT_IDS) was the only gate.
-// getConversations drops it too, so the served set equals the visible set, the same rule the
-// routes under /api/strategy apply. Prometheus joined 2026-09-14: coverage is a house artifact
-// only an admin can revise, and every card in that feed asks for exactly that revision. Must stay
-// in step with the frontend ADMIN_BOT_IDS.
-export const ADMIN_BOT_IDS = ['strategy', 'analyst']
+// ADMIN-ONLY feeds. Pythia's old cards were admin-only (she posts none since 2026-10-24), so a trader should never own
+// one of these threads — but a demoted admin still does, and the client dropping it (agentMeta ADMIN_BOT_IDS) was the only
+// gate. getConversations drops it too, so the served set equals the visible set, the same rule the routes under
+// /api/strategy apply. (Prometheus's feed was one from 2026-09-14 until it was retired, 2026-12-06.) Must stay in step
+// with the frontend ADMIN_BOT_IDS.
+export const ADMIN_BOT_IDS = ['strategy']
 export const isAdminBot = (id) => ADMIN_BOT_IDS.includes(String(id))
 
 /**

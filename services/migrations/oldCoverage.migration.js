@@ -14,12 +14,12 @@
 //   - in `entities`, a position's stamp from the old coverage: `research_basis_prev` (the old stamp kept beside his at the
 //     re-stamp) unset, and a `research_basis` that is not his (`source` ≠ 'prometheus') unset — none is on an open
 //     position (the re-stamp gave every open one his); a closed one keeps its trade, without the old analyst's target.
-//   - his CARDS (Roy, 2026-12-06: "old chat cards should go to"): every chat message he sent (`chat_messages`, sender
-//     `analyst` — `coverage_refreshed` / `coverage_event`), and his cards in the session timelines (`session_messages`
-//     of agent `analyst`, kind sealed / questions / handoff); a conversation whose preview was one of them is re-previewed
-//     from its newest remaining message. A session's seq may have gaps after: its readers page by `seq > n`.
-// KEPT: the plain chat lines between a user and him in a session (`kind: 'msg'` — words, not cards), `house_book_marks`
-// (the Book's, on his trades), Mentor's own `agentState.mentor.coverage` (his markets).
+//   - his CARDS and LINES (Roy, 2026-12-06: "old chat cards should go to", then "delete both"): every chat message he
+//     sent (`chat_messages`, sender `analyst` — `coverage_refreshed` / `coverage_event`), and every row of his in the
+//     session timelines (`session_messages` of agent `analyst` — his cards and the lines of a conversation with him, the
+//     user's too — written before 2026-12-04: OLD_DESK_BEFORE); a conversation whose preview was one of them is re-previewed from its newest remaining message. A
+//     session's seq may have gaps after: its readers page by `seq > n`.
+// KEPT: `house_book_marks` (the Book's, on his trades), Mentor's own `agentState.mentor.coverage` (his markets).
 //
 // Pure planning here; scripts/delete-old-coverage.mjs reads, backs up and applies.
 
@@ -28,11 +28,18 @@ export const CONTEXTS = Object.freeze({ kind: 'coverage' })
 export const ANALYST = 'analyst'
 const PER_DESK = ['agentState', 'seals', 'summaries', 'agentRev']
 
-/** His cards in the chat (`chat_messages`): everything he sent. */
-export const CHAT_CARDS = Object.freeze({ senderId: ANALYST })
-/** His cards in the session timelines (`session_messages`): what he posted as a card, not the words of a conversation. */
-export const SESSION_CARD_KINDS = Object.freeze(['sealed', 'questions', 'handoff'])
-export const SESSION_CARDS = Object.freeze({ agent: ANALYST, kind: { $in: SESSION_CARD_KINDS } })
+// THE OLD DESK'S ROWS ONLY: the new Prometheus still speaks in a session as agent `analyst` (chain/runner.js: his read
+// on a name, handed to Mentor), from the company layer's first day — so his rows are bounded to before it. On dev two rows
+// of the PWR drive (2026-12-04) went by the unbounded first run and were put back from its backup the same hour.
+export const OLD_DESK_BEFORE = Date.parse('2026-12-04T00:00:00.000Z')
+
+/** His cards in the chat (`chat_messages`): everything he sent before the new layer. */
+export const CHAT_CARDS = Object.freeze({ senderId: ANALYST, createdAt: { $lt: OLD_DESK_BEFORE } })
+/**
+ * His rows in the session timelines (`session_messages`): his cards and every line of a conversation with him — and any
+ * card about an old coverage (Axl's "saved to Coverage" seal, `ref.kind: 'coverage'`).
+ */
+export const SESSION_CARDS = Object.freeze({ at: { $lt: OLD_DESK_BEFORE }, $or: [{ agent: ANALYST }, { 'ref.kind': 'coverage' }] })
 
 /** The entities the pass touches (a Mongo filter): an old stamp kept beside his, or a stamp that is not his. */
 export const ENTITY_FILTER = Object.freeze({

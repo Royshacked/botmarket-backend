@@ -210,11 +210,11 @@ api/
                           nothing superseded — over the same writer and delivery as a text DM,
                           BOT_IDS (one notify bot per agent — it also keeps an ARCHIVED desk's id,
                           so the cards already in a user's thread still render with the brand that
-                          sent them) + botForKind (kind → sender) and RETIRED_BOT_IDS (`idea`:
-                          feed gone, thread hidden, its orphan cards fall back to Axl).
+                          sent them) + botForKind (kind → sender) and RETIRED_BOT_IDS (`idea`, `kairos`, `scanner`,
+                          `analyst` — Prometheus's old feed, 2026-12-06: feed gone, thread hidden, orphan cards fall back to Axl).
                           listCardRecipientsSince(type, since) = the shared dedupe read for any
                           fan-out notifier ("who already got today's?"), conversation→user join.
-                          ADMIN_BOT_IDS (`strategy`, `analyst`) + visibleConversationsFor(convs, role):
+                          ADMIN_BOT_IDS (`strategy`) + visibleConversationsFor(convs, role):
                           the admin desks' feeds are hidden from a non-admin on list AND on
                           read-by-id (getMessages takes the reader's role from the HTTP path only).
                           resolveCardsFor(subject, { outcome, note }) = THE WORK LANDED: closes every

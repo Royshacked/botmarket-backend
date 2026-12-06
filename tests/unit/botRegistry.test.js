@@ -45,7 +45,7 @@ test('every botId a notifier declares is a REGISTERED bot', () => {
 
 test('the strategy desk is registered — the regression this file exists for', () => {
     assert.ok(BOT_IDS.includes('strategy'))
-    assert.ok(BOT_IDS.includes('analyst'))
+    assert.ok(!BOT_IDS.includes('analyst'), 'Prometheus’s old feed retired 2026-12-06 — his cards deleted with the old coverage')
 })
 
 // The kind→bot map is the other way a card picks its sender (the kind-blind services — the
@@ -63,8 +63,11 @@ test('every kind routes to a REGISTERED bot', () => {
 test('a RETIRED bot is not a bot — and its kind falls back to Axl', () => {
     // Removing 'idea' from BOT_IDS is what empties the sidebar feed; the fallback is what stops
     // that from also swallowing the cards a legacy idea still produces.
-    // Argus (`scanner`) retired with his deletion, 2026-11-28 (forecast-view.md §7).
-    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos', 'scanner'])
+    // Argus (`scanner`) retired with his deletion, 2026-11-28 (forecast-view.md §7); Prometheus's old feed
+    // (`analyst`) on 2026-12-06 (prometheus-company-layer.md §11 step 9).
+    assert.deepEqual(RETIRED_BOT_IDS, ['idea', 'kairos', 'scanner', 'analyst'])
+    assert.equal(isRetiredBot('analyst'), true)
+    assert.equal(isBot('analyst'), false, 'his old feed is gone; the new Prometheus speaks in a session, never a chat feed')
     assert.equal(isRetiredBot('idea'), true)
     assert.equal(isRetiredBot('kairos'), true)
     assert.equal(isRetiredBot('scanner'), true)

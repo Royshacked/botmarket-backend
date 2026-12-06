@@ -37,7 +37,8 @@ beats holding. The v1 engine (indicator / pattern tests, moves, steps) was DELET
 **THE OLD COVERAGE ENDED on 2026-12-05** (docs/design/prometheus-company-layer.md §11; Roy: "a name is covered only if
 it lives in the network"): coverage is Prometheus's trades (`situation_trades`, services/prometheus/) — the house's, not a
 user's. The analyst's chat desk is RETIRED (`retired: true` in the registry: never speaks, never routed to; his old
-messages and cards still render), `/api/analyst`, coverage.service and the `coverage` entity kind are deleted.
+messages and cards were deleted with the old coverage on 2026-12-06 — `analyst` is a retired bot id, though the new
+Prometheus's read on a name still lands in a session as `analyst`), `/api/analyst`, coverage.service and the `coverage` entity kind are deleted.
 
 The builders
 (Mentor, Atlas, the Forecast question) are MODES — the picker in the prompt box, one question card up front, the build

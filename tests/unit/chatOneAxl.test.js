@@ -28,12 +28,12 @@ test('every role\'s card lands in the ONE Axl thread, sent by the role', async (
 test('an admin-only role\'s cards in Axl\'s thread are an admin\'s alone — a trader (or a demoted admin) never reads them', async () => {
     const { rows, restore } = chatDb()
     try {
-        await postBotCard({ userId: 'u1', content: 'Revised NVDA.', botId: 'analyst' })
+        await postBotCard({ userId: 'u1', content: 'Semis moved.', botId: 'strategy' })
         await postBotCard({ userId: 'u1', content: 'Setup armed.', botId: 'mentor' })
         const conv = rows(CONVS)[0].id
         assert.deepEqual((await getMessages(conv, 'u1', null, 50, 'trader')).map(m => m.senderId), ['mentor'])
         // Two cards posted in one millisecond have no order between them — compare what is there, not its order.
-        assert.deepEqual((await getMessages(conv, 'u1', null, 50, 'admin')).map(m => m.senderId).sort(), ['analyst', 'mentor'])
+        assert.deepEqual((await getMessages(conv, 'u1', null, 50, 'admin')).map(m => m.senderId).sort(), ['mentor', 'strategy'])
         assert.equal((await getMessages(conv, 'u1', null, 50)).length, 2, 'no role given (an internal read) → unfiltered, as before')
     } finally { restore() }
 })

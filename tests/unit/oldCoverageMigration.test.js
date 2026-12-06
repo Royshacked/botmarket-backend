@@ -1,7 +1,7 @@
 // §11 step 7 (prometheus-company-layer.md): the retired analyst cleared out of a session — exactly his traces, nothing else.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sessionPatch, SESSION_FILTER, DROP, CONTEXTS, ENTITY_FILTER, entityPatch, CHAT_CARDS, SESSION_CARDS, SESSION_CARD_KINDS } from '../../services/migrations/oldCoverage.migration.js'
+import { sessionPatch, SESSION_FILTER, DROP, CONTEXTS, ENTITY_FILTER, entityPatch, CHAT_CARDS, SESSION_CARDS, OLD_DESK_BEFORE } from '../../services/migrations/oldCoverage.migration.js'
 
 test('a session with the analyst\'s state, seals, summary, rev, floor and a coverage link → all of it, and the backup holds it', () => {
     const doc = {
@@ -46,10 +46,10 @@ test('an entity: the old stamp kept beside his and a stamp that is not his are c
     assert.deepEqual(ENTITY_FILTER.$or.map(o => Object.keys(o)), [['research_basis_prev'], ['research_basis', 'research_basis.source']])
 })
 
-// Roy, 2026-12-06: "old chat cards should go to" — every card he sent; a user's words in a session stay.
-test('his cards: every chat message he sent, and his cards in a session — never a plain line of a conversation', () => {
-    assert.deepEqual(CHAT_CARDS, { senderId: 'analyst' })
-    assert.deepEqual([...SESSION_CARD_KINDS], ['sealed', 'questions', 'handoff'])
-    assert.deepEqual(SESSION_CARDS, { agent: 'analyst', kind: { $in: ['sealed', 'questions', 'handoff'] } })
-    assert.ok(!SESSION_CARD_KINDS.includes('msg'), 'the words of a conversation are not cards')
+// Roy, 2026-12-06: "old chat cards should go to", then "delete both" — every card he sent and every line with him.
+// The new Prometheus still speaks in a session as `analyst` (his reads, chain/runner.js): only the old desk's rows go.
+test('his cards and lines: the old desk’s only — every row before the company layer’s first day, never the new Prometheus’s', () => {
+    assert.equal(new Date(OLD_DESK_BEFORE).toISOString(), '2026-12-04T00:00:00.000Z')
+    assert.deepEqual(CHAT_CARDS, { senderId: 'analyst', createdAt: { $lt: OLD_DESK_BEFORE } })
+    assert.deepEqual(SESSION_CARDS, { at: { $lt: OLD_DESK_BEFORE }, $or: [{ agent: 'analyst' }, { 'ref.kind': 'coverage' }] })
 })

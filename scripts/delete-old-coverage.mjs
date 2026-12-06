@@ -3,7 +3,7 @@
 // services/migrations/oldCoverage.migration.js: the `coverage`, `coverage_tombstones`, `coverage_sync*` and `research_queue` collections
 // dropped, `agent_contexts` of kind `coverage` deleted, the retired analyst cleared out of `sessions`; since 2026-12-06 (Roy:
 // "only the new prometheus coverages exist") also `prometheus_calls` dropped and the old stamps cleared off `entities`, and
-// his chat cards deleted (`chat_messages` he sent, his cards in `session_messages`).
+// his chat cards and lines deleted (`chat_messages` he sent, his rows in `session_messages`).
 // Re-running it is safe: a collection already gone is skipped, a document already clean is not touched.
 //
 // Everything removed is written to backups/old-coverage-<db>-<stamp>.json first (backups/ is gitignored). DRY RUN by
