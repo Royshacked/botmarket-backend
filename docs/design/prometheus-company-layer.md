@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — steps 1-6 and 8 built; 7's script built, runs after the deploy
+## 11. The old coverage ends (Roy, 2026-12-05) — DONE 2026-12-06: steps 1-8 built, deployed, and the old data deleted on both DBs
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -398,12 +398,17 @@ files read the old coverage; seven branch on the layer today.
    code syncs its book with dev's both ways daily, so a dev book emptied first is refilled from prod's. Dry runs: dev —
    coverage 569, research_queue 921, contexts 28, sessions 12 (6 floors); prod — coverage 569, coverage_sync 1, sync log
    11, research_queue 610, contexts 41, sessions 3.
+   **APPLIED 2026-12-06, after the deploy** (Roy): dev (569 / 921 / 28 / 12; backups/old-coverage-axl_dev-2026-12-06T02-22-06-580Z.json),
+   then prod (569 / sync 1 + log 13 — the old code's last nightly sync, 00:08 UTC, one row per DB, before the deploy went live — / 610 / 41 / 3;
+   backups/old-coverage-test-2026-12-06T02-24-21-774Z.json). A second dry run on each finds nothing. restamp-research-basis
+   --db test then had nothing to do: 46 open positions, 40 on his trades, 6 ETFs (SPY QQQ XLV XLF XLI VEA) he has no trade on.
 8. **`prometheus_calls` freezes** — the old analyst's graded ledger is his baseline (grading.baselineOf) and "his last
    calls" in his state. Kept as a fixed record. Its loop was stopped 2026-12-05 with the others (Roy): the open calls stay
    as they were graded last, not graded on to their dates. **BUILT 2026-12-05:** the writers deleted from
    prometheusCalls.service.js (recordCoverageCall, gradeDue, adjustCallsForSplit, scorecard), the seed with them
    (prometheusCalls.backfill.js deleted; scripts/backfill-call-context.mjs archived); pure readers and COLLECTION stay. Not
-   in step 7's drop list: both DBs keep the collection.
+   in step 7's drop list: both DBs keep the collection (2026-12-06: dev 1211 rows, prod 1258, none `done` — last graded
+   2026-12-05). PUSHED 2026-12-06 (180df0e2).
 
 ### 11.2 Open
 - Nothing open from step 3.
