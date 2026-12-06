@@ -1,8 +1,8 @@
 # The state chain: from the world to the position (2026-12-04)
 
-Status: CONCEPT — agreed with Roy in conversation on 2026-12-03/04; nothing built. His calls are
-in §9. This doc is the
-concept only; each layer gets its own build doc when it is picked up. Existing pieces it stands on are named in §8.
+Status: CONCEPT — agreed with Roy in conversation on 2026-12-03/04; his calls are in §9. Since built: Prometheus
+(prometheus-company-layer.md) and Proteus (proteus-setup-layer.md). §11 (2026-12-06): events and links — SPEC, for Roy
+to agree. This doc is the concept only; each layer gets its own build doc when it is picked up. Existing pieces it stands on are named in §12.
 
 Roy's aim (2026-12-04): one chain where every layer takes a STATE, asks its own QUESTIONS, and hands down a sharper state —
 from the world, to a company, to a trade, to a setup, to a position — and a position stays tied to the reasons it was
@@ -176,7 +176,84 @@ learning, kept apart and shown to the user.
    the company's state — at most 30 days apart. LIVE and measured from day one, not a shadow run (this replaces "on
    PAPER" in point 4 for Prometheus).
 
-## 10. What exists to build on
+## 11. Events and links: every known event questioned, every question tied down to the setup (2026-12-06)
+
+Status: SPEC — for Roy to agree. Roy, 2026-12-06: "every known event is questioned" · "keep the connection between
+questions down to setups and later down to positions" · "the eps fix shouldn't be plaster" · "the effect as usual — from
+above and from the sides, and to above and to the sides, and to setup".
+
+### 11.1 Why — what the first Proteus pass showed
+- Proteus's report questions had nothing from the house under them: his reaction odds were his own guess (8 of 29 flat,
+  e.g. 35 / 35 / 30), and the same question was asked once per horizon.
+- The house had no view to give him. The network holds ONE live EPS question (QUBT, 2026-12-01) across 135 open parts,
+  and none on the 50 names with setups.
+- **The cause, not a backfill.** The EPS question (companyEarnings.js, 2026-11-29) was written only when a company part was
+  first READ (companyParts.readPart → neededEps). One part was read between 11-29 and 12-05; on 12-05 the parts stopped
+  writing (prometheus-company-layer.md §11) and Prometheus's runs, which write the company questions now
+  (questions.commitQuestions), never call it. And after a report resolves, nothing writes the next one. The mechanism is
+  tied to the wrong moment — a reading — instead of to the coverage and the calendar.
+- **What already holds:** Prometheus's trade names the questions it rests on (each scenario's `answers`: node_id + option
+  + p), and his state's calendar carries a question id where one exists. The breaks are the two ends: events with no
+  question, and a setup tied to nothing above it.
+
+### 11.2 Every known event is questioned
+- **THE EVENT REGISTER (code).** For every covered name (a live trade — the house's coverage) and for the market, the dated
+  events ahead, from the sources we have: the next report with its hour (FMP rows, Finnhub's calendar); the macro calendar
+  (FOMC, CPI, payrolls — the Floor calendar's source); the company's dated events in its state (the questions' own dates,
+  filings — an 8-K item that sets a date, a deal vote, a lockup).
+- **Each event has a live question, written by its OWNER:**
+  - a report → two questions in the company's tree: **EPS vs the consensus** (written and answered by CODE — the existing
+    epsQuestion / resolveEps) and **the story** (what else the report shows that the case turns on — written by
+    Prometheus);
+  - a market event → the network's own question (its layer);
+  - another company event → Prometheus's question.
+- **The EPS question moves to the coverage (the fix).** Code keeps one live EPS question for every covered name whose next
+  report is inside EPS_WINDOW_DAYS — written when the name is covered and every day after a report resolves (the next
+  one), not when a part is read. Its odds come from Prometheus (his run, like any of his questions) and move by the spread.
+- **The check (code):** an event in the register with no live question is a GAP. A gap wakes its owner — Prometheus's next
+  run on the name must write the story question (his check refuses a hand-in without it when a report is inside his
+  horizon); code writes the EPS one at once. The gaps are listed on the admin card; none is filled by a one-off script.
+
+### 11.3 The links: down to the setup, later to the position
+- **Proteus's questions become network questions** — in the company's tree, linked UP to the house's question each hangs
+  off (`of: node_id`): a report reaction hangs off the report's EPS and story questions; a "which comes first" off the
+  trade's scenarios' questions. He no longer asks a report question the house has not asked, and asks it ONCE per name,
+  not once per horizon.
+- **His opening shows them:** the house's questions on the name, their options, odds and effects, and the trade's
+  scenarios with the answers they rest on. His odds START from the house's: a 90% beat moves the reaction — he may differ
+  (a beat already priced in) but says why. Code refuses flat reaction odds against a confident house (a rule, with numbers,
+  at the build).
+- **The effect, as usual:** his questions sit in the network like any other — the spread moves them from above and from the
+  sides when the questions they link to move, and they move the questions they link to (up and sideways), with their own
+  weight (his calibration, §8).
+- **To the setup:** each setup records the question ids it RESTS ON (`rests_on`: his own, and the house's above them). Then:
+  - a question it rests on RESOLVES → a wake (§6: events, not drift) — he redraws or keeps;
+  - its odds move by the spread → code recomputes each plan's EV from the moved odds; a plan that falls under the EV floor
+    (+0.2R) is [OPEN: withdrawn by code, or a wake for him];
+  - the trade's revision → the existing trade wake.
+- **Later, to the position:** the book's decision and Mentor's monitored setup carry the setup's id and its `rests_on`;
+  Talos is woken by a resolution among them (§4.6). Built with those layers, not now.
+
+### 11.4 Grading
+- His questions are graded twice: as network questions (calibration, like every question) and against the blind base rate
+  (proteus-setup-layer.md §6 7). The house's report odds are graded the same way — so we learn whether the house's view of
+  the report improves his timing.
+
+### 11.5 Build steps (for agreement)
+1. **The event register + the check** (code): the events ahead per covered name and for the market; the gaps listed.
+2. **The EPS question on the coverage**: written by the coverage and the calendar, the next one after each resolution;
+   the story question required in Prometheus's check when a report is inside his horizon.
+3. **Proteus's questions into the network**: `of` links, his opening with the house's questions, once per name, the spread.
+4. **The setup's `rests_on`**: the resolution wake; the EV recomputed on the spread.
+5. **QA / CR / docs**, then a pass over the covered names.
+
+### 11.6 Open for Roy
+1. A plan whose EV falls under +0.2R on moved odds: withdrawn by code, or a wake for Proteus?
+2. Which other company events beyond reports to register now (8-K dates, deal votes, lockups, FDA dates — each needs a
+   source we have)?
+3. Proteus's question weight in the spread: equal to the house's from day one, or only past his calibration count (§8)?
+
+## 12. What exists to build on
 
 - The network and its company layer: `services/situation/*` (questions, odds, mapping, contract, company parts, stories).
 - Prometheus's grades: `situation_prometheus_trade_grades` (his horizons vs SPY, targets reached; prometheus/grading.js).
