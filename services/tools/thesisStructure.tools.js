@@ -116,8 +116,13 @@ async function structureRead(sym, timeframe, side, get, now) {
     // The week still trading is left out: a swing "confirmed" by a week that has not closed can be gone by Friday.
     const open = weeks?.length && unfinishedWeek(weeks.at(-1).date, now) ? weeks.at(-1) : null
     const rows = weeks ? (open ? weeks.slice(0, -1) : weeks) : days
-    const facts = side === 'short' ? unmirrorFacts(structureFacts(mirror(rows))) : structureFacts(rows)
-    return { facts, rows, open }
+    return { facts: structureOfRows(rows, side), rows, open }
+}
+
+/** The structure facts on rows in hand (`{ date, open, high, low, close, volume }`, oldest first), the right way up for
+ *  `side` — the one read Mentor's tools and Proteus's candidate levels share (services/proteus/levels.js). Pure. */
+export function structureOfRows(rows, side = 'long') {
+    return side === 'short' ? unmirrorFacts(structureFacts(mirror(rows))) : structureFacts(rows)
 }
 
 /**
