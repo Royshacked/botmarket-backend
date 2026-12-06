@@ -1396,6 +1396,13 @@ services/
                             consensus written (neededEps) and answered (resolveEps) by CODE, beside the part's limit;
                             `story` ones (segment, margin, guidance) are the model's, answered by the review. One report,
                             one question (epsTaken, open parts only); no actual 45 days after its date → dropped.
+                            [2026-12-06: neededEps runs only when a part is READ (readPart) — no part has been read since
+                            12-05, so no EPS question is written; it moves to the coverage, state-chain.md §11.5 step 2]
+  situation/events.js       THE EVENT REGISTER (state-chain.md §11.2, step 1): eventRegister (pure) — every covered name's
+                            next report (FMP dates + consensus, Finnhub hours) with its EPS and story questions, splits
+                            (certain), the market's events (Fed + FRED, fred.provider) matched to network questions by
+                            MARKET_WORDS and date; each event without its question a GAP with its owner (code · prometheus ·
+                            network). readEvents (a failed source named, never "no events") → GET /api/situation/events (admin)
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.

@@ -241,6 +241,10 @@ above and from the sides, and to above and to the sides, and to setup".
 
 ### 11.5 Build steps (agreed 2026-12-06)
 1. **The event register + the check** (code): the events ahead per covered name and for the market; the gaps listed.
+   BUILT 2026-12-06 — services/situation/events.js, GET /api/situation/events (admin). First read (dev): 152 covered
+   names, 152 reports inside 120 days — 151 without an EPS question, 48 without a story one; the market's FOMC, CPI and
+   PCE asked, PPI (12-15), retail sales (12-16) and GDP (12-23) not. FRED lists no jobs release ahead yet (the source's
+   gap, not the register's).
 2. **The EPS question on the coverage**: written by the coverage and the calendar, the next one after each resolution;
    the story question required in Prometheus's check when a report is inside his horizon.
 3. **Proteus's questions into the network**: `of` links, his opening with the house's questions, once per name, the spread.

@@ -95,6 +95,13 @@ export const getProteusGrades = handle('getProteusGrades', async (req, res) => {
     res.json(await gradesCard())
 })
 
+// THE EVENT REGISTER (state-chain.md §11.2): every dated event ahead, its questions, the gaps and their owners — the admin's read.
+export const getEvents = handle('getEvents', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, "the event register is the admin's")
+    const { readEvents } = await import('../../services/situation/events.js')
+    res.json(await readEvents())
+})
+
 export const getRunStatus = handle('getRunStatus', async (req, res) => {
     if (req.user?.role !== 'admin') throw httpError(403, 'running the network is the admin\'s')
     res.json(await manualStatus())

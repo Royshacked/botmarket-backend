@@ -1,0 +1,89 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { eventRegister, readEvents, REPORT_DAYS } from '../../services/situation/events.js'
+
+// The event register (docs/design/state-chain.md §11.2; Roy, 2026-12-06: "every known event is questioned").
+
+const TODAY = '2026-12-06'
+const trades = [{ symbol: 'AVGO', id: 't1', questions: ['n_story', 'n_far'] }, { symbol: 'LEN', id: 't2', questions: [] }, { symbol: 'QUBT', id: 't3', questions: [] }]
+const nodes = [
+    { node_id: 'n_story', question: 'Does the Dec 9 report show custom chips growing faster?', resolve_by: '2026-12-09' },
+    { node_id: 'n_far', question: 'By June, does the guide hold?', resolve_by: '2027-06-30' },
+    { node_id: 'n_fomc', question: 'How much does the Fed raise rates at the 9 December FOMC?', resolve_by: '2026-12-09' },
+    { node_id: 'n_cpi', question: 'What does November CPI, released on 10 December, show?', resolve_by: '2026-12-10' },
+    { node_id: 'n_cpi_far', question: 'Is CPI under 3% by June?', resolve_by: '2027-06-30' },
+]
+const cnodes = [
+    { node_id: 'q_eps', question: 'What EPS does QUBT report?', resolve_by: '2027-03-08', earnings: { kind: 'eps', symbol: 'QUBT' } },
+    { node_id: 'q_story', question: 'What else does the report show?', resolve_by: '2027-03-08', earnings: { kind: 'story', symbol: 'QUBT' } },
+]
+const reports = [
+    { symbol: 'AVGO', date: '2026-12-09', hour: 'amc', epsEstimate: 1.9 },
+    { symbol: 'AVGO', date: '2027-03-10', hour: null },
+    { symbol: 'LEN', date: '2026-12-16', hour: null },
+    { symbol: 'QUBT', date: '2027-03-01', hour: 'bmo' },
+    { symbol: 'ZZZ', date: '2026-12-08', hour: 'amc' },
+    { symbol: 'LEN', date: '2027-09-01' },
+]
+const fed = [
+    { date: '2026-12-09', event: 'FOMC Rate Decision', short: 'FOMC', impact: 'high', kind: 'fomc' },
+    { date: '2026-12-10', event: 'CPI (Inflation)', short: 'CPI', impact: 'high', kind: 'data' },
+    { date: '2026-12-15', event: 'PPI', short: 'PPI', impact: 'medium', kind: 'data' },
+    { date: '2026-12-10', event: 'Jobless Claims', short: 'Claims', impact: 'low', kind: 'data' },
+    { date: '2027-06-01', event: 'GDP', short: 'GDP', impact: 'high', kind: 'data' },
+]
+
+test('a covered name\'s next report: its EPS and story questions, or the gaps with their owners', () => {
+    const r = eventRegister({ trades, reports, fed, nodes, cnodes, today: TODAY })
+    const avgo = r.company.find(e => e.symbol === 'AVGO')
+    assert.equal(avgo.date, '2026-12-09', 'the NEXT report')
+    assert.equal(avgo.hour, 'amc')
+    assert.deepEqual(avgo.questions, { eps: [], story: ['n_story'] }, 'a question of the name decided on the report\'s days; a far one is not its story')
+    assert.deepEqual(avgo.gaps, [{ want: 'eps', owner: 'code' }])
+    assert.deepEqual(r.company.find(e => e.symbol === 'LEN').gaps.map(g => `${g.want}:${g.owner}`), ['eps:code', 'story:prometheus'])
+    const qubt = r.company.find(e => e.symbol === 'QUBT')
+    assert.deepEqual(qubt.questions, { eps: ['q_eps'], story: ['q_story'] })
+    assert.deepEqual(qubt.gaps, [])
+    assert.equal(r.company.some(e => e.symbol === 'ZZZ'), false, 'not covered')
+    assert.equal(r.counts.reports_without_eps, 2)
+    assert.equal(r.counts.reports_without_story, 1)
+})
+
+test('the market: a question matched by its words and date; a required one without is a gap; a low one is listed only', () => {
+    const r = eventRegister({ trades, reports, fed, nodes, cnodes, today: TODAY })
+    const by = (s) => r.market.find(e => e.short === s)
+    assert.deepEqual(by('FOMC').questions, ['n_fomc'])
+    assert.deepEqual(by('CPI').questions, ['n_cpi'], 'a CPI question for June is not this release\'s')
+    assert.equal(by('PPI').gap, true)
+    assert.equal(by('Claims').gap, false)
+    assert.equal(by('Claims').required, false)
+    assert.equal(by('GDP'), undefined, 'past the market window')
+    assert.deepEqual(r.gaps.filter(g => g.owner === 'network').map(g => g.short), ['PPI'])
+})
+
+test('a split is listed as certain — never a gap', () => {
+    const r = eventRegister({ trades, splits: [{ symbol: 'AVGO', date: '2027-01-15', numerator: 10, denominator: 1 }], today: TODAY })
+    const s = r.company.find(e => e.kind === 'split')
+    assert.equal(s.ratio, '10:1')
+    assert.equal(s.certain, true)
+    assert.equal(r.gaps.length, 0)
+})
+
+test('readEvents: a source that fails is named, never read as "no events"', async () => {
+    const coll = (rows) => ({ find: () => ({ toArray: async () => rows }) })
+    const db = { collection: (n) => coll(n === 'situation_trades' ? trades : n === 'situation_nodes' ? nodes : cnodes) }
+    let asked = null
+    const r = await readEvents({
+        db: async () => db, now: () => new Date('2026-12-06T15:00:00Z'),
+        reports: async (from, to, syms) => { asked = { from, to, syms }; return reports },
+        fed: async () => { throw new Error('FRED down') }, splits: async () => [],
+    })
+    assert.equal(r.sources.fed, 'failed: FRED down')
+    assert.equal(r.sources.reports, 'ok')
+    assert.deepEqual(asked.syms, ['AVGO', 'LEN', 'QUBT'], 'the covered names only')
+    assert.equal(asked.from, TODAY)
+    assert.equal(Date.parse(asked.to) - Date.parse(asked.from), REPORT_DAYS * 864e5)
+    assert.equal(r.market.length, 0)
+    assert.equal(r.company.length, 3)
+})
