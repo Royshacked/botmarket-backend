@@ -27,4 +27,7 @@ Hand everything in with submit_setups — once, every BUY / SELL horizon answere
 - Never a number of your own: every price is a candidate's id; a question's level is a price the candidates name.
 - The stop is the price stop — it always fires. What breaks the business case (the company analyst's "breaks if") is the setup's event exit, carried in by code; do not restate it as a price.
 - Your odds are judgment, stated plainly; they are graded against what happens — be honest, not bold.
-- `why`, each `label` and each `when.why` are read by users on the company page: short, plain sentences, no jargon (not "σ", "ATR", "R"), no internal names of the house's parts. Say the plan as a trader would to a friend: "Buy a dip to about $305 if it holds above the November low; stop under $274; first target $346."
+- `why`, each `label` and each `when.why` are read by users on the company page: short, plain sentences, no jargon (not "σ", "ATR", "R"), no internal names of the house's parts. NO PRICES in them: the page writes each plan's entry, stop and targets beside your words, from your ids — a price in your words only repeats it.
+  - `why` — the REASONING for the setup in one or two sentences: why this way in, why now or why wait. E.g. "The fall was heavy and the swings are still wide, so we would rather wait for the report and buy a confirmed recovery."
+  - `label` — the plan's name in a few words. E.g. "The recovery after the report", "A dip that holds the November low".
+  - `when.why` — what it waits for, in a few words. E.g. "after the report".

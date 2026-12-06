@@ -83,3 +83,23 @@ test('companyStory: the story on the company\'s read — its own part\'s written
     const failed = await companyStory('QUBT', { ...d, companyParts: async () => { throw new Error('down') } })
     assert.equal(failed.story, null, 'a failed read leaves the rest of the page')
 })
+
+test('companyStory: the house\'s setups on the LIVE trade only; none on another trade; a failed read is none', async () => {
+    const { companyStory } = await import('../../services/situation/forecast.js')
+    const view = { symbol: 'QUBT', as_of: AS_OF, run_id: 'r1', company: null, industries: [], themes: [] }
+    const trade = { id: 't1', symbol: 'QUBT', made_at: '2026-12-01T00:00:00Z', has_trade: true, why: 'w', horizons: [{ key: 'h1', ends_on: '2027-03-31', verdict: 'buy', pt: 20 }] }
+    const doc = { trade_id: 't1', made_at: '2026-12-06T00:00:00Z', horizons: [{ key: 'h1', ends_on: '2027-03-31', side: 'long', setup: true, why: 'buy the dip', relation: null,
+        scenarios: [{ id: 'A', label: 'the dip', entry: { id: 'E1', kind: 'limit', price: 15 }, stop: { id: 'S1', price: 13, chart: 'day' }, targets: [{ id: 'T1', price: 20, rr: 2.5 }], when: { kind: 'now' }, valid_until: '2027-03-31', odds: { fill: 0.5, target_first: 0.5, stop_first: 0.5 }, ev: 0.75 }],
+        questions: [{ id: 'q1' }], blind: { id: 'blind' } }] }
+    const d = {
+        latest: async () => ({ run_id: 'r1' }), read: async () => ({ run: { as_of: AS_OF }, nodes: MAIN, industries: [] }), view: async () => view, head: async () => ({ companies: new Map() }),
+        profile: async () => null, rowLines: async () => null, trade: async () => trade, setups: async () => doc, companyParts: async () => ({ parts: [], cnodes: [] }),
+    }
+    const s = await companyStory('QUBT', d)
+    const sc = s.setups.horizons[0].scenarios[0]
+    assert.deepEqual([sc.entry.price, sc.stop, sc.targets, sc.chance, sc.rr], [15, 13, [20], 0.5, 2.5])
+    assert.equal(JSON.stringify(s.setups).includes('E1') || JSON.stringify(s.setups).includes('q1') || JSON.stringify(s.setups).includes('blind') || JSON.stringify(s.setups).includes('"ev"'), false, 'no machinery')
+    assert.equal((await companyStory('QUBT', { ...d, setups: async () => ({ ...doc, trade_id: 'old' }) })).setups, null)
+    assert.equal((await companyStory('QUBT', { ...d, setups: async () => { throw new Error('down') } })).setups, null)
+    assert.equal((await companyStory('QUBT', { ...d, trade: async () => null })).setups, null)
+})

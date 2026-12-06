@@ -32,6 +32,7 @@ import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } fr
 import { PARTS, CNODES } from './companyParts.js'
 import { companyPaths } from './companyStory.js'
 import { tradeView } from '../prometheus/view.js'
+import { setupsView } from '../proteus/view.js'
 
 const LOG = '[situation.forecast]'
 /** A trade read that FAILED (companyStory) — not "no trade". */
@@ -68,6 +69,7 @@ const _deps = {
     covered: async () => (await import('../../api/strategy/industryData.service.js')).coveredSymbols(),
     // The house analyst's live trade — the company read (prometheus-company-layer.md §9.6, §11) — and his story in the parts'.
     trade: async (s) => (await import('../prometheus/store.js')).liveTrade(s),
+    setups: async (s) => (await import('../proteus/store.js')).liveSetups(s),
     exposures: async () => (await import('./exposure.js')).readExposures(),
     call: (args) => callAnthropicStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
@@ -347,6 +349,8 @@ export async function companyStory(symbol, deps = _deps) {
         const [entry, rowLines, trade] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
             Promise.resolve().then(() => deps.trade(sym)).catch(err => { logger.warn(LOG, 'his trade could not be read', { symbol: sym, error: err.message }); return UNREAD })])
         const story = await storyOf(sym, run, view.as_of, deps)
+        // The house's setups on his trade (proteus-setup-layer.md §6 6): only those on the live trade; a failed read is none.
+        const setups = trade && trade !== UNREAD ? await Promise.resolve().then(() => deps.setups?.(sym)).then(d => setupsView(d, trade)).catch(err => { logger.warn(LOG, 'the setups could not be read', { symbol: sym, error: err.message }); return null }) : null
         const measured = entry && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(entry, s)?.bottom?.text ?? null])) : null
         return {
             symbol: sym, run: { run_id: latest.run_id, as_of: view.as_of }, view, line: viewLine(view),
@@ -358,6 +362,7 @@ export async function companyStory(symbol, deps = _deps) {
             // His trade: the horizons, their targets and odds, the story. A failed read is said as one (trade_unread), never
             // as "he has not looked" (CR 2026-12-04).
             ...(trade === UNREAD ? { trade: null, trade_unread: true } : { trade: tradeView(trade) }),
+            setups,
             // THE STORY (Roy, 2026-12-03; forecast-view.md §2b): what could lift it, what could sink it, the open questions,
             // and the week's written paragraph — from the company parts that read it; null when none does.
             // With his trade the paragraph is his story (one name, one story, §4).
