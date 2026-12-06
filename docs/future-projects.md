@@ -134,3 +134,27 @@ path") — project 4.
 
 **Limits Mentor states:** few events → wide ranges; TSLA of 2019 is not TSLA today; adjusted
 prices and costs assumed; past is not a promise.
+
+---
+
+## 6. Beyond stocks — USD, commodities, crypto, currencies in the network (Roy, 2026-12-06)
+
+ASSESSED, NOT TRADED (yet). No longer horizons than the network's two windows (near 0–6 months, far 6–24) —
+Roy, 2026-12-06: a third window could not be graded for years.
+
+- **USD — the network only.** A new entity kind with its own win / lose × near / far contract, effects that can
+  point at it (the Fed, tariffs…), graded on the broad dollar index (FRED DTWEXBGS — the network already reads it),
+  a row in the Forecast view. Never traded.
+- **Commodities, crypto, currencies — up to Prometheus, included.** No Proteus, no Mentor build, no Talos for now.
+  Prometheus needs an ASSET version: his input has no GICS, earnings, 8-Ks, Street or valuation — it gets the
+  paths, price, σ and the asset's own facts (oil: inventories, OPEC; crypto: flows, regulation; FX: both central
+  banks' calendars); his target from the paths' sizes in the asset's σ; his questions written into the network;
+  graded on the asset's own move (not against SPY). His asset trades stay OFF the Swing / Long term lists, Mentor's
+  builds and Atlas — their own place in the Forecast view.
+- **Per class:** commodities start easiest (oil questions already exist, gold is an input); crypto needs its own
+  questions and news; currencies need the most — the network is US-only (FRED, the Federal Register, US news), and a
+  pair needs the other economy too (ECB, BoJ, BoE).
+- **Order proposed:** USD in the network → commodities in the network → Prometheus's asset version (oil, gold first)
+  → crypto → currencies.
+- **Before building:** a spec doc like prometheus-company-layer.md, agreed with Roy, and Roy's instrument list (Brent
+  or WTI, gold, BTC, ETH, which pairs). Project 1 (a currencies desk) is the trading end of the currencies line.

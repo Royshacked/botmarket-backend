@@ -1,6 +1,8 @@
 # Questions to the forecast — a builder mode (design, 2026-11-29)
 
 **Status: APPROVED 2026-11-29 (§6 answered: 1 b · 2 same · 3 yes · 4 ok) — building in §7's order.**
+**2026-12-06 (axl-analysis-offer.md, not built yet): the mode becomes ADMIN ONLY; users get a company or theme analysed
+through Axl's offer, with no cap — decisions 2 and 3 below are superseded there.**
 
 Roy, 2026-11-29: "Situations asks questions in his run and in the different layers. What if a user has a question?" →
 "maybe it should be a mode … a builder mode like atlas and mentor and analyst". His calls:

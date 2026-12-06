@@ -1,0 +1,74 @@
+# Our analysis department — Axl offers the analysis (design, 2026-12-06)
+
+**Status: AGREED with Roy 2026-12-06 (§2) — not built.**
+
+Roy, 2026-12-06: a user asks Axl "how is CVX?" or "how is CVX for trading?" — Axl cannot tell whether they want to know
+about the company or want it analysed for trading. And no user should learn how the house works. So: Axl answers about
+the company from his own knowledge and browsing; if the house has it, he adds what "our analysis department" says; if it
+does not, he ends with an offer — "do you want our analysis department to analyse it for you?" — and a yes starts the
+analysis: pulsing under the prompt box, one summary when it is done. The same for a theme the user asks about ("cyber
+security").
+
+## 1. Today (what this changes)
+
+- `get_company_view` gives Axl the house's forecast on the name, Prometheus's trade and the measured profile
+  (prompts/axl_system_prompt.md "A company — the house's work, and yours").
+- A name with no house view: Axl tells the user to switch to the **Forecast mode** (the picker) and ask again
+  (forecast-questions.md). Every user has the mode; one question a week per user.
+- The Forecast mode builds an EVENT question or a COMPANY (a one-company part, then Prometheus's run on it). It cannot
+  make a THEME — themes go live only through the network's own process (auto-live themes, e.g. Robotics, Nuclear power).
+- User-facing words name the machinery: "the house analyst", "the house's forecast", "our technical profile"; tool
+  outputs say "network", "question".
+
+## 2. Roy's decisions (2026-12-06)
+
+1. **No cap** on a user's analyses for now (the one-a-week cap does not apply to this path).
+2. **ONE summary, when it is done** — no "started" message and later card; the pulse under the prompt box until then.
+3. **Themes go live right away** — no review card first.
+4. **The Forecast mode is ADMIN ONLY.** Events ("will the Fed cut?", "what if Hormuz closes?") are the admin's, through
+   the mode. A user's event question gets Axl's view only: the house's odds if it is tracked (`ask_forecast`, as
+   today), else Axl's own reading from his knowledge and the web, said as his — no offer, nothing built.
+5. **The phrasing: ANALYSIS, not forecast.** Everything a user reads says "our analysis department" / "our analysis" —
+   never forecast, network, question, odds machinery, Prometheus or Proteus by name. It may say what the department
+   sees ("our analysts see two ways up…", a rating, a target, why); never how it is made.
+
+## 3. The flow (a user)
+
+1. **Axl answers every company or theme question himself** — his knowledge, the news, the web — and, when the house has
+   it, what our analysis department says (the trade: rating, target, why, what breaks it; the ways up and down).
+   "How is CVX" and "how is CVX for trading" get the same answer; only the ending differs:
+   - covered, a BUY now → offer "want to build a trade on it?" (Mentor, as today);
+   - covered, a HOLD or SELL → say so with why; no trade offer;
+   - NOT covered (a company with no trade, a theme that is not live) → "Want our analysis department to analyse it
+     for you?"
+2. **A yes starts the analysis in place** — no mode switch, no retyping, no Confirm: the yes IS the confirm. Axl starts
+   the same build the Forecast mode runs, on its own lane (desks/builds.js), pulsing under the prompt box.
+   - a company → its part opened (userQuestion's company path), then Prometheus's run on the name;
+   - a theme → the theme made, its members, made live and scored (NEW: §4 3).
+3. **One summary when it is done**, as Axl's message: for a company, Prometheus's TRADE in plain words (rating, target,
+   why) — so the build waits for his run, not only the part; for a theme, its outlook near and far and its leading
+   names. Saved without a Confirm.
+4. Afterwards the name / theme is covered for everyone (shared, as every analysis is).
+
+## 4. What to build
+
+1. **The mode admin-only** — the picker (frontend `cmps/ChatTimeline/mode.utils.js`) and the backend gate
+   (`services/desks/modes.js`); `ask_forecast` unchanged for users (tracked → the house's odds; else Axl's reading).
+2. **Axl's offer → the build.** A tool (or route) Axl calls on the user's yes that starts the forecast desk's build
+   for a company or a theme without the mode; the build saves on its own at the end (no Confirm for this path); no
+   weekly cap on it.
+3. **A theme build** — a user's theme made, its members picked, live at once, scored in the next pass (or a run of its
+   own), Prometheus queued on its names the usual way.
+4. **The summary waits for the result** — a company's build ends when Prometheus's trade lands (his queue,
+   prometheus/layer.js), and the summary is his trade.
+5. **The wording** — Axl's prompt, `get_company_view` / `ask_forecast` outputs as Axl reads them, the build's summary,
+   the cards, and the user-facing labels (the Forecast view's name and tabs included) → "analysis". Admin screens may
+   keep the machinery's words.
+6. **Tests and a browser drive** of the whole flow on paper: a covered name, an uncovered one (yes → pulse → summary),
+   a theme, an event question as a user (no offer) and as the admin (the mode).
+
+## 5. Open (not decided)
+
+- What the Forecast view is called for users ("Analysis"?), and its tabs' names.
+- Cost: watched on the first weeks; a cap may come back with the paid tiers (project_payments).
+- forecast-questions.md decision 2 ("every user has the mode") and 3 (the weekly cap) are superseded by §2 here.
