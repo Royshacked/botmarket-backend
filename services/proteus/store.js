@@ -56,3 +56,11 @@ export async function allLiveSetups(deps = _deps) {
     const db = await deps.read()
     return db.collection(COLLECTION).find({ status: 'live' }, { projection: { _id: 0 } }).toArray()
 }
+
+/** Retire a name's live setups without a new run (its trade has no BUY / SELL horizon now) → `{ ok, retired }`. */
+export async function retireSetups(symbol, why, at = new Date().toISOString(), deps = _deps) {
+    const db = await deps.write()
+    const r = await db.collection(COLLECTION).updateMany({ symbol: String(symbol ?? '').toUpperCase(), status: 'live' }, { $set: { status: 'superseded', superseded_at: at, retired: why } })
+    if (r.modifiedCount) logger.info(LOG, 'setups retired', { symbol, why })
+    return { ok: true, retired: r.modifiedCount }
+}

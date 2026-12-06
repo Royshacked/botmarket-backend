@@ -1,7 +1,9 @@
 # Proteus — the setup layer: from THE TRADE to THE SETUP (draft, 2026-12-06)
 
-**Status: SPEC AGREED with Roy, step by step (2026-12-06) — §3 and §6's decisions; §7 the build plan (proposed). Not
-built.**
+**Status: SPEC AGREED with Roy, step by step (2026-12-06) — §3 and §6's decisions; §7 the build plan. BUILDING: steps
+1–5 built 2026-12-06 (services/proteus/: facts, levels, model, run, store, track, layer; prompts/proteus_setup.md). A
+reaction question on the next report gets its day from code (`report: true` — the first close that holds it, from the
+report's hour). The paper tracker (track.js) is the one mechanism the wakes and the grading share.**
 
 The next layer under Prometheus in the state chain (state-chain.md §4.3). Prometheus's trade says which way, how far and
 by when — the business. Proteus says where to get in and out, and when — the price path. Worked on AVGO's live trade

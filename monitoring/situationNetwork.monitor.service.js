@@ -12,6 +12,7 @@ import { createPollLoop } from './pollLoop.js'
 import { tick } from '../services/situation/watch.js'
 import { companyTick } from '../services/situation/companyWatch.js'
 import { prometheusTick } from '../services/prometheus/layer.js'
+import { proteusTick } from '../services/proteus/layer.js'
 
 const LOG = '[situationNetwork]'
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000
@@ -21,9 +22,11 @@ const _companyLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () =>
 // THE HOUSE ANALYST, THE COMPANY LAYER (prometheus-company-layer.md §9.6, §11): his queued runs, then his day's revision
 // pass. A READER (prod on dev's network) runs nothing of his: it hands the trader's waiting reads on as his trades land.
 const _prometheusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => prometheusTick(), eager: false, log: LOG, name: 'prometheus company layer' })
+// THE SETUP ANALYST (proteus-setup-layer.md §7 step 5): his wakes and runs, on the same gate as the company layer's.
+const _proteusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => proteusTick(), eager: false, log: LOG, name: 'proteus setup layer' })
 // The coverage sync loop (coverageSync.dailySync, 2026-11-29) stopped 2026-12-05 with the old coverage (§11).
 
 export const situationNetworkMonitorService = {
-    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start() },
-    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop()]) },
+    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start(); _proteusLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop(), _proteusLoop.stop()]) },
 }
