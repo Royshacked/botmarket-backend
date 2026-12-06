@@ -40,12 +40,27 @@ export function levelVocabulary(cands, h) {
     }
     return [...new Set(out.filter(fin))]
 }
+/** The next weekday after an ISO date. Pure. */
+export function nextWeekday(d) {
+    let t = Date.parse(`${d}T12:00:00Z`) + 86400000
+    while ([0, 6].includes(new Date(t).getUTCDay())) t += 86400000
+    return new Date(t).toISOString().slice(0, 10)
+}
+/** THE FIRST CLOSE THAT HOLDS A REPORT (`{ date, hour }`, Finnhub's hour: bmo / dmh / amc / unknown): its own day's for one
+ *  before the open or during the session; the next session's for one after the close — or of unknown hour (the first
+ *  close that surely holds it). Holidays ignored. Pure. */
+export function firstCloseAfter(report) {
+    if (!report?.date) return null
+    return report.hour === 'bmo' || report.hour === 'dmh' ? report.date : nextWeekday(report.date)
+}
+export const HOUR_WORDS = Object.freeze({ bmo: 'before the open', dmh: 'during the session', amc: 'after the close' })
+
 const inVocab = (vocab, x) => fin(x) && vocab.some(v => Math.abs(v - x) <= LEVEL_TOLERANCE * v)
 
 /** Expected value in R from his odds. Pure. */
 export const evOf = (pTarget, rr, pStop) => (fin(pTarget) && fin(rr) && fin(pStop) ? Math.round((pTarget * rr - pStop) * 100) / 100 : null)
 
-function checkQuestion(q, { today, ends, vocab, ids }) {
+function checkQuestion(q, { today, ends, vocab, ids, report }) {
     const id = str(q?.id, 12)
     if (!id) return 'a question without an id'
     if (ids.has(id)) return `question ${id}: its id is used twice`
@@ -60,7 +75,15 @@ function checkQuestion(q, { today, ends, vocab, ids }) {
     const aIds = answers.map(x => str(x?.id, 12))
     if (aIds.some(x => !x) || new Set(aIds).size !== aIds.length) return `question ${id}: every answer needs its own id`
     if (q.kind === 'reaction') {
-        if (!isDay(q.on) || q.on <= today || q.on > q.by) return `question ${id}: a reaction question needs \`on\` — the day whose close is read, after ${today}, no later than \`by\``
+        // The report's reaction: code sets the day — the first close that holds it (a report after the close is read the
+        // next session; a model asked for "the close on the report's day" read the day before it, AVGO 2026-12-06).
+        const first = firstCloseAfter(report)
+        if (q.report === true) {
+            if (!first) return `question ${id}: no report date is known — give \`on\` instead`
+            q.on = first
+        }
+        if (!isDay(q.on) || q.on <= today || q.on > q.by) return `question ${id}: a reaction question needs \`on\` — the day whose close is read, after ${today}, no later than \`by\`${q.report === true ? ` (the report's first close is ${first})` : ''}`
+        if (first && q.report !== true && q.on === report.date && first !== report.date) return `question ${id}: the report comes ${HOUR_WORDS[report.hour] ?? 'at an hour not known'} on ${report.date} — that day's close does not hold it; its first close is ${first}. Set report: true`
     }
     if (FIXED_ANSWERS[q.kind]) {
         const want = FIXED_ANSWERS[q.kind]
@@ -78,7 +101,7 @@ function checkQuestion(q, { today, ends, vocab, ids }) {
 }
 
 /** One horizon's hand-in → `{ ok, value }` or `{ ok: false, reason }`. `h` — candidateLevels' horizon. Pure. */
-export function checkHorizon(d, h, { cands, today }) {
+export function checkHorizon(d, h, { cands, today, report = null }) {
     const k = h.key
     const why = str(d?.why, 2000)
     if (!why) return { ok: false, reason: `${k}: say why (why)` }
@@ -94,10 +117,11 @@ export function checkHorizon(d, h, { cands, today }) {
     const byId = (list, id) => list.find(x => x.id === id)
     const vocab = levelVocabulary(cands, h)
     // His questions first: a scenario may rest on one of their answers.
-    const qs = Array.isArray(d.questions) ? d.questions : []
+    // Copies: the check sets a report reaction's day on them, never on his draft.
+    const qs = (Array.isArray(d.questions) ? d.questions : []).map(q => ({ ...q }))
     if (qs.length > MAX_QUESTIONS) return { ok: false, reason: `${k}: at most ${MAX_QUESTIONS} questions` }
     const qIds = new Set()
-    for (const q of qs) { const e = checkQuestion(q, { today, ends: h.ends_on, vocab, ids: qIds }); if (e) return { ok: false, reason: `${k}: ${e}` } }
+    for (const q of qs) { const e = checkQuestion(q, { today, ends: h.ends_on, vocab, ids: qIds, report }); if (e) return { ok: false, reason: `${k}: ${e}` } }
     const sc = Array.isArray(d.scenarios) ? d.scenarios : []
     if (!sc.length || sc.length > MAX_SCENARIOS) return { ok: false, reason: `${k}: a setup has 1 to ${MAX_SCENARIOS} scenarios (none at all → setup: false)` }
     if (sc.length > 1 && (!RELATIONS.includes(d.relation) || !str(d.relation_why))) return { ok: false, reason: `${k}: with several scenarios say how they relate — relation (${RELATIONS.join(' / ')}) and relation_why` }
@@ -161,7 +185,7 @@ export function checkHorizon(d, h, { cands, today }) {
         value: {
             ...base, setup: true, scale: d.scale, scale_why: str(d.scale_why), short_why: h.side === 'short' ? str(d.short_why) : null,
             relation: sc.length > 1 ? d.relation : null, relation_why: sc.length > 1 ? str(d.relation_why) : null,
-            questions: qs.map(q => ({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })) })),
+            questions: qs.map(q => ({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report === true ? { report: true } : {}), answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })) })),
             scenarios: out,
         },
     }
@@ -171,7 +195,7 @@ export function checkHorizon(d, h, { cands, today }) {
  * His whole hand-in against the candidates → `{ ok, value: { horizons } }` or `{ ok: false, reason }`. Every candidate
  * horizon answered once; the trade's event exit ("breaks if") and time exit carried in from the trade. Pure.
  */
-export function checkSetups(draft, { cands, trade, today }) {
+export function checkSetups(draft, { cands, trade, today, report = null }) {
     const hs = Array.isArray(draft?.horizons) ? draft.horizons : []
     const want = cands.horizons.map(h => h.key)
     const got = hs.map(x => x?.key)
@@ -183,7 +207,7 @@ export function checkSetups(draft, { cands, trade, today }) {
     if (missing.length) return { ok: false, reason: `every BUY / SELL horizon answered — a setup or setup: false — missing: ${missing.join(', ')}` }
     const out = []
     for (const h of cands.horizons) {
-        const r = checkHorizon(hs.find(x => x.key === h.key), h, { cands, today })
+        const r = checkHorizon(hs.find(x => x.key === h.key), h, { cands, today, report })
         if (!r.ok) return r
         const th = (trade.horizons ?? []).find(x => x.key === h.key)
         out.push({ ...r.value, pt: th?.pt ?? null, event_exit: th?.breaks ?? null, time_exit: h.ends_on })

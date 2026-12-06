@@ -24,11 +24,13 @@ function toFinnhubDate(value) {
 
 // `onError: 'throw'` — the same contract as fetchIpoCalendar — for a reader that must not confuse
 // "no earnings" with "could not ask" (the month calendar caches what it reads).
-export async function fetchEarningsCalendarByDate(from, to, { onError = null } = {}) {
+export async function fetchEarningsCalendarByDate(from, to, { onError = null, symbol = null } = {}) {
     try {
         const f = toFinnhubDate(from || new Date())
         const t = toFinnhubDate(to   || new Date())
-        return await _get(`/calendar/earnings?from=${f}&to=${t}`, '/calendar/earnings')
+        // `symbol`: one company's rows only (Proteus's next report) — the whole market's otherwise.
+        const one = symbol ? `&symbol=${encodeURIComponent(String(symbol).toUpperCase())}` : ''
+        return await _get(`/calendar/earnings?from=${f}&to=${t}${one}`, '/calendar/earnings')
     } catch (error) {
         if (onError === 'throw') throw error
         logger.error(LOG, 'Error getting earnings calendar by date', error)

@@ -22,7 +22,8 @@ import { companyState } from '../prometheus/state.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
-import { checkSetups } from './model.js'
+import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
+import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { saveSetups } from './store.js'
 import { logger } from '../logger.service.js'
 
@@ -38,6 +39,8 @@ export const AGENT = 'proteus'
 export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked'])
 /** Years of daily bars read: the weekly chart's six and the yearly scale's σ history before them. */
 export const BAR_YEARS = 8
+/** How far ahead the next report is looked for (a quarter and a half). */
+export const REPORT_DAYS = 140
 
 const ODDS = { type: 'number', minimum: 0, maximum: 1 }
 const LEVEL_CLOSE = { chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' } }
@@ -58,6 +61,7 @@ export const SUBMIT_SPEC = {
             questions: { type: 'array', items: { type: 'object', required: ['id', 'kind', 'text', 'by', 'answers'], properties: {
                 id: { type: 'string', description: 'q1, q2, …' }, kind: { type: 'string', enum: ['first', 'reaction', 'calm'] },
                 text: { type: 'string' }, by: { type: 'string', description: 'YYYY-MM-DD' }, on: { type: 'string', description: 'reaction: the day whose close is read' },
+                report: { type: 'boolean', description: 'reaction to THE NEXT REPORT: code sets `on` to the first close that holds it' },
                 answers: { type: 'array', items: { type: 'object', required: ['id', 'odds'], properties: { id: { type: 'string' }, odds: ODDS, none: { type: 'boolean' }, ...LEVEL_CLOSE } } },
             } } },
             scenarios: { type: 'array', items: { type: 'object', required: ['id', 'label', 'entry', 'stop', 'targets', 'valid_until', 'odds'], properties: {
@@ -82,6 +86,13 @@ const _deps = {
         return (Array.isArray(raw) ? raw : []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp }))
             .filter(b => b.close > 0).sort((a, b) => a.timestamp - b.timestamp)
     },
+    // The next report and its hour (Finnhub: bmo / dmh / amc) — what a reaction question's day is set from. Null if none.
+    report: async (s, today) => {
+        const to = new Date(Date.parse(`${today}T12:00:00Z`) + REPORT_DAYS * 86_400_000).toISOString().slice(0, 10)
+        const cal = await fetchEarningsCalendarByDate(today, to, { symbol: s })
+        const rows = (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && r.date >= today).sort((a, b) => a.date.localeCompare(b.date))
+        return rows.length ? { date: rows[0].date, hour: rows[0].hour || null } : null
+    },
     save: (d) => saveSetups(d),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
@@ -97,13 +108,14 @@ export function _resetBusy() { _busy.clear() }
 const etToday = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
 /** The run's first message. Pure. */
-export function openingText({ trade, calendar = [], facts, cands, today, trigger }) {
+export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger }) {
     const sides = [...new Set(cands.horizons.map(h => h.side))]
     return [
         `TODAY: ${today}. COMPANY: ${trade.symbol}. WHY THIS RUN: ${trigger.kind}${trigger.detail ? ` — ${trigger.detail}` : ''}.`,
         `HORIZONS TO ANSWER: ${cands.horizons.map(h => `${h.key} (${h.verdict.toUpperCase()} to ${h.ends_on})`).join(', ')}.`,
         '', tradeText(trade, { price: cands.close, story: true }),
         '', 'THE CALENDAR:', ...(calendar.length ? calendar.map(e => `- ${e.date} ${e.kind}: ${e.what}`) : ['- nothing dated']),
+        report ? `THE NEXT REPORT: ${report.date}, ${HOUR_WORDS[report.hour] ?? 'at an hour not known'} — the first close that holds it: ${firstCloseAfter(report)} (a reaction question on it: report: true).` : 'THE NEXT REPORT: no date known.',
         '', ...sides.map(s => `${factsText(facts, { side: s })}${sides.length > 1 ? ` [read for the ${s} side]` : ''}`),
         '', levelsText(cands),
         '', 'Judge each horizon, then hand in the setups with submit_setups.',
@@ -132,7 +144,10 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         const facts = behaviourFacts(bars)
         const cands = candidateLevels({ trade, bars, facts, today, now: started.getTime() })
         if (!cands?.horizons.length) return { ok: false, reason: 'no candidates', cost_usd: 0 }
-        const state = await Promise.resolve(deps.state(sym)).catch(() => null)
+        const [state, report] = await Promise.all([
+            Promise.resolve(deps.state(sym)).catch(() => null),
+            Promise.resolve(deps.report ? deps.report(sym, today) : null).catch(() => null),
+        ])
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
 
@@ -140,11 +155,11 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         const onSubmit = async (draft) => {
             if (out.doc) return 'Already saved — your work is done.'
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
-            const c = checkSetups(draft, { cands, trade, today })
+            const c = checkSetups(draft, { cands, trade, today, report })
             if (!c.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
             const doc = {
                 id: `setup_${randomUUID()}`, symbol: sym, trade_id: trade.id, trade_made_at: trade.made_at,
-                made_at: deps.now().toISOString(), today, model: RUN_MODEL, trigger, close: cands.close, as_of: cands.as_of,
+                made_at: deps.now().toISOString(), today, model: RUN_MODEL, trigger, close: cands.close, as_of: cands.as_of, report,
                 horizons: c.value.horizons,
             }
             const saved = await deps.save(doc)
@@ -156,7 +171,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], facts, cands, today, trigger }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger }) }],
                 systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

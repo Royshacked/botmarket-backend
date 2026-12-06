@@ -27,7 +27,7 @@ const TRADE = { id: 'trade_1', symbol: 'ACME', made_at: '2026-12-01T00:00:00Z', 
 function deps({ trade = TRADE, hands = [], saved = [] } = {}) {
     return {
         trade: async () => trade, state: async () => ({ calendar: [{ date: '2027-01-20', kind: 'earnings', what: 'the next report' }] }),
-        bars: async () => BARS, save: async (d) => { saved.push(d); return { ok: true, value: d } },
+        bars: async () => BARS, report: async () => ({ date: '2027-01-20', hour: 'amc' }), save: async (d) => { saved.push(d); return { ok: true, value: d } },
         system: () => 'sys', payer: async () => null, record: () => {}, now: () => NOW,
         stream: async ({ promptOrMessages, toolHandlers, onUsage }) => {
             const opening = promptOrMessages[0].content
@@ -47,6 +47,8 @@ function goodHand(opening) {
         scenarios: [{ id: 'A', label: 'now', entry: 'now', stop, targets: [tgt], valid_until: '2027-06-30', odds: { fill: 1, target_first: 0.6, stop_first: 0.3 } }] }] }
 }
 
+const saved_report = (saved) => saved[0].report
+
 beforeEach(() => _resetBusy())
 
 test('a run: the opening holds the trade, the calendar, the facts and the candidates; a valid hand-in is saved', async () => {
@@ -57,6 +59,8 @@ test('a run: the opening holds the trade, the calendar, the facts and the candid
     assert.match(opening, /HORIZONS TO ANSWER: h1 \(BUY to 2027-06-30\)\./)
     assert.match(opening, /THE HOUSE'S TRADE ON ACME/)
     assert.match(opening, /- 2027-01-20 earnings: the next report/)
+    assert.match(opening, /THE NEXT REPORT: 2027-01-20, after the close — the first close that holds it: 2027-01-21/)
+    assert.deepEqual(saved_report(saved), { date: '2027-01-20', hour: 'amc' })
     assert.match(opening, /PRICE BEHAVIOUR/)
     assert.match(opening, /CANDIDATE LEVELS/)
     assert.doesNotMatch(opening, /HORIZON h2/, 'a HOLD horizon is not offered')

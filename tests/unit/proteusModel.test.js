@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, evOf, levelVocabulary, MIN_EV } from '../../services/proteus/model.js'
+import { checkSetups, checkHorizon, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -112,4 +112,30 @@ test('the scale: another than the default needs its reason; a short needs its ow
 test('levelVocabulary: the candidates\' prices, the swing points and the fall\'s ends', () => {
     const v = levelVocabulary(CANDS, H1)
     for (const x of [317.18, 273.77, 364.25, 296.39, 346.06, 278, 380.84]) assert.ok(v.includes(x), String(x))
+})
+
+test('the report\'s first close: its own day before the open or during the session; the next session after the close or unknown', () => {
+    assert.equal(firstCloseAfter({ date: '2026-12-10', hour: 'bmo' }), '2026-12-10')
+    assert.equal(firstCloseAfter({ date: '2026-12-10', hour: 'dmh' }), '2026-12-10')
+    assert.equal(firstCloseAfter({ date: '2026-12-10', hour: 'amc' }), '2026-12-11')
+    assert.equal(firstCloseAfter({ date: '2026-12-11', hour: 'amc' }), '2026-12-14', 'a Friday report after the close is read Monday')
+    assert.equal(firstCloseAfter({ date: '2026-12-10', hour: null }), '2026-12-11')
+    assert.equal(firstCloseAfter(null), null)
+    assert.equal(nextWeekday('2026-12-12'), '2026-12-14')
+})
+
+test('a reaction to the report: code sets its day (report: true); the report\'s own day after the close is refused', () => {
+    const report = { date: '2026-12-10', hour: 'amc' }
+    const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.3 }, { id: 'within', odds: 0.4 }, { id: 'down', odds: 0.3 }] }
+    const draft = { horizons: [setup({ questions: [Q, react] })] }
+    const r = checkSetups(draft, { cands: CANDS, trade: TRADE, today: TODAY, report })
+    assert.equal(r.ok, true, r.reason)
+    const q = r.value.horizons[0].questions[1]
+    assert.equal(q.on, '2026-12-11')
+    assert.equal(q.report, true)
+    assert.equal(draft.horizons[0].questions[1].on, undefined, 'his draft is not changed')
+    const wrong = checkSetups({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-10' }] })] }, { cands: CANDS, trade: TRADE, today: TODAY, report })
+    assert.match(wrong.reason, /the report comes after the close on 2026-12-10 — that day's close does not hold it; its first close is 2026-12-11\. Set report: true/)
+    assert.equal(checkSetups({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-11' }] })] }, { cands: CANDS, trade: TRADE, today: TODAY, report }).ok, true)
+    assert.match(checkSetups(draft, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no report date is known/)
 })
