@@ -131,7 +131,8 @@ from the session scratchpad (not kept in the repo).
    and weighting by skill apply on their own past their counts (state-chain.md §8 1, 4), prompt / rule changes are
    proposed and wait for Roy (§8 3); (6) read by the admin (a grades read like GET /api/situation/prometheus/grades) and
    at the review with Roy after his first month.
-8. Timing vs the plan: the company-layer plan had Proteus wait for Prometheus's first-month review (~2027-01-04).
+8. ~~Timing vs the plan~~ — **DECIDED (Roy, 2026-12-06): build NOW**, not after Prometheus's first-month review
+   (~2027-01-04): his first setups rest on trades not yet graded, knowingly.
 
 ## 7. Build plan (proposed, 2026-12-06)
 

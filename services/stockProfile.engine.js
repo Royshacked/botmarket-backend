@@ -10,7 +10,7 @@
 //
 // Bars: `{ timestamp (s), open, high, low, close, volume? }`, oldest first. No IO here.
 
-export const VERSION = 2
+export const VERSION = 3
 export const MIN_N = 10
 /** Swings are fewer than trades or windows (a year holds ~2 on the long scale): 8 is enough to read their size. */
 export const MIN_LEGS = 8
@@ -33,16 +33,28 @@ export const RATIOS = Object.freeze([0.5, 1, 1.5, 2, 2.5, 3, 4, 5])
  *   - No horizon and no ratio is "this name's": a name's best did not carry, over five years or one month.
  * The measured swings and pullbacks stay, as the description of how it moves. The day scale keeps its measured levels
  * until its own lab (its levels mostly never finish in a session).
+ *
+ * SINCE VERSION 3 (2026-12-06, docs/design/proteus-setup-layer.md §6 3–4; lab scripts/lab-proteus-v3-scales.mjs, the
+ * same 102 names, halves):
+ *   - THE YEARLY SCALE (`year`) — Prometheus's horizons run to two years (~112 of 152 live ones past 9 months). σ over a
+ *     year (H 252), turns at 0.33σ (0.5σ left too few swings a name), stop 0.60σ (0.59 → 0.60 between the halves; a
+ *     name's own difference does not carry, corr 0.15), target 0.46σ from the entry, trades capped at 2 × H (504) —
+ *     ten years of bars hold too few 3 × H windows. Its record over the last 5 years.
+ *   - THE SHORT SIDE'S OWN constants (`short_stop` / `short_target`) — it reused the long side's. The bounces inside falls
+ *     that went on run wider than the pullbacks inside rises: 2.20 / ~2.10 (22 names, thin) / ~1.00 / ~0.66σ. Its targets
+ *     from the entry as measured (0.46 / 0.42 / 0.27 / 0.19σ) — small, and flattered the other way by the sample: today's
+ *     large caps are survivors whose falls ended.
  */
 export const SCALES = Object.freeze({
     day: Object.freeze({ label: 'day trade', per: 'session', unit: 26, look: 260, history: 63 * 26, legs: 63 * 26, line: 130, cap: null, session: true, rev: 0.5, stop: null, target: null }),
-    short: Object.freeze({ label: 'short term swing', per: 'week', unit: 5, look: 60, history: 756, legs: Infinity, line: 10, cap: 15, session: false, rev: 1, stop: 2.08, target: 0.69 }),
-    swing: Object.freeze({ label: 'swing', per: 'month', unit: 21, look: 60, history: 756, legs: Infinity, line: 63, cap: 63, session: false, rev: 1, stop: 1.73, target: 0.81 }),
-    long: Object.freeze({ label: 'long term', per: 'quarter', unit: 63, look: 60, history: 756, legs: Infinity, line: 126, cap: 189, session: false, rev: 0.5, stop: 0.94, target: 0.70 }),
+    short: Object.freeze({ label: 'short term swing', per: 'week', unit: 5, look: 60, history: 756, legs: Infinity, line: 10, cap: 15, session: false, rev: 1, stop: 2.08, target: 0.69, short_stop: 2.20, short_target: 0.46 }),
+    swing: Object.freeze({ label: 'swing', per: 'month', unit: 21, look: 60, history: 756, legs: Infinity, line: 63, cap: 63, session: false, rev: 1, stop: 1.73, target: 0.81, short_stop: 2.10, short_target: 0.42 }),
+    long: Object.freeze({ label: 'long term', per: 'quarter', unit: 63, look: 60, history: 756, legs: Infinity, line: 126, cap: 189, session: false, rev: 0.5, stop: 0.94, target: 0.70, short_stop: 1.00, short_target: 0.27 }),
+    year: Object.freeze({ label: 'yearly', per: 'year', unit: 252, look: 60, history: 1260, legs: Infinity, line: 252, cap: 504, session: false, rev: 0.33, stop: 0.60, target: 0.46, short_stop: 0.66, short_target: 0.19 }),
 })
 
 /** The horizons the app speaks in → the scale they are read on (§2b). */
-export const SCALE_OF = Object.freeze({ intraday: 'day', day: 'day', 'day trade': 'day', 'short term swing': 'short', short: 'short', swing: 'swing', 'long term': 'long', long: 'long' })
+export const SCALE_OF = Object.freeze({ intraday: 'day', day: 'day', 'day trade': 'day', 'short term swing': 'short', short: 'short', swing: 'swing', 'long term': 'long', long: 'long', yearly: 'year', year: 'year' })
 export const scaleOf = (h) => SCALE_OF[String(h ?? '').trim().toLowerCase()] ?? (SCALES[h] ? h : 'swing')
 /** A day trade is flat by the close: the horizons `intraday` and `day` (agentUtils: the fault line is overnight). */
 export const DAY_TRADE_HORIZONS = Object.freeze(['intraday', 'day'])
@@ -249,7 +261,9 @@ export function scaleProfile(bars, cfg) {
         // Constant levels (v2) need only σ; the day scale's measured ones need enough swings.
         if (!fixed && (against.length < MIN_LEGS || withIt.length < MIN_LEGS)) return { enough: false, noise_n: against.length, moves_n: withIt.length }
         if (!fin(sig[now]) || sig[now] <= 0) return { enough: false, noise_n: against.length, moves_n: withIt.length }
-        const stopSig = fixed ? cfg.stop : r3(q(against, 0.75)), tgtSig = fixed ? cfg.target : r3(q(withIt, 0.3)), s = sig[now]
+        // v3: the short side its own constants where the scale has them.
+        const stopSig = fixed ? (short ? cfg.short_stop ?? cfg.stop : cfg.stop) : r3(q(against, 0.75))
+        const tgtSig = fixed ? (short ? cfg.short_target ?? cfg.target : cfg.target) : r3(q(withIt, 0.3)), s = sig[now]
         const ratios = {}
         for (const R of RATIOS) ratios[R] = pairRecord(bars, sig, cfg, sess, stopSig, r3(R * stopSig), { short, from })
         return {

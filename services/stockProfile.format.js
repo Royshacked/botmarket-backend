@@ -9,6 +9,7 @@ const WORDS = Object.freeze({
     short: { title: 'SHORT TERM SWING (daily bars, a week)', bar: 'sessions', line: '2 weeks', hist: 'the last 3 years', next: 'the next 2 weeks' },
     swing: { title: 'SWING (daily bars, a month)', bar: 'sessions', line: '3 months', hist: 'the last 3 years', next: 'the next 3 months' },
     long: { title: 'LONG TERM (daily bars, a quarter)', bar: 'sessions', line: '6 months', hist: 'the last 3 years', next: 'the next 6 months' },
+    year: { title: 'YEARLY (daily bars, a year)', bar: 'sessions', line: 'a year', hist: 'the last 5 years', next: 'the next year' },
 })
 
 const pc = (x, d = 1) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : '—')
@@ -174,7 +175,7 @@ export function profileBrief(entry, { scales = ['short', 'swing', 'long', 'day']
 /** Levels for a requested ratio, as text (Mentor's tool). */
 export function levelsBrief(l) {
     if (!l?.enough) return `${l?.symbol ?? 'the name'} on the ${l?.scale ?? ''} scale: ${l?.reason === 'too_short' ? 'not enough history' : 'too few swings to know its noise'} — no levels from Proteus.`
-    const w = WORDS[{ 'day trade': 'day', 'short term swing': 'short', swing: 'swing', 'long term': 'long' }[l.scale] ?? 'swing']
+    const w = WORDS[{ 'day trade': 'day', 'short term swing': 'short', swing: 'swing', 'long term': 'long', yearly: 'year' }[l.scale] ?? 'swing']
     const lines = [
         `${l.symbol} ${l.side}, reward : risk ${l.ratio}:1 on the ${l.scale} scale (close ${px(l.close)} on ${date(l.as_of)}; σ ${pc(l.sigma)} a ${l.per}):`,
         `- stop ${px(l.stop.price)} (${pc(l.stop.pct)}, ${sg(l.stop.sig)}) — a normal pullback; tighter is shaken out by its normal counter-moves`,

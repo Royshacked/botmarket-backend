@@ -23,7 +23,7 @@ const LOG = '[stockProfile]'
 const DAY = 86_400_000
 export const PROFILE_COLLECTION = 'stock_profiles'
 /** How long each scale's read stays valid (§4). */
-export const VALID_MS = Object.freeze({ day: 1 * DAY, short: 7 * DAY, swing: 7 * DAY, long: 7 * DAY })
+export const VALID_MS = Object.freeze({ day: 1 * DAY, short: 7 * DAY, swing: 7 * DAY, long: 7 * DAY, year: 7 * DAY })
 
 const _cache = makeMongoBackedCache({ collection: PROFILE_COLLECTION, ttlMs: VALID_MS.swing, max: 300, log: LOG })
 const _inflight = new Map()
@@ -103,7 +103,7 @@ export async function fetchScaleBars(symbol, { get = getTickerAggregates, getDai
     ])
     const day = _secs(daily)
     // Every scale but the day on the DAILY bars since v2 (its σ over the horizon, stockProfile.engine SCALES).
-    return { day: _secs(fifteenFromFive(five)), short: day, swing: day, long: day }
+    return { day: _secs(fifteenFromFive(five)), short: day, swing: day, long: day, year: day }
 }
 
 /** A scale's read is valid when it was built with this engine's version within its window. */

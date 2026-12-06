@@ -141,7 +141,7 @@ test('levels for a ratio: the stop stays at the noise, the target ratio × stop;
 
 // ── v2 (2026-11-21, Roy: "fit the period to the horizon"; lab-proteus-horizon / -target.mjs) ──
 test('v2: every scale but the day reads daily bars, σ over its horizon, trades capped at 3 × H', () => {
-    assert.equal(VERSION, 2, 'a stored v1 profile is rebuilt on its next read')
+    assert.equal(VERSION, 3, 'a stored v2 profile is rebuilt on its next read')
     for (const [k, H] of [['short', 5], ['swing', 21], ['long', 63]]) {
         assert.equal(SCALES[k].unit, H, k)
         assert.equal(SCALES[k].cap, 3 * H, k)
@@ -158,9 +158,10 @@ test('v2: the stop and the target are the horizon\'s constants × σ — whateve
         for (const side of ['long', 'short']) {
             const lv = p.levels[side]
             assert.equal(lv.basis, 'constant')
-            assert.equal(lv.stop_sig, 1.73)
-            assert.equal(lv.target_sig, 0.81)
-            assert.ok(Math.abs(lv.stop_pct - 1.73 * p.sigma) < 0.001, 'in % from today\'s σ')
+            const k = side === 'short' ? { stop: 2.10, target: 0.42 } : { stop: 1.73, target: 0.81 }   // v3: the short side its own
+            assert.equal(lv.stop_sig, k.stop)
+            assert.equal(lv.target_sig, k.target)
+            assert.ok(Math.abs(lv.stop_pct - k.stop * p.sigma) < 0.001, 'in % from today\'s σ')
         }
         assert.ok(p.swings.runs.n >= 8, 'the measured swings stay, as the description')
     }
@@ -170,6 +171,36 @@ test('v2: the stop and the target are the horizon\'s constants × σ — whateve
     assert.equal(short.cap, 15)
     assert.equal(short.per, 'week')
     assert.ok(short.levels.long.record.n > 100)
+})
+
+// ── v3 (2026-12-06, proteus-setup-layer.md §6 3–4; lab-proteus-v3-scales.mjs) ──
+test('v3: the yearly scale — σ over a year, turns at 0.33σ, stop 0.60σ / target 0.46σ, trades capped at 2 × H', () => {
+    const y = SCALES.year
+    assert.deepEqual([y.unit, y.rev, y.stop, y.target, y.cap, y.history], [252, 0.33, 0.6, 0.46, 504, 1260])
+    assert.equal(scaleOf('yearly'), 'year')
+    assert.equal(scaleOf('year'), 'year')
+    const p = scaleProfile(walk(2520, { drift: 0.0003, seed: 5 }), y)
+    assert.equal(p.enough, true)
+    assert.equal(p.per, 'year')
+    assert.equal(p.levels.long.stop_sig, 0.6)
+    assert.equal(p.levels.short.stop_sig, 0.66)
+    assert.ok(p.levels.long.record.enough, 'five years of entries, each held up to 504 sessions')
+    assert.ok(p.sigma > scaleProfile(walk(2520, { drift: 0.0003, seed: 5 }), SCALES.long).sigma, 'a year\'s σ is wider than a quarter\'s')
+})
+
+test('v3: the short side its own constants on every daily scale; the day scale still measured', () => {
+    for (const [k, st, tg] of [['short', 2.2, 0.46], ['swing', 2.1, 0.42], ['long', 1.0, 0.27], ['year', 0.66, 0.19]]) {
+        assert.equal(SCALES[k].short_stop, st, k)
+        assert.equal(SCALES[k].short_target, tg, k)
+        assert.ok(SCALES[k].short_stop >= SCALES[k].stop, `${k}: a short's stop is wider than a long's`)
+    }
+    assert.equal(SCALES.day.short_stop, undefined)
+    const p = scaleProfile(walk(2500, { drift: 0.0003 }), SCALES.long)
+    assert.equal(p.levels.short.stop_sig, 1.0)
+    assert.equal(p.levels.long.stop_sig, 0.94)
+    const l = levelsAt(p, 2, 'short')
+    assert.equal(l.stop.sig, 1.0, 'levels for a ratio stand on the side\'s own stop')
+    assert.equal(l.target.sig, 2)
 })
 
 test('v2: the record stops at the cap — an unfinished trade counts as not finished', () => {
