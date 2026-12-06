@@ -1,8 +1,8 @@
 # The state chain: from the world to the position (2026-12-04)
 
 Status: CONCEPT — agreed with Roy in conversation on 2026-12-03/04; his calls are in §9. Since built: Prometheus
-(prometheus-company-layer.md) and Proteus (proteus-setup-layer.md). §11 (2026-12-06): events and links — SPEC, for Roy
-to agree. This doc is the concept only; each layer gets its own build doc when it is picked up. Existing pieces it stands on are named in §12.
+(prometheus-company-layer.md) and Proteus (proteus-setup-layer.md). §11 (2026-12-06): events and links — SPEC AGREED, building.
+This doc is the concept only; each layer gets its own build doc when it is picked up. Existing pieces it stands on are named in §12.
 
 Roy's aim (2026-12-04): one chain where every layer takes a STATE, asks its own QUESTIONS, and hands down a sharper state —
 from the world, to a company, to a trade, to a setup, to a position — and a position stays tied to the reasons it was
@@ -178,7 +178,7 @@ learning, kept apart and shown to the user.
 
 ## 11. Events and links: every known event questioned, every question tied down to the setup (2026-12-06)
 
-Status: SPEC — for Roy to agree. Roy, 2026-12-06: "every known event is questioned" · "keep the connection between
+Status: SPEC AGREED (Roy, 2026-12-06 — §11.6). Roy, 2026-12-06: "every known event is questioned" · "keep the connection between
 questions down to setups and later down to positions" · "the eps fix shouldn't be plaster" · "the effect as usual — from
 above and from the sides, and to above and to the sides, and to setup".
 
@@ -225,11 +225,11 @@ above and from the sides, and to above and to the sides, and to setup".
   at the build).
 - **The effect, as usual:** his questions sit in the network like any other — the spread moves them from above and from the
   sides when the questions they link to move, and they move the questions they link to (up and sideways), with their own
-  weight (his calibration, §8).
+  weight — equal to the house's from day one (§11.6 3).
 - **To the setup:** each setup records the question ids it RESTS ON (`rests_on`: his own, and the house's above them). Then:
   - a question it rests on RESOLVES → a wake (§6: events, not drift) — he redraws or keeps;
   - its odds move by the spread → code recomputes each plan's EV from the moved odds; a plan that falls under the EV floor
-    (+0.2R) is [OPEN: withdrawn by code, or a wake for him];
+    (+0.2R) wakes him (§11.6 1);
   - the trade's revision → the existing trade wake.
 - **Later, to the position:** the book's decision and Mentor's monitored setup carry the setup's id and its `rests_on`;
   Talos is woken by a resolution among them (§4.6). Built with those layers, not now.
@@ -239,7 +239,7 @@ above and from the sides, and to above and to the sides, and to setup".
   (proteus-setup-layer.md §6 7). The house's report odds are graded the same way — so we learn whether the house's view of
   the report improves his timing.
 
-### 11.5 Build steps (for agreement)
+### 11.5 Build steps (agreed 2026-12-06)
 1. **The event register + the check** (code): the events ahead per covered name and for the market; the gaps listed.
 2. **The EPS question on the coverage**: written by the coverage and the calendar, the next one after each resolution;
    the story question required in Prometheus's check when a report is inside his horizon.
@@ -247,11 +247,17 @@ above and from the sides, and to above and to the sides, and to setup".
 4. **The setup's `rests_on`**: the resolution wake; the EV recomputed on the spread.
 5. **QA / CR / docs**, then a pass over the covered names.
 
-### 11.6 Open for Roy
-1. A plan whose EV falls under +0.2R on moved odds: withdrawn by code, or a wake for Proteus?
-2. Which other company events beyond reports to register now (8-K dates, deal votes, lockups, FDA dates — each needs a
-   source we have)?
-3. Proteus's question weight in the spread: equal to the house's from day one, or only past his calibration count (§8)?
+### 11.6 Decided (Roy, 2026-12-06)
+1. **A plan whose EV falls under +0.2R on moved odds → a wake for Proteus** (he redraws or keeps; code withdraws nothing).
+2. **All known events** are registered. Known = dated by a source we hold, or found by a reader:
+   - by DATA (code): the report (FMP's rows — date, consensus; Finnhub's calendar — the hour); the Fed's meetings and
+     FRED's release calendar (CPI, payrolls, …; fred.provider fetchFedEvents); splits (FMP's calendar); a new listing
+     (Finnhub's IPO calendar); a date an 8-K sets (the look's 8-K items);
+   - by a READER: a PDUFA, a court date, an investor day, a lock-up, a deal vote, an index change — Prometheus finds them
+     (web, filings; his calendar tool already tells him to) and hands each in WITH its question. His check refuses a dated
+     event in his hand-in with no question on it.
+3. **Proteus's questions weigh in the spread from day one**, like the house's (his calibration corrects them once its
+   count is met, §8 1).
 
 ## 12. What exists to build on
 
