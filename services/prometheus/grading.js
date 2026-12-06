@@ -7,7 +7,6 @@
 //   each horizon          at its end: the stock against SPY from the call (the first close at or after it was made) to the
 //                         horizon's day, in the verdict's way (a BUY is right when it beats SPY, a SELL when it lags; a
 //                         HOLD has no way — its move is kept); its PT reached AT THE END, or TOUCHED on the way
-//   the baseline          today's coverage calls (prometheus_calls) on the same names — what he must beat
 //
 // A horizon is graded once, in `prometheus_trade_grades` (one row a trade state and horizon). The code's repricings (the
 // light update, model `code`) are not graded: they are his trade moved by the odds, not a new call. The pass (gradePass)
@@ -19,15 +18,14 @@ import { CNODES } from '../situation/companyNetDb.js'
 import { nodeScores } from '../situation/scorecard.js'
 import { refitCalibration } from './calibration.js'
 import { closeOn } from '../houseBook.service.js'
-import { entryDay, COLLECTION as CALLS, GIVE_UP_DAYS } from '../prometheusCalls.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { splitFactor } from './split.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusGrades]'
 export const GRADES = 'situation_prometheus_trade_grades'
-/** A horizon still unpriced GIVE_UP_DAYS after its end is closed `unpriced` — the one rule the old calls were graded by. */
-export { GIVE_UP_DAYS }
+/** A horizon still unpriced this many days after its end is closed `unpriced`. */
+export const GIVE_UP_DAYS = 10
 const DAY_MS = 86_400_000
 
 const etDay = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
@@ -35,6 +33,13 @@ const barDay = (b) => etDay(b.timestamp > 1e12 ? b.timestamp : b.timestamp * 100
 const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0
 const r2 = (v) => (Number.isFinite(v) ? Math.round(v * 100) / 100 || 0 : null)
 const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
+
+/** The ET day whose close is the call's entry: the call's own day when made before the 16:00 close, else the next. Pure. */
+export function entryDay(madeAt) {
+    const ms = Date.parse(madeAt)
+    const clock = new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour12: false })
+    return clock < '16:00' ? etDay(ms) : etDay(ms + DAY_MS)
+}
 
 /**
  * ONE HORIZON's grade → the row, or null when it cannot be graded yet. `bars` the stock's daily bars and `spyBars` SPY's
@@ -106,19 +111,8 @@ export function horizonSummary(rows) {
     }
 }
 
-/**
- * The baseline: the coverage calls on the SAME names, graded at their marks (prometheus_calls) → `{ n, hit_rate,
- * mean_signed }` from each call's latest graded mark (its `signed` vs SPY). Pure.
- */
-export function baselineOf(calls, symbols) {
-    const names = new Set(symbols)
-    const xs = calls.filter(c => names.has(c.symbol) && c.direction).map(c => Object.values(c.marks ?? {}).filter(m => typeof m.signed === 'number').at(-1)).filter(Boolean)
-    return { n: xs.length, hit_rate: xs.length ? r2(xs.filter(m => m.signed > 0).length / xs.length) : null, mean_signed: r2(mean(xs.map(m => m.signed))) }
-}
-
 const _deps = {
     read: () => situationDb(), write: () => situationWriteDb(),
-    calls: async () => (await (await import('../../providers/mongodb.provider.js')).getDb()).collection(CALLS).find({}, { projection: { _id: 0, symbol: 1, direction: 1, marks: 1 } }).toArray(),
     bars: (s, from, to) => getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from, to }).catch(() => null),
     refit: () => refitCalibration(),
     now: () => Date.now(),
@@ -163,16 +157,15 @@ export async function gradePass(deps = _deps) {
 }
 
 /**
- * THE ADMIN'S READ → `{ questions: { said, raw }, horizons, baseline, by_verdict, calibration }`. Never throws: a part that
+ * THE ADMIN'S READ → `{ questions: { said, raw }, horizons, by_verdict, calibration }`. Never throws: a part that
  * cannot be read is `{ error }`.
  */
 export async function gradesCard(deps = _deps) {
     try {
         const db = await deps.read()
-        const [nodes, rows, calls, cal] = await Promise.all([
+        const [nodes, rows, cal] = await Promise.all([
             db.collection(CNODES).find({ by: 'prometheus', status: 'resolved' }, { projection: { _id: 0, node_id: 1, status: 1, resolved: 1, options: 1, first_p: 1, p_raw: 1 } }).toArray(),
             (await deps.write()).collection(GRADES).find({}, { projection: { _id: 0 } }).toArray(),
-            Promise.resolve(deps.calls()).catch(() => []),
             (await import('./calibration.js')).loadCalibration().catch(() => null),
         ])
         const q = questionRows(nodes)
@@ -180,7 +173,6 @@ export async function gradesCard(deps = _deps) {
             questions: { said: nodeScores(q.said).all, raw: nodeScores(q.raw).all },
             horizons: horizonSummary(rows),
             by_verdict: Object.fromEntries(['buy', 'hold', 'sell'].map(v => [v, horizonSummary(rows.filter(r => r.verdict === v))])),
-            baseline: baselineOf(calls, [...new Set(rows.map(r => r.symbol))]),
             calibration: cal,
         }
     } catch (err) {

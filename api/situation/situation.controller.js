@@ -79,8 +79,8 @@ export const postReopen = handle('postReopen', async (req, res) => {
 })
 
 /** GET /api/situation/run — what runs now, and the last manual run. Admin only. */
-// HIS GRADES (prometheus-company-layer.md §8; step 8): his questions' Brier and calibration, his horizons against SPY and
-// the coverage calls' baseline — the admin's read.
+// HIS GRADES (prometheus-company-layer.md §8; step 8): his questions' Brier and calibration and his horizons against SPY —
+// the admin's read.
 export const getPrometheusGrades = handle('getPrometheusGrades', async (req, res) => {
     if (req.user?.role !== 'admin') throw httpError(403, "the grades are the admin's")
     const { gradesCard } = await import('../../services/prometheus/grading.js')

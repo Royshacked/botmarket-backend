@@ -1,7 +1,7 @@
 // §11 step 7 (prometheus-company-layer.md): the retired analyst cleared out of a session — exactly his traces, nothing else.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sessionPatch, SESSION_FILTER, DROP, CONTEXTS } from '../../services/migrations/oldCoverage.migration.js'
+import { sessionPatch, SESSION_FILTER, DROP, CONTEXTS, ENTITY_FILTER, entityPatch } from '../../services/migrations/oldCoverage.migration.js'
 
 test('a session with the analyst\'s state, seals, summary, rev, floor and a coverage link → all of it, and the backup holds it', () => {
     const doc = {
@@ -29,7 +29,19 @@ test('a session without him → null; only a floor → only the floor', () => {
 test('the filter finds every trace the patch clears; the plan drops the old collections and contexts only', () => {
     const keys = SESSION_FILTER.$or.map(o => Object.keys(o)[0])
     for (const k of ['agentState.analyst', 'seals.analyst', 'summaries.analyst', 'agentRev.analyst', 'floor', 'links.kind', 'links.agent']) assert.ok(keys.includes(k), k)
-    assert.deepEqual([...DROP], ['coverage', 'coverage_tombstones', 'coverage_sync', 'coverage_sync_log', 'research_queue'])
-    assert.ok(!DROP.includes('prometheus_calls') && !DROP.includes('house_book_marks'), 'step 8 and the Book keep theirs')
+    assert.deepEqual([...DROP], ['coverage', 'coverage_tombstones', 'coverage_sync', 'coverage_sync_log', 'research_queue', 'prometheus_calls'])
+    assert.ok(!DROP.includes('house_book_marks'), 'the Book keeps its marks (on his trades)')
     assert.deepEqual(CONTEXTS, { kind: 'coverage' })
+})
+
+// Roy, 2026-12-06: "only the new prometheus coverages exist" — the old stamps go off the positions; his stay.
+test('an entity: the old stamp kept beside his and a stamp that is not his are cleared, backed up; his own is never touched', () => {
+    const his = { source: 'prometheus', tradeId: 't1', coveragePt: 120 }
+    const old = { coverageId: 'cov_X_1', coveragePt: 98 }
+    assert.deepEqual(entityPatch({ research_basis: his, research_basis_prev: old }), { update: { $unset: { research_basis_prev: '' } }, backup: { research_basis_prev: old } })
+    assert.deepEqual(entityPatch({ status: 'closed', research_basis: old }), { update: { $unset: { research_basis: '' } }, backup: { research_basis: old } })
+    assert.equal(entityPatch({ research_basis: his }), null)
+    assert.equal(entityPatch({ research_basis: null }), null, 'never stamped: nothing to clear')
+    assert.equal(entityPatch(null), null)
+    assert.deepEqual(ENTITY_FILTER.$or.map(o => Object.keys(o)), [['research_basis_prev'], ['research_basis', 'research_basis.source']])
 })

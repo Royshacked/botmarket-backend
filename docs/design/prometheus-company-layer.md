@@ -279,7 +279,7 @@ Decided (Roy, 2026-12-04):
 
 Nothing is open.
 
-## 11. The old coverage ends (Roy, 2026-12-05) — DONE 2026-12-06: steps 1-8 built, deployed, and the old data deleted on both DBs
+## 11. The old coverage ends (Roy, 2026-12-05) — DONE 2026-12-06: steps 1-9 built, deployed, and the old data deleted on both DBs
 
 > "Our rules — a name is covered only if it lives in the network. All the names that don't live in the network — their
 > coverage goes away; the names that live in the network get the new coverage. This way the old monitor and coverages
@@ -408,7 +408,15 @@ files read the old coverage; seven branch on the layer today.
    prometheusCalls.service.js (recordCoverageCall, gradeDue, adjustCallsForSplit, scorecard), the seed with them
    (prometheusCalls.backfill.js deleted; scripts/backfill-call-context.mjs archived); pure readers and COLLECTION stay. Not
    in step 7's drop list: both DBs keep the collection (2026-12-06: dev 1211 rows, prod 1258, none `done` — last graded
-   2026-12-05). PUSHED 2026-12-06 (180df0e2).
+   2026-12-05). PUSHED 2026-12-06 (180df0e2). **Superseded by step 9 the same day.**
+9. **Only his coverage exists** (Roy, 2026-12-06: "i want only the new prometheus coverages to exist") — the frozen record
+   goes too. Code: prometheusCalls.service.js and its tests deleted; his grades lose the baseline (grading.baselineOf, the
+   admin read's `baseline`) and his state loses "his last calls" (`past` is his live trade only); entryDay and GIVE_UP_DAYS
+   live in grading.js; the re-stamp (positions.restampOf) deleted, its script archived. Data (the same
+   scripts/delete-old-coverage.mjs, its plan extended): `prometheus_calls` dropped, and on `entities` the old stamps
+   cleared — `research_basis_prev` (the old stamp kept beside his) and a `research_basis` that is not his — backed up
+   first; it refuses if an open position's own stamp is the old one (none: the re-stamp gave every open one his). Dry
+   runs: dev calls 1211, old stamps 31 (22 kept-beside, 9 on closed positions); prod 1258, 38 (16, 22).
 
 ### 11.2 Open
 - Nothing open from step 3.

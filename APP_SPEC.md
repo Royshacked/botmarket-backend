@@ -417,7 +417,7 @@ call at entry).
   horizon's target and verdict (`research_basis`); the review flags his SELL (high), a BUY at the stamp gone to HOLD,
   his horizon ended, and — only for a target bought on a BUY — the price at it (medium); a steady HOLD is quiet (about
   the market, never a reason to act alone). Stamps from the old coverage were re-stamped once from his trades
-  (`research_basis_prev` keeps the old one). A split restates his trades too (prometheus/split.js).
+  (2026-12-05), and every old stamp deleted the next day with the rest of it — only his coverage exists. A split restates his trades too (prometheus/split.js).
 - **Review** runs in two modes on the same `reviewMode` stream: **in-position** (live P&L/drift →
   scoreboard + rebalance memo) and **pre-activation** (all-pending book, `~$0` notional — a pre-flight
   check before *Activate all*, no scoreboard). It is **thesis-anchored and data-grounded**: a **fingerprint**

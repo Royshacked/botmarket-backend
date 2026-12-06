@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { gradeHorizon, questionRows, horizonSummary, baselineOf, gradePass, GRADES } from '../../services/prometheus/grading.js'
+import { gradeHorizon, questionRows, horizonSummary, gradePass, entryDay, GRADES } from '../../services/prometheus/grading.js'
 
 // His grades (prometheus-company-layer.md §8; step 8).
 
@@ -53,7 +53,7 @@ test('his questions: on the odds published and on his raw; only resolved ones', 
     assert.deepEqual(q.raw.map(r => r.p), [0.8, 0.2])
 })
 
-test('the summary and the baseline on the same names', () => {
+test('the summary of his graded horizons', () => {
     const rows = [
         { symbol: 'A', basis: 'priced', right: true, signed: 4, vs_spy: 4, pt_at_end: true, pt_touched: 'x' },
         { symbol: 'B', basis: 'priced', right: false, signed: -2, vs_spy: 2, pt_at_end: false, pt_touched: null },
@@ -62,8 +62,6 @@ test('the summary and the baseline on the same names', () => {
     ]
     const s = horizonSummary(rows)
     assert.deepEqual([s.n, s.called, s.right, s.hit_rate, s.mean_signed, s.pt_at_end, s.pt_touched, s.holds.n, s.holds.mean_abs_vs_spy, s.unpriced], [3, 2, 1, 0.5, 1, 1, 1, 1, 3, 1])
-    const calls = [{ symbol: 'A', direction: 1, marks: { '1m': { signed: -1 }, '3m': { signed: 5 } } }, { symbol: 'Z', direction: 1, marks: { '1m': { signed: 9 } } }, { symbol: 'B', direction: 0, marks: {} }]
-    assert.deepEqual(baselineOf(calls, ['A', 'B']), { n: 1, hit_rate: 1, mean_signed: 5 })
 })
 
 test('the pass: grades what is due once, skips the code\'s repricings, refits the calibration', async () => {
@@ -86,4 +84,9 @@ test('the pass: grades what is due once, skips the code\'s repricings, refits th
     assert.deepEqual([...stored.keys()], ['trd_a|2027-01-10'])
     assert.equal(refits, 1)
     assert.equal((await gradePass(deps)).graded, 0, 'graded once')
+})
+
+test('the entry day: a call made before the 16:00 ET close enters on that day’s close, after it on the next', () => {
+    assert.equal(entryDay('2026-03-02T15:00:00.000Z'), '2026-03-02', '10:00 ET — that day’s close')
+    assert.equal(entryDay('2026-03-02T22:00:00.000Z'), '2026-03-03', '17:00 ET — the next')
 })

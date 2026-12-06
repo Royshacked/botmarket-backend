@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { basisOfTrade, captureResearchBasis, reviewRow, reviewRows, restampOf, isHisBasis, isCompanyToCover } from '../../services/prometheus/positions.js'
+import { basisOfTrade, captureResearchBasis, reviewRow, reviewRows, isHisBasis, isCompanyToCover } from '../../services/prometheus/positions.js'
 import { computeReviewTriggers } from '../../services/portfolioReview.util.js'
 
 // Positions read the house analyst's trades (prometheus-company-layer.md §11 step 4; Roy 2026-12-05: "a, main horizon").
@@ -62,15 +62,6 @@ test('triggers: his SELL is high; the edge gone / ended / price at his target ar
     assert.deepEqual(fire({ symbol: 'A', status: 'active', currentPt: 200, currentPrice: 150, basisPt: 210, entryPrice: 100 }), [], 'a 5% move is quiet')
     assert.match(fire({ symbol: 'A', status: 'active', basisBand: 'buy', band: 'buy', currentPt: 150, basisPt: 210, entryPrice: 100 }).join('|'), /target cut 29% since entry/)
     assert.deepEqual(fire({ symbol: 'A', status: 'active', currentPt: 364, basisPt: null, entryPrice: 100 }), [], 'an old stamp not yet re-stamped: no cut read')
-})
-
-test('re-stamp: an old stamp is replaced and kept beside; his own stamp is never touched; no trade, no change', () => {
-    const t = T([H('2027-06-30', 'buy', 364.25)])
-    const set = restampOf({ research_basis: { coverageId: 'c1', coveragePt: 528, at: '2026-10-01' } }, t, AT)
-    assert.deepEqual(set, { research_basis: { source: 'prometheus', tradeId: 'trd_1', coveragePt: 364.25, band: 'buy', ends_on: '2027-06-30', at: AT, restamped: true }, research_basis_prev: { coverageId: 'c1', coveragePt: 528, at: '2026-10-01' } })
-    assert.deepEqual(Object.keys(restampOf({}, t, AT)), ['research_basis'], 'never stamped: no prev')
-    assert.equal(restampOf({ research_basis: { source: 'prometheus', coveragePt: 1 } }, t, AT), null)
-    assert.equal(restampOf({}, null, AT), null)
 })
 
 test('only a company is queued to him: a fund, a pair, an index, an unreadable listing are not (CR 2026-12-05)', async () => {

@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ratingBand, bandsText, MARKET_PA, MARGIN_PA, SIGMA_MARGIN, horizonSigmaPct, horizonSigmaPctFromDaily, stickyBand, HYSTERESIS } from '../../services/ratingBands.js'
-import { callBand, refPriceFromCalls } from '../../services/prometheusCalls.service.js'
 
 // The house's rating bands (Roy, 2026-10-28: "relative to SPY, build it"): a rating is the band of the target's implied
 // return against SPY's over the horizon — not a direction Prometheus picks (his holds ran −30% … +37% at the call).
@@ -82,27 +81,4 @@ test('the guard holds a label within 0.2 × the margin past its edge, and lets i
     assert.equal(stickyBand(ratingBand({ target: 123, price: 100, horizon: '12m', conviction: 'low' }), 'strong_buy', { conviction: 'low' }).rating, 'buy')
     // In σ: a 20% σ → margin 5; a hold is held to excess < 6.
     assert.equal(stickyBand(ratingBand({ target: 113.5, price: 100, horizon: '12m', sigma_pct: 20 }), 'hold').rating, 'hold')
-})
-
-test('the backfill takes a target\'s set-price from the call that froze it — same coverage, same value, nearest its set_at', () => {
-    const cov = { id: 'c1', symbol: 'X', price_target: { value: 130, set_at: '2026-10-01T15:00:00.000Z' } }
-    const calls = [
-        { coverage_id: 'c1', pt: 120, made_at: '2026-10-01T15:00:00.000Z', entry: { price: 90 } },      // another target
-        { coverage_id: 'c1', pt: 130, made_at: '2026-09-01T15:00:00.000Z', entry: { price: 95 } },      // same value, earlier
-        { coverage_id: 'c1', pt: 130, made_at: '2026-10-01T15:00:01.000Z', entry: { price: 101.5 } },   // the one
-        { coverage_id: 'c2', pt: 130, made_at: '2026-10-01T15:00:00.000Z', entry: { price: 70 } },      // another coverage
-        { coverage_id: 'c1', pt: 130, made_at: '2026-10-01T15:00:00.000Z', entry: null },               // not entered yet
-    ]
-    assert.equal(refPriceFromCalls(cov, calls), 101.5)
-    assert.equal(refPriceFromCalls(cov, calls.slice(0, 1)), null, 'no call of this target → left')
-    assert.equal(refPriceFromCalls({ ...cov, price_target: { value: null } }, calls), null)
-    assert.equal(refPriceFromCalls(cov, undefined), null)
-})
-
-test('the scorecard reads a call in the band it was made in — its σ and its conviction', () => {
-    const call = { pt: 114, entry: { price: 100 }, horizon: '3m' }
-    assert.equal(callBand(call), 'strong_buy', 'no σ recorded: the flat bands')
-    assert.equal(callBand({ ...call, sigma_pct: 20 }), 'strong_buy')
-    assert.equal(callBand({ ...call, sigma_pct: 20, conviction: 'low' }), 'buy')
-    assert.equal(callBand({ ...call, sigma_pct: 60 }), 'hold')
 })

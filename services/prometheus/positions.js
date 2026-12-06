@@ -1,5 +1,6 @@
 // POSITIONS READ HIS TRADES (docs/design/prometheus-company-layer.md §11 step 4; Roy, 2026-12-05: "portfolio — when
-// building and revising — looks at the new coverage from now"; the stamp on his MAIN horizon, old stamps RE-STAMPED once).
+// building and revising — looks at the new coverage from now"; the stamp on his MAIN horizon — the old coverage's stamps re-stamped once on
+// 2026-12-05, then deleted with everything else of it on 2026-12-06).
 //
 //   the stamp       a position opened (a broker fill, a manual fill) freezes the house's target it was opened on:
 //                   `research_basis = { source: 'prometheus', tradeId, coveragePt, band, ends_on, at }` — his trade's main
@@ -10,9 +11,6 @@
 //                   target now, his verdict on it, the day it ends, against the stamp and what was paid. A HOLD is about
 //                   the market, never "keep it": a holding flags only on a CHANGE of his view since the stamp (Roy,
 //                   2026-12-05) — a BUY gone to HOLD is the edge gone; a HOLD held from the start is quiet.
-//   the re-stamp    a position stamped on the OLD coverage (`coverageId`) is stamped once from his trade, the old stamp
-//                   kept beside it (`research_basis_prev`) — so "target cut since entry" measures his moves, never the
-//                   gap between two analysts (scripts/restamp-research-basis.mjs).
 
 import { coverageOfTrade, coverageOfHorizon } from './asCoverage.js'
 import { VERDICT_OF } from './model.js'
@@ -117,15 +115,4 @@ export async function reviewRows(holdings, deps = _deps) {
         return t ? reviewRow(t, h, today) : null
     }))
     return rows.filter(Boolean)
-}
-
-/**
- * The RE-STAMP of one position (§11 step 4, Roy: "a") → the `$set` for it, or null (already his, or no trade to stamp
- * from). The old stamp rides beside it, untouched. Pure.
- */
-export function restampOf(entity, trade, at) {
-    if (isHisBasis(entity?.research_basis)) return null
-    const basis = trade ? basisOfTrade(trade, at) : null
-    if (!basis) return null
-    return { research_basis: { ...basis, restamped: true }, ...(entity?.research_basis ? { research_basis_prev: entity.research_basis } : {}) }
 }

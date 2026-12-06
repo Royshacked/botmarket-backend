@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { splitRatio, perShare, splitsAfter, splitsSince, _setCorporateActionsIO, LOOKBACK_DAYS } from '../../services/corporateActions.service.js'
-import { splitAdjustedCall } from '../../services/prometheusCalls.service.js'
 
 // 2026-11-22 — a stock split caught on the coverage monitor's daily check (SNDK 8-for-1 on 2026-11-20).
 
@@ -46,15 +45,4 @@ test('one calendar read serves every name; a failed read is no split, and is not
     assert.deepEqual(await splitsSince('SNDK', '2026-11-06'), [])
     assert.deepEqual(await splitsSince('SNDK', '2026-11-06'), [])
     assert.equal(reads, 2, 'one failed read, then the wait')
-})
-
-test('a call restated for a split: a pre-split target and entry ÷ the ratio, once; a call after it, or graded out, untouched', () => {
-    const call = { id: 'pc1', made_at: '2026-11-06T16:23:51.685Z', pt: 1710, entry: { day: '2026-11-06', price: 835.06, spy: 735.29 }, done: false }
-    assert.deepEqual(splitAdjustedCall(call, { date: '2026-11-20', ratio: 8 }), { splits_applied: ['2026-11-20'], pt: 213.75, 'entry.price': 104.38 })
-    assert.equal(splitAdjustedCall({ ...call, splits_applied: ['2026-11-20'] }, { date: '2026-11-20', ratio: 8 }), null, 'once')
-    assert.equal(splitAdjustedCall({ ...call, made_at: '2026-11-20T15:00:00.000Z' }, { date: '2026-11-20', ratio: 8 }), null, 'made on the split day: post-split already')
-    assert.equal(splitAdjustedCall({ ...call, done: true }, { date: '2026-11-20', ratio: 8 }), null)
-    // Made the evening before; its entry is the split day's close — already post-split: only the target moves.
-    assert.deepEqual(splitAdjustedCall({ ...call, made_at: '2026-11-19T22:00:00.000Z', entry: { day: '2026-11-20', price: 104 } }, { date: '2026-11-20', ratio: 8 }), { splits_applied: ['2026-11-20'], pt: 213.75 })
-    assert.equal(splitAdjustedCall({ ...call, entry: null }, { date: '2026-11-20', ratio: 8 })['entry.price'], undefined)
 })

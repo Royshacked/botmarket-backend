@@ -9,15 +9,40 @@
 //     reads it), and a coverage link.
 // ORDER: prod's OLD code syncs its book with dev's both ways, daily (coverageSync) — run this on BOTH only after the
 // deploy, or prod copies its old coverage back into dev's.
-// KEPT: chat cards and session messages from him (they render — a retired desk), `prometheus_calls` (step 8: frozen, his
-// baseline), `house_book_marks` (the Book's, on his trades), Mentor's own `agentState.mentor.coverage` (his markets).
+// ONLY HIS COVERAGE EXISTS (Roy, 2026-12-06: "i want only the new prometheus coverages to exist") — the second pass:
+//   - `prometheus_calls` dropped too (step 8 had kept it frozen as his baseline; the baseline and "his past calls" went);
+//   - in `entities`, a position's stamp from the old coverage: `research_basis_prev` (the old stamp kept beside his at the
+//     re-stamp) unset, and a `research_basis` that is not his (`source` ≠ 'prometheus') unset — none is on an open
+//     position (the re-stamp gave every open one his); a closed one keeps its trade, without the old analyst's target.
+// KEPT: chat cards and session messages from him (they render — a retired desk), `house_book_marks` (the Book's, on his
+// trades), Mentor's own `agentState.mentor.coverage` (his markets).
 //
 // Pure planning here; scripts/delete-old-coverage.mjs reads, backs up and applies.
 
-export const DROP = Object.freeze(['coverage', 'coverage_tombstones', 'coverage_sync', 'coverage_sync_log', 'research_queue'])
+export const DROP = Object.freeze(['coverage', 'coverage_tombstones', 'coverage_sync', 'coverage_sync_log', 'research_queue', 'prometheus_calls'])
 export const CONTEXTS = Object.freeze({ kind: 'coverage' })
 export const ANALYST = 'analyst'
 const PER_DESK = ['agentState', 'seals', 'summaries', 'agentRev']
+
+/** The entities the pass touches (a Mongo filter): an old stamp kept beside his, or a stamp that is not his. */
+export const ENTITY_FILTER = Object.freeze({
+    $or: [
+        { research_basis_prev: { $exists: true } },
+        { research_basis: { $exists: true, $ne: null }, 'research_basis.source': { $ne: 'prometheus' } },
+    ],
+})
+
+/**
+ * One entity → `{ update, backup }`, or null when it carries nothing of the old coverage. Only the old stamps go: his
+ * stamp (`source: 'prometheus'`) is never touched. Pure.
+ */
+export function entityPatch(doc) {
+    if (!doc) return null
+    const $unset = {}, backup = {}
+    if (Object.hasOwn(doc, 'research_basis_prev')) { $unset.research_basis_prev = ''; backup.research_basis_prev = doc.research_basis_prev }
+    if (doc.research_basis != null && doc.research_basis.source !== 'prometheus') { $unset.research_basis = ''; backup.research_basis = doc.research_basis }
+    return Object.keys($unset).length ? { update: { $unset }, backup } : null
+}
 
 /** The sessions the step touches (a Mongo filter): any trace of the retired desk, or a coverage link. */
 export const SESSION_FILTER = Object.freeze({

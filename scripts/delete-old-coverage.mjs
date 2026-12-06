@@ -1,7 +1,9 @@
 // Delete what the old coverage left in Mongo — docs/design/prometheus-company-layer.md §11 step 7 (Roy, 2026-12-05: "the
 // old monitor and coverages die"; back up, then delete — every old coverage, none kept). What goes and what stays is
 // services/migrations/oldCoverage.migration.js: the `coverage`, `coverage_tombstones`, `coverage_sync*` and `research_queue` collections
-// dropped, `agent_contexts` of kind `coverage` deleted, the retired analyst cleared out of `sessions`.
+// dropped, `agent_contexts` of kind `coverage` deleted, the retired analyst cleared out of `sessions`; since 2026-12-06 (Roy:
+// "only the new prometheus coverages exist") also `prometheus_calls` dropped and the old stamps cleared off `entities`.
+// Re-running it is safe: a collection already gone is skipped, a document already clean is not touched.
 //
 // Everything removed is written to backups/old-coverage-<db>-<stamp>.json first (backups/ is gitignored). DRY RUN by
 // default: it prints the counts. Run it — on dev AND prod — only AFTER §11 step 6 has deployed: prod's old code syncs its
@@ -14,7 +16,7 @@
 import dns from 'node:dns'
 import fs from 'node:fs'
 import { getDb, getDbName, closeDb } from '../providers/mongodb.provider.js'
-import { DROP, CONTEXTS, SESSION_FILTER, sessionPatch } from '../services/migrations/oldCoverage.migration.js'
+import { DROP, CONTEXTS, SESSION_FILTER, sessionPatch, ENTITY_FILTER, entityPatch } from '../services/migrations/oldCoverage.migration.js'
 
 dns.setServers(['8.8.8.8', '1.1.1.1'])
 const APPLY = process.argv.includes('--apply')
@@ -30,13 +32,23 @@ const sessions = names.has('sessions') ? await db.collection('sessions').find(SE
 const patches = sessions.map(d => ({ _id: d._id, ...sessionPatch(d) })).filter(p => p.update)
 counts.sessions = patches.length
 counts.sessions_floor_analyst = patches.filter(p => p.backup.floor).length
+const entities = names.has('entities') ? await db.collection('entities').find(ENTITY_FILTER).toArray() : []
+const ePatches = entities.map(d => ({ _id: d._id, status: d.status, ...entityPatch(d) })).filter(p => p.update)
+counts.entities_old_stamps = ePatches.length
+counts.entities_old_prev = ePatches.filter(p => 'research_basis_prev' in p.backup).length
+// An open position whose OWN stamp is the old coverage's (not the copy kept beside his) would lose its basis.
+counts.entities_old_stamps_open = ePatches.filter(p => 'research_basis' in p.backup && ['long', 'short'].includes(p.status)).length
 console.log(`[${name}]`, JSON.stringify(counts))
 
+// An OPEN position stamped on the old coverage would lose its basis: the re-stamp (2026-12-05) gave every open one his, so
+// one here means something changed — stop and look before deleting anything.
+if (APPLY && counts.entities_old_stamps_open) throw new Error(`${counts.entities_old_stamps_open} open positions carry an old stamp — nothing deleted`)
 if (APPLY) {
-    const backup = { at: new Date().toISOString(), db: name, collections: {}, agent_contexts: [], sessions: [] }
+    const backup = { at: new Date().toISOString(), db: name, collections: {}, agent_contexts: [], sessions: [], entities: [] }
     for (const c of drop) backup.collections[c] = await db.collection(c).find({}).toArray()
     if (counts.agent_contexts_coverage) backup.agent_contexts = await db.collection('agent_contexts').find(CONTEXTS).toArray()
     backup.sessions = patches.map(p => ({ _id: p._id, removed: p.backup }))
+    backup.entities = ePatches.map(p => ({ _id: p._id, removed: p.backup }))
     fs.mkdirSync('backups', { recursive: true })
     const file = `backups/old-coverage-${name}-${backup.at.replace(/[:.]/g, '-')}.json`
     fs.writeFileSync(file, JSON.stringify(backup))
@@ -48,5 +60,7 @@ if (APPLY) {
     if (counts.agent_contexts_coverage) console.log(`deleted ${(await db.collection('agent_contexts').deleteMany(CONTEXTS)).deletedCount} coverage contexts`)
     for (const p of patches) await db.collection('sessions').updateOne({ _id: p._id }, p.update)
     if (patches.length) console.log(`cleared the analyst out of ${patches.length} sessions`)
+    for (const p of ePatches) await db.collection('entities').updateOne({ _id: p._id }, p.update)
+    if (ePatches.length) console.log(`cleared the old stamps off ${ePatches.length} entities`)
 } else console.log('dry run — pass --apply to delete')
 await closeDb()

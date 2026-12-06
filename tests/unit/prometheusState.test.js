@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { basketsOf, pathsAbove, calendarOf, streetOf, factsOf, sigmaOf, illiquidOf, snapshotOf, companyState, stateText, ABOVE_SHOWN, OLD_COVERAGE_ENDED } from '../../services/prometheus/state.js'
+import { basketsOf, pathsAbove, calendarOf, streetOf, factsOf, sigmaOf, illiquidOf, snapshotOf, companyState, stateText, ABOVE_SHOWN } from '../../services/prometheus/state.js'
 import { checkInput } from '../../services/prometheus/model.js'
 
 // Prometheus's input — the company's state (prometheus-company-layer.md §1; step 2).
@@ -113,7 +113,7 @@ function fakeDeps(over = {}) {
     return {
         head: async () => head(),
         run: async () => ({ nodes: [node('n1', [opt('yes', 0.7, [eff('45103010', 'up')]), opt('no', 0.3, [eff('45103010', 'down')])])] }),
-        db: async () => db, engineDb: async () => db, ownDb: async () => db,
+        db: async () => db, engineDb: async () => db,
         price: async () => 100,
         profile: async () => ({ scales: { day: { sigma: 0.02 }, swing: { sigma: 0.08 }, long: { sigma: 0.15 } } }),
         ptConsensus: async () => ({ consensus: 120, median: 118, high: 150, low: 90 }),
@@ -144,14 +144,10 @@ test('companyState: the whole state, and its snapshot passes the trade\'s input 
     assert.match(text, /\{c1 \/ beat\}/, 'every path cites its question and option')
 })
 
-test('stateText: the old coverage\'s calls are shown as a fixed record, never as the house\'s view now (§11 step 8)', async () => {
+test('stateText: his past is his own live trade only — the old coverage\'s calls are gone (Roy, 2026-12-06)', async () => {
     const st = await companyState('ACME', fakeDeps())
-    const none = stateText({ ...st, past: { ...st.past, calls: [] } })
-    assert.doesNotMatch(none, /old coverage/, 'no calls, no heading')
-    const text = stateText({ ...st, past: { ...st.past, calls: [{ made_at: '2026-11-02T10:00:00.000Z', rating: 'buy', pt: 120, horizon: '12m' }] } })
-    assert.match(text, new RegExp(`The old coverage's calls on the name \\(it ended ${OLD_COVERAGE_ENDED} — a fixed record, not the house's view now\\):`))
-    assert.match(text, /- old call 2026-11-02: buy \$120/)
-    assert.doesNotMatch(text, /- coverage call/)
+    assert.deepEqual(Object.keys(st.past), ['live'])
+    assert.doesNotMatch(stateText(st), /old call|coverage call|old coverage/)
 })
 
 test('companyState: a name new to the network has its baskets\' paths only, and says so', async () => {

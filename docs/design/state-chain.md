@@ -179,7 +179,7 @@ learning, kept apart and shown to the user.
 ## 10. What exists to build on
 
 - The network and its company layer: `services/situation/*` (questions, odds, mapping, contract, company parts, stories).
-- Prometheus's scorecard: `prometheus_calls` (frozen calls, marks vs SPY, targets reached).
+- Prometheus's grades: `situation_prometheus_trade_grades` (his horizons vs SPY, targets reached; prometheus/grading.js).
 - The measured profile: `services/stockProfile.*`, `stock_profiles` (Proteus v2 — σ on three scales).
 - Mentor's build lane and Talos's per-candle monitor (talos-per-candle.md); the stop in code.
 - Atlas's view of the book on the network (atlas-on-network.md) — the nearest thing to the book layer today.

@@ -1034,8 +1034,7 @@ services/
   prometheus/positions.js   POSITIONS ON HIS TRADES (§11 step 4): captureResearchBasis (a fill's research_basis = his main
                             horizon { source 'prometheus', tradeId, coveragePt, band, ends_on, at }; an uncovered name queued to him),
                             reviewRows/reviewRow (portfolioChat → computeReviewTriggers: sell · edge_gone (a BUY at the stamp, HOLD now) ·
-                            ended; a steady HOLD quiet; the stamped horizon read by its day), restampOf (scripts/restamp-research-basis.mjs — the old
-                            stamp → research_basis_prev), isCompanyToCover (stock-shaped, not a fund — a fill and the seed).
+                            ended; a steady HOLD quiet; the stamped horizon read by its day), isCompanyToCover (stock-shaped, not a fund — a fill and the seed).
   prometheus/split.js       HIS TRADES THROUGH A SPLIT (§11 step 5): splitTrade (a new trade state, trigger 'split', model
                             code, every per-share number ÷ the ratio, split_through once), restateHisTrades (from splitSweep: restate, mark his
                             earlier states `splits`, queue a re-model; a forward metric moves only on a P/E), splitFactor (the grades' PT ÷ the
@@ -1049,7 +1048,7 @@ services/
                             back; a refusal is said in it. He never copies a node id (PWR, ASTS garbled one)
   prometheus/grading.js     HIS GRADES (§8; step 8): gradeHorizon (at its end vs SPY in the verdict's way, PT at the end /
                             touched), questionRows (his resolved questions on `first_p` and `p_raw` → scorecard.nodeScores),
-                            horizonSummary, baselineOf (prometheus_calls on the same names); gradePass (daily from layer's
+                            horizonSummary, entryDay, GIVE_UP_DAYS; gradePass (daily from layer's
                             tick: `situation_prometheus_trade_grades`, code repricings not graded, then refitCalibration);
                             gradesCard → GET /api/situation/prometheus/grades (admin)
   prometheus/layer.js       THE COMPANY LAYER (§9.6; step 6; NO FLAG since 2026-12-05 — on wherever SITUATION_NETWORK + SITUATION_COMPANY run, not a reader; his tick's settle settles Mentor's reads then Atlas's sleeves), on a process that runs the company layer
@@ -1100,19 +1099,11 @@ services/
                             makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
-                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past (his live trade + the old
-                            coverage's calls, shown as a fixed record ended OLD_COVERAGE_ENDED, never the house's view), price,
+                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past (his live trade), price,
                             σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every question the lines cite, once,
                             with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
-  prometheusCalls.service.js THE OLD COVERAGE'S SCORECARD, A FIXED RECORD since 2026-12-05 (§11 step 8): `prometheus_calls`,
-                            one row per old coverage call graded vs SPY at 1/3/6/12/18/24 months up to its horizon
-                            (`signed` by the rating; holds apart), target_reached, `source` forward | backfill. Nothing
-                            writes it any more — the logger, the grading pass, the split restate and the seed were
-                            deleted; open calls stay as last graded. Pure readers left (callFromCoverage, gradeCall,
-                            sectorFill, splitAdjustedCall, callBand, coverageRecord, …) and COLLECTION, which
-                            prometheus/grading.baselineOf and prometheus/state.js read: Prometheus's baseline.
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit
