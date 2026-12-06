@@ -122,6 +122,22 @@ export function openingText({ trade, calendar = [], report = null, facts, cands,
     ].join('\n')
 }
 
+/** THE BLIND SETUP per horizon (§6 7: the grader's yardstick, never shown to him): code's levels with no judgment, placed
+ *  at once — in at the close, the base scenario's stop on the default scale's chart (the day's for short / swing, the
+ *  week's for long / year; the other when it has none), its nearest target. → `{ [key]: scenario }`. Pure. */
+export function blindSetups(cands) {
+    const out = {}
+    for (const h of cands.horizons) {
+        const want = ['long', 'year'].includes(h.default_scale) ? ['week', 'day'] : ['day', 'week']
+        const base = want.map(c => h.scenarios.find(s => s.id === `${c}_base`)).find(Boolean)
+        if (!base) continue
+        const S = h.stops.find(x => x.id === base.stop), T = h.targets.find(x => x.id === base.targets[0])
+        if (!S || !T) continue
+        out[h.key] = { id: 'blind', entry: { kind: 'now', price: cands.close }, stop: { id: S.id, price: S.price, chart: S.chart }, targets: [{ id: T.id, price: T.price }], when: { kind: 'now' }, valid_until: h.ends_on }
+    }
+    return out
+}
+
 /** The saved doc in one line, as he is told. Pure. */
 export const savedLine = (d) => `Saved: ${d.symbol} — ${d.horizons.map(h => `${h.key} ${h.setup ? h.scenarios.map(s => `${s.id} (${s.ev >= 0 ? '+' : ''}${s.ev}R)`).join(' + ') : 'no setup'}`).join(' · ')}. Your work is done — end with one line.`
 
@@ -151,6 +167,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
 
+        const blind = blindSetups(cands)
         const out = { doc: null, submits: 0, fatal: null }
         const onSubmit = async (draft) => {
             if (out.doc) return 'Already saved — your work is done.'
@@ -160,7 +177,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             const doc = {
                 id: `setup_${randomUUID()}`, symbol: sym, trade_id: trade.id, trade_made_at: trade.made_at,
                 made_at: deps.now().toISOString(), today, model: RUN_MODEL, trigger, close: cands.close, as_of: cands.as_of, report,
-                horizons: c.value.horizons,
+                horizons: c.value.horizons.map(h => ({ ...h, blind: blind[h.key] ?? null })),
             }
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }

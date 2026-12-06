@@ -5,7 +5,7 @@
 //   due      a scenario's "when" came: its date reached, or its close past a level printed;
 //   died     every scenario of a horizon is over before or after a fill (the stop, ran away, closed) — redraw or drop;
 //   expired  every scenario of a horizon expired unfilled (valid_until);
-// the last three on the bars (track.js), once a day after the close (WAKE_HOUR_UTC). A horizon with a FILLED scenario
+// the last three on the bars (track.js), once a day after the close (WAKE_HOUR_UTC) — then his grades (grading.js). A horizon with a FILLED scenario
 // still open wakes nothing: the paper trade runs to its own exits. A trade revised to no BUY / SELL retires its setups
 // (no run). One run a name a day; at most RUNS_PER_TICK a tick; under the day's ceiling PROTEUS_DAILY_USD ("0": off —
 // nothing of his runs). The run log, `situation_proteus_runs`, holds every run (the spend, the day's one-a-name rule).
@@ -17,6 +17,7 @@ import { fmpDaily } from '../stockProfile.service.js'
 import { allLiveSetups, retireSetups } from './store.js'
 import { runSetups } from './run.js'
 import { trackHorizon, rowsOf } from './track.js'
+import { gradePass } from './grading.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusLayer]'
@@ -76,6 +77,7 @@ const _deps = {
     trades: () => liveTrades(), setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
     bars: async (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     run: (s, o) => runSetups(s, o),
+    grade: () => gradePass(),
     now: () => new Date(),
     pause: () => new Promise(r => setTimeout(r, 300)),
 }
@@ -113,6 +115,8 @@ export async function proteusTick(deps = _deps) {
                 await deps.pause?.()
             }
             if (_pending.length) logger.info(LOG, 'bar wakes', { n: _pending.length, kinds: _pending.map(w => `${w.symbol} ${w.kind}`) })
+            // His grades, on the same day's bars (grading.js).
+            out.graded = await Promise.resolve(deps.grade?.()).catch(err => ({ ok: false, reason: err.message })) ?? null
         }
         const queue = [...wakes, ..._pending.filter(w => !wakes.some(x => x.symbol === w.symbol))]
         const ranToday = new Set((await log.find({ day: today }, { projection: { _id: 0, symbol: 1 } }).toArray()).map(r => r.symbol))

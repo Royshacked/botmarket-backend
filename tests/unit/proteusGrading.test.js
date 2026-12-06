@@ -1,0 +1,142 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, brier, summary, gradePass, MIN_REPLAYS } from '../../services/proteus/grading.js'
+import { blindSetups } from '../../services/proteus/run.js'
+
+// His grades (docs/design/proteus-setup-layer.md §6 7; build step 6).
+
+/** Weekday rows from `start`: each [open, high, low, close]. */
+function rows(bars, start = '2026-12-07') {
+    const out = []
+    let t = Date.parse(`${start}T12:00:00Z`)
+    for (const [o, h, l, c] of bars) {
+        while ([0, 6].includes(new Date(t).getUTCDay())) t += 86400000
+        out.push({ date: new Date(t).toISOString().slice(0, 10), open: o, high: h, low: l, close: c })
+        t += 86400000
+    }
+    return out
+}
+const flat = (p, n) => Array.from({ length: n }, () => [p, p + 1, p - 1, p])
+let seed = 11
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5 }
+/** A year and a half of history before 2026-12-07, then `after`. */
+function history(after = []) {
+    const before = []
+    let p = 100
+    for (let i = 0; i < 1500; i++) { p *= 1 + 0.02 * rnd(); before.push([p, p * 1.01, p * 0.99, p]) }
+    const r = rows([...before, ...after], '2021-01-04')
+    return r
+}
+const FIRST = { id: 'q1', kind: 'first', text: 'which first', by: '2026-12-31', answers: [
+    { id: 'a', chart: 'day', dir: 'over', level: 110, odds: 0.4 }, { id: 'b', chart: 'day', dir: 'under', level: 90, odds: 0.3 }, { id: 'c', none: true, odds: 0.3 }] }
+
+test('a "first" question resolves on the first close past a level; neither by the date → none; open before it', () => {
+    const as_of = '2026-12-04'
+    assert.equal(resolveQuestion(FIRST, rows([...flat(100, 3), [100, 112, 99, 111]]), as_of, '2026-12-11'), 'a')
+    assert.equal(resolveQuestion(FIRST, rows([...flat(100, 2), [100, 112, 99, 105]]), as_of, '2026-12-10'), null, 'a wick over is no close over')
+    assert.equal(resolveQuestion(FIRST, rows(flat(100, 20)), as_of, '2027-01-02'), 'c')
+    assert.equal(resolveQuestion(FIRST, rows([...flat(100, 2), [95, 96, 88, 89]]), as_of, '2026-12-10'), 'b')
+})
+
+test('a reaction resolves on its day\'s close against the one before, in ATRs; calm on the ATR ratio', () => {
+    const base = history()
+    const last = base.at(-1)
+    const as_of = last.date
+    const day = rows([[last.close, last.close * 1.2, last.close, last.close * 1.15]], '2026-12-07')[0]
+    const q = { id: 'q2', kind: 'reaction', text: 'r', by: day.date, on: day.date, answers: [{ id: 'up' }, { id: 'within' }, { id: 'down' }] }
+    assert.equal(resolveQuestion(q, [...base, day], as_of, day.date), 'up')
+    assert.equal(resolveQuestion(q, base, as_of, day.date), null)
+    const calm = { id: 'q3', kind: 'calm', text: 'c', by: '2027-01-29', answers: [{ id: 'yes' }, { id: 'no' }] }
+    assert.equal(resolveQuestion(calm, [...base, ...rows(flat(last.close, 5), '2026-12-07')], as_of, '2026-12-14'), 'yes', 'a quiet tape is calm')
+})
+
+test('the blind base rate replays the same question, the same % levels and length, on the stock\'s own past', () => {
+    const r = history()
+    const as_of = r.at(-1).date
+    const close = r.at(-1).close
+    const q = { ...FIRST, by: '2027-01-29', answers: [{ id: 'a', chart: 'day', dir: 'over', level: close * 1.5, odds: 0.1 }, { id: 'b', chart: 'day', dir: 'under', level: close * 0.5, odds: 0.1 }, { id: 'c', none: true, odds: 0.8 }] }
+    const b = baseRate(q, r, as_of)
+    assert.ok(b.n >= MIN_REPLAYS)
+    assert.ok(b.p.c > 0.9, `±50% in two months is rare on a 2% daily stock: ${JSON.stringify(b.p)}`)
+    const near = { ...q, answers: [{ id: 'a', chart: 'day', dir: 'over', level: close * 1.001, odds: 0.5 }, { id: 'b', chart: 'day', dir: 'under', level: close * 0.999, odds: 0.5 }, { id: 'c', none: true, odds: 0 }] }
+    assert.equal(baseRate(near, r, as_of).p.c, 0, 'levels a hair away are always crossed')
+    assert.equal(baseRate(q, r.slice(0, 30), r[29].date), null, 'too little past')
+    assert.equal(brier({ a: 1, b: 0 }, 'a'), 0)
+    assert.equal(brier({ a: 0.5, b: 0.5 }, 'a'), 0.5)
+})
+
+const sc = (over = {}) => ({ id: 'A', entry: { kind: 'limit', price: 95 }, stop: { price: 90, chart: 'day' }, targets: [{ price: 110 }], when: { kind: 'now' }, valid_until: '2027-03-31', odds: { fill: 0.5, target_first: 0.5, stop_first: 0.5 }, ev: 1, ...over })
+const blind = { id: 'blind', entry: { kind: 'now', price: 100 }, stop: { price: 90, chart: 'day' }, targets: [{ price: 110 }], when: { kind: 'now' }, valid_until: '2027-03-31' }
+const DOC = (h, over = {}) => ({ id: 'd1', symbol: 'ACME', as_of: '2026-12-04', made_at: '2026-12-05T10:00:00Z', status: 'live', horizons: [h], ...over })
+const H = (over = {}) => ({ key: 'h1', side: 'long', scale: 'swing', setup: true, ends_on: '2027-03-31', time_exit: '2027-03-31', relation: null, scenarios: [sc()], questions: [], blind, ...over })
+
+test('a horizon graded once every scenario and the blind are over: his R, the blind\'s, what his judgment added', () => {
+    const r = rows([...flat(100, 1), [98, 99, 94, 96], [100, 111, 99, 109]])
+    const g = gradeHorizon(DOC(H()), H(), r, '2026-12-10')
+    assert.equal(g.his_r, 3)
+    assert.equal(g.blind_r, 1)
+    assert.equal(g.added, 2)
+    assert.equal(g.scenarios.A.target_first, true)
+    assert.equal(gradeHorizon(DOC(H()), H(), rows(flat(100, 3)), '2026-12-10'), null, 'still going')
+})
+
+test('no setup is 0R against the blind; alternatives take the first fill; together the mean', () => {
+    const r = rows([...flat(100, 1), [98, 99, 94, 96], [100, 111, 99, 109]])
+    const none = H({ setup: false, scenarios: [] })
+    assert.equal(gradeHorizon(DOC(none), none, r, '2026-12-10').added, -1, 'standing aside missed the blind\'s +1R')
+    const two = [sc(), sc({ id: 'B', entry: { kind: 'limit', price: 99 }, stop: { price: 90, chart: 'day' } })]
+    const alt = H({ scenarios: two, relation: 'alternatives' })
+    assert.equal(gradeHorizon(DOC(alt), alt, r, '2026-12-10').his_r, 1.22, 'B filled first (99, the 8th): (110 − 99) ÷ 9')
+    const tog = H({ scenarios: two, relation: 'together' })
+    assert.equal(gradeHorizon(DOC(tog), tog, r, '2026-12-10').his_r, r2((3 + 11 / 9) / 2))
+})
+const r2 = (x) => Math.round(x * 100) / 100
+
+test('a superseded doc: unfilled scenarios are cancelled that day; a filled one runs to its exit', () => {
+    const r = rows([...flat(100, 3), [98, 99, 94, 96], [100, 111, 99, 109]])
+    assert.equal(trackCut(sc(), r, { as_of: '2026-12-04', side: 'long', time_exit: '2027-03-31', cut: '2026-12-08' }).state, 'cancelled')
+    assert.equal(trackCut(sc(), r, { as_of: '2026-12-04', side: 'long', time_exit: '2027-03-31', cut: '2026-12-11' }).state, 'closed')
+})
+
+test('a question\'s row carries his odds, the blind base rate and both Briers; the summary keeps sides and kinds apart', () => {
+    const r = history(flat(100, 30))
+    const close = r.find(b => b.date === '2026-12-04')?.close ?? r[1499].close
+    const q = { ...FIRST, by: '2026-12-31', answers: [{ id: 'a', chart: 'day', dir: 'over', level: close * 1.3, odds: 0.2 }, { id: 'b', chart: 'day', dir: 'under', level: close * 0.7, odds: 0.2 }, { id: 'c', none: true, odds: 0.6 }] }
+    const as_of = r[1499].date
+    const g = gradeQuestion(DOC(H(), { as_of }), H(), q, r, '2027-02-01', [])
+    assert.ok(g.answer)
+    assert.equal(g.brier, brier(g.his, g.answer))
+    assert.ok(g.base && g.brier_base != null)
+    const s = summary([g, { type: 'horizon', side: 'long', scale: 'swing', setup: true, his_r: 1, blind_r: 0.5, added: 0.5, scenarios: {} }, { type: 'horizon', side: 'short', scale: 'long', setup: false, his_r: 0, blind_r: -1, added: 1, scenarios: {} }])
+    assert.equal(s.horizons.long.added, 0.5)
+    assert.equal(s.horizons.short.added, 1)
+    assert.equal(s.horizons.by_scale.long.n, 1)
+    assert.equal(s.questions.by_kind.first.n, 1)
+})
+
+test('the pass grades once and leaves the open ones waiting', async () => {
+    const store = new Map()
+    const docs = [DOC(H())]
+    const coll = (name) => ({
+        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : [...store.keys()].map(k => ({ _id: k }))) }),
+        replaceOne: async (q, doc) => { store.set(q._id, doc) },
+    })
+    const deps = {
+        read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
+        bars: async () => rows([...flat(100, 1), [98, 99, 94, 96], [100, 111, 99, 109]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
+        reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
+    }
+    assert.deepEqual(await gradePass(deps), { ok: true, graded: 1, waiting: 0 })
+    assert.deepEqual(await gradePass(deps), { ok: true, graded: 0, waiting: 0 })
+})
+
+test('blindSetups: in at the close, the default scale\'s chart base stop, its nearest target', () => {
+    const cands = { close: 100, horizons: [{ key: 'h1', default_scale: 'long', ends_on: '2027-06-30',
+        stops: [{ id: 'S1', price: 92, chart: 'day' }, { id: 'S2', price: 88, chart: 'week' }], targets: [{ id: 'T1', price: 112 }, { id: 'T2', price: 120 }],
+        scenarios: [{ id: 'day_base', stop: 'S1', targets: ['T1'] }, { id: 'week_base', stop: 'S2', targets: ['T2', 'T1'] }] }] }
+    const b = blindSetups(cands).h1
+    assert.equal(b.stop.price, 88)
+    assert.equal(b.targets[0].price, 120)
+    assert.equal(b.entry.kind, 'now')
+})

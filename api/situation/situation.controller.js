@@ -87,6 +87,14 @@ export const getPrometheusGrades = handle('getPrometheusGrades', async (req, res
     res.json(await gradesCard())
 })
 
+// THE SETUP ANALYST'S GRADES (proteus-setup-layer.md §6 7; step 6): his questions against the blind base rate, his setups
+// against the blind setup, longs and shorts and scales apart — the admin's read.
+export const getProteusGrades = handle('getProteusGrades', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, "the grades are the admin's")
+    const { gradesCard } = await import('../../services/proteus/grading.js')
+    res.json(await gradesCard())
+})
+
 export const getRunStatus = handle('getRunStatus', async (req, res) => {
     if (req.user?.role !== 'admin') throw httpError(403, 'running the network is the admin\'s')
     res.json(await manualStatus())
