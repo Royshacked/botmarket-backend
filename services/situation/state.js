@@ -7,7 +7,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { buildDataSections } from './state.data.js'
@@ -30,7 +30,7 @@ export const WRITTEN = Object.freeze(['regime', 'policy', 'money', 'stories', 'c
 const _io = {
     data: (asOf) => buildDataSections(asOf),
     news: (asOf) => fetchNews({ days: 7, asOf }),
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),

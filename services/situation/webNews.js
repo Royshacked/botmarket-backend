@@ -3,9 +3,9 @@
 // sector (prompts/situation_web_news.md) and two for the big picture (prompts/situation_web_macro.md) search and list items; CODE keeps an item only when its URL is one the searches
 // returned and its date is inside the window, so nothing is written from memory and nothing is dated after `asOf`.
 
+import { callWebSearch } from '../llmStructured.js'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { realDate } from './model.js'
@@ -23,7 +23,7 @@ export const WEB_MODEL = 'claude-opus-5-5'
 export const WEB_SEARCHES = 5
 
 const _io = {
-    call: (args) => callAnthropicWebSearch(args),
+    call: (args) => callWebSearch(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: (kind) => _prompts[kind](),

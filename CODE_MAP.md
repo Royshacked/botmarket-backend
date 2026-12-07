@@ -1026,6 +1026,10 @@ services/
                             stock's own σ over the horizon (strong at 0.5σ; stockProfile.horizonSigma, the flat 8% a year
                             without one) and LOW conviction caps a strong rating. (Its old callers — coverage.service's save,
                             the monitor's daily re-rate, coverage.assess — were deleted 2026-12-05, §11.)
+  llmStructured.js          ONE STRUCTURED CALL, ANY MODEL (2026-12-07, the network on Luna on dev): callStructured routes by
+                            the model (a registry candidate on OpenRouter → openaiCompat.callOpenAICompatStructured; a Claude
+                            model, listed or not → anthropic.callAnthropicStructured); callWebSearch (Anthropic's search; a
+                            non-Anthropic model runs it on SEARCH_FALLBACK_MODEL, Sonnet). Every situation module's `call`
   assets/stock.js           THE STOCK, the first ASSET DESCRIPTOR (one-source.md §4, step 9), pure, no imports: CLASS, idOf,
                             keyOf (`stock:AVGO`), partKey (`pro:AVGO`) / idOfPart, EVENTS (the report's answers, the event
                             kinds), PLACE (GICS basket), BENCHMARK (SPY), RUNS (network, prometheus, proteus, trading).

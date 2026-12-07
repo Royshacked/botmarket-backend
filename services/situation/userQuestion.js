@@ -34,7 +34,7 @@
 //   saveUserQuestion(draft)                             → `{ ok: true, run_id }` or `{ ok: false, reason }`
 // Neither throws.
 
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { shapeQuestion, nodesAsQuestions } from './grow.js'
 import { giveOdds, toNodes, mapTrees } from './odds.js'
@@ -106,7 +106,7 @@ const _deps = {
     // run is ~12 s from prod to dev's database, and the build and its Confirm read the same one (CONFIRM'S TIME, below).
     latest: () => latestRun(), read: (id) => readRunKept(id), save: (b) => saveRun(b, { db: () => situationWriteDb(), now: () => new Date().toISOString() }), busy: () => getBusy(), themes: () => listThemes({ status: 'live' }),
     readDb: () => situationDb(), writeDb: () => situationWriteDb(), buildPart: (part, o) => buildPart(part, o), fresh: () => readHead(undefined, { fresh: true }),
-    call: (args) => callAnthropicStructured(args), odds: (args) => giveOdds(args), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
+    call: (args) => callStructured(args), odds: (args) => giveOdds(args), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
     links: (nodes, ids) => linksFor(nodes, ids, []),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),

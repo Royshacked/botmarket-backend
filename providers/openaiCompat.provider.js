@@ -271,6 +271,54 @@ export async function callOpenAICompatOnce({
     return String(res?.choices?.[0]?.message?.content ?? '')
 }
 
+/** The reasoning effort a compat call asks for (OpenRouter's `reasoning.effort`): 'off' floors to low, as on Anthropic. */
+export const compatEffort = (effort) => (effort === 'medium' || effort === 'high' ? effort : 'low')
+
+/**
+ * The text of a structured answer → the parsed object, or null. A model that wraps its JSON in a code fence or writes a
+ * word before it (seen on reasoning models) is read from the first `{` to the last `}`. Pure.
+ */
+export function readJsonAnswer(text) {
+    const s = String(text ?? '').trim()
+    try { return JSON.parse(s) } catch { /* below */ }
+    const a = s.indexOf('{'), b = s.lastIndexOf('}')
+    if (a < 0 || b <= a) return null
+    try { return JSON.parse(s.slice(a, b + 1)) } catch { return null }
+}
+
+/**
+ * ONE structured call — the compat twin of `callAnthropicStructured`, same answer `{ data, model, stopReason }`: the
+ * schema as OpenAI's `json_schema` response format (not strict: the network's schemas are written for Anthropic), the
+ * effort as `reasoning.effort`. An empty or unreadable answer is retried once (Luna's empty replies, 2026-11-01), then
+ * `data: null`. A transport error throws, as the Anthropic one does.
+ */
+export async function callOpenAICompatStructured({
+    endpoint = 'openrouter', wire, model, systemPrompt, user, schema, effort = 'high', maxTokens = 64000, onUsage, client = null,
+}) {
+    client ??= _clientFor(endpoint)
+    const ask = () => client.chat.completions.create({
+        model: wire,
+        messages: [{ role: 'system', content: toSystemText(systemPrompt) }, { role: 'user', content: user }],
+        response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: false, schema } },
+        reasoning: { effort: compatEffort(effort) },
+        max_tokens: maxTokens,
+    })
+    let last = { data: null, model, stopReason: 'unreadable' }
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await ask()
+        if (!servedModelMatches(res?.model, wire)) throw new Error(`provider served "${res?.model}" for "${wire}"`)
+        onUsage?.(toAnthropicUsage(res?.usage), model)
+        const choice = res?.choices?.[0]
+        const finish = choice?.finish_reason ?? null
+        if (finish === 'length') { logger.warn(LOG, `structured call ran out of tokens on ${model} — no answer`); return { data: null, model, stopReason: 'max_tokens' } }
+        const data = readJsonAnswer(choice?.message?.content)
+        if (data && typeof data === 'object') return { data, model, stopReason: 'end_turn' }
+        logger.warn(LOG, `structured call on ${model} returned ${choice?.message?.content ? 'unreadable JSON' : 'nothing'}${attempt === 0 ? ' — asked again' : ''}`)
+        last = { data: null, model, stopReason: choice?.message?.content ? 'unreadable' : 'empty' }
+    }
+    return last
+}
+
 // ─── The desks' streaming loop ─────────────────────────────────────────────────
 // The streaming twin of streamAnthropicWithTools, same signature, for a chat desk on a non-Anthropic
 // candidate (llmModels MODELS, provider 'openai-compat'). Same tag suppressor (services/llmStream.util

@@ -7,7 +7,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
@@ -40,7 +40,7 @@ const _deps = {
         return { parts, cnodes }
     },
     scoreParts: async (...a) => (await import('./companyParts.js')).scoreParts(...a),
-    call: (args) => callAnthropicStructured(args), system: () => _prompt(),
+    call: (args) => callStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }

@@ -11,7 +11,7 @@
 //        refused         the network's own refusals: does an industry beat the market (that IS what it forecasts),
 //                        nothing that could be decided by a date
 // Never throws: a failed check is `{ ok: false }` and the caller says it could not check.
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
@@ -122,7 +122,7 @@ const _deps = {
         const rows = await readCompany({ parts: parts.map(p => p.key), proteus: false }, { db, projection: { node_id: 1, part: 1, question: 1, options: 1, resolve_by: 1, reasoning: 1, status: 1 } })
         return rows.map(r => ({ ...r, part_name: name.get(r.part) }))
     },
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
 }

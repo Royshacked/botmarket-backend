@@ -8,10 +8,10 @@
 // confirms it; at most MAX_LIVE live at once. Inside the network a theme is a row like an industry: level 'theme',
 // code `T_<slug>`, so the mapping, the scores, the call rule and the limits work for it unchanged.
 
+import { callWebSearch } from '../llmStructured.js'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { situationWriteDb } from './sourceDb.js'
-import { callAnthropicWebSearch } from '../../providers/anthropic.provider.js'
 import { getListingProfile } from '../../providers/fmp.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
@@ -37,7 +37,7 @@ const _deps = {
     // Through the narrow write, read and write (on prod: dev's network, writable — a user's question adds a theme there; a
     // read-only connection made the proposal pay for its search and then fail, uncounted, every time).
     db: () => situationWriteDb(), now: () => new Date(),
-    call: (args) => callAnthropicWebSearch(args), system: () => _prompt(), finderSystem: () => _finderPrompt(),
+    call: (args) => callWebSearch(args), system: () => _prompt(), finderSystem: () => _finderPrompt(),
     listing: (symbol) => getListingProfile(symbol),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },

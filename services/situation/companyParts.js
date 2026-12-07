@@ -22,7 +22,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { getListingProfile, fetchStockNews } from '../../providers/fmp.provider.js'
 import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
@@ -77,7 +77,7 @@ const _deps = {
     flags: (week) => readFlags(week), themes: () => listThemes({ status: 'live' }),
     profile: async (symbol) => { await new Promise(r => setTimeout(r, _deps.fmpGap)); return getListingProfile(symbol) },
     fmpGap: 450,
-    call: (args) => callAnthropicStructured(args), readingSystem: () => _readingPrompt(), mapSystem: () => _mapPrompt(),
+    call: (args) => callStructured(args), readingSystem: () => _readingPrompt(), mapSystem: () => _mapPrompt(),
     odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },

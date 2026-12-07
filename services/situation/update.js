@@ -14,7 +14,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { checkNode, newId, BUCKETS, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, isFollowUp, askedOn } from './model.js'
@@ -66,7 +66,7 @@ const _io = {
     // The company questions the spread and the scores read beside the network (companyNet.js; never throws).
     companies: () => readCompanyNet(),
     news: (days, asOf) => fetchNews({ days, asOf }),
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),

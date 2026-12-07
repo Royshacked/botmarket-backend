@@ -18,7 +18,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -72,7 +72,7 @@ const _deps = {
     trade: async (s) => (await import('../prometheus/store.js')).liveTrade(s),
     setups: async (s) => (await import('../proteus/store.js')).liveSetups(s),
     exposures: async () => (await import('./exposure.js')).readExposures(),
-    call: (args) => callAnthropicStructured(args), system: () => _prompt(),
+    call: (args) => callStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     // The company layer for the note: the open parts (their scored rows carry the paths behind each call) and their questions.

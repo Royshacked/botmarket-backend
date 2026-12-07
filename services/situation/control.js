@@ -3,7 +3,7 @@
 // test shows whether the network adds anything over the plain question. Given the same state the network was grown
 // from, and the same industry list; nothing else.
 
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb } from './sourceDb.js'
 import { CONTROL } from './scorecard.js'
@@ -15,7 +15,7 @@ export const CONTROL_MODEL = 'claude-opus-5-5'
 export const CONTROL_EFFORT = 'high'
 
 const _io = {
-    call: (args) => callAnthropicStructured(args), db: () => situationDb(),
+    call: (args) => callStructured(args), db: () => situationDb(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }

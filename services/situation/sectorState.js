@@ -7,7 +7,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { fetchSectorNews, articleLines } from './news.js'
@@ -35,7 +35,7 @@ export const PRICES_SOURCE = 'engine industry_index (equal-weight liquid baskets
 
 const _io = {
     news: (sector, asOf, names, industries) => fetchSectorNews(sector, { days: 7, asOf, names, industries }),
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),

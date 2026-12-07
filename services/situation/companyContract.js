@@ -18,7 +18,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
@@ -43,7 +43,7 @@ export const QUIET_DAYS = 28
 export const CONTRACT_BRANCHES = 24
 
 const _deps = {
-    call: (args) => callAnthropicStructured(args), system: () => _prompt(),
+    call: (args) => callStructured(args), system: () => _prompt(),
     odds: (o) => giveOdds(o), map: (nodes, targets, o) => mapPart(nodes, targets, o),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }

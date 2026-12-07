@@ -12,7 +12,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { BUCKETS, STARTS, LASTS } from './model.js'
@@ -40,7 +40,7 @@ export const SEED = 20261123
 export const TAIL_AT = 3
 
 const _io = {
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),

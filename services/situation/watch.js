@@ -15,7 +15,7 @@
 // whole week). Every triage verdict is logged (`triages`, the last TRIAGES_KEPT).
 // After every run, Roy's review card (review.js).
 
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb, readsElsewhere } from './sourceDb.js'
 import { intakeService } from './intake.js'
@@ -76,7 +76,7 @@ const _io = {
         return out
     },
     policy: (now, days = 1) => intakeService.policy(now, { days }), fmpNews: (now, days = 1) => intakeService.news(now, { days, pages: FMP_MAX_PAGES }),
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     card: (run_id) => postReviewCard(run_id),

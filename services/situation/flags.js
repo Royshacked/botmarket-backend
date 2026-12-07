@@ -16,7 +16,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
@@ -53,7 +53,7 @@ const _deps = {
     basketNames: async () => (await import('./companyLook.js')).readBasketNames(),
     signalName: async () => (await import('./companyFlags.js')).signalName,
     parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray() },
-    call: (args) => callAnthropicStructured(args), system: () => _prompt(),
+    call: (args) => callStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }

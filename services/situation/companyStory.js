@@ -14,7 +14,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
@@ -32,7 +32,7 @@ const SIZE = Object.freeze({ small: 1, medium: 2, large: 3 })
 const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const r3 = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : null)
 
-const _deps = { call: (args) => callAnthropicStructured(args), system: () => _prompt() }
+const _deps = { call: (args) => callStructured(args), system: () => _prompt() }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**

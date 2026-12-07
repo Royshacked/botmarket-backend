@@ -13,7 +13,7 @@
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
+import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { checkNode, newId, SETTLED_AT, realDate } from './model.js'
@@ -50,7 +50,7 @@ export const IMPACT_WEIGHT = Object.freeze({ low: 1, medium: 2, high: 3 })
 export const NO_SIGNPOST = 'No signpost was given; the weekly update checks this branch by name.'
 
 const _io = {
-    call: (args) => callAnthropicStructured(args),
+    call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     system: () => _system(),
