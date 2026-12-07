@@ -271,10 +271,52 @@ Measured on dev that day: the main network's last run considered 615 questions a
 218, `starts_full` 71) — dated events among them (the FCC vote on 2026-12-17, December DRAM contract prices, Q4 PC
 shipments), each written, priced and mapped first; the company's single-name parts sit at their cap of 4 (4 of 6);
 Prometheus's 8 a run is unused (4 at most) but may bite now that every event is questioned. Proteus 7 (4 used) and a
-trade's 40 (29 used) do not bite. What the caps protect, and the proposal (not agreed yet): double counting → inside
+trade's 40 (29 used) do not bite. What the caps protect, and the plan (AGREED — Roy, 2026-12-07: "Let's finish the
+previous build and then we will do that"): double counting → inside
 the scoring (a story's weight split over its questions), not by cutting; cost → $ ceilings; what a model reads →
-display limits, the network keeps all; the 512 MB quota → MEASURED first; a runaway → a guard far above real use that
-logs loudly. A known event is never cut.
+display limits, the network keeps all; the 512 MB quota → MEASURED first (moot since 2026-12-07: Atlas Flex, 5 GB); a
+runaway → a guard far above real use that logs loudly. A known event is never cut.
+
+### 5b.1 The build, cap by cap (written 2026-12-07 for Roy's go)
+
+Every CONTENT cap below stops cutting. What it protected moves to the owner named:
+
+| Cap today | Where | Becomes |
+|---|---|---|
+| The main network's limits: 130 in all, 35 starting stories, 12 a story, 8 long starts, sector places | treeBuild.LIMITS | a runaway guard at 10× (1,300 in all), logged loudly; no story / start / long / sector cut |
+| The layer caps: macro 30, a sector 3, sectors 30, long 8, 6 a story | layers.js, network.assemble | gone as cuts; the RANK stays (what a model is shown first) |
+| A run writes at most 200 new questions | grow.MAX_QUESTIONS_GROWN | a $ ceiling a run (the cost it protected); the count a guard at 10× |
+| Users' questions: 10 places, the oldest out | layers.USER_CAP | gone (a user's question is never cut) |
+| A company part: 15 (industry, theme), 4 (single company) | companyParts.MAX_QUESTIONS | a guard at 10× |
+| Prometheus: 8 new a run, 12 events, 40 a trade rests on | prometheus/model, questions | guards at 10×; THE LOW BUG fixed on the way (the 40 is checked after his event questions are merged, not before) |
+| Proteus: 7 a hand-in | proteus/model | a guard at 10× |
+
+Kept as they are (not content): the $ ceilings (Prometheus $3 + $5 a day, Proteus $5), the wake counts (12 revisions a day,
+2 wakes a report), the depth limit (4 — the follow-up rule), MAIN_LINK_CAP (how many links a week are processed — cost).
+
+**Double counting moves into the scoring** (industries.scoreIndustries, the one sampler; companyNet uses it): in a sample,
+an effect's weight is split over its STORY — divided by how many of the story's questions act on that industry in that
+window. A story asked ten times moves an industry as much as a story asked once. Questions outside any story (`other`)
+count alone, as today.
+
+**What a model reads gets display limits, not cuts**: where a list of questions goes into a prompt (Prometheus's state,
+the network's build text, Axl's get_forecast), the best-ranked N are shown with "and K more", the network keeps them all.
+
+**Measured before and after on dev**: the scores of every industry on the head before the split and after (how much moves,
+and where), the questions kept, a run's $ — reported to Roy before the change ships.
+
+**BUILT 2026-12-07 (Roy: "Go"), local:** the story split in industries.scoreIndustries (`storyKeys`: the main network's
+`tree`, else — a company part's question, or none named — the top of its follow-up chain; `split: false` the old sum).
+On dev's head: 49 calls before and after, 2 lost (Steel win, Tech Hardware lose), 2 gained (Systems Software win,
+Semiconductors win), none flipped; Homebuilding −5.4 → −2.9 (five mortgage-rate questions counted once). treeBuild.LIMITS
+→ guard 1,300, no story / start / long / sector places, logged as an error when it cuts; grow's 200 → guard 2,000 and
+GROW_MAX_USD $15 a run (SITUATION_GROW_MAX_USD; the 2026-11-30 weekly grew 163 for $6.38 on Sonnet), the rest waiting for
+the next run, said and counted (`over_budget`); users' questions never cut (USER_CAP ∞) — users' company PARTS read
+weekly stay 10 (userQuestion.USER_PARTS: cost, not content; the oldest closes, its questions run on); company parts
+150 / 150 / 40 (prompt: "at least 2" for a single company, no upper number); Prometheus 80 a run, 120 events, 400 a trade
+— the 400 counted with the events' questions merged (the low bug fixed); Proteus 70. NOT BUILT YET: the display limits
+(the grow call still reads the whole tree — as the network grows, its prompt grows); the layered build (SITUATION_TREES
+off, not running) keeps its old caps.
 
 ## 6. Questions for Roy — answered 2026-12-07
 

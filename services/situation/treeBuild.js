@@ -35,7 +35,10 @@ const LOG = '[situation.treeBuild]'
 // of that day cut 47 at 100).
 // These are the NEWS room (Roy, 2026-11-30, coverage §4): a question that is some entity's ONLY path for a place is kept
 // BESIDE them, uncounted (houseLimitOut) — the contract sets how many of those there are, not a guessed total.
-export const LIMITS = Object.freeze({ total: 130, starts: 35, perStory: 12, longStarts: 8, sectorStarts: true, depth: 2, minWorth: 0 })
+// NO CONTENT LIMITS since 2026-12-07 (one-source.md §5b, Roy: "it's cutting the reality"): no story, start, long or sector
+// places; double counting is the scoring's (industries.scoreIndustries splits a story's weight). `total` is a GUARD on a
+// runaway, 10× the old 130, logged as an error when it cuts (applyLimits). `depth` stays (the follow-up rule's own).
+export const LIMITS = Object.freeze({ total: 1300, starts: null, perStory: null, longStarts: null, sectorStarts: false, depth: 2, minWorth: 0 })
 
 /** A question answered within this many days of the as-of date is kept ahead of every other under the limits. */
 export const DUE_SOON_DAYS = 14
@@ -151,6 +154,7 @@ const NOTE = Object.freeze({ cap: 'over the limit of questions', story_full: 'it
 /** The limits applied: kept nodes (a branch whose follow-ups all went says so in `ends`), links, forecasts, dropped. Pure. */
 export function applyLimits({ nodes, links, forecasts, dropped }, limits, opts = {}) {
     const out = limitOut(nodes, limits, opts)
+    if (out.size) logger.error(LOG, 'THE RUNAWAY GUARD CUT QUESTIONS: the network passed its guard', { guard: limits?.total ?? null, cut: out.size })
     const kept = nodes.filter(n => !out.has(n.node_id)), ids = new Set(kept.map(n => n.node_id)), held = new Set(kept.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
     const lost = new Set(nodes.filter(n => out.has(n.node_id) && n.given && ids.has(n.given.node_id)).map(n => `${n.given.node_id}|${n.given.option}`))
     const marked = kept.map(n => (n.options.some(o => lost.has(`${n.node_id}|${o.key}`) && !held.has(`${n.node_id}|${o.key}`) && !o.ends)

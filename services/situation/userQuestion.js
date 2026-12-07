@@ -54,7 +54,9 @@ import { readHead } from './networkView.js'
 import { situationWriteDb, situationDb } from './sourceDb.js'
 import { readCompanyNet, spreadSide, scoreWithCompanies, EMPTY_NET } from './companyNet.js'
 import { writeStories } from './companyStory.js'
-import { USER_CAP } from './layers.js'
+/** Users' company parts READ weekly at once (cost, not content — one-source.md §5b): past it the oldest part closes; its
+ *  questions run on until they are answered. Was layers.USER_CAP, which no longer cuts users' questions. */
+export const USER_PARTS = 10
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
 import { epsTaken } from './companyEarnings.js'
@@ -296,7 +298,7 @@ async function saveCompany(draft, deps) {
     const on = deps.now()
     // The users' places beside CAPS.co: the oldest of them closed first (its questions run on until they are answered).
     const users = await db.collection(PARTS).find({ status: 'open', asked_by: { $exists: true } }, { projection: { _id: 0, key: 1, asked_by: 1 } }).toArray()
-    const oldest = users.sort((a, b) => String(a.asked_by?.on ?? '').localeCompare(String(b.asked_by?.on ?? ''))).slice(0, Math.max(0, users.length - USER_CAP + 1))
+    const oldest = users.sort((a, b) => String(a.asked_by?.on ?? '').localeCompare(String(b.asked_by?.on ?? ''))).slice(0, Math.max(0, users.length - USER_PARTS + 1))
     for (const p of oldest) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: on, closed_why: "the users' places were full (the oldest goes first)" } })
     const rows = await rowsAtSave(draft, head, db, deps)
     await db.collection(PARTS).updateOne({ key }, { $set: { ...draft.part, status: 'open', opened_on: on, scores: { as_of: on, head: head.run_id, rows } }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })

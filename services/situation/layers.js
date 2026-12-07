@@ -66,7 +66,8 @@ function macroOut(sorted, cap) {
 }
 
 /** The places USERS' questions keep beside the caps (forecast-questions.md §6 1b, Roy 2026-11-29). */
-export const USER_CAP = 10
+// No cap since 2026-12-07 (one-source.md §5b): a user's question is never cut. Kept as a name for the layered build.
+export const USER_CAP = Infinity
 
 /**
  * Users' questions over USER_CAP → `Map(node id → 'cap')`: the OLDEST live ones out first (by when they joined). Users'

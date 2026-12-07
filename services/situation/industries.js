@@ -18,6 +18,7 @@ import { makePromptLoader } from '../agentUtils.js'
 import { BUCKETS, STARTS, LASTS } from './model.js'
 import { agreeTimes, effectEnded, windowOf } from './horizon.js'
 import { marginal } from './propagate.js'
+import { storyRoots } from './trees.js'
 import { exposureLine } from './exposure.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor } from './testModel.js'
@@ -269,9 +270,13 @@ export function walkOrder(nodes) {
  * `asOf`, a resolved question's effect that has ended (horizon.js) no longer counts, and each effect counts in one window: the
  * row's own numbers are the NEAR window's (0–6 months) and `far` holds the far one's (6–24); without it all is near. Pure.
  */
-export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null } = {}) {
+export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null, split = true } = {}) {
     const order = walkOrder(nodes)
     const map = new Map(nodes.map(n => [n.node_id, n]))
+    // THE STORY SPLIT (one-source.md §5b; Roy 2026-12-07 — double counting is the scoring's, not the caps'): in a sample, a
+    // story's drawn effects on one industry count as ONE — their mean — so a story asked ten times moves it as much as a
+    // story asked once. `split: false` sums them (before the change; the dev comparison).
+    const story = storyKeys(nodes)
     const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (effects.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
     const marg = new Map(links.map(l => [l.link_id, marginal(nodes, l.from.node_id, l.from.option, map)]))
     const into = new Map()
@@ -321,12 +326,23 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
         for (const w of WINDOWS) {
             const { win, lose, sumNet, contrib, heldWin, heldLose, bigWin, bigLose } = sums[w]
             const net = new Map(), held = new Map()
+            // How many of a story's drawn effects (and its open ones') act on each industry: each counts 1/n of its weight.
+            const many = new Map(), manyOpen = new Map()
+            const sk = (id, code) => `${split ? story.get(id) : id}|${code}`
+            if (split) for (const [id, opt] of drawn) {
+                const isOpen = map.get(id)?.status === 'live'
+                for (const e of inWindow[w].get(`${id}|${opt}`) ?? []) {
+                    many.set(sk(id, e.code), (many.get(sk(id, e.code)) ?? 0) + 1)
+                    if (isOpen) manyOpen.set(sk(id, e.code), (manyOpen.get(sk(id, e.code)) ?? 0) + 1)
+                }
+            }
             for (const [id, opt] of drawn) {
                 const isOpen = map.get(id)?.status === 'live'
                 for (const e of inWindow[w].get(`${id}|${opt}`) ?? []) {
-                    const v = (e.direction === 'up' ? 1 : -1) * BUCKET_WEIGHT[e.bucket]
+                    const full = (e.direction === 'up' ? 1 : -1) * BUCKET_WEIGHT[e.bucket]
+                    const v = full / (split ? many.get(sk(id, e.code)) : 1)
                     net.set(e.code, (net.get(e.code) ?? 0) + v)
-                    if (isOpen) held.set(e.code, (held.get(e.code) ?? 0) + v)
+                    if (isOpen) held.set(e.code, (held.get(e.code) ?? 0) + full / (split ? manyOpen.get(sk(id, e.code)) : 1))
                     const c = contrib.get(e.code)
                     c.set(`${id}|${opt}`, (c.get(`${id}|${opt}`) ?? 0) + v)
                 }
@@ -360,6 +376,15 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
     }
     const rows = codes.map(code => ({ level: levels.get(code) ?? 'sub_industry', code, name: names.get(code) ?? code, ...scoreIn('near', code), far: asOf ? scoreIn('far', code) : null }))
     return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
+}
+
+/**
+ * Each question's STORY → `Map(node id → key)`: the main network's named story (`tree`; `other` is none), else — a company
+ * part's question, whose `tree` is its part, or one that named no story — the top of its follow-up chain. Pure.
+ */
+export function storyKeys(nodes) {
+    const roots = storyRoots(nodes)
+    return new Map(nodes.map(n => [n.node_id, !n.part && n.tree && n.tree !== 'other' ? `tree:${n.tree}` : `root:${roots.get(n.node_id)}`]))
 }
 
 /** A call is made at this chance of winning or losing (base §11.5). */

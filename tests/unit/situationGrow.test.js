@@ -67,7 +67,7 @@ test('writeTrees: a branch not worth it, a full tree, a failed or partial grow c
     model({ stories: [raw('A?'), raw('B?')] })
     const full = await write({ maxQuestions: 3 })
     assert.deepEqual([full.stats.asked, full.stats.no_room], [1, 3])
-    assert.match(full.gaps.join(), /not grown: 3 new questions a run is the stop/)
+    assert.match(full.gaps.join(), /not grown: the guard of 3 new questions a run was hit/)
     model({ stories: [raw('A?')], grow: () => new Error('down') })
     const down = await write()
     assert.equal(down.ok, true)
@@ -320,7 +320,19 @@ test('growNetwork: the stop caps what ONE RUN writes, not the network (dev weekl
     const r = await growNetwork({ text: 'T', nodes: big, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [], maxQuestions: 4 })
     assert.equal(r.ok, true, r.reason)
     assert.equal(r.added.length, 4)                                                  // 6 questions already there: still room for 4
-    assert.match(r.gaps.join(), /4 new questions a run is the stop/)
+    assert.match(r.gaps.join(), /the guard of 4 new questions a run was hit/)
+})
+
+test('growNetwork: the run\'s growing BUDGET (one-source.md §5b) — spent, the rest wait for the next run, said and counted', async () => {
+    const big = Array.from({ length: 3 }, (_, i) => liveNode(`n${i}`, { tree: `t${i}` }))
+    let asked = 0
+    model({ grow: (n) => { asked++; return Array.from({ length: n }, (_, i) => ({ branch: i + 1, follow_ups: [raw(`Does follow-up ${i} happen?`, { options: [opt('up'), opt('down')] })], ends: null })) } })
+    const r = await growNetwork({ text: 'T', nodes: big, industries: INDS, asOf: '2025-01-07', maxDepth: 2, sectors: [], maxUsd: 0 })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(asked, 0)
+    assert.equal(r.added.length, 0)
+    assert.ok(r.stats.over_budget > 0)
+    assert.match(r.gaps.join(), /growing budget \(\$0\) was spent; they wait for the next run/)
 })
 
 test('extendsBranch: the same event over a longer window hangs under the answer it continues; a bad number or answer is no claim', () => {

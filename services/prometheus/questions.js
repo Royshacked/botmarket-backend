@@ -45,8 +45,8 @@ export const SOURCE = PROMETHEUS
 // A covered name's part: the STOCK's (assets/stock.js — one-source.md §4).
 export const partKey = (symbol) => STOCK.partKey(symbol)
 export const isHisPart = (p) => p?.source === SOURCE
-/** His questions in one run, at most. */
-export const MAX_PER_RUN = 8
+/** His questions in one run: a GUARD (one-source.md §5b), 10× the old 8 — every known event is asked, none cut. */
+export const MAX_PER_RUN = 80
 /** A question is decided within 24 months and a week, no sooner than tomorrow. */
 const MAX_DAYS = 738
 const SUM_TOLERANCE = 0.011

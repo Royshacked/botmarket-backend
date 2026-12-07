@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkScenario, checkHorizonDraft, checkDraft, checkInput, checkTrade, checkEvents, newTradeId, MAX_HORIZONS } from '../../services/prometheus/model.js'
+import { checkScenario, checkHorizonDraft, checkDraft, checkInput, checkTrade, checkEvents, newTradeId, MAX_HORIZONS, MAX_QUESTIONS } from '../../services/prometheus/model.js'
 import { saveTrade, liveTrade, tradeHistory, liveTrades, liveSymbols, _resetIndexes, COLLECTION } from '../../services/prometheus/store.js'
 
 // Prometheus as the network's company layer — THE TRADE's record (prometheus-company-layer.md §4, §6; step 1).
@@ -240,6 +240,11 @@ test("the draft: an event's question is one the trade rests on; the stored trade
     assert.equal(d.ok, true, d.reason)
     assert.deepEqual(d.value.questions, ['n_print', 'n_fda'])
     assert.match(checkDraft(draft({ searched: undefined }), { today: TODAY }).reason, /searched/)
+    // The guard counts the events' questions merged (the low bug, 2026-12-06: checked before the merge, the hand-in passed
+    // and its save was refused). At the guard with his own, one event's new question passes it.
+    const full = Array.from({ length: MAX_QUESTIONS }, (_, i) => (i === 0 ? 'n_print' : `n_q${i}`))
+    assert.equal(checkDraft(draft({ questions: full }), { today: TODAY }).ok, true)
+    assert.match(checkDraft(draft({ questions: full, events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' }] }), { today: TODAY }).reason, /the events' included/)
     const t = checkTrade(stored({ events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' }], searched: null }))
     assert.equal(t.ok, true, t.reason)
     assert.equal(t.value.events[0].question, 'n_fda')

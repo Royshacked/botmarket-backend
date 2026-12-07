@@ -42,8 +42,13 @@ export const PER_BRANCH = 4
 /** Branches per grow call. */
 export const BATCH = 20
 export const CONCURRENCY = 3
-/** A stop on a runaway build (an unlimited one included), never a target: the weakest branches are the ones left ungrown. */
-export const MAX_QUESTIONS_GROWN = 200
+/** A GUARD on a runaway run, never a target (one-source.md §5b, Roy 2026-12-07: content is not capped): 10× the most a run
+ *  has written (163, 2026-11-30); hit, it logs as an error. */
+export const MAX_QUESTIONS_GROWN = 2000
+/** What a run's growing may spend (§5b: the cost the old 200-question stop protected; 2026-11-30 grew 163 for $6.38). Past
+ *  it, the rest of the branches wait for the next run, said in the gaps. SITUATION_GROW_MAX_USD overrides. */
+export const GROW_MAX_USD = 15
+const growMaxUsd = () => { const v = Number(process.env.SITUATION_GROW_MAX_USD); return v > 0 ? v : GROW_MAX_USD }
 const IMPACT = Object.freeze({ low: 1, medium: 2, high: 3 })
 /** The near window in months (horizons §4): the gaps step counts an industry covered only by a question answered within it. */
 export const NEAR_MONTHS = 6
@@ -202,7 +207,7 @@ export function openOf(questions, all, maxDepth) {
  * Grow `from` level by level; changes `questions` in place. `minWorth` leaves the weaker branches ungrown. Each branch is
  * asked once. Counts into `stats`, problems into `gaps`.
  */
-async function growAll({ text, questions, from, codes, inds, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, base = 0, minReach = 0, ungated = new Set() }) {
+async function growAll({ text, questions, from, codes, inds, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, maxUsd, base = 0, minReach = 0, ungated = new Set() }) {
     let frontier = from
     while (frontier.length) {
         const byId = new Map(questions.map(q => [q.id, q]))
@@ -217,7 +222,11 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
         // 2026-11-30: a 217-question network had room 0, and 254 branches went ungrown).
         const room = Math.max(0, maxQuestions - (questions.length - base))
         const doing = ask.slice(0, room)
-        if (ask.length > doing.length) { stats.no_room += ask.length - doing.length; gaps.push(`${ask.length - doing.length} branches were not grown: ${maxQuestions} new questions a run is the stop`) }
+        if (ask.length > doing.length) {
+            stats.no_room += ask.length - doing.length
+            gaps.push(`${ask.length - doing.length} branches were not grown: the guard of ${maxQuestions} new questions a run was hit`)
+            logger.error(LOG, 'THE RUNAWAY GUARD WAS HIT: a run wrote the guard\'s number of questions', { guard: maxQuestions, left: ask.length - doing.length })
+        }
         const batches = []
         for (let i = 0; i < doing.length; i += BATCH) batches.push(doing.slice(i, i + BATCH))
         // ONE BATCH AFTER ANOTHER (dev build 2026-11-27: batches run side by side each asked "the Fed in January" in a
@@ -225,7 +234,15 @@ async function growAll({ text, questions, from, codes, inds, m, stats, gaps, max
         // network asks already (strictly, trees.sameQuestion) is dropped, counted; one under another answer of the SAME
         // question is left to `repeated`, as before.
         const added = []
-        for (const batch of batches) {
+        for (const [bi, batch] of batches.entries()) {
+            // THE COST (§5b): past the run's growing budget the rest wait for the next run, said.
+            if (m.cost >= maxUsd) {
+                const left = batches.slice(bi).reduce((a, b) => a + b.length, 0)
+                stats.over_budget = (stats.over_budget ?? 0) + left
+                gaps.push(`${left} branches were not grown: the run's growing budget ($${maxUsd}) was spent; they wait for the next run`)
+                logger.warn(LOG, 'the growing budget was spent', { usd: m.cost.toFixed(2), budget: maxUsd, left })
+                return
+            }
             const user = [text, '', 'THE INDUSTRIES (code, name):', industryLines(inds), '', 'THE WHOLE TREE SO FAR:', treeText([...questions, ...added]), '', `THE BRANCHES TO HANDLE (${batch.length}):`,
                 ...batch.map((b, i) => `${i + 1}. ${chainText(b.q, b.option, byId)}   (layer ${b.q.layer}; ${b.q.happened ? `this HAPPENED on ${b.q.happened}: ask what comes next on it` : `about ${pct(pathChance(b.q, b.option, byId))} from the start`})`), '', 'Handle every branch.'].join('\n')
             stats.asked += batch.length
@@ -514,7 +531,7 @@ async function askMissing(ctx, { core = false, only = null } = {}) {
  * `{ id, question, tree, layer, options, impact, uncertainty, why, industries, given: { q, option } | null, answered }`, parents
  * first. Never throws.
  */
-export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = SECTORS.map(s => s.code), themes = [] }) {
+export async function writeTrees({ text, industries, answered = [], maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, maxUsd = growMaxUsd(), sectors = SECTORS.map(s => s.code), themes = [] }) {
     const gaps = [], questions = []
     const stats = { stories: 0, asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [] }
     const m = await meter()
@@ -531,7 +548,7 @@ export async function writeTrees({ text, industries, answered = [], maxDepth = M
         stats.stories = questions.length
         stats.roles = Object.fromEntries(STORY_ROLES.map(r => [r, questions.filter(q => q.role === r).length]))
         if (!questions.length) return { ok: false, reason: 'no usable story was written', gaps, cost_usd: m.cost }
-        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions }
+        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, maxUsd }
         await growAll({ ...shared, from: [...questions] })
         const extra = await fillGaps({ ...shared, sectors })
         await growAll({ ...shared, from: extra })
@@ -591,7 +608,7 @@ export function loneAnswered(nodes, asOf) {
  * first; a `given.q` names a node_id or another added question), `ends` the existing answers whose `ends` changed (ended
  * now, or reopened by a gap question). `sectors`: the codes the gaps step looks at (those with news). Never throws.
  */
-export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, sectors = [], newStories = false, themes = [], minReach = 0, ungated = new Set(), themesOnly = false }) {
+export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MAX_DEPTH, minWorth = 0, maxQuestions = MAX_QUESTIONS_GROWN, maxUsd = growMaxUsd(), sectors = [], newStories = false, themes = [], minReach = 0, ungated = new Set(), themesOnly = false }) {
     const gaps = []
     const stats = { asked: 0, grown: 0, ended: 0, failed: 0, not_worth: 0, no_room: 0, refused: [], duplicates: [], gap_questions: 0, coverage: [], new_stories: 0 }
     const m = await meter()
@@ -601,7 +618,7 @@ export async function growNetwork({ text, nodes, industries, asOf, maxDepth = MA
         const was = new Map(questions.map(q => [q.id, new Map(q.options.map(o => [o.key, o.ends]))]))
         let n = 0
         const nextId = () => `g${++n}`
-        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, base: questions.length, minReach, ungated }
+        const shared = { text, questions, codes, inds: industries, m, stats, gaps, maxDepth, minWorth, nextId, maxQuestions, maxUsd, base: questions.length, minReach, ungated }
         // THE REBUILD (trees §6, Roy 2026-11-26, "B"): the stories call sees the whole network and writes only what the fresh
         // description shows that it does not ask yet; a new trend gets its cause and rival. Failed → a gap; the rest goes on.
         const ctx = { questions, codes, stats, nextId, m, gaps, themes, ask: [text, '', 'THE INDUSTRIES (code, name):', industryLines(industries), ''] }

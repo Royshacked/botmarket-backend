@@ -116,7 +116,8 @@ test('buildTrees: each stage failing says which; a failed links call or unreadab
     assert.equal(r.ok, true, r.reason)
     assert.match(r.stats.gaps.join(), /not linked/)
     assert.match(r.stats.gaps.join(), /not carried over/)
-    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.longStarts, LIMITS.depth, LIMITS.perStory], [130, 35, 8, 2, 12])
+    // No content limits since 2026-12-07 (one-source.md §5b): only the runaway guard and the depth.
+    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.longStarts, LIMITS.depth, LIMITS.perStory, LIMITS.sectorStarts], [1300, null, null, 2, null, false])
 })
 
 test('limitOut: the starts and total limits; a trend\'s cause and rival rank with their trend, ahead of filler', () => {

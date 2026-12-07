@@ -51,12 +51,13 @@ export const SUM_TOLERANCE = 0.011
 /** The input snapshot's bounds — the collection sits under the cluster's 512 MB (project_atlas_quota). */
 export const MAX_PATHS = 300
 export const MAX_CALENDAR = 60
-export const MAX_QUESTIONS = 40
+// GUARDS, not caps (one-source.md §5b, Roy 2026-12-07: content is not capped): 10× the old limit, never reached by real use.
+export const MAX_QUESTIONS = 400
 /** THE COMPANY'S KNOWN EVENTS (one-source.md §3.1; Roy, 2026-12-07: "any known event of the company — reports, merge, FDA
  *  approval, contract etc."): the kinds his hand-in names them by. The report is code's own (reportRefusal), never listed. */
 // The kinds are the STOCK's (assets/stock.js — one-source.md §4: another class names its own).
 export const EVENT_KINDS = STOCK.EVENTS.kinds
-export const MAX_EVENTS = 12
+export const MAX_EVENTS = 120
 
 /** A ticker: upper case, 1–12, letters first (themes.js's rule). */
 export const TICKER = /^[A-Z][A-Z0-9.-]{0,11}$/
@@ -180,15 +181,17 @@ export function checkDraft(d = {}, { today, stored = false } = {}) {
         horizons.push(c.value)
     }
     const qs = Array.isArray(d.questions) ? d.questions.map(q => text(q, 80)).filter(Boolean) : []
-    if (qs.length > MAX_QUESTIONS) return bad(`at most ${MAX_QUESTIONS} questions`)
     const why = text(d.why, 400)
     if (!why) return bad('why — one line: the trade, or why there is none')
     const story = String(d.story ?? '').trim().slice(0, 6000)
     if (!story) return bad('the story — what could lift it, what could sink it, the odds and the dates, what breaks the trade')
     const ev = checkEvents(d.events, { today, searched: d.searched, stored })
     if (!ev.ok) return ev
-    // An event's question is one the trade rests on.
-    return ok({ horizons, questions: [...new Set([...qs, ...ev.value.events.map(e => e.question)])], why, story, ...ev.value })
+    // An event's question is one the trade rests on. The guard counts them merged (review 2026-12-06: checked before the
+    // merge, a hand-in passed and its save was then refused).
+    const questions = [...new Set([...qs, ...ev.value.events.map(e => e.question)])]
+    if (questions.length > MAX_QUESTIONS) return bad(`at most ${MAX_QUESTIONS} questions, the events' included (a guard on a runaway)`)
+    return ok({ horizons, questions, why, story, ...ev.value })
 }
 
 /**

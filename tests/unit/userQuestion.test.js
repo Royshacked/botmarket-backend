@@ -4,8 +4,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkNode } from '../../services/situation/model.js'
-import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema } from '../../services/situation/userQuestion.js'
-import { userOut, USER_CAP } from '../../services/situation/layers.js'
+import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema, USER_PARTS } from '../../services/situation/userQuestion.js'
+import { userOut } from '../../services/situation/layers.js'
 import { memDb } from '../helpers/memDb.js'
 import { PARTS, CNODES } from '../../services/situation/companyParts.js'
 import { LOOK } from '../../services/situation/companyLook.js'
@@ -31,9 +31,10 @@ test('framePrompt and targets: the date, the user\'s date (or the house sets it)
     assert.ok(frameSchema().required.includes('refuse'))
 })
 
-test('the users\' places: USER_CAP beside the caps, the oldest out first; the house\'s questions never counted', () => {
-    const users = Array.from({ length: USER_CAP + 2 }, (_, i) => node(`u${i}`, `Q${i}?`, [['yes', 0.5], ['no', 0.5]], { asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } }))
-    const out = userOut([...PREV.nodes, ...users])
+test('users\' questions are never cut (one-source.md §5b); a cap passed in still takes the oldest first', () => {
+    const users = Array.from({ length: 12 }, (_, i) => node(`u${i}`, `Q${i}?`, [['yes', 0.5], ['no', 0.5]], { asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } }))
+    assert.equal(userOut([...PREV.nodes, ...users]).size, 0)
+    const out = userOut([...PREV.nodes, ...users], 10)
     assert.deepEqual([...out.keys()].sort(), ['u0', 'u1'])
     assert.equal(users[0].asked_by.on, '2026-11-10', 'checkNode keeps asked_by')
 })
@@ -138,7 +139,7 @@ test('a company question: a co part on demand (the user\'s question its opening)
 
 test('Confirm a company: the part and its questions written, the read fresh; the users\' places full → the oldest closed; already open → refused', async () => {
     const { d, db } = await coDeps()
-    for (let i = 0; i < USER_CAP; i++) await db.collection(PARTS).insertOne({ key: `co:U${i}`, kind: 'co', status: 'open', asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } })
+    for (let i = 0; i < USER_PARTS; i++) await db.collection(PARTS).insertOne({ key: `co:U${i}`, kind: 'co', status: 'open', asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } })
     await db.collection(PARTS).insertOne({ key: 'co:HOUSE', kind: 'co', status: 'open' })
     const built = await buildUserQuestion({ question: 'Is QUBT good?', check: { verdict: 'company', company: 'QUBT' }, userId: 'u1' }, d)
     let fresh = 0

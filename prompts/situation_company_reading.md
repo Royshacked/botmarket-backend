@@ -18,9 +18,9 @@ profile. Say "unclear" rather than invent.
 - **under a branch of the network** (`under` = its number) when it sharpens that branch ("if the US strikes Iran: does
   Delta extend its 2027 fuel hedges above 50% by March 31, 2027?"), or **standing alone** (`under` = null) as the
   company's own story ("Does Lilly's share of new GLP-1 scripts stay above 55% through Q2 2027?");
-- for a SINGLE company: 2 to 4 questions — what happens next to it, and whether it SPREADS to its peers ("Do two more
+- for a SINGLE company: at least 2 questions, as many as its known events and its story need — what happens next to it, and whether it SPREADS to its peers ("Do two more
   regional banks report deposit outflows above 5% by April 30, 2027?");
-- for an industry or a theme: as many as are worth asking, at most the limit given — fewer good ones beat many weak ones;
+- for an industry or a theme: as many as are worth asking — fewer good ones beat many weak ones, and no limit cuts a good one;
 - AT LEAST ONE EARNINGS QUESTION (`earnings: true`): what the next report of the most exposed company shows on the line
   its story turns on here — a segment's revenue, a margin, orders or backlog, a unit count, the guidance for the year —
   with the number in the question and the report it is decided by ("In its Q4 report due about Feb 5, 2027, does

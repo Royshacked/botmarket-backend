@@ -137,14 +137,13 @@ test('a failed weekly Grow leaves the network as it was and says so', async () =
     assert.equal(r.stats.trees.weekly.ran, false)
 })
 
-test('the tree limits hold at every update: past the starts limit the ones worth least go, flagged', async () => {
-    const many = Array.from({ length: LIMITS.starts + 2 }, (_, i) => node(`s${i}`, { impact: i < 2 ? 'medium' : 'high' }))
+test('no content limit at an update (one-source.md §5b): 37 starting stories, the old 35, all kept; nothing cut under the guard', async () => {
+    const many = Array.from({ length: 37 }, (_, i) => node(`s${i}`, { impact: i < 2 ? 'medium' : 'high' }))
     const { r, saved } = await update({ nodes: many })
     assert.equal(r.ok, true, r.reason)
-    assert.equal(saved.nodes.length, LIMITS.starts)
-    const cut = saved.dropped.dropped.filter(d => d.reason === 'starts_full')
-    assert.deepEqual(cut.map(d => d.question).sort(), ['Q s0?', 'Q s1?'])
-    assert.ok(cut.every(d => d.flagged))
+    assert.equal(saved.nodes.length, 37)
+    assert.equal(saved.dropped.dropped.filter(d => ['starts_full', 'story_full', 'long_full', 'cap'].includes(d.reason)).length, 0)
+    assert.ok(LIMITS.total >= 1300, 'the guard')
 })
 
 test('the review under trees: no follow-ups; a question it changed under four weeks ago is left alone; a change is dated', () => {

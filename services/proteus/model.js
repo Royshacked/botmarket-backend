@@ -20,7 +20,8 @@ export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
 export const MIN_EV = 0.2
 // Questions a hand-in: the report and up to six of the company's other events each want a reaction (one-source.md §3.2).
-export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 7, MAX_TARGETS = 2
+// MAX_QUESTIONS is a GUARD (one-source.md §5b, 2026-12-07): 10× the old 7.
+export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 70, MAX_TARGETS = 2
 /** A house question this confident (an answer's odds at least this) makes flat reaction odds a claim to explain (§11.3). */
 export const HOUSE_CONFIDENT = 0.65
 /** Reaction odds this close together (the largest − the smallest) are FLAT. */

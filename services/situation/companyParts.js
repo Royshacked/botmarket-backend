@@ -60,7 +60,8 @@ const _mapPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_com
 export { PARTS, CNODES } from './companyNet.js'
 export const SHORTLIST = 15, PICK = 8, PEERS = 6
 /** A part's question limit (its own, outside the network's 130). */
-export const MAX_QUESTIONS = Object.freeze({ ind: 15, theme: 15, co: 4 })
+// GUARDS, not caps (one-source.md §5b, Roy 2026-12-07): 10× the old 15 / 15 / 4; past one, the rest is cut and logged as an error.
+export const MAX_QUESTIONS = Object.freeze({ ind: 150, theme: 150, co: 40 })
 export const PART_MODEL = 'claude-sonnet-5-5', PART_EFFORT = 'medium'
 /** The main branches a reading is shown to hang its questions under. */
 export const BRANCHES_SHOWN = 16
@@ -213,7 +214,7 @@ export function readingPrompt(part, { asOf, names = new Map(), branches = [], co
         `THE BRANCHES YOU MAY HANG A QUESTION UNDER (${branches.length}; \`under\` = the number):`,
         ...(branches.length ? branches.map((b, i) => `${i + 1}. "${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.resolve_by ? `, decided by ${b.resolve_by}` : ''})`) : ['(none: every question stands alone)']), '',
         `THE SHORTLIST (${companies.length}):`, ...companies.map(c => `- ${c.fact}${c.profile ? `\n  profile: ${c.profile}` : ''}`), '',
-        `Pick at most ${part.kind === 'co' ? PEERS + 1 : PICK}. Write ${part.kind === 'co' ? `2 to ${MAX_QUESTIONS.co}` : `at most ${MAX_QUESTIONS[part.kind]}`} questions.`].join('\n')
+        `Pick at most ${part.kind === 'co' ? PEERS + 1 : PICK}. Write ${part.kind === 'co' ? 'at least 2' : 'the'} questions worth asking.`].join('\n')
 }
 
 /** A part's layer: its sector's code (from its basket or first company), or the macro layer for a cross-sector theme. Pure. */
@@ -241,7 +242,7 @@ export function readAnswer(data, part, { branches = [], shortlisted = [] }) {
     const layer = partLayer(part, shortlisted)
     const questions = []
     for (const [i, q] of (data?.questions ?? []).entries()) {
-        if (questions.length >= MAX_QUESTIONS[part.kind]) break
+        if (questions.length >= MAX_QUESTIONS[part.kind]) { logger.error(LOG, 'THE RUNAWAY GUARD CUT A PART\'s QUESTIONS', { part: part.key, guard: MAX_QUESTIONS[part.kind], written: data.questions.length }); break }
         const s = shapeCompanyQuestion(q, `${part.key}#${i + 1}`, part, { branches, pickedSet, layer })
         if (s) questions.push(s)
     }
