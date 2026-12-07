@@ -87,7 +87,34 @@ questions holds only the report's EPS and story and the trade's.
 - The register (events.js) gets the reverse check: a covered name's events with no reaction question of his are his gap,
   and wake him (as Prometheus's do), within his own limits.
 
-## 4. Build order
+## 4. Ready for other assets — currencies, crypto, commodities, plug and play
+
+Roy, 2026-12-07: "I want the system to be ready to absorb the currencies, crypto, commodities in a plug and play as
+much as possible." What is agreed for them already (future-projects.md §6, 2026-12-06): USD in the network only;
+commodities, crypto and currencies to the network and an asset version of Prometheus; no trading; off the lists,
+Mentor and Atlas.
+
+THE RULE: the mechanisms of §2 never know what an asset is. Everything asset-specific lives in ONE descriptor per
+asset class; adding a class is a descriptor and its data adapters — no change to the questions, odds, links, spread,
+resolution or grading.
+
+The descriptor (`services/assets/<class>.js`, read through one registry):
+- identity — how an instrument is named and keyed (`stock:AVGO`, `commodity:CL`, `fx:EURUSD`, `crypto:BTC`); the part
+  key becomes `pro:<class>:<id>`, with stocks keeping `pro:<SYM>` (no migration);
+- data — its bars, its quote, its news (adapters behind the existing providers);
+- its events — what the register lists for it: a stock's report (EPS + story), a commodity's OPEC meeting and inventory
+  report, a currency's central-bank meetings and CPI, a crypto's halving / unlocks / ETF decisions; each with its code
+  answer when there is one (as EPS by code);
+- its place in the network — what its questions' effects attach to: a stock its GICS basket; a commodity its group; a
+  currency its country / pair; a crypto its own;
+- its benchmark for grading a call — a stock vs SPY and its basket; others on their own move (or a class index);
+- what runs on it — flags: network, Prometheus (company or asset version), Proteus, trading.
+
+What is stock-shaped today and moves behind the stock descriptor: the earnings report and its EPS question, GICS
+industries and baskets, FMP fundamentals and the Street, SPY as the benchmark, the company look (`situation_company_look`),
+the `symbol` field everywhere (→ an instrument id, a stock's id still its symbol).
+
+## 5. Build order
 
 1. Grading: one table, one Brier, every layer (2.8) — the measure the rest is checked by.
 2. Write and resolve: one path each (2.1, 2.7); Proteus through toNodes.
@@ -97,8 +124,10 @@ questions holds only the report's EPS and story and the trade's.
 6. Odds: one calibration step per writer (2.2).
 7. Promotion beyond sector → macro (2.5).
 8. Storage, if question 1 says so.
+9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
+   built alongside steps 2-4, since those touch the same places; a second class then plugs in.
 
-## 5. Questions for Roy
+## 6. Questions for Roy
 
 1. Storage: one collection for every question (the main network's too, a run becoming a snapshot of it — a migration),
    or the two stores kept behind one service (no migration)? Proposed: behind one service first.
@@ -107,3 +136,5 @@ questions holds only the report's EPS and story and the trade's.
 3. Proteus's `of`: kept as he declares them, or checked by the links model like everyone's?
 4. Promotion: company → industry / sector wanted, or sector → macro only?
 5. Proteus's odds: calibrated from his own grades once there are enough (like Prometheus), or raw?
+6. Proteus on the new classes: decided "no" on 2026-12-06 — kept as an off flag in the descriptor, so it is a switch
+   later?
