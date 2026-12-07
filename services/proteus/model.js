@@ -13,6 +13,8 @@
 //   - a short without its reason (§6 4); dates outside today … the horizon's end; odds that do not add up.
 // The event exit is Prometheus's "breaks if" (§2), the time exit the horizon's end — both from the trade, not from him.
 
+import { KEY } from '../situation/model.js'
+
 export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
 export const MIN_EV = 0.2
@@ -84,6 +86,8 @@ function checkQuestion(q, { today, ends, vocab, ids, report }) {
     if (!answers.every(x => p01(x?.odds)) || Math.abs(sum - 1) > SUM_TOLERANCE) return `question ${id}: each answer's odds between 0 and 1, adding up to 1 (they add up to ${r2(sum)})`
     const aIds = answers.map(x => str(x?.id, 12))
     if (aIds.some(x => !x) || new Set(aIds).size !== aIds.length) return `question ${id}: every answer needs its own id`
+    // The network's one check takes lower_snake keys only (one-source.md §2.1): said here, not dropped there.
+    if (aIds.some(x => !KEY.test(x))) return `question ${id}: answer ids are lower_snake — a–z, 0–9 and _ (${aIds.filter(x => !KEY.test(x)).join(', ')})`
     if (q.kind === 'reaction') {
         // The report's reaction: code sets the day — the first close that holds it (a report after the close is read the
         // next session; a model asked for "the close on the report's day" read the day before it, AVGO 2026-12-06).

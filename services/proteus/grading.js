@@ -15,7 +15,7 @@
 // the one question table (situation_forecasts, writer `proteus`, his odds, the blind base rate the helper column `base`),
 // scored by the one scorer. Each written once. Daily, from his tick. Never throws.
 // His questions since state-chain.md §11.3 are the DOC's (once a name, `doc.questions`; a horizon's own on older docs):
-// a question's answer also RESOLVES its node in the network (by code, from the bars — network.resolveNode), first.
+// a question's answer also RESOLVES its node in the network (by code, from the bars — situation/answers.answerStored), first.
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
@@ -24,9 +24,8 @@ import { firstCloseAfter } from './model.js'
 import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
-import { CNODES } from '../situation/companyNetDb.js'
 import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
-import { resolveNode } from './network.js'
+import { answerStored } from '../situation/answers.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusGrades]'
@@ -254,12 +253,9 @@ const _deps = {
         const cal = await fetchEarningsCalendarByDate(from, to, { symbol: s })
         return (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && /^\d{4}-\d{2}-\d{2}$/.test(r.date ?? '')).map(r => ({ date: r.date, hour: r.hour || null }))
     },
-    // His node answered in the network, by code (still live: a node two docs asked is resolved once).
-    resolveNode: async (id, option, on, evidence) => {
-        const db = await situationWriteDb()
-        const n = await db.collection(CNODES).findOne({ node_id: id, status: 'live' }, { projection: { _id: 0 } })
-        if (n) await db.collection(CNODES).replaceOne({ node_id: id }, resolveNode(n, option, { on, evidence }))
-    },
+    // His node answered in the network, by code, through THE ONE ANSWER PATH (situation/answers.js; one-source.md §2.7):
+    // saved over the node as read (still live: a node two docs asked is answered once), then graded there.
+    answer: (id, option, ctx) => answerStored(id, option, ctx),
     // His questions' rows, into the one question table (each once).
     putRows: (rows) => putQuestionRows(rows),
     now: () => new Date(),
@@ -303,11 +299,18 @@ export async function gradePass(deps = _deps) {
             for (const q of docQs) {
                 const gq = gradeQuestion(d, DOC_LEVEL, q, rows, today, reports)
                 if (!gq) { out.waiting++; continue }
-                // The network's node first: a failed write leaves the question ungraded, tried again tomorrow.
+                // The network's node answered through the one path, which grades it (his first odds, the base rate beside);
+                // a failed write leaves the question ungraded, tried again tomorrow. A node no longer live (withdrawn,
+                // answered already) — or none — is graded here, on the doc's odds.
+                let answered = false
                 if (q.node_id) {
-                    try { await deps.resolveNode(q.node_id, gq.answer, today, `${d.symbol}: ${q.text} — answered ${gq.answer} on the closes (code).`) } catch (err) { logger.warn(LOG, 'a node not resolved', { node_id: q.node_id, error: err.message }); out.waiting++; continue }
+                    try {
+                        const r = await deps.answer(q.node_id, gq.answer, { on: today, by: 'code', evidence: `${d.symbol}: ${q.text} — answered ${gq.answer} on the closes (code).`, base: gq.base })
+                        if (!r.ok) logger.warn(LOG, 'a node not answered', { node_id: q.node_id, reason: r.reason })
+                        answered = r.answered === true
+                    } catch (err) { logger.warn(LOG, 'a node not answered', { node_id: q.node_id, error: err.message }); out.waiting++; continue }
                 }
-                await deps.putRows(gq.rows)
+                if (!answered) await deps.putRows(gq.rows)
                 asked.add(questionKey(d, DOC_LEVEL, q))
                 out.graded++
             }

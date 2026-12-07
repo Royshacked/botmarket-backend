@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { housePicture, houseText, toNetwork, writeNetwork, withdrawNetwork, resolveNode, sameKey, partKey } from '../../services/proteus/network.js'
+import { housePicture, houseText, toNetwork, writeNetwork, withdrawNetwork, sameKey, partKey } from '../../services/proteus/network.js'
+import { answerNode } from '../../services/situation/answers.js'
 import { STRENGTH_SHIFT } from '../../services/situation/network.js'
 import { propagate } from '../../services/situation/propagate.js'
 
@@ -153,8 +154,8 @@ test("the house's picture: last quarter's EPS question, still open, is not this 
     assert.deepEqual(housePicture({ questions: [] }, [old], { symbol: 'ACME', report: REPORT }).map(h => h.node_id), [])
 })
 
-test('resolveNode: by code, his answer at 1', () => {
-    const n = resolveNode(HIS, 'up', { on: TODAY, evidence: 'the closes' })
+test('answerNode (the one answer path): by code, his answer at 1', () => {
+    const n = answerNode(HIS, 'up', { on: TODAY, evidence: 'the closes' })
     assert.equal(n.status, 'resolved')
     assert.deepEqual(n.resolved, { option: 'up', evidence: 'the closes', on: TODAY, by: 'code', unforeseen: false })
     assert.deepEqual(n.options.map(o => o.p), [1, 0, 0])

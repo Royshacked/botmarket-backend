@@ -1129,10 +1129,13 @@ services/
                             FLAT_SPREAD — against a house answer ≥ HOUSE_CONFIDENT refused without `house_why`)
   proteus/network.js        HIS QUESTIONS IN THE NETWORK (state-chain.md §11.3, step 3): housePicture (the report's EPS + story, the
                             trade's — H1, H2, …, odds through the branch above) + houseText (his opening, his live ones too);
-                            toNetwork (nodes in `pro:<SYM>`, `by: proteus`, no effects, `proteus` = the bars' resolution spec;
+                            toNetwork (through THE ONE WRITE PATH since one-source step 2 — odds.toNodes → checkNode, his fields
+                            as a layer's `extra`, a refused question in `dropped`, said on the doc's `network`; nodes in
+                            `pro:<SYM>`, `by: proteus`, no effects, `proteus` = the bars' resolution spec;
                             each `of` a link BOTH WAYS at the same STRENGTH_SHIFT — equal weight from day one; one a name:
                             sameKey re-sets a live node, fresh anchor); writeNetwork (nodes replaced/inserted, his old links on a
-                            re-set node replaced, a bare part when the name has none); resolveNode (code). The readers of the
+                            re-set node replaced, a bare part when the name has none); answered by code through
+                            situation/answers.answerStored (grading.js). The readers of the
                             company's questions leave his out (companyNetDb.NOT_PROTEUS); the spreads and runParts keep them,
                             runParts never reviews them on the news nor links the main questions to them
   proteus/run.js            ONE RUN (step 4): runSetups(symbol, { trigger }) on Luna, one tool (submit_setups), no reading tools —
@@ -1473,6 +1476,12 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
+  situation/answers.js      THE ONE ANSWER PATH (one-source.md §2.7, step 2): answerNode (propagate.resolve on one node — the
+                            answer's one shape), answerStored (a company-side node answered over the node as read — still live,
+                            unchanged — then graded by grades.gradeNodes, a base rate beside; Proteus's grading). The main
+                            network's answers are saved with their run; runParts writes its batch the same guarded way.
+                            THE ONE WRITE PATH is odds.toNodes → model.checkNode (`ids` a re-set node keeps, `extra` a layer's
+                            own fields, LAYER_FIELDS the checked ones a layer may set)
   situation/grades.js       ONE GRADING SYSTEM (one-source.md §2.8, step 1): QUESTIONS — every layer's answered question as rows
                             of situation_forecasts (questionRows; nodeRows for the company side: writer company / prometheus /
                             proteus, first odds as published, p_raw and a base rate beside), gradeNodes (runParts, once a row),

@@ -142,7 +142,18 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
    network's industry / theme / market / sector calls are still computed by the scorecard from the runs (its declared
    test), not rows of the call table; the main network's rows carry no writer (read as `network`; a user's question not
    apart); odds at fixed distances before the answer — the company side keeps its first odds only.
-2. Write and resolve: one path each (2.1, 2.7); Proteus through toNodes.
+2. Write and resolve: one path each (2.1, 2.7); Proteus through toNodes. BUILT 2026-12-07:
+   - write: `odds.toNodes` → `checkNode` is the one path for every layer — Proteus's questions now go through it
+     (`ids` keeps a re-set node, `extra` carries a layer's own fields; a question it refuses is dropped and said on the
+     doc); his own check refuses an answer id the network's would (lower_snake), at hand-in. All 95 questions on the 54
+     saved setup docs pass it. The main network's update paths (the weekly news, the outcomes review) call `checkNode`
+     itself — the same check; the layers' own checks (Prometheus's, Proteus's, the company's shape) stay their helpers,
+     speaking to their writer;
+   - answer: `situation/answers.js` — `answerNode` (one shape, `propagate.resolve`) and `answerStored` (a company-side
+     node answered over the node as read, then graded); Proteus's grading answers through it (his own `resolveNode`
+     write went) and is graded there, his base rate beside. The main network's answers are saved with their run and
+     graded on their rows (unchanged); runParts writes its batch over the nodes as read and grades through the same
+     `gradeNodes`. The follow-up event on an answer is step 5.
 3. Links: one writer (2.3).
 4. Proteus every event (§3).
 5. Follow-ups as one event (2.6).

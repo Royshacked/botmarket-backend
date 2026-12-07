@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, checkOf, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
+import { checkSetups, checkHorizon, checkQuestions, checkOf, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -202,4 +202,11 @@ test(`flat reaction odds against a confident house (${HOUSE_CONFIDENT * 100}%+) 
     assert.equal(checkOf({ ...flat, house_why: 'the beat is priced in: the stock ran 20% into it' }, HOUSE, { eps: HOUSE[0] }).ok, true)
     const unsure = [{ ...HOUSE[0], options: [{ key: 'beats', p: 0.5 }, { key: 'in_line', p: 0.3 }, { key: 'misses', p: 0.2 }] }]
     assert.equal(checkOf(flat, unsure, { eps: unsure[0] }).ok, true, 'an unsure house: flat is fine')
+})
+
+test("an answer id the network's one check would refuse is said at hand-in (one-source.md §2.1)", () => {
+    const q = { id: 'q1', kind: 'calm', text: 'Is the range back to normal?', by: '2026-12-20', answers: [{ id: 'YES', odds: 0.5 }, { id: 'no', odds: 0.5 }] }
+    const r = checkQuestions([q], { cands: CANDS, today: TODAY })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /lower_snake/)
 })

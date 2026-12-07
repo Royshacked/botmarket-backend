@@ -139,13 +139,20 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
     return { ok: true, odds, gaps, cost_usd: cost }
 }
 
+/** The checked fields a layer's own may set (toNodes `extra`): a re-set node keeps when it was asked; who set the odds. */
+export const LAYER_FIELDS = new Set(['asked_on', 'changed_on', 'origin', 'set_by'])
+
 /**
  * The written questions + their odds → `{ nodes, forecasts, dropped }` (dropped as model.checkDropped takes it). Parents come
  * first in `questions`. A question with no odds, of low impact or failing its check is dropped with all under it; the branch
  * it was the last follow-up of says so in `ends`. A follow-up never resolves before the question above it. Pure (but ids).
+ * THE ONE WRITE PATH (one-source.md §2.1): every layer's questions become nodes here, through checkNode — the main build,
+ * the user's question, the company, Prometheus, Proteus. A layer's own fields ride on through `extra(q, node)` — never
+ * replacing what the check made, but for LAYER_FIELDS (when it was asked, who set it); `ids` keeps a node id a layer
+ * re-sets (Proteus's one a name).
  */
-export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
-    const nodes = new Map(), dropped = [], ids = new Map(questions.map(q => [q.id, newId('node')]))
+export function toNodes(questions, odds, asOf, { known = new Map(), ids: keep = new Map(), extra = null } = {}) {
+    const nodes = new Map(), dropped = [], ids = new Map(questions.map(q => [q.id, keep.get(q.id) ?? newId('node')]))
     // `known`: the nodes already in the network (the weekly grow): a new follow-up may hang under one of them.
     const drop = (q, reason, note) => dropped.push({ question: q.question, options: q.options.map(o => o.label), reason, note, duplicate_of: null, flagged: false, layer: q.layer })
     for (const q of questions) {
@@ -168,7 +175,8 @@ export function toNodes(questions, odds, asOf, { known = new Map() } = {}) {
             themes: (q.industries ?? []).filter(c => String(c).startsWith('T_')),
         })
         if (!checked.ok) { drop(q, 'low_impact', `not usable: ${checked.reason}`); continue }
-        nodes.set(q.id, checked.value)
+        const own = extra ? extra(q, checked.value) ?? {} : {}
+        nodes.set(q.id, { ...own, ...checked.value, ...Object.fromEntries(Object.entries(own).filter(([k]) => LAYER_FIELDS.has(k))) })
     }
     const kept = [...nodes.values()], held = new Set(kept.filter(n => n.given).map(n => `${n.given.node_id}|${n.given.option}`))
     for (const q of questions) {

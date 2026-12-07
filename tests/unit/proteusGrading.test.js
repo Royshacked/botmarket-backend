@@ -225,7 +225,8 @@ test('the doc\'s questions (once a name): graded once, horizon-less, after their
         read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
         bars: async () => rows([...flat(100, 3), [100, 112, 99, 111]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
         reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
-        resolveNode: async (id, option, on) => { if (fail) { fail = false; throw new Error('db down') } resolved.push([id, option, on]) },
+        // The one answer path: the first call fails (the question waits), then it answers and grades there.
+        answer: async (id, option, ctx) => { if (fail) { fail = false; throw new Error('db down') } resolved.push([id, option, ctx.on]); qrows.push({ run_id: `q|${id}`, node_id: id, option, outcome: 1, writer: 'proteus' }); return { ok: true, answered: true } },
         putRows: async (rs) => { qrows.push(...rs) },
     }
     const first = await gradePass(deps)
@@ -233,10 +234,8 @@ test('the doc\'s questions (once a name): graded once, horizon-less, after their
     assert.equal(first.waiting >= 1, true)
     await gradePass(deps)
     assert.deepEqual(resolved, [['n_his', 'a', '2026-12-11']])
-    // Its rows in the one question table, keyed by its node.
-    assert.ok(qrows.length >= 2)
-    assert.ok(qrows.every(r => r.node_id === 'n_his' && r.run_id === 'q|n_his' && r.writer === 'proteus'))
-    assert.equal(qrows.find(r => r.outcome === 1).option, 'a')
+    // Graded by the one answer path (not again here), keyed by its node.
+    assert.deepEqual(qrows.map(r => [r.run_id, r.option]), [['q|n_his', 'a']])
     await gradePass(deps)
     assert.equal(resolved.length, 1, 'once')
 })

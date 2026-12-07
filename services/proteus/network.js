@@ -19,15 +19,15 @@
 //   houseText(picture, mine)                           → his first message's part (pure)
 //   toNetwork(questions, ctx)                           → { nodes, links, idOf, reused }          (pure)
 //   writeNetwork(questions, ctx, deps)                  → { ok, idOf, reason }                    (never throws)
-//   resolveNode(node, option, ctx)                      → the node resolved by code               (pure)
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { PARTS, CNODES, PROTEUS_BY } from '../situation/companyNetDb.js'
 import { newId } from '../situation/model.js'
-import { anchorFor, marginal, resolve } from '../situation/propagate.js'
+import { anchorFor, marginal } from '../situation/propagate.js'
 import { STRENGTH_SHIFT } from '../situation/network.js'
 import { MACRO } from '../situation/sectors.js'
 import { epsFor } from '../situation/companyEarnings.js'
+import { toNodes } from '../situation/odds.js'
 import { storyQuestions } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
@@ -89,28 +89,41 @@ const answerLabel = (q, a) => (a.none ? 'neither by the date' : a.chart ? `a ${a
 
 /**
  * His questions as the network's (the top of this file) → `{ nodes (new and re-set), links (his, both ways), idOf: Map(q id
- * → node id), reused: [node_id] }`. `ctx`: symbol, today, as_of, `mine` his live nodes on the name, `house` the network's
- * live nodes (for anchors), `layer`. Questions carry `of` checked (checkOf's value). Pure.
+ * → node id), reused: [node_id], dropped }`. Written through THE ONE WRITE PATH (odds.toNodes → checkNode; one-source.md
+ * §2.1) — a question the check refuses is dropped, said in `dropped`; his own fields (`by`, `part`, `proteus`, his odds)
+ * ride on as a layer's. `ctx`: symbol, today, as_of, `mine` his live nodes on the name, `house` the network's live nodes
+ * (for anchors), `layer`. Questions carry `of` checked (checkOf's value). Pure (but ids).
  */
 export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO }) {
-    const sym = up(symbol), part = partKey(sym)
+    const sym = up(symbol), part = partKey(sym), tree = part.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()
     const byKey = new Map(mine.filter(n => n.status === 'live').map(n => [sameKey({ ...n.proteus, by: n.proteus?.by ?? n.resolve_by }), n]))
+    const wasOf = new Map(questions.map(q => [q.id, byKey.get(sameKey(q))]).filter(([, w]) => w))
+    // His question in the writer's shape; his odds as the odds (no model gives his), each answer's own words its signpost.
+    const shaped = questions.map(q => ({ id: q.id, question: q.text, tree, layer: wasOf.get(q.id)?.layer ?? layer, impact: 'medium', given: null,
+        options: q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), ends: null })) }))
+    const odds = new Map(questions.map(q => [q.id, { p: q.answers.map(a => a.odds), signposts: Object.fromEntries(q.answers.map(a => [a.id, answerLabel(q, a)])),
+        resolve_by: q.kind === 'reaction' ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
+        reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text }]))
+    const built = toNodes(shaped, odds, today, {
+        ids: new Map([...wasOf].map(([qid, w]) => [qid, w.node_id])),
+        extra: (s) => {
+            const q = questions.find(x => x.id === s.id), was = wasOf.get(s.id)
+            const mineP = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
+            return {
+                set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium', origin: was?.origin ?? layer,
+                asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? mineP, p_raw: mineP,
+                proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
+            }
+        },
+    })
+    // The run says which of his did not pass, and why (one-source.md §2.1: one check for every writer's).
     const nodes = [], links = [], idOf = new Map(), reused = []
     for (const q of questions) {
-        const was = byKey.get(sameKey(q))
-        const node_id = was?.node_id ?? newId('node')
-        if (was) reused.push(node_id)
+        const node_id = built.idOf.get(q.id)
+        if (!node_id) continue
+        if (wasOf.has(q.id)) reused.push(node_id)
         idOf.set(q.id, node_id)
-        const options = q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), p: a.odds, signpost: null, effects: [], ends: null, dormant: false }))
-        nodes.push({
-            ...(was ?? {}), node_id, tree: part.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase(), layer: was?.layer ?? layer, origin: was?.origin ?? layer,
-            question: q.text, kind: 'open', status: 'live', options, given: null, role: null, role_of: null, lag: null,
-            resolve_by: q.kind === 'reaction' ? q.on : q.by, resolved: null, impact: 'medium', uncertainty: 'medium', confidence: 'medium',
-            reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text, set_by: BY, by: BY, part, about: [sym],
-            asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? Object.fromEntries(options.map(o => [o.key, o.p])),
-            p_raw: Object.fromEntries(options.map(o => [o.key, o.p])),
-            proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
-        })
+        nodes.push(built.nodes.find(n => n.node_id === node_id))
         for (const o of q.of ?? []) {
             const shift = STRENGTH_SHIFT[o.strength] * (o.direction === 'lowers' ? -1 : 1)
             const base = { shift, lag: null, why: o.why, live: true, by: BY }
@@ -120,7 +133,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
     }
     // Anchors: his numbers as set now, against the sources as they stand.
     const all = [...house.filter(n => !nodes.some(x => x.node_id === n.node_id)), ...nodes]
-    return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, idOf, reused }
+    return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, idOf, reused, dropped: built.dropped }
 }
 
 /**
@@ -138,11 +151,6 @@ export async function withdrawNetwork(ids = [], { symbol }, deps = _deps) {
         logger.warn(LOG, 'his unsaved questions could not be withdrawn', { symbol, error: err.message })
         return { ok: false, reason: err.message }
     }
-}
-
-/** A node of his resolved by code from the bars (the grader's answer). Pure. */
-export function resolveNode(node, option, { on, evidence }) {
-    return resolve([node], node.node_id, option, { on, by: 'code', evidence })[0]
 }
 
 const _deps = {
@@ -182,8 +190,9 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
         // a re-set list erased links Prometheus wrote meanwhile).
         if (touched.size) await wdb.collection(PARTS).updateOne({ key }, { $pull: { links: { by: BY, $or: [{ 'from.node_id': { $in: [...touched] } }, { 'to.node_id': { $in: [...touched] } }] } } })
         if (t.links.length) await wdb.collection(PARTS).updateOne({ key }, { $push: { links: { $each: t.links } } })
+        if (t.dropped.length) logger.warn(LOG, 'questions of his refused by the check', { symbol: sym, dropped: t.dropped.map(d => `${d.question}: ${d.note}`) })
         logger.info(LOG, 'his questions in the network', { symbol: sym, written: t.nodes.length - t.reused.length, reused: t.reused.length, links: t.links.length })
-        return { ok: true, idOf: t.idOf, reused: t.reused, written: t.nodes.map(n => n.node_id).filter(id => !t.reused.includes(id)) }
+        return { ok: true, idOf: t.idOf, reused: t.reused, written: t.nodes.map(n => n.node_id).filter(id => !t.reused.includes(id)), dropped: t.dropped.map(d => ({ question: d.question, note: d.note })) }
     } catch (err) {
         logger.warn(LOG, 'his questions could not be written into the network', { symbol: sym, error: err.message })
         return { ok: false, idOf: new Map(), reused: [], reason: err.message }

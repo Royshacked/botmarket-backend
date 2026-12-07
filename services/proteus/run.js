@@ -265,7 +265,8 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
                 scenarios: h.scenarios.map(s => (s.rests_on ? { ...s, rests_on: { ...s.rests_on, node_id: nodeOf(s.rests_on.question) } } : s)) }))
             // What it RESTS ON in the network (§11.3): his questions' nodes and the house's they hang off.
             const rests_on = [...new Set(questions.flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
-            const doc = { ...docOf(horizons), report, questions, rests_on, ...(net.ok ? {} : { network: { ok: false, reason: net.reason } }) }
+            // A question the one check refused (one-source.md §2.1) stands on the doc unlinked, said beside.
+            const doc = { ...docOf(horizons), report, questions, rests_on, ...(net.ok ? (net.dropped?.length ? { network: { ok: true, dropped: net.dropped } } : {}) : { network: { ok: false, reason: net.reason } }) }
             const saved = await deps.save(doc)
             if (!saved.ok) {
                 // His new questions out again: no doc would grade them (review 2026-12-07).

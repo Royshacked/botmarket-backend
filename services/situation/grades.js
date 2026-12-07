@@ -91,12 +91,12 @@ export function questionRows({ key, node_id = null, writer, layer = 'company', k
     return rows
 }
 
-/** A company-side question (company, Prometheus, Proteus; `situation_company_nodes`) answered → its rows. Pure. */
-export function nodeRows(n) {
+/** A company-side question (company, Prometheus, Proteus; `situation_company_nodes`) answered → its rows; `base` a writer's base rate per option, beside. Pure. */
+export function nodeRows(n, { base = null } = {}) {
     if (n?.status !== 'resolved' || !n.resolved?.option) return []
     const odds = n.first_p ?? Object.fromEntries((n.options ?? []).map(o => [o.key, o.p]))
     const writer = WRITERS.includes(n.by) ? n.by : 'company'
-    return questionRows({ key: n.node_id, node_id: n.node_id, writer, layer: 'company', kind: n.earnings?.kind ?? n.proteus?.kind ?? null, odds, raw: n.p_raw ?? null,
+    return questionRows({ key: n.node_id, node_id: n.node_id, writer, layer: 'company', kind: n.earnings?.kind ?? n.proteus?.kind ?? null, odds, raw: n.p_raw ?? null, base,
         option: n.resolved.option, on: n.resolved.on ?? null, set_by: n.set_by === 'roy' ? 'roy' : 'llm', resolve_by: n.resolve_by ?? null, symbol: n.earnings?.symbol ?? n.about?.[0] ?? null })
 }
 
@@ -116,10 +116,10 @@ export async function putQuestionRows(rows, deps = _deps) {
     return n
 }
 
-/** The company side's questions just answered → graded. → how many rows were new. Never throws. */
-export async function gradeNodes(nodes, deps = _deps) {
+/** The company side's questions just answered → graded (`base` Map node id → a base rate). → how many rows were new. Never throws. */
+export async function gradeNodes(nodes, deps = _deps, { base = null } = {}) {
     try {
-        return await putQuestionRows(nodes.flatMap(nodeRows), deps)
+        return await putQuestionRows(nodes.flatMap(n => nodeRows(n, { base: base?.get(n.node_id) ?? null })), deps)
     } catch (err) {
         logger.warn(LOG, 'questions not graded', err.message)
         return 0
