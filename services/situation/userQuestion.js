@@ -11,14 +11,14 @@
 // The DRAFT is only the new question, its links and its odds' forecasts — small enough for the session. CONFIRM
 // (saveUserQuestion) applies it to the latest run THEN (a weekly that ran meanwhile is built on, not overwritten) and saves
 // a new run, kind 'question', the run's date kept (the weekly's schedule reads it). A user's question keeps its own
-// places beside the caps (layers.USER_CAP, the oldest out) and goes on Roy's review card (§6 3).
+// place — never cut (one-source.md §5b, Roy 2026-12-07) — and goes on Roy's review card (§6 3).
 //
 // A COMPANY (§3) — a ONE-COMPANY PART opened on demand (the company layer's own builder, companyParts.buildPart, on a
 // synthetic `co:SYM` part whose opening is the user's question): its shortlist (the company and its largest peers), the
 // reading, 2–4 questions of its own with odds, mapped and linked; previewed — the company's call near and far. CONFIRM
 // writes the part and its questions (the weekly runParts opens none of its own since 2026-12-05) and the read is fresh at
 // once. The company layer looks only at liquid names (companyLook MIN_CAP, $1M a day): a name outside it is said so.
-// USER_CAP of a user's parts, the oldest closed first.
+// No limit on the users' parts (Roy, 2026-12-07: "it's only me and my partner"): none is closed to make room.
 //
 // PROD WRITES TO DEV (§5): the saves go through sourceDb.situationWriteDb — on a reader the source, writable, for this
 // path only.
@@ -54,9 +54,6 @@ import { readHead } from './networkView.js'
 import { situationWriteDb, situationDb } from './sourceDb.js'
 import { readCompanyNet, spreadSide, scoreWithCompanies, EMPTY_NET } from './companyNet.js'
 import { writeStories } from './companyStory.js'
-/** Users' company parts READ weekly at once (cost, not content — one-source.md §5b): past it the oldest part closes; its
- *  questions run on until they are answered. Was layers.USER_CAP, which no longer cuts users' questions. */
-export const USER_PARTS = 10
 import { SECTORS, MACRO } from './sectors.js'
 import { testModel } from './testModel.js'
 import { epsTaken } from './companyEarnings.js'
@@ -297,9 +294,6 @@ async function saveCompany(draft, deps) {
     if (!head) return { ok: false, reason: 'not_built' }
     const on = deps.now()
     // The users' places beside CAPS.co: the oldest of them closed first (its questions run on until they are answered).
-    const users = await db.collection(PARTS).find({ status: 'open', asked_by: { $exists: true } }, { projection: { _id: 0, key: 1, asked_by: 1 } }).toArray()
-    const oldest = users.sort((a, b) => String(a.asked_by?.on ?? '').localeCompare(String(b.asked_by?.on ?? ''))).slice(0, Math.max(0, users.length - USER_PARTS + 1))
-    for (const p of oldest) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: on, closed_why: "the users' places were full (the oldest goes first)" } })
     const rows = await rowsAtSave(draft, head, db, deps)
     await db.collection(PARTS).updateOne({ key }, { $set: { ...draft.part, status: 'open', opened_on: on, scores: { as_of: on, head: head.run_id, rows } }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
     await insertCompany(draft.nodes ?? [], { db })

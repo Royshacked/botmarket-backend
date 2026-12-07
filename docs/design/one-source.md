@@ -311,12 +311,14 @@ On dev's head: 49 calls before and after, 2 lost (Steel win, Tech Hardware lose)
 Semiconductors win), none flipped; Homebuilding −5.4 → −2.9 (five mortgage-rate questions counted once). treeBuild.LIMITS
 → guard 1,300, no story / start / long / sector places, logged as an error when it cuts; grow's 200 → guard 2,000 and
 GROW_MAX_USD $15 a run (SITUATION_GROW_MAX_USD; the 2026-11-30 weekly grew 163 for $6.38 on Sonnet), the rest waiting for
-the next run, said and counted (`over_budget`); users' questions never cut (USER_CAP ∞) — users' company PARTS read
-weekly stay 10 (userQuestion.USER_PARTS: cost, not content; the oldest closes, its questions run on); company parts
+the next run, said and counted (`over_budget`); users' questions never cut (USER_CAP ∞), and no limit on users' company
+parts either (Roy: "it's only me and my partner" — none is closed to make room); company parts
 150 / 150 / 40 (prompt: "at least 2" for a single company, no upper number); Prometheus 80 a run, 120 events, 400 a trade
-— the 400 counted with the events' questions merged (the low bug fixed); Proteus 70. NOT BUILT YET: the display limits
-(the grow call still reads the whole tree — as the network grows, its prompt grows); the layered build (SITUATION_TREES
-off, not running) keeps its old caps.
+— the 400 counted with the events' questions merged (the low bug fixed); Proteus 70. DISPLAY LIMITS DROPPED (Roy, 2026-12-07: "I treat the network as context"): the grow call reads the whole tree on purpose
+— measured, 315 live questions ≈ 17k tokens (≈210 a question), ≈70k at the 1,300 guard, well inside the models' windows
+and ≈$0.02 a run on Luna; duplicates the model misses are code's (trees.sameQuestion). The layered build (SITUATION_TREES
+off, not running) keeps its old caps. STEP 8 MOVE 2 NOT NEEDED (2026-12-07): move 1's doors hide the two stores from
+every reader; merging them would migrate data and change the per-run snapshots grading and history read, for no bug.
 
 ## 6. Questions for Roy — answered 2026-12-07
 

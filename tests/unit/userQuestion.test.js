@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkNode } from '../../services/situation/model.js'
-import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema, USER_PARTS } from '../../services/situation/userQuestion.js'
+import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema } from '../../services/situation/userQuestion.js'
 import { userOut } from '../../services/situation/layers.js'
 import { memDb } from '../helpers/memDb.js'
 import { PARTS, CNODES } from '../../services/situation/companyParts.js'
@@ -139,7 +139,7 @@ test('a company question: a co part on demand (the user\'s question its opening)
 
 test('Confirm a company: the part and its questions written, the read fresh; the users\' places full → the oldest closed; already open → refused', async () => {
     const { d, db } = await coDeps()
-    for (let i = 0; i < USER_PARTS; i++) await db.collection(PARTS).insertOne({ key: `co:U${i}`, kind: 'co', status: 'open', asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } })
+    for (let i = 0; i < 10; i++) await db.collection(PARTS).insertOne({ key: `co:U${i}`, kind: 'co', status: 'open', asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } })
     await db.collection(PARTS).insertOne({ key: 'co:HOUSE', kind: 'co', status: 'open' })
     const built = await buildUserQuestion({ question: 'Is QUBT good?', check: { verdict: 'company', company: 'QUBT' }, userId: 'u1' }, d)
     let fresh = 0
@@ -148,7 +148,7 @@ test('Confirm a company: the part and its questions written, the read fresh; the
     const part = await db.collection(PARTS).findOne({ key: 'co:QUBT' })
     assert.deepEqual([part.status, part.asked_by.user, part.scores.head], ['open', 'u1', 'r1'])
     assert.equal((await db.collection(CNODES).find({ part: 'co:QUBT' }).toArray()).length, 1)
-    assert.equal((await db.collection(PARTS).findOne({ key: 'co:U0' })).status, 'closed', 'the oldest user part')
+    assert.equal((await db.collection(PARTS).findOne({ key: 'co:U0' })).status, 'open', 'no limit on users\' parts: the oldest stays open')
     assert.equal((await db.collection(PARTS).findOne({ key: 'co:U1' })).status, 'open')
     assert.equal((await db.collection(PARTS).findOne({ key: 'co:HOUSE' })).status, 'open', 'never a house part')
     assert.equal(fresh, 1)
