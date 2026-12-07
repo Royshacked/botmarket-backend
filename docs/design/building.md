@@ -36,6 +36,14 @@ mechanism, and fix companies so their trend is identified also".
    series' own; a claim the data does not hold is dropped and logged.
 4. **Out** — a `building` flag per contract beside the other weekly flags (`situation_network_flags`), shown where they are.
 
+**Ready for future contracts** (Roy, 2026-12-07): the readers are a REGISTRY, not a list in the code — each contract kind
+registers `{ kind, label, read({ asOf }) → [series] }`, and the judgement, the check and the flag never name a kind. A new
+contract (a commodity, a currency, a crypto from the asset registry — services/assets; a portfolio's sleeve; whatever
+comes next) is ONE reader registered, returning the shared shape; nothing else changes. The shape carries everything the
+judgement needs to stay generic: `readings` (dated, named numbers — each with its own label and unit, so "chance to win",
+"price target" and "fill odds" read alike) and `why` (dated reasons). A kind registered with no readings yet (a new one,
+a company in its first weeks) is simply not judged that week.
+
 ## 3. Companies' history (the fix)
 
 Each weekly company score is KEPT: a row per company per week (`situation_company_scores`: `{ symbol, part, as_of, p_win,
