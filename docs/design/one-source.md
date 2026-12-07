@@ -1,6 +1,6 @@
 # One source of truth for the network's mechanisms
 
-Status: PROPOSAL, 2026-12-07 — not agreed, nothing built.
+Status: PROPOSAL, 2026-12-07 — Roy's answers to §6 in (§6), question 3 open; nothing built.
 
 Roy, 2026-12-07: "I want one source of truth and if needed helpers for special layers." And: "About Proteus - not
 only eps, every event." Models stay as they are (no test).
@@ -65,8 +65,8 @@ Every question of every layer, when resolved, writes one row into `situation_for
 fixed distances before the answer, the answer, the writer (`network` / `company` / `prometheus` / `proteus` / `user`)
 and the layer. ONE scorer (`scorecard.nodeScores`) — the Prometheus and Proteus copies go. A writer's calibration
 (2.2) is fitted from these rows. Proteus's "against a base rate" stays as a helper column, not a second scorer.
-Out of scope: grading DECISIONS (company calls vs their basket, Prometheus's trades vs SPY, Proteus's setups in R) —
-those are calls, not odds, and stay their own.
+Calls are graded by the same system (Roy, §6 answer 5): one grading service, the benchmark per call a helper — a
+company call vs its basket, Prometheus's trade vs SPY, Proteus's setup in R, another class's on its descriptor's.
 
 ### 2.9 Storage — one read/write service over the two stores
 `questions.read / write / resolve` and `links.add / pull` are the only doors; no reader goes to a collection directly.
@@ -127,7 +127,26 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
    built alongside steps 2-4, since those touch the same places; a second class then plugs in.
 
-## 6. Questions for Roy
+## 6. Questions for Roy — answered 2026-12-07
+
+Roy: "1a / 2b for no[w] / 3 - why not b? / 4 up like all questions / 5 what about the rest of network grading - same
+system for all with helpers for special cases / 6 for now off - that's for later".
+- 1 → A: ONE collection for every question (a migration). Built in two moves: the doors first (2.9), then the stores
+  swapped behind them — the migration touches one service, no reader. Mind the Atlas 512 MB cap on dev + test.
+- 2 → B for now: one-way everywhere; Proteus's "to above" the one exception.
+- 3 → OPEN (Roy asked why not B). Proposed: B, with the required link kept by code — the links model judges every
+  `of` (direction, strength, may add), but cannot drop the link the rule requires (an event reaction off that event's
+  house question). Cost: one network-model call per hand-in.
+- 4 → ONE rule for every question: a question whose effects reach enough members of the layer above moves up —
+  company → industry / sector, sector → macro. No exception needed for Proteus: his questions carry no effects, so the
+  rule never lifts them.
+- 5 → ONE grading system for everything graded, not only odds: questions' odds (Brier, 2.8) AND calls (company calls
+  vs their basket, Prometheus's trades vs SPY, Proteus's setups in R) — one service, one table family, the benchmark a
+  helper (from the asset descriptor, §4). 2.8's "out of scope" is withdrawn. Proteus's odds calibrated like
+  Prometheus's once he has enough graded rows (2.2).
+- 6 → off for now, a flag in the descriptor; later.
+
+The questions as asked:
 
 1. Storage: one collection for every question (the main network's too, a run becoming a snapshot of it — a migration),
    or the two stores kept behind one service (no migration)? Proposed: behind one service first.
