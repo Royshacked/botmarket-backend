@@ -36,11 +36,18 @@ security").
 
 1. **Axl answers every company or theme question himself** — his knowledge, the news, the web — and, when the house has
    it, what our analysis department says (the trade: rating, target, why, what breaks it; the ways up and down).
-   "How is CVX" and "how is CVX for trading" get the same answer; only the ending differs:
-   - covered, a BUY now → offer "want to build a trade on it?" (Mentor, as today);
-   - covered, a HOLD or SELL → say so with why; no trade offer;
-   - NOT covered (a company with no trade, a theme that is not live) → "Want our analysis department to analyse it
-     for you?"
+   "How is CVX" and "how is CVX for trading" get the same answer. **NO OFFER TO TRADE** (Roy, 2026-12-07 — whatever the
+   rating; Mentor is reached when the user asks for a trade, never offered here):
+   - COVERED → our analysis department's view AND Axl's own (his knowledge and the web), side by side, each said as whose
+     it is; that's the answer;
+   - NOT covered (a company with no trade, a theme that is not live) → the offer, with a SHORT word on what coverage means:
+     the department analyses it now AND keeps following it from then on, its view kept up to date as things change, the
+     first read brought here when it is ready. E.g. "Our analysis department doesn't cover CVX yet. Want them to start?
+     They'll analyse it now and keep following it — their view updates as news comes in. I'll bring you their first read
+     when it's ready."
+   - NEVER HOW (Roy, 2026-12-07): no word of questions, odds, scenarios, a network, forecasting machinery or the agents
+     by name — in the answer, the offer, the pulse, the summary. What the department SEES (a rating, a target, why, the
+     ways up and down, what would change its mind) may be said; how it gets there may not.
 2. **A yes starts the analysis in place** — no mode switch, no retyping, no Confirm: the yes IS the confirm. Axl starts
    the same build the Forecast mode runs, on its own lane (desks/builds.js), pulsing under the prompt box.
    - a company → its part opened (userQuestion's company path), then Prometheus's run on the name;
