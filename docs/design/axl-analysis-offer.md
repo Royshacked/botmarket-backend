@@ -76,6 +76,7 @@ security").
 
 ## 5. Open (not decided)
 
-- What the Forecast view is called for users ("Analysis"?), and its tabs' names.
+- ~~What the Forecast view is called for users~~ — DECIDED 2026-12-07: **"Analysis"** for users, its tabs named to match;
+  the offer's wording as in §3 1 (Roy: "It's ok").
 - Cost: watched on the first weeks; a cap may come back with the paid tiers (project_payments).
 - forecast-questions.md decision 2 ("every user has the mode") and 3 (the weekly cap) are superseded by §2 here.
