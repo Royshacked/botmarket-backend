@@ -560,7 +560,8 @@ on (reviewed, not scored, no calls); when none is left the part is `gone`. A par
 opened again until it is gone. Live check on dev (4 of the dry run's parts, real news, Sonnet): 12–20 articles a part,
 2 questions moved, nothing answered or skipped, **$0.08** in all. Roy, 2026-11-28: a company question whose main
 branch is MISSING from the head (a fresh build gives new ids) stands alone (`was_under` keeps the old branch), not
-dropped; an ANSWERED company question's effect counts until its window ends (v1 grows no follow-ups, so the lone rule's
+dropped (**superseded 2026-12-07, one-source.md §2.6: the main network's rule on every layer — a follow-up whose branch is
+gone goes with it, dropped, never graded**); an ANSWERED company question's effect counts until its window ends (v1 grows no follow-ups, so the lone rule's
 "grow it or close it" waits for follow-ups). Follow-ups in the company layer: after everything else is seen to work
 (Roy, 2026-11-28). **Superseded 2026-11-29: the follow-ups are BUILT, with an earnings question in every part (§8.8).**
 
@@ -826,7 +827,7 @@ company scores alone; on dev, 2026-12-03, 83 part links held ONE between a compa
    Seen, not changed (older than this): the sampler orders by parent only, so a link between two main questions acts in
    the sampling only when its source comes first in the run's node order (propagate, which moves the odds, is not
    affected).
-4. **Where it does not reach:** a full build (new node ids; the parts' questions are unhung, `dropFallen`), the scenario
+4. **Where it does not reach:** a full build (new node ids; the parts' follow-ups under the old ones are dropped, `dropFallen`), the scenario
    read (scenario.js scores the head alone), the Forecast view's reads (they show the run as saved).
 
 ### 8.10 The company contract: up and down for every picked company (Roy, 2026-12-03; BUILT)

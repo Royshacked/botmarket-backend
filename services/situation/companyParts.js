@@ -567,23 +567,15 @@ export async function reviewPart(part, nodes, { asOf, names = new Map() }) {
 }
 
 /**
- * The company questions whose main branch can no longer happen (its question answered another way, or dropped) →
- * dropped, with anything under them (propagate.dropOrphans over the head and the parts together); one whose branch is
- * missing from the head stands alone. → `{ cnodes, dropped, unhung }`. Pure.
+ * The company questions whose branch can no longer happen — its question answered another way, dropped, or GONE from the
+ * network — dropped with anything under them: THE MAIN NETWORK'S RULE on every layer (propagate.dropOrphans over the head
+ * and the parts together; one-source.md §2.6, Roy 2026-12-07: "main network rule" — the earlier "stands alone" for a
+ * branch missing from the head, `was_under`, is gone). → `{ cnodes, dropped }`. Pure.
  */
 export function dropFallen(head, cnodes) {
-    const ids = new Set(cnodes.map(n => n.node_id)), main = new Set((head?.nodes ?? []).map(n => n.node_id))
-    // A main branch no longer in the head at all (a fresh build gives new ids; Roy, 2026-11-28) did not fall: the
-    // question stands alone from now on, the old branch kept as `was_under`. Only an answer the other way, or a branch the
-    // network dropped, drops it.
-    const unhung = []
-    const hung = cnodes.map(n => {
-        if (n.status !== 'live' || !n.given || main.has(n.given.node_id) || ids.has(n.given.node_id)) return n
-        unhung.push(n.node_id)
-        return { ...n, given: null, was_under: n.given }
-    })
-    const r = dropOrphans([...(head?.nodes ?? []), ...hung])
-    return { cnodes: r.nodes.filter(n => ids.has(n.node_id)), dropped: r.dropped.filter(d => ids.has(d.node.node_id)).map(d => d.node.node_id), unhung }
+    const ids = new Set(cnodes.map(n => n.node_id))
+    const r = dropOrphans([...(head?.nodes ?? []), ...cnodes])
+    return { cnodes: r.nodes.filter(n => ids.has(n.node_id)), dropped: r.dropped.filter(d => ids.has(d.node.node_id)).map(d => d.node.node_id) }
 }
 
 // ─── 5f: the board ───
@@ -683,6 +675,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     }
     const fallen = dropFallen(head, cnodes)
     cnodes = fallen.cnodes
+    if (fallen.dropped.length) logger.info(LOG, 'follow-ups dropped with their branch (answered the other way, or gone)', { n: fallen.dropped.length })
     // The week's openings are still READ: an industry no longer called, a theme no longer live, closes (closeVerdict).
     const candidates = openers({ industries: head.industries ?? [], flags, themes })
     const candidateKeys = new Set(candidates.map(c => c.key)), liveThemes = new Set(themes.map(t => t.code))
@@ -754,5 +747,5 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         for (const c of frozen) for (const row of callRowsOf(c)) await db.collection(CALLS).replaceOne({ _id: row._id }, row, { upsert: true })
         grades = { frozen: frozen.length, questions: questionsGraded, ...(await _deps.grade(today)) }
     }
-    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), failed, scores, grades, cost_usd: cost }
+    return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, dropped: fallen.dropped, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), failed, scores, grades, cost_usd: cost }
 }

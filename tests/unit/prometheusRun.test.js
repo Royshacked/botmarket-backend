@@ -14,7 +14,7 @@ const STATE = { symbol: 'ACME', name: 'Acme', as_of: TODAY, price: 100, sigma: {
 const BASE = { price: 100, fwd: { pe: 5, ev_sales: 1e10, ev_ebitda: null }, fwd_label: 'next 12 months', shares: 1e9, net_debt: 0 }
 
 const QUESTION = { question: 'Does the FDA approve Acme\'s lead drug by 2027-06-30?', decided_by: '2027-06-30', source: 'the FDA', about: ['ACME'], why: 'half the value',
-    options: [{ key: 'approved', label: 'approved', p: 0.7, watch: 'a positive panel' }, { key: 'rejected', label: 'rejected', p: 0.3, watch: 'a delayed inspection' }] }
+    options: [{ key: 'approved', label: 'approved', p: 0.7, watch: 'a positive panel', ends: 'e' }, { key: 'rejected', label: 'rejected', p: 0.3, watch: 'a delayed inspection', ends: 'e' }] }
 const draft = (answersUp = [{ node_id: 'pq1', option: 'approved' }], over = {}) => ({
     horizons: [{ ends_on: '2027-07-15', decided_by: 'the FDA decision', conviction: 'medium', breaks: 'a rejection', scenarios: [
         { key: 'approval', label: 'approved, earnings ramp', direction: 'up', p: 0.6, answers: answersUp, forward_metric: 6.5, multiple: 22 },
@@ -144,7 +144,7 @@ test('the draft\'s pq ids become the network\'s; the saved line', () => {
 
 test('the report (state-chain §11.2): code writes its EPS question, he prices it; no story question → refused', async () => {
     _resetBusy(); _setParams(null)
-    const STORY = { ...QUESTION, question: 'Does Acme\'s December report show the lead drug\'s launch orders above plan?', decided_by: '2026-12-15', source: 'Acme\'s release', options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders' }] }
+    const STORY = { ...QUESTION, question: 'Does Acme\'s December report show the lead drug\'s launch orders above plan?', decided_by: '2026-12-15', source: 'Acme\'s release', options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders', ends: 'e' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders', ends: 'e' }] }
     const withStory = (d) => ({ ...d, questions: [...d.questions, 'pq2'] })
     // The script is set after (the stream reads it through `d`).
     const d = deps([], { report: async () => ({ date: '2026-12-10', estimate: 1.2 }),
@@ -165,15 +165,25 @@ test('the report (state-chain §11.2): code writes its EPS question, he prices i
         ['submit_trade', draft()],
         ['write_question', STORY],
         ['submit_trade', withStory(draft())],
+        // The EPS question's answers at 20%+ need a follow-up or an end (one-source.md §2.6): misses (15%) does not.
+        ['end_branch', { ends: [{ question: 'pq_eps', option: 'beats', why: 'the story question carries what follows' }, { question: 'pq_eps', option: 'nope', why: 'x' }] }],
+        ['end_branch', { ends: [{ question: 'pq_eps', option: 'in_line', why: 'nothing further before the horizon' }] }],
+        ['end_branch', {}],
+        ['submit_trade', withStory(draft())],
     ]
     const r = await runTrade('ACME', {}, d)
     assert.equal(r.ok, true, r.reason)
     const said = d.usage[0]
+    assert.match(said[6], /^Refused: every answer of your questions at 20% or more .* open: pq_eps .*→ beats \(60%\); pq_eps .*→ in_line \(25%\)$/)
+    assert.match(said[7], /^Ended: pq_eps \/ beats.*\nNot ended: pq_eps has no answer nope/)
+    assert.match(said[8], /^Ended: pq_eps \/ in_line/)
+    assert.match(said[9], /^Not ended: give ends/)
+    assert.match(said[10], /^Saved/)
+    assert.deepEqual(d.committed.find(q => q.id === 'pq_eps').options.map(o => o.ends ?? null), ['the story question carries what follows', 'nothing further before the horizon', null])
     assert.match(said[1], /^Refused: .*price its EPS question first/)
     assert.match(said[2], /^Not priced: .*sum to 1\.100/)
     assert.match(said[3], /^Priced .*pq_eps/)
     assert.match(said[4], /^Refused: .*no story question/)
-    assert.match(said[6], /^Saved/)
     const eps = d.committed.find(q => q.id === 'pq_eps')
     assert.equal(eps.eps.earnings.kind, 'eps')
     assert.equal(eps.eps.earnings.report_on, '2026-12-10')
@@ -183,7 +193,7 @@ test('the report (state-chain §11.2): code writes its EPS question, he prices i
 
 test("the report asked AS WRITTEN: a story question the network wrote past the report's days is refused after the commit", async () => {
     _resetBusy(); _setParams(null)
-    const STORY = { ...QUESTION, question: "Does Acme's December report show the lead drug's launch orders above plan?", decided_by: '2026-12-15', source: "Acme's release", options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders' }] }
+    const STORY = { ...QUESTION, question: "Does Acme's December report show the lead drug's launch orders above plan?", decided_by: '2026-12-15', source: "Acme's release", options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders', ends: 'e' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders', ends: 'e' }] }
     const d = deps([], { report: async () => ({ date: '2026-12-10', estimate: null }),
         // The network decides it on a later day (hung under a question due in March).
         commit: async (pending) => ({ ok: true, idOf: new Map(pending.map((q, i) => [q.id, `node_new${i + 1}`])), nodes: pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', part: 'pro:ACME', resolve_by: '2027-03-31', options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p })) })), dropped: [], cost_usd: 0 }),

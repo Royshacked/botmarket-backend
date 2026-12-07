@@ -210,6 +210,18 @@ export function uponDay(q, node, today) {
     return today > late ? { void: `its event was not answered by ${q.by}` } : { wait: true }
 }
 
+/**
+ * A FOLLOW-UP of his (`under`: his own answer above it) against that question's node as it stands → `{ go: true }` (its
+ * answer happened: graded as any), `{ wait: true }` (not answered yet), or `{ drop: why }` — answered another way, or gone:
+ * THE MAIN NETWORK'S RULE (one-source.md §2.6; propagate.dropOrphans) — never graded. Pure.
+ */
+export function underState(q, parent) {
+    if (!q.under) return { go: true }
+    if (!parent || !['live', 'resolved'].includes(parent.status)) return { drop: 'the question it hung under is gone' }
+    if (parent.status === 'live') return { wait: true }
+    return parent.resolved?.option === q.under.option ? { go: true } : { drop: `the question it hung under was answered ${parent.resolved?.option}, not ${q.under.option}` }
+}
+
 /** The doc's own questions (once a name) graded as a horizon-less one: no key, side or scale. */
 export const DOC_LEVEL = Object.freeze({ key: null, side: null, scale: null })
 
@@ -338,6 +350,19 @@ export async function gradePass(deps = _deps) {
                         continue
                     }
                     q = u.q
+                }
+                // A follow-up waits for the question above it; under an answer that did not happen it is dropped.
+                if (q0.under) {
+                    const pid = (d.questions ?? []).find(x => x.id === q0.under.q)?.node_id
+                    const node = pid ? await Promise.resolve().then(() => deps.node(pid)).then(n => ({ n }), () => null) : { n: null }
+                    if (!node) { out.waiting++; continue }
+                    const s = underState(q0, node.n)
+                    if (s.wait) { out.waiting++; continue }
+                    if (s.drop) {
+                        if (q0.node_id) await Promise.resolve(deps.drop?.(q0.node_id, { on: today, why: s.drop })).catch(err => logger.warn(LOG, 'a follow-up not dropped', { node_id: q0.node_id, error: err.message }))
+                        asked.add(questionKey(d, DOC_LEVEL, q0))
+                        continue
+                    }
                 }
                 const gq = gradeQuestion(d, DOC_LEVEL, q, rows, today, reports)
                 if (!gq) { out.waiting++; continue }

@@ -219,7 +219,7 @@ export async function proteusTick(deps = _deps) {
             const gapsOf = await Promise.resolve(deps.events?.() ?? new Map()).catch(err => { logger.warn(LOG, 'the register not read', err.message); return new Map() })
             for (const [symbol, w] of gapsOf) {
                 if (!tradeOf.has(symbol) || _pending.some(x => x.symbol === symbol)) continue
-                _pending.push({ symbol, kind: 'event_unasked', trade_id: tradeOf.get(symbol), detail: w.detail })
+                _pending.push({ symbol, kind: w.kind === 'follow_up_gap' ? 'follow_up_gap' : 'event_unasked', trade_id: tradeOf.get(symbol), detail: w.detail })
             }
             if (_pending.length) logger.info(LOG, 'bar wakes', { n: _pending.length, kinds: _pending.map(w => `${w.symbol} ${w.kind}`) })
             // His grades, on the same day's bars (grading.js).

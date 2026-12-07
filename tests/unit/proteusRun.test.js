@@ -183,7 +183,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
         { node_id: 'n_old', status: 'live', by: 'proteus', part: 'pro:ACME', question: 'his old one', resolve_by: '2027-01-21', proteus: { kind: 'reaction', on: '2027-01-21', by: '2027-01-29' }, options: [{ key: 'up', p: 0.4 }, { key: 'within', p: 0.4 }, { key: 'down', p: 0.2 }] },
     ]
     const q = (odds, why) => ({ id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-01-29', report: true, ...(why ? { house_why: why } : {}),
-        answers: [{ id: 'up', odds: odds[0] }, { id: 'within', odds: odds[1] }, { id: 'down', odds: odds[2] }], of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
+        answers: [{ id: 'up', odds: odds[0], ends: 'e' }, { id: 'within', odds: odds[1], ends: 'e' }, { id: 'down', odds: odds[2], ends: 'e' }], of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
     const hand = (odds) => (o) => { opening = o; const g = goodHand(o); g.horizons[0].questions = undefined; g.horizons[0].scenarios[0].answer = 'q1.up'; return { questions: [q(odds)], ...g } }
     const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, {
         ...deps({ saved, hands: [hand([0.35, 0.35, 0.3]), hand([0.6, 0.3, 0.1])] }),
@@ -206,7 +206,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
 
 test('a failed network write keeps the setups, unlinked, and says so on the doc', async () => {
     const saved = []
-    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6 }, { id: 'no', odds: 0.4 }] }], ...g } }
+    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6, ends: 'e' }, { id: 'no', odds: 0.4, ends: 'e' }] }], ...g } }
     const r = await runSetups('ACME', {}, { ...deps({ saved, hands: [hand] }), nodes: async () => [], network: async () => ({ ok: false, idOf: new Map(), reason: 'db down' }) })
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(saved[0].network, { ok: false, reason: 'db down' })
@@ -215,7 +215,7 @@ test('a failed network write keeps the setups, unlinked, and says so on the doc'
 
 test('setups not saved: his new questions are withdrawn from the network again', async () => {
     const withdrawn = []
-    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6 }, { id: 'no', odds: 0.4 }] }], ...g } }
+    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6, ends: 'e' }, { id: 'no', odds: 0.4, ends: 'e' }] }], ...g } }
     const d = { ...deps({ saved: [], hands: [hand] }), nodes: async () => [], network: async () => ({ ok: true, idOf: new Map([['q1', 'n_new']]), reused: [], written: ['n_new'] }),
         unnetwork: async (ids, o) => { withdrawn.push([ids, o.symbol]) }, save: async () => ({ ok: false, reason: 'stale' }) }
     const r = await runSetups('ACME', {}, d)

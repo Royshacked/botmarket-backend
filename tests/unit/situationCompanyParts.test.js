@@ -236,15 +236,19 @@ test('reviewPart: the update on the part\'s questions — moves and resolutions 
     assert.deepEqual([quiet.ok, quiet.cost_usd, n], [true, 0, 1], 'no articles and nothing due: no call')
 })
 
-test('dropFallen: a company question whose main branch was answered another way is dropped, with what hangs under it', () => {
+test('dropFallen: THE MAIN RULE — under an answer that did not happen, or a question gone, dropped with what hangs under it; under the one that did, it stands', () => {
     const h = { nodes: [{ ...head.nodes[1], status: 'resolved', resolved: { option: 'no' } }, head.nodes[0]] }
     const r = dropFallen(h, [cnode('c1', 'p', { given: { node_id: 'n2', option: 'yes' } }), cnode('c2', 'p', { given: { node_id: 'c1', option: 'yes' } }), cnode('c3', 'p')])
     assert.deepEqual(r.dropped.sort(), ['c1', 'c2'])
     assert.deepEqual(r.cnodes.map(n => `${n.node_id} ${n.status}`), ['c1 dropped', 'c2 dropped', 'c3 live'])
-    // A fresh build: the branch's id is not in the head at all → the question stands alone, nothing is dropped.
+    // A fresh build: the branch's question is gone from the head → its condition is gone: dropped, with what hangs under it
+    // (one-source.md §2.6, Roy 2026-12-07 — no more "stands alone").
     const fresh = dropFallen({ nodes: [{ ...head.nodes[0], node_id: 'new1' }] }, [cnode('c1', 'p', { given: { node_id: 'n2', option: 'yes' } }), cnode('c2', 'p', { given: { node_id: 'c1', option: 'yes' } })])
-    assert.deepEqual([fresh.dropped, fresh.unhung], [[], ['c1']])
-    assert.deepEqual([fresh.cnodes[0].given, fresh.cnodes[0].was_under, fresh.cnodes[1].status], [null, { node_id: 'n2', option: 'yes' }, 'live'])
+    assert.deepEqual(fresh.dropped.sort(), ['c1', 'c2'])
+    assert.equal(fresh.unhung, undefined)
+    // Under the answer that happened (the NVDA example: "will it be the previous CEO?" under "nominates"): it stands.
+    const kept = dropFallen({ nodes: [{ ...head.nodes[1], status: 'resolved', resolved: { option: 'yes' } }] }, [cnode('c1', 'p', { given: { node_id: 'n2', option: 'yes' } })])
+    assert.deepEqual([kept.dropped, kept.cnodes[0].status, kept.cnodes[0].given], [[], 'live', { node_id: 'n2', option: 'yes' }])
 })
 
 test('runParts saved: reviews the parts with live questions, closes a quiet industry (its questions run on), a company with none left is gone; scores only open parts', async () => {

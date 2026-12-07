@@ -20,6 +20,17 @@ const Q = { id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-
     answers: [{ id: 'up', odds: 0.6 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.1 }],
     of: [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }] }
 
+test('toNetwork: a follow-up of his hangs under his own answer (`given`); each answer\'s `ends` rides on', () => {
+    const calm = { id: 'q2', kind: 'calm', text: 'calm after?', by: '2027-01-29', under: { q: 'q1', option: 'up' }, of: [],
+        answers: [{ id: 'yes', odds: 0.6, ends: 'the setup runs on' }, { id: 'no', odds: 0.4, ends: 'stopped out' }] }
+    const t = toNetwork([{ ...Q, answers: Q.answers.map(a => ({ ...a, ends: a.id === 'up' ? undefined : 'nothing follows' })) }, calm], { symbol: 'ACME', today: TODAY, house: [EPS] })
+    const [p, c] = t.nodes
+    assert.deepEqual(c.given, { node_id: p.node_id, option: 'up' })
+    assert.deepEqual(c.proteus.under, { q: 'q1', option: 'up' }, 'grading reads it')
+    assert.deepEqual(p.options.map(o => o.ends ?? null), [null, 'nothing follows', 'nothing follows'])
+    assert.deepEqual(c.options.map(o => o.ends), ['the setup runs on', 'stopped out'])
+})
+
 test('the house\'s picture: the report\'s EPS and story first, then the trade\'s; live only, once, never his own', () => {
     const p = housePicture(TRADE, [EPS, STORY, AI, HIS], { symbol: 'acme', report: REPORT })
     assert.deepEqual(p.map(h => `${h.handle}:${h.node_id}`), ['H1:n_eps', 'H2:n_story', 'H3:n_ai'])

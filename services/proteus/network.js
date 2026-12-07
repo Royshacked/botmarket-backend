@@ -105,8 +105,10 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
     const byKey = new Map(mine.filter(n => n.status === 'live').map(n => [sameKey({ ...n.proteus, by: n.proteus?.by ?? n.resolve_by }), n]))
     const wasOf = new Map(questions.map(q => [q.id, byKey.get(sameKey(q))]).filter(([, w]) => w))
     // His question in the writer's shape; his odds as the odds (no model gives his), each answer's own words its signpost.
-    const shaped = questions.map(q => ({ id: q.id, question: q.text, tree, layer: wasOf.get(q.id)?.layer ?? layer, impact: 'medium', given: null,
-        options: q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), ends: null })) }))
+    // A follow-up hangs under his own answer (`under`, parents first — model.checkUnder); each answer's `ends` rides on.
+    const shaped = questions.map(q => ({ id: q.id, question: q.text, tree, layer: wasOf.get(q.id)?.layer ?? layer, impact: 'medium',
+        given: q.under ? { q: q.under.q, option: q.under.option } : null,
+        options: q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), ends: a.ends ?? null })) }))
     const odds = new Map(questions.map(q => [q.id, { p: q.answers.map(a => a.odds), signposts: Object.fromEntries(q.answers.map(a => [a.id, answerLabel(q, a)])),
         resolve_by: q.kind === 'reaction' && q.on ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
         reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text }]))
@@ -118,7 +120,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
             return {
                 set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium', origin: was?.origin ?? layer,
                 asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? mineP, p_raw: mineP,
-                proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event ? { event: q.event } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
+                proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event ? { event: q.event } : {}), ...(q.report ? { report: true } : {}), ...(q.under ? { under: q.under } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
             }
         },
     })

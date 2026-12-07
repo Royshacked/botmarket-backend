@@ -17,6 +17,12 @@
 //   3. LINKED to every live question, the network's and the parts' (odds.storyLinks);
 //   4. saved: the part upserted (its picked names, links and mapped branches grown), the nodes inserted.
 // → the map from his ids to the nodes' ids, so the trade's scenarios name the network's questions.
+//
+// FOLLOW-UPS (one-source.md §2.6, build step 5): THE ONE RULE (situation/followups.openBranches) on his questions — every
+// answer of his at 20% or more, under the depth limit, has a follow-up (a question `under` it — a network answer, or one of
+// his own written earlier this run, pq…) or `ends` (why it has none: an answer's own `ends` when he writes it, end_branch
+// for one already live). The hand-in is refused while one of his is open (run.js); a live one open wakes him (the event
+// register → revision's follow_up_gap). The `ends` he gives a live question are written at the save (writeEnds).
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
@@ -28,6 +34,7 @@ import { toNodes, storyLinks } from '../situation/odds.js'
 import { marginal } from '../situation/propagate.js'
 import { LOOK } from '../situation/companyLook.js'
 import { KEY, realDate } from '../situation/model.js'
+import { openBranches, depthOf, MAX_DEPTH } from '../situation/followups.js'
 import { calibrate } from './calibration.js'
 import { TICKER } from './model.js'
 import { logger } from '../logger.service.js'
@@ -72,7 +79,7 @@ export function checkQuestion(q = {}, { symbol, today }) {
         if (!clean(o.label, 160)) return bad(`option ${o.key}: its label`)
         if (!isProb(o.p)) return bad(`option ${o.key}: p, your odds, 0–1`)
         if (!clean(o.watch, 240)) return bad(`option ${o.key}: watch — what would show it is happening`)
-        options.push({ key: o.key, label: clean(o.label, 160), p: o.p, watch: clean(o.watch, 240) })
+        options.push({ key: o.key, label: clean(o.label, 160), p: o.p, watch: clean(o.watch, 240), ...(clean(o.ends, 240) ? { ends: clean(o.ends, 240) } : {}) })
     }
     if (new Set(options.map(o => o.key)).size !== options.length) return bad('options: the keys must differ')
     const sum = options.reduce((t, o) => t + o.p, 0)
@@ -134,10 +141,48 @@ export function questionBook(nodes = []) {
         add(q) {
             if (written >= MAX_PER_RUN) return bad(`at most ${MAX_PER_RUN} questions a run — rest the rest of the trade on the network's`)
             if (pending.some(x => x.question.toLowerCase() === q.question.toLowerCase())) return bad('you wrote that question already this run')
-            if (q.under && !(byId.has(q.under.node_id) && byId.get(q.under.node_id).status === 'live' && this.option(q.under.node_id, q.under.option))) return bad(`under: no live network answer ${q.under.node_id} / ${q.under.option}`)
+            // Under a network answer, or one of his own written earlier this run (pq…): a follow-up, conditional on it.
+            if (q.under && !((byId.get(q.under.node_id)?.status === 'live' || pending.some(x => x.id === q.under.node_id)) && this.option(q.under.node_id, q.under.option))) return bad(`under: no live network answer, nor one of yours this run, ${q.under.node_id} / ${q.under.option}`)
+            if (q.under && depthOf(this.asNode(q.under.node_id), new Map(this.all().map(n => [n.node_id, n]))) >= MAX_DEPTH) return bad(`under: ${q.under.node_id} is ${MAX_DEPTH} levels down already — the deepest a follow-up goes; end that answer instead (end_branch)`)
             const value = { id: `pq${++written}`, ...q }
             pending.push(value)
             return ok(value)
+        },
+        /** A question as a node (a pending one's shape: his, live, hung under its `under`). */
+        asNode(id) {
+            const q = pending.find(x => x.id === id)
+            return q ? { node_id: q.id, status: 'live', by: SOURCE, part: null, question: q.question, given: q.under ? { node_id: q.under.node_id, option: q.under.option } : null,
+                options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p, ...(o.ends ? { ends: o.ends } : {}) })) } : byId.get(id) ?? null
+        },
+        /** Every question known this run, his pending ones as nodes. */
+        all() { return [...nodes, ...pending.map(q => this.asNode(q.id))] },
+        /** The ends he gave this run to answers of his LIVE questions: Map `node_id|option` → why (written at the save). */
+        ends: new Map(),
+        /**
+         * END A BRANCH (one-source.md §2.6): an answer of his — a pending question's, or a live one of his (`mine`: his live
+         * node ids) — gets `ends`, why it has no follow-up. → `{ ok }` or `{ ok: false, reason }`.
+         */
+        endBranch(id, option, why, mine = new Set()) {
+            const reason = clean(why, 240)
+            if (!reason) return bad('why — one line: why this answer has no follow-up')
+            const q = pending.find(x => x.id === id)
+            if (q) {
+                const o = q.options.find(x => x.key === option)
+                if (!o) return bad(`${id} has no answer ${option} (${q.options.map(x => x.key).join(', ')})`)
+                o.ends = reason
+                return ok({ id, option })
+            }
+            const n = byId.get(id)
+            if (!n || n.status !== 'live' || !mine.has(id)) return bad(`${id} is not a live question of yours on this company`)
+            if (!n.options?.some(o => o.key === option)) return bad(`${id} has no answer ${option} (${(n.options ?? []).map(o => o.key).join(', ')})`)
+            this.ends.set(`${id}|${option}`, reason)
+            return ok({ id, option })
+        },
+        /** THE ONE RULE on his questions (`mine` his live node ids on this company): the branches still open. */
+        openBranches(mine = new Set()) {
+            const all = this.all()
+            const his = all.filter(n => mine.has(n.node_id) || pending.some(q => q.id === n.node_id))
+            return openBranches(his, { all, ends: this.ends })
         },
         /** The chance of an answer: a pending question's own odds (calibrated); a network question's through its branch above. */
         oddsOf(id, key) {
@@ -170,6 +215,27 @@ const _deps = {
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
+
+/**
+ * The ends he gave answers of his LIVE questions this run (`ends`: Map `node_id|option` → why) written onto them — his
+ * own (`by` prometheus), still live. → `{ ok, written }`. Never throws.
+ */
+export async function writeEnds(ends = new Map(), deps = _deps) {
+    if (!ends.size) return { ok: true, written: 0 }
+    try {
+        const c = (await deps.writeDb()).collection(CNODES)
+        let written = 0
+        for (const [k, why] of ends) {
+            const [node_id, option] = k.split('|')
+            const w = await c.updateOne({ node_id, by: SOURCE, status: 'live', 'options.key': option }, { $set: { 'options.$.ends': why } })
+            written += w?.modifiedCount ?? w?.matchedCount ?? 0
+        }
+        return { ok: true, written }
+    } catch (err) {
+        logger.warn(LOG, 'his ends could not be written', err.message)
+        return { ok: false, reason: err.message, written: 0 }
+    }
+}
 
 /**
  * Commit the run's questions (the top of this file) → `{ ok: true, idOf: Map(pq id → node id), nodes, dropped, part,
@@ -209,6 +275,8 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
                 : shapeCompanyQuestion({ question: q.question, about: q.about, options: q.options, why: q.why, impact: q.impact }, q.id, part, { branches: [], pickedSet, layer })
             if (!s) return { ok: false, reason: `${q.id}: not a usable company question` }
             if (q.under) s.given = { q: q.under.node_id, option: q.under.option }
+            // His `ends` (why an answer has no follow-up) ride on the options (the one write path keeps them).
+            s.options = s.options.map(o => ({ ...o, ends: q.options.find(x => x.key === o.key)?.ends ?? o.ends ?? null }))
             questions.push(s)
             odds.set(q.id, { p: q.options.map(o => calibrated(q.options, o.key)), resolve_by: q.decided_by, confidence: 'high', lag: null, base_rate: null,
                 signposts: Object.fromEntries(q.options.map(o => [o.key, o.watch])), reasoning: [q.why, `Decided by ${q.source}.`].filter(Boolean).join(' ') })

@@ -6,6 +6,8 @@
 //            event_unasked       a known event of the name has no question of his (the event register's gap,
 //                                situation/events.js — state-chain.md §11.2): the report's EPS unpriced or no story
 //                                question. Roy, 2026-12-07: "at once" — outside the pass's caps (MAX_FULL, MAX_USD)
+//            follow_up_gap       an answer of his question at 20%+ with no follow-up and no end (the one follow-up rule,
+//                                situation/followups.js; one-source.md §2.6) — the register's gap, INSIDE the caps
 //            question_resolved   a question his trade rests on is answered
 //            company_event       an earnings print, a material 8-K, a guidance release since he last modelled it
 //            analyst_action      an upgrade or a downgrade since then (Roy: "event also include analyst rates")
@@ -51,7 +53,7 @@ export const MAX_USD = 3
 export const MAX_EVENT_WAKES = 2, EVENT_WAKES = 'situation_event_wakes'
 /** 8-K items that are no event of the company's own (exhibits, Reg FD furnishing, the meeting's votes). */
 export const QUIET_ITEMS = Object.freeze(['7.01', '9.01', '5.07'])
-const ORDER = ['event_unasked', 'question_resolved', 'company_event', 'analyst_action', 'call_flipped', 'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age']
+const ORDER = ['event_unasked', 'follow_up_gap', 'question_resolved', 'company_event', 'analyst_action', 'call_flipped', 'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age']
 const DAY_MS = 86_400_000
 
 const day = (iso) => String(iso ?? '').slice(0, 10)
@@ -67,7 +69,7 @@ export function triggersFor(trade, state, { nodes = [], today, wake = null }) {
     const fired = []
     const add = (kind, detail) => fired.push({ kind, detail })
     // 0. A known event of the name without its question (the register's gap, `wake`).
-    if (wake) add('event_unasked', wake.detail)
+    if (wake) add(wake.kind === 'follow_up_gap' ? 'follow_up_gap' : 'event_unasked', wake.detail)
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const labels = new Map(nodes.map(n => [n.node_id, n.question]))
     // 1. A question his trade rests on is answered.
@@ -183,7 +185,8 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
         const now = deps.now().toISOString(), today = day(now)
         const [trades, nodes, wakes] = await Promise.all([deps.trades(), deps.nodes().catch(() => []), Promise.resolve().then(() => deps.wakes?.() ?? new Map()).catch(() => new Map())])
         // An unasked event wakes a name at most MAX_EVENT_WAKES times a report; then it is held (the register still shows it).
-        const wakeKey = (sym, w) => `${sym}|${w.report_on ?? ''}`
+        // A wake's key: its event's day (a report's, or another event's) — a follow-up gap its own; MAX_EVENT_WAKES tries each.
+        const wakeKey = (sym, w) => (w.kind === 'follow_up_gap' ? `${sym}|follow|${w.branch ?? ''}` : `${sym}|${w.report_on ?? w.event_on ?? ''}`)
         const tries = wakes.size ? await Promise.resolve(deps.wakeTries?.([...wakes].map(([s, w]) => wakeKey(s, w))) ?? new Map()).catch(() => new Map()) : new Map()
         for (const [s, w] of [...wakes]) if ((tries.get(wakeKey(s, w)) ?? 0) >= MAX_EVENT_WAKES) { wakes.delete(s); out.held = [...(out.held ?? []), s] }
         if (out.held?.length) logger.info(LOG, 'unasked events held', { symbols: out.held, after: MAX_EVENT_WAKES })
@@ -215,7 +218,7 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
             if (capped && (out.full.filter(f => f.trigger !== 'event_unasked').length >= maxFull || _spent.usd >= maxUsd)) { out.waiting.push({ symbol: d.trade.symbol, trigger: trigger.kind }); continue }
             const r = await deps.run(d.trade.symbol, { trigger, changes: changesText(d.fired, d.diff) })
             if (capped) _spent.usd += r.cost_usd ?? 0
-            else {
+            if (trigger.kind === 'event_unasked' || trigger.kind === 'follow_up_gap') {
                 const w = wakes.get(String(d.trade.symbol).toUpperCase())
                 if (w) await Promise.resolve(deps.wakeNote?.(wakeKey(String(d.trade.symbol).toUpperCase(), w), r.ok)).catch(err => logger.warn(LOG, 'a wake not noted', err.message))
             }

@@ -14,6 +14,7 @@
 // The event exit is Prometheus's "breaks if" (§2), the time exit the horizon's end — both from the trade, not from him.
 
 import { KEY } from '../situation/model.js'
+import { openBranches, MAX_DEPTH } from '../situation/followups.js'
 
 export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
@@ -177,15 +178,44 @@ export function checkQuestions(raw, { cands, today, report = null, house = [] })
         if (k) same.add(k)
         const of = checkOf(q, house, { eps })
         if (!of.ok) return of
-        out.push({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event_node ? { event: q.event_node } : {}), ...(q.report === true ? { report: true } : {}),
-            answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })),
+        const u = checkUnder(q, out)
+        if (u.reason) return { ok: false, reason: u.reason }
+        out.push({ id: q.id, kind: q.kind, ...(u.under ? { under: u.under } : {}), text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event_node ? { event: q.event_node } : {}), ...(q.report === true ? { report: true } : {}),
+            answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}), ...(str(a.ends, 240) ? { ends: str(a.ends, 240) } : {}) })),
             of: of.value, ...(str(q.house_why) ? { house_why: str(q.house_why, 600) } : {}) })
     }
     // EVERY EVENT within his horizons has his reaction (one-source.md §3.2; Roy, 2026-12-07: "any known event of the
     // company") — the report's included, when its EPS question is live.
     const missing = house.filter(h => h.event && eventDue(h.event, { today, ends, report }) && !out.some(q => q.event === h.node_id))
     if (missing.length) return { ok: false, reason: `every known event within your horizons needs your reaction question (kind reaction, \`event\`: its name) — missing: ${missing.map(h => `${h.handle} (${h.event.kind === 'report' ? 'the report' : h.event.what})`).join(', ')}` }
+    // FOLLOW-UPS (one-source.md §2.6 — "Proteus has follow ups as the rest"): every answer at 20%+ has a follow-up under it
+    // or its `ends` (why none).
+    const open = openOfMine(out)
+    if (open.length) return { ok: false, reason: `every answer of yours at 20% or more needs a follow-up question under it (under: "q1.up") or its \`ends\` — why nothing follows from it worth asking — open: ${open.map(o => `${o.q}.${o.answer} (${Math.round(o.odds * 100)}%)`).join(', ')}` }
     return { ok: true, value: out }
+}
+
+/**
+ * A question's `under` ("q1.up", or { q, option }) against his questions checked before it (`out`: parents first) →
+ * `{ under }` (null: none) or `{ reason }`. At most MAX_DEPTH levels (the one follow-up rule, situation/followups.js). Pure.
+ */
+export function checkUnder(q, out = []) {
+    if (q.under == null || q.under === '') return { under: null }
+    const [qid, option] = typeof q.under === 'string' ? q.under.split('.') : [q.under?.q, q.under?.option]
+    const p = out.find(x => x.id === str(qid, 12))
+    if (!p) return { reason: `question ${q.id}: under — ${q.under} names no question of yours written before it (q….answer — a follow-up comes after its question)` }
+    if (!p.answers.some(a => a.id === option)) return { reason: `question ${q.id}: under — ${p.id} has no answer ${option} (${p.answers.map(a => a.id).join(' / ')})` }
+    let depth = 2
+    for (let g = p.under; g; g = out.find(x => x.id === g.q)?.under) depth++
+    if (depth > MAX_DEPTH) return { reason: `question ${q.id}: under — ${MAX_DEPTH} levels is the deepest a follow-up goes; end ${p.id}.${option} instead (its \`ends\`)` }
+    return { under: { q: p.id, option } }
+}
+
+/** His questions' open branches (THE ONE FOLLOW-UP RULE, situation/followups.openBranches) — `{ q, answer, odds }`. Pure. */
+export function openOfMine(out = []) {
+    const nodes = out.map(q => ({ node_id: q.id, status: 'live', given: q.under ? { node_id: q.under.q, option: q.under.option } : null,
+        options: q.answers.map(a => ({ key: a.id, p: a.odds, ...(a.ends ? { ends: a.ends } : {}) })) }))
+    return openBranches(nodes).map(b => ({ q: b.node_id, answer: b.option, odds: b.p }))
 }
 
 /** The day a reaction to an event is read (the first close that holds it), or — no day set — its deadline. Pure. */

@@ -134,11 +134,22 @@ export const RUN_TOOL_SPECS = [
             decided_by: { type: 'string', description: 'YYYY-MM-DD' },
             source: { type: 'string', description: 'who will say how it ended — the company\'s release, an agency, a court, an index provider' },
             about: { type: 'array', items: { type: 'string' }, description: 'tickers — your company first when it is about it' },
-            options: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' }, p: { type: 'number' }, watch: { type: 'string' } }, required: ['key', 'label', 'p', 'watch'] } },
+            options: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' }, p: { type: 'number' }, watch: { type: 'string' },
+                ends: { type: 'string', description: 'why this answer has no follow-up — or leave it and write one under it (every answer at 20%+ needs one or the other)' } }, required: ['key', 'label', 'p', 'watch'] } },
             why: { type: 'string', description: 'one line: why it moves the company' },
             impact: { type: 'string', enum: ['medium', 'high'] },
-            under: { type: 'object', properties: { node_id: { type: 'string' }, option: { type: 'string' } } },
+            under: { type: 'object', description: 'a FOLLOW-UP: the answer it hangs under — a network answer (N…) or one of your own this run (pq…) — its odds then given that answer', properties: { node_id: { type: 'string' }, option: { type: 'string' } } },
         }, required: ['question', 'decided_by', 'source', 'options', 'why'] },
+    },
+    {
+        name: 'end_branch',
+        description: 'END ANSWERS of YOUR questions on this company — all you end in one call: why each has no follow-up. Every answer of yours at 20% or more needs a follow-up under it (write_question with under) or an end — your trade is refused while one is open. For a question you write now, you may give `ends` on the answer instead.',
+        input_schema: { type: 'object', properties: {
+            ends: { type: 'array', items: { type: 'object', properties: {
+                question: { type: 'string', description: 'its name (N…) or your pq id' }, option: { type: 'string', description: 'the answer key' },
+                why: { type: 'string', description: 'one line: why nothing follows from it worth asking (e.g. "the trade ends there", "nothing further is decided before the horizon")' },
+            }, required: ['question', 'option', 'why'] } },
+        }, required: ['ends'] },
     },
     {
         name: 'price_eps',
@@ -325,6 +336,14 @@ export function makeRunHandlers(ctx, io = _io) {
             const v = added.value
             return `Written (held for the run; it goes into the network with your trade): ${v.id} — "${v.question}" decided by ${v.decided_by} (${v.source}). Answers: ${v.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(v.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(v.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${v.id}", option: "<key>" }.`
         }, 'write the question'),
+        end_branch: h('end_branch', ({ ends = [] }) => {
+            const say = (text) => (ctx.handles ? ctx.handles.speak(text) : text)
+            const lines = (Array.isArray(ends) ? ends : []).map(({ question, option, why } = {}) => {
+                const r = ctx.book.endBranch(ctx.handles?.id(question) ?? question, option, why, ctx.mine ?? new Set())
+                return r.ok ? `Ended: ${question} / ${option} — ${String(why).trim()}.` : `Not ended: ${say(r.reason)}`
+            })
+            return lines.length ? lines.join('\n') : 'Not ended: give ends — [{ question, option, why }]'
+        }, 'end the answers'),
         price_eps: h('price_eps', ({ beats, in_line, misses, why }) => {
             const r = ctx.book.priceEps({ beats, in_line, misses }, why)
             if (!r.ok) return `Not priced: ${r.reason}`

@@ -29,7 +29,7 @@ import { latestRun, readRunKept } from '../situation/store.js'
 import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
-import { questionBook, commitQuestions, partKey } from './questions.js'
+import { questionBook, commitQuestions, writeEnds, partKey } from './questions.js'
 import { epsQuestion, epsFor, EPS_BAND } from '../situation/companyEarnings.js'
 import { storyQuestions, STORY_DAYS, nextReportOf, etToday } from '../situation/events.js'
 import { loadCalibration } from './calibration.js'
@@ -64,6 +64,7 @@ const _deps = {
     base: (s, price) => valuationBase(s, price),
     calibration: () => loadCalibration(),
     commit: (pending, o) => commitQuestions(pending, o),
+    ends: (ends) => writeEnds(ends),
     save: (t) => saveTrade(t),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
@@ -119,8 +120,26 @@ export function eventRefusal({ draft, nodes = [], pending = [] }) {
     return `${bad.map(e => `the event "${e.what}" names ${e.question}, which is not a live question`).join('; ')} — name the question that asks it (N… from the state or find_question), or write it (write_question) and name its pq id`
 }
 
+/**
+ * The hand-in's FOLLOW-UP check (one-source.md §2.6; situation/followups.js — the one rule) → a refusal (text) or null:
+ * every answer of his questions on this company at 20%+ has a follow-up or an end. `open` the book's openBranches; `name`
+ * his name for a question. Pure.
+ */
+export function followRefusal(open = [], { book, name = (id) => id }) {
+    if (!open.length) return null
+    const line = (b) => `${name(b.node_id)} "${String(book.asNode(b.node_id)?.question ?? '').slice(0, 90)}" → ${b.option} (${Math.round(b.p * 100)}%)`
+    return `every answer of your questions at 20% or more needs a follow-up under it (write_question with under: { node_id, option }) or an end (end_branch: why it has none) — open: ${open.map(line).join('; ')}`
+}
+
+/** His open branches in his first message (one-source.md §2.6). Pure. */
+export function followText(open = [], { book, name = (id) => id }) {
+    if (!open.length) return null
+    return [`YOUR QUESTIONS' OPEN ANSWERS — each needs a follow-up under it or an end (end_branch) before your trade is saved:`,
+        ...open.map(b => `- ${name(b.node_id)} "${String(book.asNode(b.node_id)?.question ?? '').slice(0, 120)}" → ${b.option} (${Math.round(b.p * 100)}%)`)].join('\n')
+}
+
 /** The run's first message: why he is looking, what changed, the state, today's valuation base. Pure. */
-export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null, report = null }) {
+export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null, report = null, follow = null }) {
     const why = {
         named: 'The network named this company — its call reached it.', asked: 'A user asked the forecast about this company.',
         switch: 'You take over this company\'s coverage: your first trade on it.',
@@ -134,7 +153,7 @@ export function openingText({ state, trigger, context = null, changes = null, ba
         context ? `WHAT THE CALLER SAYS: ${context}` : null,
         changes ? `\nWHAT CHANGED SINCE YOUR LAST TRADE:\n${say(changes)}` : null,
         `\nTODAY'S VALUATION BASE (what a scenario leaves out): the Street's ${base?.fwd_label ?? 'forward numbers'} — EPS ${fwd.pe ?? 'n/a'}, revenue ${fwd.ev_sales ?? 'n/a'}, EBITDA ${fwd.ev_ebitda ?? 'n/a'}; diluted shares ${base?.shares ?? 'n/a'}, net debt ${base?.net_debt ?? 'n/a'}.`,
-        '', st, '', report ? `${say(report)}\n` : null,
+        '', st, '', report ? `${say(report)}\n` : null, follow ? `${say(follow)}\n` : null,
         'Work the company, then hand in the trade with submit_trade.'].filter(x => x !== null).join('\n')
 }
 
@@ -188,6 +207,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         const liveEps = report ? epsFor(cnodes, sym, report.date)[0] ?? null : null
         if (report && !liveEps && typeof report.estimate === 'number') book.setEps(epsQuestion({ key: partKey(sym) }, { symbol: sym, name: state.name }, report, null, today))
         const liveNodes = () => allNodes.filter(n => n.status === 'live')
+        // His own live questions on this company — the follow-up rule's (one-source.md §2.6); his new ones join at the commit.
+        const mine = new Set(cnodes.filter(n => n.status === 'live' && n.by === 'prometheus' && n.part === partKey(sym)).map(n => n.node_id))
         const out = { trade: null, submits: 0, idOf: new Map(), written: [], dropped: [], fatal: null }
         // His names for the network's questions (handles.js): he never copies a node id; a refusal is said in his names
         // (his own questions, once in the network, still by their pq ids).
@@ -204,6 +225,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             if (r0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: r0 }); return `Refused: ${say(r0)}` }
             const e0 = eventRefusal({ draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: book.pending })
             if (e0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: e0 }); return `Refused: ${say(e0)}` }
+            const f0 = followRefusal(book.openBranches(mine), { book, name: (id) => (book.pending.some(q => q.id === id) ? id : handles.of(id) ?? id) })
+            if (f0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: 'open follow-up branches' }); return `Refused: ${say(f0)}` }
             // 1. Dry, against his pending questions too.
             const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
             if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${say(dry.reason)}` }
@@ -214,6 +237,7 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 if (!c.ok) { out.fatal = `his questions could not be written: ${c.reason}`; return `Not saved: your questions could not be written into the network (${c.reason}). End now.` }
                 for (const [k, v] of c.idOf) out.idOf.set(k, v)
                 out.written.push(...c.nodes.map(n => n.node_id))
+                for (const n of c.nodes) mine.add(n.node_id)
                 allNodes.push(...c.nodes)
                 // The dry check of the next hand-in knows them (a refused step 3, resubmitted on pq ids, was refused "no live question").
                 book.absorb(c.nodes)
@@ -244,15 +268,21 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 return `Refused: ${saved.reason}`
             }
             out.trade = saved.value
+            // The ends he gave his live questions' answers (end_branch), written now the trade stands.
+            if (book.ends.size) {
+                const w = await Promise.resolve().then(() => deps.ends?.(book.ends)).catch(err => ({ ok: false, reason: err.message }))
+                if (w && !w.ok) logger.warn(LOG, 'his ends were not written', { symbol: sym, reason: w.reason })
+            }
             return savedLine(saved.value)
         }
 
-        const handlers = makeRunHandlers({ symbol: sym, today, state, base, book, handles, network: { run: head, cnodes }, onSubmit })
+        const handlers = makeRunHandlers({ symbol: sym, today, state, base, book, handles, mine, network: { run: head, cnodes }, onSubmit })
         let reply = ''
         try {
             reply = await deps.stream({
                 promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today, handles,
-                    report: reportText({ report, eps: book.eps, live: liveEps, story: report ? storyQuestions(sym, report.date, liveNodes(), state.past?.live?.questions ?? []) : [], name: (id) => handles.of(id) }) }) }],
+                    report: reportText({ report, eps: book.eps, live: liveEps, story: report ? storyQuestions(sym, report.date, liveNodes(), state.past?.live?.questions ?? []) : [], name: (id) => handles.of(id) }),
+                    follow: followText(book.openBranches(mine), { book, name: (id) => (book.pending.some(q => q.id === id) ? id : handles.of(id) ?? id) }) }) }],
                 systemPrompt: deps.system(), tools: RUN_TOOL_SPECS, toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

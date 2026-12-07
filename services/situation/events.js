@@ -12,6 +12,8 @@
 //            court date, a contract…), each with its day (`on`) or its deadline (`by`) and the question that asks it;
 //   PROTEUS's REACTION (one-source.md §3.2): each event of a name he sets up (a BUY / SELL horizon), within his horizons,
 //            needs his reaction question hanging off its question (`proteus.event`) — the report's off its EPS question.
+//   an OPEN BRANCH of Prometheus's or Proteus's questions (one-source.md §2.6 — the one follow-up rule, followups.js): an
+//            answer at 20%+ with no follow-up under it and no `ends` — its owner's gap (`follow`), a wake inside his caps.
 // An event without its question is a GAP, named with its OWNER (code · prometheus · network · proteus). The register only reads;
 // a gap's wake is its owner's (§11.5 step 2). Events a READER finds (a PDUFA, a court date, a vote) are questions by
 // construction — Prometheus hands each in with its question.
@@ -20,6 +22,7 @@ import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { epsFor } from './companyEarnings.js'
 import { eventDay } from '../proteus/model.js'
+import { openBranches } from './followups.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { fetchFedEventsRange } from '../../providers/fred.provider.js'
 import { getSplitsCalendarRaw, getEarningsCalendarRaw } from '../../providers/fmp.provider.js'
@@ -145,6 +148,19 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
             gaps.push({ symbol: sym, kind: e.kind, what: e.what ?? 'the report', date: e.date, ...g })
         }
     }
+    // Open branches of the owners who are woken by them (the one follow-up rule): Prometheus's and Proteus's, by name.
+    const follow = []
+    const children = [...cnodes, ...mine]
+    for (const owner of ['prometheus', 'proteus']) {
+        const theirs = (owner === 'proteus' ? mine : cnodes).filter(n => n.by === owner && n.status === 'live' && /^pro:/i.test(String(n.part ?? '')))
+        for (const b of openBranches(theirs, { all: children, by: owner })) {
+            const n = theirs.find(x => x.node_id === b.node_id)
+            const symbol = String(n.part).slice(4).toUpperCase()
+            if (!covered.has(symbol)) continue
+            follow.push({ symbol, owner, node_id: b.node_id, option: b.option, label: b.label, question: n.question ?? null })
+            gaps.push({ symbol, kind: 'follow_up', want: 'follow_up', owner, node_id: b.node_id, option: b.option })
+        }
+    }
     // A covered name's split: certain — listed, nothing to ask.
     for (const s of splits) {
         const sym = String(s?.symbol ?? '').toUpperCase()
@@ -172,10 +188,11 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
         reports_without_story: company.filter(e => e.gaps.some(g => g.want === 'story')).length,
         events: company.filter(e => e.kind === 'event').length, events_without_question: company.filter(e => e.kind === 'event' && e.gaps.some(g => g.want === 'question')).length,
         without_reaction: company.filter(e => e.gaps.some(g => g.want === 'reaction')).length,
+        open_branches: { prometheus: follow.filter(f => f.owner === 'prometheus').length, proteus: follow.filter(f => f.owner === 'proteus').length },
         splits: company.filter(e => e.kind === 'split').length,
         market: market.length, market_required: market.filter(e => e.required).length, market_gaps: market.filter(e => e.gap).length,
     }
-    return { today, company, market, gaps, counts }
+    return { today, company, market, follow, gaps, counts }
 }
 
 /** Finnhub's hours over [from, to] in HOUR_WINDOW_DAYS windows → Map `SYMBOL|date` → hour. Failures leave hours unknown. */
@@ -238,8 +255,8 @@ export async function readEvents(deps = _deps) {
     const [nodes, cnodes, mine, reports, fed, splits] = await Promise.all([
         read('network', () => (deps.network ? deps.network() : db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, about: 1, part: 1 } }).toArray()), []),
         // The live ones, and the events' questions answered (an event over is no gap).
-        read('company', () => db.collection('situation_company_nodes').find({ $or: [{ status: 'live' }, { node_id: { $in: trades.flatMap(t => (t.events ?? []).map(e => e.question)) } }], by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
-        read('proteus', () => db.collection('situation_company_nodes').find({ status: 'live', by: 'proteus' }, { projection: { _id: 0, node_id: 1, status: 1, part: 1, proteus: 1 } }).toArray(), []),
+        read('company', () => db.collection('situation_company_nodes').find({ $or: [{ status: 'live' }, { node_id: { $in: trades.flatMap(t => (t.events ?? []).map(e => e.question)) } }], by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1, by: 1, given: 1, 'options.key': 1, 'options.label': 1, 'options.p': 1, 'options.ends': 1, 'options.dormant': 1 } }).toArray(), []),
+        read('proteus', () => db.collection('situation_company_nodes').find({ status: 'live', by: 'proteus' }, { projection: { _id: 0, node_id: 1, status: 1, part: 1, proteus: 1, by: 1, question: 1, given: 1, 'options.key': 1, 'options.label': 1, 'options.p': 1, 'options.ends': 1, 'options.dormant': 1 } }).toArray(), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),
@@ -261,6 +278,14 @@ export function prometheusWakes(register) {
         const what = mine.map(g => (g.want === 'eps' ? 'its EPS question is not priced' : 'it has no story question')).join(' and ')
         out.set(e.symbol, { kind: 'event_unasked', report_on: e.date, detail: `the report on ${e.date}${e.hour ? ` (${e.hour})` : ''}: ${what}` })
     }
+    // His open branches (the one follow-up rule) — a name with no event gap only: an unasked event goes first.
+    for (const f of (register?.follow ?? []).filter(f => f.owner === 'prometheus')) {
+        const w = out.get(f.symbol)
+        if (w && w.kind !== 'follow_up_gap') continue
+        const line = `"${String(f.question ?? f.node_id).slice(0, 90)}" → ${f.label}`
+        // `branch` (its first open one) keys its tries: a new branch left open is a new wake.
+        out.set(f.symbol, { kind: 'follow_up_gap', branch: w?.branch ?? `${f.node_id}|${f.option}`, detail: w ? `${w.detail}; ${line}` : `no follow-up and no end under: ${line}` })
+    }
     return out
 }
 
@@ -275,6 +300,12 @@ export function proteusWakes(register) {
         const line = `${e.kind === 'report' ? 'the report' : e.what} (${e.kind === 'event' && !e.dated ? 'by' : 'on'} ${e.date})`
         const w = out.get(e.symbol)
         out.set(e.symbol, { kind: 'event_unasked', detail: w ? `${w.detail}; ${line}` : `no reaction of yours on: ${line}` })
+    }
+    for (const f of (register?.follow ?? []).filter(f => f.owner === 'proteus')) {
+        const w = out.get(f.symbol)
+        if (w && w.kind !== 'follow_up_gap') continue
+        const line = `"${String(f.question ?? f.node_id).slice(0, 90)}" → ${f.label}`
+        out.set(f.symbol, { kind: 'follow_up_gap', detail: w ? `${w.detail}; ${line}` : `no follow-up and no end under: ${line}` })
     }
     return out
 }

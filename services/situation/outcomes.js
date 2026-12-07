@@ -21,6 +21,7 @@ import { NO_SIGNPOST } from './network.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
+import { FOLLOW_UP_MIN_P } from './followups.js'
 
 const LOG = '[situation.outcomes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -35,8 +36,8 @@ export const MAX_CHANGES = 8
 /** How many of an option's effects the prompt shows (largest first). */
 export const EFFECTS_SHOWN = 3
 export const VERDICTS = Object.freeze(['add_option', 'reword', 'follow_up'])
-/** A follow-up hangs only under an option at least this likely (or one whose signpost has fired). */
-export const FOLLOW_UP_MIN_P = 0.2
+/** A follow-up hangs only under an option at least this likely (or one whose signpost has fired) — the one rule's floor. */
+export { FOLLOW_UP_MIN_P }
 /** Under trees, the days the review leaves a question it changed alone (trees §6.1). */
 export const REVIEW_QUIET_DAYS = 28
 

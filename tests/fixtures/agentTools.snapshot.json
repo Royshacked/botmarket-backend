@@ -2554,6 +2554,10 @@
                                 },
                                 "watch": {
                                     "type": "string"
+                                },
+                                "ends": {
+                                    "type": "string",
+                                    "description": "why this answer has no follow-up — or leave it and write one under it (every answer at 20%+ needs one or the other)"
                                 }
                             },
                             "required": [
@@ -2577,6 +2581,7 @@
                     },
                     "under": {
                         "type": "object",
+                        "description": "a FOLLOW-UP: the answer it hangs under — a network answer (N…) or one of your own this run (pq…) — its odds then given that answer",
                         "properties": {
                             "node_id": {
                                 "type": "string"
@@ -2593,6 +2598,43 @@
                     "source",
                     "options",
                     "why"
+                ]
+            }
+        },
+        {
+            "name": "end_branch",
+            "description": "END ANSWERS of YOUR questions on this company — all you end in one call: why each has no follow-up. Every answer of yours at 20% or more needs a follow-up under it (write_question with under) or an end — your trade is refused while one is open. For a question you write now, you may give `ends` on the answer instead.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "ends": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": {
+                                    "type": "string",
+                                    "description": "its name (N…) or your pq id"
+                                },
+                                "option": {
+                                    "type": "string",
+                                    "description": "the answer key"
+                                },
+                                "why": {
+                                    "type": "string",
+                                    "description": "one line: why nothing follows from it worth asking (e.g. \"the trade ends there\", \"nothing further is decided before the horizon\")"
+                                }
+                            },
+                            "required": [
+                                "question",
+                                "option",
+                                "why"
+                            ]
+                        }
+                    }
+                },
+                "required": [
+                    "ends"
                 ]
             }
         },

@@ -19,6 +19,7 @@ import { CORE_TREES } from './layers.js'
 import { effectEnded } from './horizon.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
+import { MAX_DEPTH } from './followups.js'
 
 const LOG = '[situation.grow]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -31,7 +32,8 @@ const _prompts = {
 
 export const GROW_MODEL = 'claude-opus-5-5'
 export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium', contract: 'medium' })
-export const MAX_DEPTH = 4
+// The depth limit is THE ONE FOLLOW-UP RULE's (followups.js, one-source.md §2.6).
+export { MAX_DEPTH }
 /**
  * At most this many follow-ups under one answer (Roy, 2026-11-27: several, each pointing at one industry or a few — one per
  * channel through which the branch helps or hurts).
@@ -189,7 +191,8 @@ async function meter() {
 }
 async function inBatches(xs, k, fn) { const out = []; for (let i = 0; i < xs.length; i += k) out.push(...await Promise.all(xs.slice(i, i + k).map(fn))); return out }
 
-/** The branches of these questions still to handle, below the depth limit. Pure. */
+/** The branches of these questions still to handle, below the depth limit — THE ONE FOLLOW-UP RULE (followups.openBranches)
+ *  over the Grow's question shape: no `ends`, nothing under it; no floor on the odds here (the Grow's worth ranks them). Pure. */
 export function openOf(questions, all, maxDepth) {
     const byId = new Map(all.map(q => [q.id, q])), grown = new Set(all.filter(q => q.given).map(q => `${q.given.q}|${q.given.option}`))
     return questions.filter(q => levelOf(q, byId) < maxDepth).flatMap(q => q.options.filter(o => !o.ends && !grown.has(`${q.id}|${o.key}`)).map(o => ({ q, option: o.key })))

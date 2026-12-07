@@ -186,6 +186,7 @@ test('an unasked event (the register\'s gap) wakes him at once — first, and ou
     assert.deepEqual(r.waiting, [])
     const t = triggersFor(a, state({ symbol: 'AAA' }), { nodes: [], today: TODAY, wake: { detail: 'x' } })
     assert.equal(t.full[0].kind, 'event_unasked')
+    assert.equal(triggersFor(a, state({ symbol: 'AAA' }), { nodes: [], today: TODAY, wake: { kind: 'follow_up_gap', detail: 'x' } }).full[0].kind, 'follow_up_gap')
     _setDeps({ wakes: async () => new Map() })
     _resetSpent()
 })
@@ -207,6 +208,27 @@ test('an unasked event wakes a name at most MAX_EVENT_WAKES times a report — t
     assert.deepEqual(runs, [['BBB', 'event_unasked']])
     assert.deepEqual(r.held, ['AAA'])
     assert.deepEqual(noted, [['BBB|2026-12-10', false]])
+    _setDeps({ wakes: async () => new Map(), wakeTries: async () => new Map(), wakeNote: async () => {} })
+    _resetSpent()
+})
+
+test('a follow-up gap (one-source.md §2.6) wakes him INSIDE the caps, keyed by its branch, noted', async () => {
+    _resetSpent()
+    const a = { ...trade({ symbol: 'AAA' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
+    const b = { ...trade({ symbol: 'BBB' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
+    const runs = [], noted = []
+    _setDeps({
+        trades: async () => [a, b], state: async (s) => state({ symbol: s }), nodes: async () => [],
+        wakes: async () => new Map([['AAA', { kind: 'follow_up_gap', branch: 'n1|yes', detail: 'x' }], ['BBB', { kind: 'follow_up_gap', branch: 'n2|no', detail: 'y' }]]),
+        wakeTries: async (keys) => { assert.deepEqual(keys, ['AAA|follow|n1|yes', 'BBB|follow|n2|no']); return new Map() },
+        wakeNote: async (k, ok) => { noted.push([k, ok]) },
+        run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: true, cost_usd: 0.5 } },
+        save: async (t) => ({ ok: true, value: t }), now: () => new Date(`${TODAY}T12:00:00Z`),
+    })
+    const r = await revisePass({ maxFull: 1, maxUsd: 3 })
+    assert.deepEqual(runs, [['AAA', 'follow_up_gap']], 'the caps hold: one full a day here')
+    assert.deepEqual(r.waiting, [{ symbol: 'BBB', trigger: 'follow_up_gap' }])
+    assert.deepEqual(noted, [['AAA|follow|n1|yes', true]])
     _setDeps({ wakes: async () => new Map(), wakeTries: async () => new Map(), wakeNote: async () => {} })
     _resetSpent()
 })

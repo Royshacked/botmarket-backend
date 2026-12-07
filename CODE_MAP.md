@@ -1105,7 +1105,7 @@ services/
                             question, his odds, id EPS_ID `pq_eps`, beside his limit), commitQuestions (into his part `pro:<SYM>`, source prometheus — the EPS one in code's shape (earnings, band, due date):
                             toNodes on his calibrated odds, `p_raw` kept, companyParts.mapPart, storyLinks, upsert + insert)
   prometheus/tools.js       HIS TOOLS (§2; step 4): RUN_TOOL_SPECS (kept, his compute_valuation, read_filing, get_company_
-                            news, get_events, read_company_state, find_question, write_question, price_eps, submit_trade) and
+                            news, get_events, read_company_state, find_question, write_question, end_branch, price_eps, submit_trade) and
                             makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
@@ -1492,6 +1492,11 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
+  situation/followups.js    FOLLOW-UPS, ONE RULE (one-source.md §2.6, step 5): FOLLOW_UP_MIN_P, MAX_DEPTH (outcomes.js and
+                            grow.js re-export them), depthOf, openBranches (a live answer at 20%+ under the depth limit with
+                            no live follow-up and no `ends`) — read by Prometheus's book + hand-in, Proteus's check and the
+                            event register (owners' gaps → follow_up_gap wakes). A parent leaving: propagate.dropOrphans on
+                            every layer (companyParts.dropFallen too: a follow-up under a gone question is dropped)
   situation/links.js        THE ONE LINK WRITER (one-source.md §2.3, step 3): checkLinks (model.checkLink, once a branch pair, one
                             way — `up: true` the one exception, a Proteus link back up to the house's question; stamped `by`),
                             addLinks (a part's links checked against both ends and the part as it stands, $push), pullLinks

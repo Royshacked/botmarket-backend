@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, checkQuestions, checkOf, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
+import { checkSetups, checkHorizon, checkQuestions, checkOf, checkUnder, openOfMine, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -15,7 +15,7 @@ const H1 = {
 const CANDS = { close: 317.18, charts: { day: { last_swing_low: { price: 278 }, last_swing_high: { price: 346.06 }, fall: { from: { price: 380.84 }, low: { price: 278 } } } }, horizons: [H1] }
 const TRADE = { id: 't1', horizons: [{ key: 'h1', pt: 364.25, breaks: 'cloud buyers cut 2027 spend' }, { key: 'h2', verdict: 'hold' }] }
 const Q = { id: 'q1', kind: 'first', text: 'which first', by: '2027-03-31', answers: [
-    { id: 'a', chart: 'day', dir: 'over', level: 346.06, odds: 0.4 }, { id: 'b', chart: 'day', dir: 'under', level: 278, odds: 0.25 }, { id: 'c', none: true, odds: 0.35 }] }
+    { id: 'a', chart: 'day', dir: 'over', level: 346.06, odds: 0.4, ends: 'the trade runs to its target' }, { id: 'b', chart: 'day', dir: 'under', level: 278, odds: 0.25, ends: 'the stop is hit' }, { id: 'c', none: true, odds: 0.35, ends: 'the horizon ends' }] }
 const A = { id: 'A', label: 'the dip', entry: 'E1', stop: 'S1', targets: ['T1'], valid_until: '2027-03-31', answer: 'q1.c', odds: { fill: 0.4, target_first: 0.5, stop_first: 0.5 } }
 const setup = (over = {}) => ({ key: 'h1', setup: true, why: 'a plan', scale: 'long', questions: [Q], scenarios: [A], ...over })
 // His questions are the hand-in's, once a name (state-chain.md §11.3): a horizon written with its own is lifted to the top.
@@ -99,9 +99,9 @@ test('when and valid_until: dates inside the horizon; "now" never waits; a wait 
 test('questions: odds add up; fixed answers for reaction / calm; one "none" in a first; dates by the horizon\'s end', () => {
     assert.match(check(setup({ questions: [{ ...Q, answers: Q.answers.map(a => ({ ...a, odds: 0.5 })) }] })).reason, /adding up to 1/)
     assert.match(check(setup({ questions: [{ ...Q, answers: [Q.answers[0], { ...Q.answers[1], odds: 0.6 }] }] })).reason, /exactly one answer with none: true/)
-    const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-12', on: '2026-12-12', answers: [{ id: 'up', odds: 0.3 }, { id: 'within', odds: 0.4 }, { id: 'down', odds: 0.3 }] }
+    const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-12', on: '2026-12-12', answers: [{ id: 'up', odds: 0.3, ends: 'e' }, { id: 'within', odds: 0.4, ends: 'e' }, { id: 'down', odds: 0.3, ends: 'e' }] }
     assert.equal(check(setup({ questions: [Q, react] })).ok, true)
-    assert.match(check(setup({ questions: [Q, { ...react, answers: [{ id: 'up', odds: 0.5 }, { id: 'down', odds: 0.5 }] }] })).reason, /exactly up \/ within \/ down/)
+    assert.match(check(setup({ questions: [Q, { ...react, answers: [{ id: 'up', odds: 0.5, ends: 'e' }, { id: 'down', odds: 0.5, ends: 'e' }] }] })).reason, /exactly up \/ within \/ down/)
     assert.match(check(setup({ questions: [Q, { ...react, on: null }] })).reason, /needs `on`/)
     assert.match(check(setup({ questions: [{ ...Q, by: '2027-06-01' }] })).reason, /no later than the horizon's end/)
     assert.match(check(setup({ scenarios: [{ ...A, answer: 'q9.a' }] })).reason, /answer q9\.a is not one of your questions'/)
@@ -132,7 +132,7 @@ test('the report\'s first close: its own day before the open or during the sessi
 
 test('a reaction to the report: code sets its day (report: true); the report\'s own day after the close is refused', () => {
     const report = { date: '2026-12-10', hour: 'amc' }
-    const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.3 }, { id: 'within', odds: 0.4 }, { id: 'down', odds: 0.3 }] }
+    const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.3, ends: 'e' }, { id: 'within', odds: 0.4, ends: 'e' }, { id: 'down', odds: 0.3, ends: 'e' }] }
     const draft = { horizons: [setup({ questions: [Q, react] })] }
     const r = checkSetups(lift(draft), { cands: CANDS, trade: TRADE, today: TODAY, report })
     assert.equal(r.ok, true, r.reason)
@@ -169,7 +169,7 @@ const HOUSE = [
     { handle: 'H2', node_id: 'n_ai', what: 'the trade rests on it', options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] },
 ]
 const REPORT = { date: '2026-12-10', hour: 'amc' }
-const REACT = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.55 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.15 }],
+const REACT = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.55, ends: 'e' }, { id: 'within', odds: 0.3, ends: 'e' }, { id: 'down', odds: 0.15, ends: 'e' }],
     of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }] }
 
 test('questions once a name: at the top, never per horizon; the same reaction day twice refused', () => {
@@ -197,7 +197,7 @@ test('of: the house\'s answer by name, raising or lowering his; a report reactio
 })
 
 test(`flat reaction odds against a confident house (${HOUSE_CONFIDENT * 100}%+) are refused without his reason`, () => {
-    const flat = { ...REACT, answers: [{ id: 'up', odds: 0.35 }, { id: 'within', odds: 0.35 }, { id: 'down', odds: 0.3 }] }
+    const flat = { ...REACT, answers: [{ id: 'up', odds: 0.35, ends: 'e' }, { id: 'within', odds: 0.35, ends: 'e' }, { id: 'down', odds: 0.3, ends: 'e' }] }
     assert.match(checkOf(flat, HOUSE, { eps: HOUSE[0] }).reason, /flat \(35 \/ 35 \/ 30\) while the house is 90% on beats/)
     assert.equal(checkOf({ ...flat, house_why: 'the beat is priced in: the stock ran 20% into it' }, HOUSE, { eps: HOUSE[0] }).ok, true)
     const unsure = [{ ...HOUSE[0], options: [{ key: 'beats', p: 0.5 }, { key: 'in_line', p: 0.3 }, { key: 'misses', p: 0.2 }] }]
@@ -205,7 +205,7 @@ test(`flat reaction odds against a confident house (${HOUSE_CONFIDENT * 100}%+) 
 })
 
 test("an answer id the network's one check would refuse is said at hand-in (one-source.md §2.1)", () => {
-    const q = { id: 'q1', kind: 'calm', text: 'Is the range back to normal?', by: '2026-12-20', answers: [{ id: 'YES', odds: 0.5 }, { id: 'no', odds: 0.5 }] }
+    const q = { id: 'q1', kind: 'calm', text: 'Is the range back to normal?', by: '2026-12-20', answers: [{ id: 'YES', odds: 0.5 }, { id: 'no', odds: 0.5, ends: 'e' }] }
     const r = checkQuestions([q], { cands: CANDS, today: TODAY })
     assert.equal(r.ok, false)
     assert.match(r.reason, /lower_snake/)
@@ -218,7 +218,7 @@ const EV_HOUSE = [
     { handle: 'H3', node_id: 'n_deal', what: 'the event: the deal closes — no day set, by 2027-03-01', event: { kind: 'deal', what: 'the deal closes', on: null, by: '2027-03-01' }, options: [{ key: 'closes', p: 0.8 }, { key: 'fails', p: 0.2 }] },
     { handle: 'H4', node_id: 'n_late', what: 'the event: a vote — on 2027-09-01', event: { kind: 'vote', what: 'a vote', on: '2027-09-01', by: null }, options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] },
 ]
-const ANS = [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }]
+const ANS = [{ id: 'up', odds: 0.5, ends: 'e' }, { id: 'within', odds: 0.3, ends: 'e' }, { id: 'down', odds: 0.2, ends: 'e' }]
 const react = (id, over) => ({ id, kind: 'reaction', text: `reaction ${id}`, answers: ANS, ...over })
 const ofH = (h, opt) => [{ node: h, option: opt, answer: 'up', direction: 'raises', strength: 'medium' }]
 
@@ -255,4 +255,23 @@ test('every known event within his horizons needs his reaction, hanging off its 
     assert.match(checkQuestions(all.slice(1), ctx).reason, /missing: H1 \(the report\)/)
     assert.match(checkQuestions([all[0], react('q2', { event: 'H2', of: ofH('H3', 'closes') }), all[2]], ctx).reason, /reaction to "the FDA decision" hangs off its question — of: H2/)
     assert.match(checkQuestions([...all, react('q4', { event: 'H3', of: ofH('H3', 'closes') })], ctx).reason, /q4: you ask that already/)
+})
+
+test('follow-ups (one-source.md §2.6): under his own answer written before it, 4 levels at most; every answer at 20%+ followed or ended', () => {
+    const calm = (id, under, ends = 'e') => ({ id, kind: 'calm', text: `calm ${id}?`, by: id === 'q1' ? '2027-03-01' : '2027-02-15', ...(under ? { under } : {}), answers: [{ id: 'yes', odds: 0.6, ends }, { id: 'no', odds: 0.4, ends: 'e' }] })
+    const out = [{ id: 'q1', answers: [{ id: 'yes' }, { id: 'no' }] }]
+    assert.deepEqual(checkUnder({ id: 'q2', under: 'q1.yes' }, out), { under: { q: 'q1', option: 'yes' } })
+    assert.deepEqual(checkUnder({ id: 'q2' }, out), { under: null })
+    assert.match(checkUnder({ id: 'q2', under: 'q9.yes' }, out).reason, /names no question of yours written before it/)
+    assert.match(checkUnder({ id: 'q2', under: 'q1.maybe' }, out).reason, /q1 has no answer maybe/)
+    const deep = [{ id: 'a', answers: [{ id: 'y' }] }, { id: 'b', under: { q: 'a', option: 'y' }, answers: [{ id: 'y' }] }, { id: 'c', under: { q: 'b', option: 'y' }, answers: [{ id: 'y' }] }, { id: 'd', under: { q: 'c', option: 'y' }, answers: [{ id: 'y' }] }]
+    assert.match(checkUnder({ id: 'e', under: 'd.y' }, deep).reason, /4 levels is the deepest/)
+    assert.deepEqual(openOfMine([{ id: 'q1', answers: [{ id: 'yes', odds: 0.6 }, { id: 'no', odds: 0.4, ends: 'e' }] }]), [{ q: 'q1', answer: 'yes', odds: 0.6 }])
+    const r = checkQuestions([calm('q1', null, null)], { cands: CANDS, today: TODAY })
+    assert.match(r.reason, /needs a follow-up question under it \(under: "q1\.up"\) or its `ends`.*open: q1\.yes \(60%\)$/)
+    const ok = checkQuestions([calm('q1', null, null), calm('q2', 'q1.yes')], { cands: CANDS, today: TODAY })
+    assert.equal(ok.ok, true, ok.reason)
+    assert.deepEqual(ok.value[1].under, { q: 'q1', option: 'yes' })
+    assert.equal(ok.value[1].answers[0].ends, 'e')
+    assert.match(checkQuestions([calm('q2', 'q1.yes'), calm('q1')], { cands: CANDS, today: TODAY }).reason, /a follow-up comes after its question/)
 })

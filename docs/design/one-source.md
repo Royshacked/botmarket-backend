@@ -67,8 +67,14 @@ The design:
   his wake caps — a new revision trigger after `event_unasked`); Proteus for his, the same way (Roy, §7: "Proteus has
   follow ups as the rest") — the gap wakes him inside his own limits, his follow-ups on the bars like his questions;
 - written through the one write path (2.1), `given` checked there;
-- ONE rule when a parent resolves (2.7): the answer's follow-ups lose `given` (now plain questions, their odds no
-  longer conditional); the other answers' are dropped, never graded — on every layer;
+- ONE rule when a parent leaves (2.7) — THE MAIN NETWORK'S (propagate.dropOrphans), on every layer: under the answer
+  that happened a follow-up stands (`given` kept, its reach 1 — Roy's NVDA example: "will it be the previous CEO?" under
+  "nominates" stays); under another answer, or under a question GONE from the network, it is dropped, never graded.
+  Roy, 2026-12-07, asked "which is the real solution that obeys how this network works": a follow-up's odds are "given
+  that answer"; with the parent gone the condition is gone, so it goes with its parent — if the event still matters, its
+  owner asks it again as a plain question (its own odds, linked to what moves it). The company side's "stands alone"
+  (`was_under`) is gone; on dev that day 41 of 42 company follow-ups hung under main questions a rebuild removed — dropped
+  at the next weekly company run;
 - the owner is woken by the resolution (main: next week's Grow; Prometheus `question_resolved`; Proteus `resolved`).
 
 ### 2.7 Resolution — `questions.resolve(node, option, { by, evidence })`
@@ -201,12 +207,43 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
      every event due is required (checkQuestions), its link the rule's; MAX_QUESTIONS 5 → 7; grading.uponDay reads an
      open one on its answer's day or voids it (answers.dropStored).
    - On dev at the build: 31 names lack a report reaction (now required) and will wake him — 5 a tick, $5 a day.
-5. Follow-ups as one event (2.6).
+5. Follow-ups as one event (2.6). **BUILT 2026-12-07:**
+   - THE ONE RULE (situation/followups.js): `openBranches` — every live answer at FOLLOW_UP_MIN_P (0.2) or more, its
+     question under MAX_DEPTH (4), has a live follow-up or `ends`; the two constants live there (outcomes.js and grow.js
+     re-export them). The main Grow keeps its own walk over its question shape (grow.openOf, no floor: its worth ranks).
+   - A parent leaving: the main network's rule on every layer (propagate.dropOrphans). companyParts.dropFallen lost its
+     "stands alone" (`unhung`, `was_under`): a follow-up under a question gone is dropped with what hangs under it.
+   - Prometheus: an answer's `ends` on write_question; `under` may name his own pq this run (4 levels at most); the
+     batched end_branch tool ends answers (a pending question's on its option, a live one's written at the save —
+     questions.writeEnds); the hand-in is refused while one of his on the name is open (run.followRefusal), the open ones
+     listed in his opening (followText); a live one open is his register gap → revision `follow_up_gap`, INSIDE the caps,
+     keyed by its branch (MAX_EVENT_WAKES tries).
+   - Proteus: `under: "q1.up"` (his own, written before it) and each answer's `ends` (model.checkUnder, openOfMine), the
+     hand-in refused while one is open; toNetwork sets `given`; grading.underState waits while the parent is live, grades
+     under the answer that happened, drops under another (answers.dropStored); a live one open wakes his layer
+     (`follow_up_gap`).
+   - The register (events.js): `follow` + `counts.open_branches` per owner; prometheusWakes / proteusWakes after an event gap.
+   - Expected wave: none of the 407 live Prometheus questions nor the 112 Proteus ones on dev carries `ends` — every
+     revision of a name now ends or follows its answers (one end_branch call), and the follow-up gaps wake names within
+     each layer's caps. The 41 company follow-ups whose main parent a rebuild removed are dropped at the next weekly
+     company run.
 6. Odds: one calibration step per writer (2.2).
 7. Promotion beyond sector → macro (2.5).
 8. Storage, if question 1 says so.
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
    built alongside steps 2-4, since those touch the same places; a second class then plugs in.
+
+## 5b. Next, after step 9: QUESTION CAPS (Roy, 2026-12-07: "Do we really need questions cap — it's cutting the reality
+maybe in meaningful places" · "finish the previous build and then we will do that")
+
+Measured on dev that day: the main network's last run considered 615 questions and threw 289 out on caps alone (`cap`
+218, `starts_full` 71) — dated events among them (the FCC vote on 2026-12-17, December DRAM contract prices, Q4 PC
+shipments), each written, priced and mapped first; the company's single-name parts sit at their cap of 4 (4 of 6);
+Prometheus's 8 a run is unused (4 at most) but may bite now that every event is questioned. Proteus 7 (4 used) and a
+trade's 40 (29 used) do not bite. What the caps protect, and the proposal (not agreed yet): double counting → inside
+the scoring (a story's weight split over its questions), not by cutting; cost → $ ceilings; what a model reads →
+display limits, the network keeps all; the 512 MB quota → MEASURED first; a runaway → a guard far above real use that
+logs loudly. A known event is never cut.
 
 ## 6. Questions for Roy — answered 2026-12-07
 

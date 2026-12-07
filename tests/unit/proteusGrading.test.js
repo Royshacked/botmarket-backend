@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, summary, gradePass, uponDay, MIN_REPLAYS, UPON_GRACE_DAYS } from '../../services/proteus/grading.js'
+import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, summary, gradePass, uponDay, underState, MIN_REPLAYS, UPON_GRACE_DAYS } from '../../services/proteus/grading.js'
 import { nodeScores } from '../../services/situation/grades.js'
 import { blindSetups } from '../../services/proteus/run.js'
 
@@ -274,4 +274,43 @@ test("gradePass: an event with no day is graded on its answer's day; void ones d
     assert.deepEqual(answered, [['n_his', 'up']], "read on the answer's day: a jump of over a normal day")
     assert.deepEqual(dropped, [['n_his2', "its event's question is gone"]])
     assert.equal(r.waiting, 1, 'the failed read waits')
+})
+
+test('underState: THE MAIN RULE on his follow-ups — under the answer that happened it goes; another answer or a question gone drops it; live waits', () => {
+    const q = { id: 'c', under: { q: 'p', option: 'up' } }
+    assert.deepEqual(underState({ id: 'x' }, null), { go: true }, 'not a follow-up')
+    assert.deepEqual(underState(q, { status: 'live' }), { wait: true })
+    assert.deepEqual(underState(q, { status: 'resolved', resolved: { option: 'up' } }), { go: true })
+    assert.match(underState(q, { status: 'resolved', resolved: { option: 'down' } }).drop, /answered down, not up/)
+    assert.match(underState(q, { status: 'dropped' }).drop, /gone/)
+    assert.match(underState(q, null).drop, /gone/)
+})
+
+test('gradePass: a follow-up of his waits for the question above it, is graded under the answer that happened, dropped under another', async () => {
+    const bars = rows([...flat(100, 60), [100, 112, 99, 111]], '2026-09-07')
+    const day = bars.at(-1).date
+    const R = (id, node_id, under) => ({ id, kind: 'reaction', text: 'how it lands', by: '2027-03-01', on: day, node_id, under, answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }] })
+    // The parents were graded before (their rows are in): only the follow-ups are left.
+    const qrows = [{ run_id: 'q|n_p1' }, { run_id: 'q|n_p2' }, { run_id: 'q|n_p3' }], answered = [], dropped = []
+    const docs = [DOC(H({ scenarios: [], setup: false }), { as_of: '2026-11-02', questions: [
+        R('p1', 'n_p1'), R('p2', 'n_p2'), R('p3', 'n_p3'),
+        R('c1', 'n_c1', { q: 'p1', option: 'up' }), R('c2', 'n_c2', { q: 'p2', option: 'up' }), R('c3', 'n_c3', { q: 'p3', option: 'up' })] })]
+    const coll = (name) => ({
+        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : name === 'situation_forecasts' ? qrows.map(r => ({ run_id: r.run_id })) : []) }),
+        replaceOne: async () => {},
+    })
+    const parents = { n_p1: { status: 'resolved', resolved: { option: 'up' } }, n_p2: { status: 'resolved', resolved: { option: 'down' } }, n_p3: { status: 'live' } }
+    const deps = {
+        read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
+        bars: async () => bars.map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
+        reports: async () => [], now: () => new Date(`${day}T23:00:00Z`),
+        node: async (id) => parents[id] ?? null,
+        drop: async (id, ctx) => { dropped.push([id, ctx.why]) },
+        answer: async (id, option) => { answered.push([id, option]); return { ok: true, answered: true } },
+        putRows: async (rs) => { qrows.push(...rs) },
+    }
+    const r = await gradePass(deps)
+    assert.deepEqual(answered, [['n_c1', 'up']], 'under the answer that happened: graded as any')
+    assert.deepEqual(dropped, [['n_c2', 'the question it hung under was answered down, not up']])
+    assert.equal(r.waiting, 1, 'under a live question: waits')
 })
