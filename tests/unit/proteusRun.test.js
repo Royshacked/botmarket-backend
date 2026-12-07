@@ -201,6 +201,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
     assert.equal(saved[0].questions[0].node_id, 'node_his')
     assert.equal(saved[0].questions[0].on, '2027-01-21')
     assert.deepEqual(saved[0].horizons[0].scenarios[0].rests_on, { question: 'q1', answer: 'up', node_id: 'node_his' })
+    assert.deepEqual(saved[0].rests_on, ['node_his', 'n_eps'], "the doc rests on his node and the house's above it")
 })
 
 test('a failed network write keeps the setups, unlinked, and says so on the doc', async () => {

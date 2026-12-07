@@ -44,7 +44,7 @@ export const RUN_MODEL = 'gpt-6-luna'
 export const MAX_ROUNDS = 8
 export const MAX_SUBMITS = 4
 export const AGENT = 'proteus'
-export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked'])
+export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved'])
 /** Years of daily bars read: the weekly chart's six and the yearly scale's σ history before them. */
 export const BAR_YEARS = 8
 /** How far ahead the next report is looked for (a quarter and a half). */
@@ -262,7 +262,9 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             const questions = c.value.questions.map(q => ({ ...q, node_id: nodeOf(q.id) }))
             const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null,
                 scenarios: h.scenarios.map(s => (s.rests_on ? { ...s, rests_on: { ...s.rests_on, node_id: nodeOf(s.rests_on.question) } } : s)) }))
-            const doc = { ...docOf(horizons), report, questions, ...(net.ok ? {} : { network: { ok: false, reason: net.reason } }) }
+            // What it RESTS ON in the network (§11.3): his questions' nodes and the house's they hang off.
+            const rests_on = [...new Set(questions.flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
+            const doc = { ...docOf(horizons), report, questions, rests_on, ...(net.ok ? {} : { network: { ok: false, reason: net.reason } }) }
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
             out.doc = saved.value

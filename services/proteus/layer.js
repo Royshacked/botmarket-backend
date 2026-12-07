@@ -5,8 +5,14 @@
 //   due      a scenario's "when" came: its date reached, or its close past a level printed;
 //   died     every scenario of a horizon is over before or after a fill (the stop, ran away, closed) — redraw or drop;
 //   expired  every scenario of a horizon expired unfilled (valid_until);
-// the last three on the bars (track.js), once a day after the close (WAKE_HOUR_UTC) — a due wake once per doc and scenario
-// (the run log's doc_id + due) — then his grades (grading.js). A horizon with a FILLED scenario
+//   resolved    a question a plan not yet filled RESTS ON was answered — his own, or a house question it hangs off
+//               (state-chain.md §11.3: events, not drift) — he redraws or keeps;
+//   odds_moved  the answer a plan rests on moved in the network (the spread) so far that the plan's expected value, on
+//               the moved odds, fell under the floor (+MIN_EV R) — Roy, 2026-12-06: "wake him" (code withdraws nothing).
+//               THE RULE (movedEv): his target_first scales by the answer's odds now ÷ at the hand-in; what it loses goes
+//               to stop_first (the time exit's share kept);
+// the bar and question wakes once a day after the close (WAKE_HOUR_UTC) — each once per doc and its key (the run log's
+// doc_id + due: `h1:A` for a due, `resolved:<node>`, `ev:h1:A`) — then his grades (grading.js). A horizon with a FILLED scenario
 // still open wakes nothing: the paper trade runs to its own exits. A trade revised to no BUY / SELL retires its setups
 // (no run). One run a name a day; at most RUNS_PER_TICK a tick; under the day's ceiling PROTEUS_DAILY_USD ("0": off —
 // nothing of his runs). The run log, `situation_proteus_runs`, holds every run (the spend, the day's one-a-name rule).
@@ -19,6 +25,9 @@ import { allLiveSetups, retireSetups } from './store.js'
 import { runSetups } from './run.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { gradePass } from './grading.js'
+import { evOf, MIN_EV } from './model.js'
+import { latestRun, readRunKept } from '../situation/store.js'
+import { CNODES } from '../situation/companyNetDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusLayer]'
@@ -83,12 +92,80 @@ export function barWake(doc, rows, dueSeen = new Set()) {
     return null
 }
 
+/**
+ * A plan's EV on the moved odds of the answer it rests on (the top of this file) → `{ ev, target_first, stop_first, from,
+ * to }`, or null (no rested answer, no odds then or now). `p0` the answer's odds at the hand-in, `p1` now. Pure.
+ */
+export function movedEv(s, p0, p1) {
+    const o = s?.odds, rr = s?.targets?.[0]?.rr
+    if (!o || !Number.isFinite(rr) || !(p0 > 0) || !Number.isFinite(p1)) return null
+    const both = o.target_first + o.stop_first
+    const tf = Math.min(Math.max(o.target_first * (p1 / p0), 0), both)
+    const sf = both - tf
+    return { ev: evOf(tf, rr, sf), target_first: Math.round(tf * 1000) / 1000, stop_first: Math.round(sf * 1000) / 1000, from: p0, to: p1 }
+}
+
+/** The network questions a doc rests on: his questions' nodes and the house's they hang off. Pure. */
+export function restsOnIds(doc) {
+    return [...new Set((doc?.questions ?? []).flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
+}
+
+/**
+ * A setup doc against the network → the question wake (`{ symbol, kind: resolved | odds_moved, detail, doc_id, due }`)
+ * or null. Only plans NOT yet filled (waiting, armed): a filled plan runs to its own exits. `nodes` Map node id → node;
+ * `seen` the doc's keys already run. Pure.
+ */
+export function questionWake(doc, rows, nodes = new Map(), seen = new Set()) {
+    const qs = new Map((doc.questions ?? []).map(q => [q.id, q]))
+    const answerLabel = (n, k) => n.options?.find(o => o.key === k)?.label ?? k
+    for (const h of doc.horizons ?? []) {
+        if (!h.setup || !h.scenarios?.length || h.carried) continue
+        const t = trackHorizon(h, rows, h.as_of ?? doc.as_of)
+        if (t.open || t.done) continue
+        for (const s of h.scenarios) {
+            const x = t.scenarios[s.id]
+            if (!x || !['waiting', 'armed'].includes(x.state) || !s.rests_on?.node_id) continue
+            const q = qs.get(s.rests_on.question)
+            // Answered: his question, or a house question it hangs off.
+            for (const id of [s.rests_on.node_id, ...(q?.of ?? []).map(o => o.node_id)]) {
+                const n = nodes.get(id)
+                if (n?.status !== 'resolved' || seen.has(`resolved:${id}`)) continue
+                const mine = id === s.rests_on.node_id
+                const went = n.resolved?.option
+                return { symbol: doc.symbol, kind: 'resolved', trade_id: doc.trade_id, doc_id: doc.id, due: `resolved:${id}`,
+                    detail: `${h.key} ${s.id} rests on ${mine ? `your "${n.question}"` : `the house's "${n.question}"`} — answered: ${answerLabel(n, went)}${mine ? (went === s.rests_on.answer ? ' (the answer it rests on)' : ` — not ${s.rests_on.answer}, the answer it rests on`) : ''}` }
+            }
+            // Moved: the EV on the answer's odds now.
+            const n = nodes.get(s.rests_on.node_id)
+            if (n?.status !== 'live' || seen.has(`ev:${h.key}:${s.id}`) || !(s.ev >= MIN_EV)) continue
+            const p0 = q?.answers?.find(a => a.id === s.rests_on.answer)?.odds
+            const p1 = n.options?.find(o => o.key === s.rests_on.answer)?.p
+            const m = movedEv(s, p0, p1)
+            if (m && m.ev < MIN_EV) {
+                return { symbol: doc.symbol, kind: 'odds_moved', trade_id: doc.trade_id, doc_id: doc.id, due: `ev:${h.key}:${s.id}`,
+                    detail: `${h.key} ${s.id} rests on "${n.question}" → ${s.rests_on.answer}, now ${Math.round(p1 * 100)}% (${Math.round(p0 * 100)}% when you drew it): on those odds its expected value is ${m.ev}R (was ${s.ev}R) — under +${MIN_EV}R` }
+            }
+        }
+    }
+    return null
+}
+
 const _deps = {
     on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
     db: () => situationWriteDb(), read: () => situationDb(),
     trades: () => liveTrades(), setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
     bars: async (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     run: (s, o) => runSetups(s, o),
+    // The questions the docs rest on, as they stand: the parts' (any status) and the head's.
+    nodes: async (ids) => {
+        if (!ids.length) return new Map()
+        const [c, h] = await Promise.all([
+            (await situationDb()).collection(CNODES).find({ node_id: { $in: ids } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, options: 1, resolved: 1 } }).toArray(),
+            latestRun().then(r => (r ? readRunKept(r.run_id) : null)),
+        ])
+        const want = new Set(ids)
+        return new Map([...(h?.nodes ?? []).filter(n => want.has(n.node_id)), ...c].map(n => [n.node_id, n]))
+    },
     grade: () => gradePass(),
     now: () => new Date(),
     pause: () => new Promise(r => setTimeout(r, 300)),
@@ -118,7 +195,9 @@ export async function proteusTick(deps = _deps) {
             const tradeOf = new Map(trades.map(t => [t.symbol, t.id]))
             _pending = []
             const live = setups.filter(d => tradeOf.get(d.symbol) === d.trade_id)   // another trade: a trade wake re-runs it anyway
-            const seenRows = live.length ? await log.find({ trigger: 'due', doc_id: { $in: live.map(d => d.id) } }, { projection: { _id: 0, doc_id: 1, due: 1 } }).toArray() : []
+            const seenRows = live.length ? await log.find({ trigger: { $in: ['due', 'resolved', 'odds_moved'] }, doc_id: { $in: live.map(d => d.id) } }, { projection: { _id: 0, doc_id: 1, due: 1 } }).toArray() : []
+            // The network's questions the docs rest on (state-chain.md §11.3); a failed read wakes nothing on them today.
+            const nodes = await Promise.resolve(deps.nodes?.([...new Set(live.flatMap(restsOnIds))]) ?? new Map()).catch(err => { logger.warn(LOG, 'the questions not read', err.message); return new Map() })
             for (const d of live) {
                 try {
                     // From the OLDEST horizon's close: a carried horizon is tracked from its own (review 2026-12-06: the
@@ -126,7 +205,8 @@ export async function proteusTick(deps = _deps) {
                     const from = [d.as_of, ...(d.horizons ?? []).map(h => h.as_of)].filter(Boolean).sort()[0]
                     const bars = await deps.bars(d.symbol, Date.parse(`${from}T00:00:00Z`) - 5 * 86_400_000, now.getTime())
                     const dueSeen = new Set(seenRows.filter(r => r.doc_id === d.id).map(r => r.due))
-                    const w = barWake(d, rowsOf(closedOnly((bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp })), now.getTime())), dueSeen)
+                    const rows = rowsOf(closedOnly((bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp })), now.getTime()))
+                    const w = barWake(d, rows, dueSeen) ?? questionWake(d, rows, nodes, dueSeen)
                     if (w) _pending.push(w)
                 } catch (err) { logger.warn(LOG, 'bars not read', { symbol: d.symbol, error: err.message }) }
                 await deps.pause?.()

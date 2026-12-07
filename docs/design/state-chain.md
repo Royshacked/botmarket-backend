@@ -280,6 +280,16 @@ above and from the sides, and to above and to the sides, and to setup".
    Open: the spread is the company layer's weekly cadence (not on every move); the network's own calibration scorecard
    is not checked yet for his rows (§11.4).
 4. **The setup's `rests_on`**: the resolution wake; the EV recomputed on the spread.
+   BUILT 2026-12-07 (services/proteus/layer.js questionWake, movedEv; run.js `rests_on`):
+   - the setup doc records `rests_on` — his questions' nodes and the house's they hang off; each plan its own
+     `rests_on.node_id`;
+   - once a day after the close, for every plan NOT yet filled (a filled plan runs to its own exits): a question it rests
+     on ANSWERED (his, or a house question above it) → a `resolved` wake; the answer it rests on MOVED in the network →
+     the plan's EV on the moved odds: target_first × (the answer's odds now ÷ at the hand-in), what it loses going to
+     stop_first (the time exit's share kept) — from at least +0.2R to under it → an `odds_moved` wake. Code withdraws
+     nothing (§11.6 1); he redraws or keeps;
+   - each wake once a doc and key (the run log), inside his usual limits (one run a name a day, the day's ceiling).
+   Open: the odds move with the company layer's weekly spread, so an `odds_moved` wake comes at most weekly.
 5. **QA / CR / docs**, then a pass over the covered names.
 
 ### 11.6 Decided (Roy, 2026-12-06)

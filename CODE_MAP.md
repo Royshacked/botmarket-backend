@@ -1154,7 +1154,12 @@ services/
                             day after WAKE_HOUR_UTC (due — once per doc and scenario, from the log / died / expired; nothing
                             while a fill is open; bars from the oldest horizon's close), then gradePass; one run a day per
                             name and trade, RUNS_PER_TICK, PROTEUS_DAILY_USD ("0" off), MAX_FAILS since the last good run →
-                            held, the log `situation_proteus_runs`; a trade whose BUY / SELL horizons all ended retires
+                            held, the log `situation_proteus_runs`; a trade whose BUY / SELL horizons all ended retires.
+                            QUESTION WAKES (state-chain.md §11.3, step 4), after the bar wakes, on plans not yet filled:
+                            questionWake — `resolved` (a question a plan rests on answered: his, or the house's it hangs off)
+                            · `odds_moved` (movedEv: target_first × the answer's odds now ÷ at the hand-in, the loss to
+                            stop_first; under MIN_EV → a wake; code withdraws nothing); once a doc and key (`resolved:<node>`,
+                            `ev:<h>:<s>` in the log's `due`); restsOnIds; the doc's `rests_on` written by run.js
   proteus/grading.js        HIS GRADES (§6 7, step 6): resolveQuestion on the bars, baseRate (the same question replayed on the
                             stock's past — the blind base rate), brier, gradeHorizon (his R — alternatives: first fill, together:
                             mean — vs the blind setup; a superseded doc's unfilled cancelled, trackCut), summary (sides, scales,

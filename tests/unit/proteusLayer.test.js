@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { tradeWakes, barWake, proteusTick, dailyUsd, _reset, RUNS_PER_TICK, MAX_USD_DAY } from '../../services/proteus/layer.js'
+import { tradeWakes, barWake, questionWake, movedEv, restsOnIds, proteusTick, dailyUsd, _reset, RUNS_PER_TICK, MAX_USD_DAY } from '../../services/proteus/layer.js'
 
 // Proteus's wakes (docs/design/proteus-setup-layer.md §7 step 5).
 
@@ -50,7 +50,7 @@ function fakeDb() {
     return {
         rowsLog,
         collection: () => ({
-            find: (q) => ({ toArray: async () => rowsLog.filter(r => (q.doc_id ? r.trigger === q.trigger && q.doc_id.$in.includes(r.doc_id) : typeof q.day === 'string' ? r.day === q.day : r.day >= q.day.$gte)) }),
+            find: (q) => ({ toArray: async () => rowsLog.filter(r => (q.doc_id ? (q.trigger?.$in ? q.trigger.$in.includes(r.trigger) : r.trigger === q.trigger) && q.doc_id.$in.includes(r.doc_id) : typeof q.day === 'string' ? r.day === q.day : r.day >= q.day.$gte)) }),
             insertOne: async (r) => { rowsLog.push(r) },
         }),
     }
@@ -174,4 +174,58 @@ test('backoff resets after a good run', async () => {
     const r = await proteusTick(x.d)
     assert.deepEqual(r.held, [])
     assert.equal(r.ran.length, 1)
+})
+
+// ─── state-chain.md §11.3 step 4: what a plan RESTS ON wakes him ───
+const QS = [{ id: 'q1', node_id: 'n_his', answers: [{ id: 'up', odds: 0.6 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.1 }], of: [{ node_id: 'n_eps', option: 'beats' }] }]
+const rested = (over = {}) => sc({ targets: [{ price: 110, rr: 3 }], odds: { fill: 0.5, target_first: 0.5, stop_first: 0.4 }, ev: 1.1, rests_on: { question: 'q1', answer: 'up', node_id: 'n_his' }, ...over })
+const qdoc = (s = [rested()]) => doc(s, { id: 'd1', questions: QS })
+const his = (up, status = 'live', resolved = null) => ({ node_id: 'n_his', status, question: 'how the report lands', resolved, options: [{ key: 'up', label: 'up big', p: up }, { key: 'within', p: (1 - up) / 2 }, { key: 'down', p: (1 - up) / 2 }] })
+const eps = (status = 'live', option = null) => ({ node_id: 'n_eps', status, question: 'What EPS?', resolved: option ? { option } : null, options: [{ key: 'beats', label: 'beats', p: 0.9 }, { key: 'misses', label: 'misses', p: 0.1 }] })
+
+test('movedEv: target_first scales by the answer\'s odds now ÷ then; what it loses goes to the stop; the time exit\'s share kept', () => {
+    const m = movedEv(rested(), 0.6, 0.3)
+    assert.equal(m.target_first, 0.25)
+    assert.equal(m.stop_first, 0.65)
+    assert.equal(m.ev, 0.1)
+    assert.equal(movedEv(rested(), 0.6, 0.9).target_first, 0.75)
+    assert.equal(movedEv(rested(), 0.3, 0.9).target_first, 0.9, 'never past target + stop together')
+    assert.equal(movedEv(rested(), 0, 0.5), null)
+    assert.deepEqual(restsOnIds(qdoc()), ['n_his', 'n_eps'])
+})
+
+test('question wakes: a rested question answered — his or the house\'s above it; the EV under +0.2R on moved odds; once each', () => {
+    const r = rows(flat(100, 2))
+    assert.equal(questionWake(qdoc(), r, new Map([['n_his', his(0.6)], ['n_eps', eps()]])), null, 'nothing moved')
+    const gone = questionWake(qdoc(), r, new Map([['n_his', his(0, 'resolved', { option: 'down' })], ['n_eps', eps()]]))
+    assert.equal(gone.kind, 'resolved')
+    assert.equal(gone.due, 'resolved:n_his')
+    assert.match(gone.detail, /h1 A rests on your "how the report lands" — answered: down — not up, the answer it rests on/)
+    const above = questionWake(qdoc(), r, new Map([['n_his', his(0.6)], ['n_eps', eps('resolved', 'misses')]]))
+    assert.match(above.detail, /rests on the house's "What EPS\?" — answered: misses/)
+    assert.equal(questionWake(qdoc(), r, new Map([['n_his', his(0.6)], ['n_eps', eps('resolved', 'misses')]]), new Set(['resolved:n_eps'])), null, 'once')
+    const moved = questionWake(qdoc(), r, new Map([['n_his', his(0.3)], ['n_eps', eps()]]))
+    assert.equal(moved.kind, 'odds_moved')
+    assert.equal(moved.due, 'ev:h1:A')
+    assert.match(moved.detail, /now 30% \(60% when you drew it\): on those odds its expected value is 0\.1R \(was 1\.1R\) — under \+0\.2R/)
+    assert.equal(questionWake(qdoc(), r, new Map([['n_his', his(0.45)]])), null, 'moved, still over the floor')
+    assert.equal(questionWake(qdoc(), r, new Map([['n_his', his(0.3)]]), new Set(['ev:h1:A'])), null, 'once')
+})
+
+test('question wakes: a filled plan runs to its exits; a plan resting on nothing wakes nothing', () => {
+    const filled = qdoc([rested({ entry: { kind: 'now', price: 100 } })])
+    assert.equal(questionWake(filled, rows(flat(100, 2)), new Map([['n_his', his(0, 'resolved', { option: 'down' })]])), null)
+    assert.equal(questionWake(qdoc([sc()]), rows(flat(100, 2)), new Map([['n_his', his(0.1)]])), null)
+})
+
+test('the tick: a question wake runs once a doc after the close, logged with its key', async () => {
+    const x = deps({ trades: [T('ACME', 't1')], setups: [qdoc()], hour: 23, bars: async () => rows(flat(100, 2)).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })) })
+    x.d.nodes = async (ids) => { assert.deepEqual(ids, ['n_his', 'n_eps']); return new Map([['n_his', his(0, 'resolved', { option: 'down' })]]) }
+    x.d.grade = async () => null
+    const r = await proteusTick(x.d)
+    assert.deepEqual(r.ran.map(w => `${w.symbol} ${w.kind}`), ['ACME resolved'])
+    assert.equal(x.db.rowsLog[0].due, 'resolved:n_his')
+    _reset()
+    x.d.now = () => new Date('2026-12-08T23:00:00Z')
+    assert.deepEqual((await proteusTick(x.d)).ran, [], 'the next evening: already run for this doc')
 })
