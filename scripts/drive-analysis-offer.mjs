@@ -6,7 +6,6 @@
 //   node scripts/drive-analysis-offer.mjs [baseUrl] [outDir] [covered] [uncovered]   (default :5173 · . · LLY · COST)
 //
 // Real Axl turns and one real analysis (Prometheus on the name): paid. One sign-in (the auth limiter).
-/* global document */
 import dns from 'dns'
 import 'dotenv/config'
 import { chromium } from 'playwright'

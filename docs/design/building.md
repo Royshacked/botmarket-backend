@@ -88,4 +88,8 @@ a year). A company's series reads from the week it starts; the first useful read
   cited wrong) — $0.02 on Luna.
 - **Fixed 2026-12-07 (Roy: "yes")**: a horizon is matched by its END DATE (keys and places renumber when a revision adds or
   drops one — 26 of 152 names); a trader reads the Analysis view's written lines in plain words (api/forecast →
-  plainWords.plainLines; the admin as they are). **Open**: the view's own numbers (the heat map's chances) for users.
+  plainWords.plainLines; the admin as they are). A setup that changes SIDE or KIND of plan A (break /
+  limit) starts its series again — its wording and price change every revision and do not count (setupSeries; dev: 4 setup
+  series with 3 revisions). Trades, the network and companies need no such reset (end dates; never across a build; the
+  same parts). **Open (parked by Roy until the rest is done)**: what a trader sees in the Analysis view — its chances,
+  its questions, how calls are made.

@@ -261,7 +261,7 @@ export function tradeSeries(revs) {
 
 /**
  * Proteus's setups: a name's horizon (by its END DATE, as the trades'), its revisions — scenario A's odds and expected R,
- * its entry; the plan's entry in the why, so a changed plan is seen as one. Pure.
+ * its entry. A new side or a new KIND of plan A (break / limit) starts the series again (its odds are another trade's). Pure.
  */
 export function setupSeries(revs) {
     const by = new Map()
@@ -270,7 +270,13 @@ export function setupSeries(revs) {
             const a = (h.scenarios ?? []).find(x => x.id === 'A') ?? h.scenarios?.[0]
             if (!h.ends_on) continue
             const key = `${u.symbol}|${h.ends_on}`
-            const s = by.get(key) ?? { kind: 'setup', id: `${u.symbol} to ${h.ends_on}`, name: `the house's setup on ${u.symbol}, to ${h.ends_on} (${h.side ?? 'no side'})`,
+            // A new SIDE or a new PLAN A is a new setup: its odds are another trade's, never compared with the old one's —
+            // the series starts again from it (Roy, 2026-12-07).
+            // The plan is known by its side and ENTRY KIND (a break or a limit: buy the breakout, buy the pullback) — never its
+            // wording or price, which every revision rewrites.
+            const plan = `${h.side ?? 'none'}|${a?.entry?.kind ?? 'none'}`
+            if (by.get(key) && by.get(key).plan !== plan) by.delete(key)
+            const s = by.get(key) ?? { plan, kind: 'setup', id: `${u.symbol} to ${h.ends_on}`, name: `the house's setup on ${u.symbol}, to ${h.ends_on} (${h.side ?? 'no side'})`,
                 labels: { 'fill chance': { unit: 'chance', sense: 1 }, 'target-first chance': { unit: 'chance', sense: 1 }, 'stop-first chance': { unit: 'chance', sense: -1 }, 'expected R': { unit: 'R', sense: 1 }, entry: { unit: '$', sense: 0 }, rating: { unit: 'text', sense: 0 } },
                 readings: [], why: [] }
             s.readings.push({ on: u.made_at, values: { 'fill chance': a?.odds?.fill, 'target-first chance': a?.odds?.target_first, 'stop-first chance': a?.odds?.stop_first, 'expected R': a?.ev, entry: a?.entry?.price, rating: String(h.verdict ?? 'none') } })
@@ -278,7 +284,7 @@ export function setupSeries(revs) {
             by.set(key, s)
         }
     }
-    return [...by.values()]
+    return [...by.values()].map(({ plan, ...s }) => s)
 }
 
 /** The five readers of 2026-12-07 registered (once; registerReader replaces by kind). */

@@ -115,3 +115,14 @@ test('nothing ready (a new contract, a company in its first weeks): no call, no 
     assert.equal(called, false)
     _clearReaders(); registerDefaults()
 })
+
+test('a setup that changes side or plan A starts its series again: the old plan\'s odds are never compared with the new one\'s', () => {
+    const rev = (made_at, side, kind, tf) => ({ symbol: 'LEN', made_at, horizons: [{ ends_on: '2027-01-31', side, verdict: 'buy', scenarios: [{ id: 'A', label: `plan ${made_at}`, entry: { kind, price: 70 + tf * 10, how: `a ${kind} at ${70 + tf * 10}` }, odds: { fill: 0.5, target_first: tf, stop_first: 0.3 }, ev: 0.1 }] }] })
+    const same = setupSeries([rev('2026-12-01', 'long', 'limit', 0.3), rev('2026-12-02', 'long', 'limit', 0.4), rev('2026-12-03', 'long', 'limit', 0.5)])
+    assert.equal(same[0].readings.length, 3, 'reworded and repriced each time, the same kind of plan: one series')
+    assert.equal(same[0].plan, undefined, 'the plan key stays inside the reader')
+    const plan = setupSeries([rev('2026-12-01', 'long', 'limit', 0.3), rev('2026-12-02', 'long', 'limit', 0.4), rev('2026-12-03', 'long', 'break', 0.6)])
+    assert.deepEqual([plan.length, plan[0].readings.length, plan[0].readings[0].values['target-first chance']], [1, 1, 0.6], 'a new plan: one reading, nothing to build on yet')
+    const side = setupSeries([rev('2026-12-01', 'long', 'limit', 0.3), rev('2026-12-02', 'short', 'limit', 0.6), rev('2026-12-03', 'short', 'limit', 0.7)])
+    assert.deepEqual(side[0].readings.map(r => r.values['target-first chance']), [0.6, 0.7], 'a new side: from the flip on')
+})
