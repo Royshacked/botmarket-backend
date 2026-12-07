@@ -9,7 +9,7 @@ import { MAX_DEPTH as GROW_DEPTH } from '../../services/situation/grow.js'
 import { eventRegister, prometheusWakes, proteusWakes } from '../../services/situation/events.js'
 import { checkQuestion, questionBook, writeEnds } from '../../services/prometheus/questions.js'
 import { followRefusal, followText } from '../../services/prometheus/run.js'
-import { _setParams } from '../../services/prometheus/calibration.js'
+import { _setParams } from '../../services/situation/calibration.js'
 
 const TODAY = '2026-12-07'
 const n = (node_id, options, over = {}) => ({ node_id, status: 'live', question: `${node_id}?`, options: options.map(([key, p, ends]) => ({ key, label: key, p, ...(ends ? { ends } : {}) })), ...over })
@@ -64,7 +64,7 @@ const Q = (over = {}) => checkQuestion({
 }, { symbol: 'ACME', today: TODAY }).value
 
 test('his book: a follow-up under his own pending question; ends on the answer or by end_branch; the depth limit; the open list', () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     const live = n('n_his', [['yes', 0.6], ['no', 0.4]], { by: 'prometheus' })
     const book = questionBook([live])
     const mine = new Set(['n_his'])

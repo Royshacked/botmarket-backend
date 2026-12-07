@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { calibrate, recordRows, plattFit, fitCalibration, loadCalibration, refitCalibration, _setParams, MIN_QUESTIONS, COLLECTION } from '../../services/prometheus/calibration.js'
+import { calibrate, calibrateAnswers, paramsOf, recordRows, plattFit, fitCalibration, loadCalibration, refitCalibration, _setParams, MIN_QUESTIONS, COLLECTION } from '../../services/situation/calibration.js'
 import { nodeRows } from '../../services/situation/grades.js'
 
-// His odds, calibrated by his record (prometheus-company-layer.md §3, §10; state-chain.md §8.1).
+// A writer's own odds, calibrated by his own record — ONE step for every writer (one-source.md §2.2, step 6; first
+// Prometheus's: prometheus-company-layer.md §3, §10).
 
 const TODAY = '2026-12-04'
 /** n resolved two-answer questions where he said `said` for `a`, and `a` came true `came` of the time (as nodes). */
@@ -18,8 +19,10 @@ function nodes(n, said, came, on = TODAY) {
 const record = (n, said, came, on) => nodes(n, said, came, on).flatMap(nodeRows)
 
 test('no correction in force: his odds pass as written', () => {
-    _setParams(null)
+    _setParams('prometheus', null)
+    assert.equal(calibrate(0.7, paramsOf('prometheus')), 0.7)
     assert.equal(calibrate(0.7), 0.7)
+    assert.deepEqual(calibrateAnswers([0.6, 0.3, 0.1], null), [0.6, 0.3, 0.1])
     assert.equal(calibrate(0), 0)
     assert.equal(calibrate(1), 1)
 })
@@ -29,6 +32,9 @@ test('a correction in force: Platt on the logit, clamped off certainty', () => {
     assert.ok(calibrate(0.7, { a: 0.5, b: 0 }) < 0.7 && calibrate(0.7, { a: 0.5, b: 0 }) > 0.5, 'a < 1 pulls toward even')
     assert.ok(calibrate(0.3, { a: 0.5, b: 0 }) > 0.3)
     assert.ok(calibrate(0.999, { a: 5, b: 3 }) <= 0.99)
+    const c = calibrateAnswers([0.6, 0.3, 0.1], { a: 0.5, b: 0 })
+    assert.ok(Math.abs(c.reduce((t, p) => t + p, 0) - 1) < 1e-3, 'a question\'s answers sum back to 1')
+    assert.ok(c[0] < 0.6 && c[2] > 0.1, 'pulled toward even')
 })
 
 test('the record: one row an answer of a resolved question, recent weighing more', () => {
@@ -58,32 +64,47 @@ test('the gate and the shrink: nothing applies under the minimum; a small record
 })
 
 function fakeDbs(rows = [], doc = null) {
-    const docs = doc ? [{ _id: 'questions', ...doc }] : []
+    const docs = doc ? [{ _id: 'prometheus', ...doc }] : []
+    const asked = []
     const own = { collection: (n) => { assert.equal(n, COLLECTION); return {
-        findOne: async () => structuredClone(docs[0] ?? null),
-        updateOne: async (q, u) => { if (docs[0]) Object.assign(docs[0], u.$set); else docs.push({ _id: q._id, ...u.$set }) },
+        findOne: async (q) => structuredClone(docs.find(d => d._id === q._id) ?? null),
+        updateOne: async (q, u) => { const d = docs.find(x => x._id === q._id); if (d) Object.assign(d, u.$set); else docs.push({ _id: q._id, ...u.$set }) },
     } } }
-    // The network's database: his graded rows, and (a `situation_` collection) the correction a run loads — a
+    // The network's database: each writer's graded rows, and (a `situation_` collection) the correction a run loads — a
     // reader loads the source's.
-    const net = { collection: (n) => (n === COLLECTION ? own.collection(n) : { find: () => ({ toArray: async () => structuredClone(rows) }) }) }
-    return { deps: { own: async () => own, net: async () => net, today: () => TODAY }, docs }
+    const net = { collection: (n) => (n === COLLECTION ? own.collection(n) : { find: (q) => { asked.push(q.writer); return { toArray: async () => structuredClone(rows.filter(r => !r.writer || r.writer === q.writer)) } } }) }
+    return { deps: { own: async () => own, net: async () => net, today: () => TODAY }, docs, asked }
 }
 
 test('refit stores the fit and the one before; load puts it in force unless Roy turned it off', async () => {
     const { deps, docs } = fakeDbs(record(100, 0.7, 0.55))
-    const first = await refitCalibration(deps)
+    const first = await refitCalibration('prometheus', deps)
     assert.equal(first.applies, true)
     assert.equal(docs[0].prev, null)
-    await refitCalibration(deps)
+    await refitCalibration('prometheus', deps)
     assert.equal(docs[0].prev.a, first.a)
-    const p = await loadCalibration(deps)
+    const p = await loadCalibration('prometheus', deps)
     assert.ok(p && p.a < 1)
-    assert.ok(calibrate(0.7) < 0.7)
+    assert.ok(calibrate(0.7, paramsOf('prometheus')) < 0.7)
     docs[0].off = true
-    assert.equal(await loadCalibration(deps), null)
-    assert.equal(calibrate(0.7), 0.7)
+    assert.equal(await loadCalibration('prometheus', deps), null)
+    assert.equal(paramsOf('prometheus'), null)
     const broken = { own: async () => { throw new Error('down') }, net: async () => { throw new Error('down') }, today: () => TODAY }
-    assert.equal(await loadCalibration(broken), null)
-    assert.equal(await refitCalibration(broken), null)
-    _setParams(null)
+    assert.equal(await loadCalibration('prometheus', broken), null)
+    assert.equal(await refitCalibration('prometheus', broken), null)
+    assert.equal(await refitCalibration('nobody', deps), null, 'only the writers who give their own odds')
+    _setParams('prometheus', null)
+})
+
+test('one step, a fit EACH writer: his own rows, his own document — one writer\'s record never corrects another', async () => {
+    const rows = [...record(100, 0.7, 0.55).map(r => ({ ...r, writer: 'prometheus' })), ...record(10, 0.7, 0.55).map(r => ({ ...r, writer: 'proteus' }))]
+    const { deps, docs, asked } = fakeDbs(rows)
+    const a = await refitCalibration('prometheus', deps), b = await refitCalibration('proteus', deps)
+    assert.deepEqual(asked, ['prometheus', 'proteus'])
+    assert.deepEqual([a.applies, b.applies, b.questions], [true, false, 10], 'Proteus under the minimum: his odds pass as written')
+    assert.deepEqual(docs.map(d => d._id), ['prometheus', 'proteus'])
+    await loadCalibration('prometheus', deps); await loadCalibration('proteus', deps)
+    assert.ok(paramsOf('prometheus'))
+    assert.equal(paramsOf('proteus'), null)
+    _setParams('prometheus', null)
 })

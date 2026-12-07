@@ -35,7 +35,7 @@ import { marginal } from '../situation/propagate.js'
 import { LOOK } from '../situation/companyLook.js'
 import { KEY, realDate } from '../situation/model.js'
 import { openBranches, depthOf, MAX_DEPTH } from '../situation/followups.js'
-import { calibrate } from './calibration.js'
+import { calibrate, paramsOf } from '../situation/calibration.js'
 import { TICKER } from './model.js'
 import { logger } from '../logger.service.js'
 
@@ -199,7 +199,7 @@ export function questionBook(nodes = []) {
 export const EPS_ID = 'pq_eps'
 
 /** The calibrated chance of one answer among its options (calibration.calibrate, renormalised). Pure. */
-export function calibrated(options, key, cal = calibrate) {
+export function calibrated(options, key, cal = (p) => calibrate(p, paramsOf('prometheus'))) {
     const c = options.map(o => ({ key: o.key, p: cal(o.p) }))
     const sum = c.reduce((t, o) => t + o.p, 0)
     const hit = c.find(o => o.key === key)

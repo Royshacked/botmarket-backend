@@ -20,6 +20,16 @@ const Q = { id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-
     answers: [{ id: 'up', odds: 0.6 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.1 }],
     of: [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }] }
 
+test('toNetwork: his odds through HIS correction (one-source.md §2.2) — published corrected, his raw beside; none: as written', () => {
+    const plain = toNetwork([Q], { symbol: 'ACME', today: TODAY, house: [EPS], cal: null }).nodes[0]
+    assert.deepEqual(plain.options.map(o => o.p), [0.6, 0.3, 0.1])
+    const n = toNetwork([Q], { symbol: 'ACME', today: TODAY, house: [EPS], cal: { a: 0.5, b: 0 } }).nodes[0]
+    assert.ok(n.options[0].p < 0.6 && n.options[2].p > 0.1, 'his overconfidence pulled toward even')
+    assert.ok(Math.abs(n.options.reduce((t, o) => t + o.p, 0) - 1) < 1e-3)
+    assert.deepEqual(n.p_raw, { up: 0.6, within: 0.3, down: 0.1 })
+    assert.deepEqual(n.first_p, Object.fromEntries(n.options.map(o => [o.key, o.p])), 'the first odds graded are the ones published')
+})
+
 test('toNetwork: a follow-up of his hangs under his own answer (`given`); each answer\'s `ends` rides on', () => {
     const calm = { id: 'q2', kind: 'calm', text: 'calm after?', by: '2027-01-29', under: { q: 'q1', option: 'up' }, of: [],
         answers: [{ id: 'yes', odds: 0.6, ends: 'the setup runs on' }, { id: 'no', odds: 0.4, ends: 'stopped out' }] }

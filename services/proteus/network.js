@@ -29,6 +29,7 @@ import { addLinks, pullLinks } from '../situation/links.js'
 import { MACRO } from '../situation/sectors.js'
 import { epsFor } from '../situation/companyEarnings.js'
 import { toNodes } from '../situation/odds.js'
+import { calibrateAnswers, paramsOf } from '../situation/calibration.js'
 import { storyQuestions } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
@@ -100,7 +101,7 @@ const answerLabel = (q, a) => (a.none ? 'neither by the date' : a.chart ? `a ${a
  * ride on as a layer's. `ctx`: symbol, today, as_of, `mine` his live nodes on the name, `house` the network's live nodes
  * (for anchors), `layer`. Questions carry `of` checked (checkOf's value). Pure (but ids).
  */
-export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO, ids = new Map(), judged = null }) {
+export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO, ids = new Map(), judged = null, cal = paramsOf(BY) }) {
     const sym = up(symbol), part = partKey(sym), tree = part.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()
     const byKey = new Map(mine.filter(n => n.status === 'live').map(n => [sameKey({ ...n.proteus, by: n.proteus?.by ?? n.resolve_by }), n]))
     const wasOf = new Map(questions.map(q => [q.id, byKey.get(sameKey(q))]).filter(([, w]) => w))
@@ -109,17 +110,20 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
     const shaped = questions.map(q => ({ id: q.id, question: q.text, tree, layer: wasOf.get(q.id)?.layer ?? layer, impact: 'medium',
         given: q.under ? { q: q.under.q, option: q.under.option } : null,
         options: q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), ends: a.ends ?? null })) }))
-    const odds = new Map(questions.map(q => [q.id, { p: q.answers.map(a => a.odds), signposts: Object.fromEntries(q.answers.map(a => [a.id, answerLabel(q, a)])),
+    // His odds through HIS correction (one-source.md §2.2 — the one calibration step, fitted on his own graded rows; none
+    // until he has enough: as written); his raw odds kept beside (`p_raw`).
+    const odds = new Map(questions.map(q => [q.id, { p: calibrateAnswers(q.answers.map(a => a.odds), cal), signposts: Object.fromEntries(q.answers.map(a => [a.id, answerLabel(q, a)])),
         resolve_by: q.kind === 'reaction' && q.on ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
         reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text }]))
     const built = toNodes(shaped, odds, today, {
         ids: new Map([...[...wasOf].map(([qid, w]) => [qid, w.node_id]), ...ids]),
-        extra: (s) => {
+        extra: (s, node) => {
             const q = questions.find(x => x.id === s.id), was = wasOf.get(s.id)
             const mineP = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
+            const published = Object.fromEntries(node.options.map(o => [o.key, o.p]))
             return {
                 set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium', origin: was?.origin ?? layer,
-                asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? mineP, p_raw: mineP,
+                asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? published, p_raw: mineP,
                 proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event ? { event: q.event } : {}), ...(q.report ? { report: true } : {}), ...(q.under ? { under: q.under } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
             }
         },

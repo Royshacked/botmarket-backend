@@ -1081,10 +1081,6 @@ services/
                             saves a run that wrote no question; scripts/drive-prometheus-layer.mjs drives the switch)
   prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
                             get_company_view, the Forecast mode) — no question ids
-  prometheus/calibration.js HIS ODDS CALIBRATED (§3, §10): Platt scaling on his resolved questions' raw odds (`p_raw`),
-                            recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; refit stored in
-                            `situation_prometheus_calibration` (the one before kept, `off: true` stops it; a reader loads
-                            the source's); calibrate / loadCalibration
   prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure. One-source step 4:
                             checkEvents — the company's known events in his hand-in (`events`: what, kind EVENT_KINDS, on |
                             by, question; none only with `searched`), kept on the trade; run.eventRefusal refuses an event
@@ -1492,6 +1488,13 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
+  situation/calibration.js  A WRITER'S OWN ODDS CALIBRATED — ONE STEP (one-source.md §2.2, step 6; moved from prometheus/):
+                            Platt scaling on the writer's resolved questions' raw odds (`p_raw`, situation_forecasts by
+                            `writer`), recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; WRITERS
+                            prometheus + proteus, one document each in `situation_calibration` (`_id` the writer; the one
+                            before kept, `off: true` stops it; a reader loads the source's). calibrate(p, params),
+                            calibrateAnswers (summed back to 1), paramsOf / loadCalibration(writer) — a run's start —
+                            refitCalibration(writer) — the writer's grading pass. Migration: scripts/migrate-one-calibration.mjs
   situation/followups.js    FOLLOW-UPS, ONE RULE (one-source.md §2.6, step 5): FOLLOW_UP_MIN_P, MAX_DEPTH (outcomes.js and
                             grow.js re-export them), depthOf, openBranches (a live answer at 20%+ under the depth limit with
                             no live follow-up and no `ends`) — read by Prometheus's book + hand-in, Proteus's check and the

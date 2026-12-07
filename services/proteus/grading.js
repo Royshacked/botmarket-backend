@@ -29,6 +29,7 @@ import { answerStored, dropStored } from '../situation/answers.js'
 import { CNODES } from '../situation/companyNetDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { logger } from '../logger.service.js'
+import { refitCalibration } from '../situation/calibration.js'
 
 const LOG = '[proteusGrades]'
 /** His horizons' grades: the one call table (rows `proteus|…`). */
@@ -289,6 +290,8 @@ const _deps = {
     answer: (id, option, ctx) => answerStored(id, option, ctx),
     // His questions' rows, into the one question table (each once).
     putRows: (rows) => putQuestionRows(rows),
+    // His correction refitted on his graded rows (situation/calibration.js — the one step for every writer).
+    refit: () => refitCalibration('proteus'),
     // A house question as it stands (the parts', else the head's) — the day an event with no day was answered.
     node: async (id) => {
         const c = await (await situationDb()).collection(CNODES).findOne({ node_id: id }, { projection: { _id: 0, node_id: 1, status: 1, resolved: 1 } })
@@ -383,6 +386,7 @@ export async function gradePass(deps = _deps) {
             }
         }
         if (out.graded) logger.info(LOG, 'grades', out)
+        if (deps.refit) out.calibration = await Promise.resolve().then(() => deps.refit()).catch(err => ({ error: err.message })) ?? null
         return out
     } catch (err) {
         logger.warn(LOG, 'the grading pass failed', err.message)

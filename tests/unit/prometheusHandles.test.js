@@ -5,7 +5,7 @@ import { makeHandles } from '../../services/prometheus/handles.js'
 import { questionsOf, stateText } from '../../services/prometheus/state.js'
 import { runTrade, translateDraft, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
 import { foundText } from '../../services/prometheus/tools.js'
-import { _setParams } from '../../services/prometheus/calibration.js'
+import { _setParams } from '../../services/situation/calibration.js'
 
 // Roy, 2026-12-04: "fix but not plaster". His hand-ins were refused for two reasons the refusal could not tell apart:
 // a node id copied wrong (PWR: one character too many) and an answer key he never saw (ASTS: "yes" — the state showed
@@ -78,7 +78,7 @@ const draft = (downOption) => ({
 })
 
 test('a run in his names: a wrong key is refused in his names with the keys it has; the other side then rests and saves on the network id', async () => {
-    _resetBusy(); _setParams(null)
+    _resetBusy(); _setParams('prometheus', null)
     const saved = [], said = []
     let opening = ''
     const r = await runTrade('ACME', { trigger: { kind: 'named' } }, {

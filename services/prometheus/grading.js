@@ -18,7 +18,7 @@
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as TRADES } from './store.js'
 import { nodeScores, CALLS, FORECASTS, callRow, callSummary } from '../situation/grades.js'
-import { refitCalibration } from './calibration.js'
+import { refitCalibration, loadCalibration } from '../situation/calibration.js'
 import { closeOn } from '../houseBook.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { splitFactor } from './split.js'
@@ -109,7 +109,7 @@ export function horizonSummary(rows) {
 const _deps = {
     read: () => situationDb(), write: () => situationWriteDb(),
     bars: (s, from, to) => getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from, to }).catch(() => null),
-    refit: () => refitCalibration(),
+    refit: () => refitCalibration('prometheus'),
     now: () => Date.now(),
 }
 /** Test seam. */
@@ -161,7 +161,7 @@ export async function gradesCard(deps = _deps) {
         const [qrows, rows, cal] = await Promise.all([
             db.collection(FORECASTS).find({ writer: 'prometheus', outcome: { $in: [0, 1] } }, { projection: { _id: 0 } }).toArray(),
             (await deps.write()).collection(GRADES).find({ writer: 'prometheus' }, { projection: { _id: 0 } }).toArray(),
-            (await import('./calibration.js')).loadCalibration().catch(() => null),
+            loadCalibration('prometheus').catch(() => null),
         ])
         const q = questionRows(qrows)
         return {

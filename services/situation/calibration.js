@@ -1,25 +1,29 @@
-// HIS ODDS, CALIBRATED (docs/design/prometheus-company-layer.md §3, §10; state-chain.md §8.1). Code, arithmetic on his
-// graded record — "his 70% came true 55%":
+// A WRITER'S OWN ODDS, CALIBRATED — ONE STEP FOR EVERY WRITER (one-source.md §2.2, build step 6; first built for
+// Prometheus: prometheus-company-layer.md §3, §10; state-chain.md §8.1). A writer who gives his OWN odds — Prometheus,
+// Proteus (WRITERS) — has them corrected by his own graded record, "his 70% came true 55%"; the network's model odds
+// (giveOdds) are not a writer's own and pass as given. Code, arithmetic:
 //
-//   the record   every answer of his RESOLVED questions — his rows of the ONE grading table (situation_forecasts, writer
-//                `prometheus`; one-source.md §2.8): the RAW odds he wrote (`p_raw`) and whether it happened (1 / 0);
+//   the record   every answer of his RESOLVED questions — his rows of the ONE grading table (situation_forecasts, by
+//                `writer`; one-source.md §2.8): the RAW odds he wrote (`p_raw`) and whether it happened (1 / 0);
 //   the fit      PLATT SCALING — logit(true) = a · logit(his) + b — by weighted logistic regression, recent cases weighing
 //                more (a half-life of HALF_LIFE_DAYS);
 //   the shrink   toward no correction while the record is small: a, b pulled to 1, 0 by n / (n + SHRINK_N);
 //   the gate     nothing applies under MIN_QUESTIONS resolved questions — until then his odds pass as he wrote them.
 //
-// Every fit is LOGGED (`prometheus_calibration`: the parameters, n, when, and the one before), SHOWN (the admin's read,
-// grading.js) and REVERSIBLE (`off: true` on the document — the correction stops at the next run; Roy is told in the
-// fitting log line). A question keeps both numbers: `p_raw` his, the node's `p` the calibrated one.
+// Every fit is LOGGED (`situation_calibration`, one document a writer: the parameters, n, when, and the one before),
+// SHOWN (each writer's admin read) and REVERSIBLE (`off: true` on his document — the correction stops at his next run;
+// Roy is told in the fitting log line). A question keeps both numbers: `p_raw` his, the node's `p` the calibrated one.
+// A question's answers are corrected each and summed back to 1 (calibrateAnswers).
 
 import { getDb } from '../../providers/mongodb.provider.js'
-import { situationDb } from '../situation/sourceDb.js'
-import { FORECASTS } from '../situation/grades.js'
+import { situationDb } from './sourceDb.js'
+import { FORECASTS } from './grades.js'
 import { logger } from '../logger.service.js'
 
-const LOG = '[prometheusCalibration]'
-export const COLLECTION = 'situation_prometheus_calibration'
-const DOC_ID = 'questions'
+const LOG = '[calibration]'
+export const COLLECTION = 'situation_calibration'
+/** The writers whose own odds are corrected (one document each, `_id` the writer). */
+export const WRITERS = Object.freeze(['prometheus', 'proteus'])
 /** Resolved questions of his before a correction applies. */
 export const MIN_QUESTIONS = 40
 /** The shrink's weight: at SHRINK_N cases the fit counts half. */
@@ -33,15 +37,25 @@ const logit = (p) => Math.log(p / (1 - p))
 const sigmoid = (x) => 1 / (1 + Math.exp(-x))
 const clamp = (p) => Math.min(CEIL, Math.max(FLOOR, p))
 
-let _params = null   // { a, b, n } in force, or null: none
+const _params = new Map()   // writer → { a, b, n } in force (none: his odds pass as written)
 
-/** The correction in force (tests; a run sets it from loadCalibration). */
-export function _setParams(p) { _params = p }
+/** The correction in force for a writer (tests; a run sets it from loadCalibration). */
+export function _setParams(writer, p) { if (p) _params.set(writer, p); else _params.delete(writer) }
+/** The correction in force for a writer, or null. */
+export const paramsOf = (writer) => _params.get(writer) ?? null
 
-/** One chance through the correction in force → a probability (his own when there is none). Pure but for the module's params. */
-export function calibrate(p, params = _params) {
+/** One chance through a correction (`params` { a, b }; null: none) → a probability. Pure. */
+export function calibrate(p, params = null) {
     if (!params || !(p > 0 && p < 1)) return p
     return Math.round(clamp(sigmoid(params.a * logit(clamp(p)) + params.b)) * 10000) / 10000
+}
+
+/** A question's answers' chances through a correction, summed back to 1 (no correction: as written). Pure. */
+export function calibrateAnswers(ps = [], params = null) {
+    if (!params) return [...ps]
+    const c = ps.map(p => calibrate(p, params))
+    const sum = c.reduce((t, p) => t + p, 0)
+    return sum > 0 ? c.map(p => Math.round((p / sum) * 10000) / 10000) : [...ps]
 }
 
 /** His graded rows that carry his raw odds. Pure. */
@@ -98,38 +112,39 @@ export function fitCalibration(graded, today) {
 const _deps = { own: () => getDb(), net: () => situationDb(), today: () => new Date().toISOString().slice(0, 10) }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
-/** The correction in force, read once a run → sets it for calibrate() and returns it (null: none, off, or unread). Never throws. */
-export async function loadCalibration(deps = _deps) {
+/** A writer's correction in force, read once a run → put in force (paramsOf) and returned (null: none, off, or unread). Never throws. */
+export async function loadCalibration(writer, deps = _deps) {
     try {
         // From the NETWORK's database (a `situation_` collection — sourceDb): a reader runs with the source's correction.
-        const doc = await (await deps.net()).collection(COLLECTION).findOne({ _id: DOC_ID })
-        _params = doc && !doc.off && doc.applies ? { a: doc.a, b: doc.b, n: doc.n } : null
+        const doc = await (await deps.net()).collection(COLLECTION).findOne({ _id: writer })
+        _setParams(writer, doc && !doc.off && doc.applies ? { a: doc.a, b: doc.b, n: doc.n } : null)
     } catch (err) {
-        logger.warn(LOG, 'the correction could not be read: his odds pass as written this run', err.message)
-        _params = null
+        logger.warn(LOG, `${writer}: the correction could not be read — his odds pass as written this run`, err.message)
+        _setParams(writer, null)
     }
-    return _params
+    return paramsOf(writer)
 }
 
 /**
- * Refit from his record and store it (the grading pass, grading.js) → the stored fit. The one before is kept beside
- * (`prev`); `off` is left as Roy set it. Never throws (a failed refit keeps the last).
+ * Refit a writer's correction from his record and store it (his grading pass) → the stored fit. The one before is kept
+ * beside (`prev`); `off` is left as Roy set it. Never throws (a failed refit keeps the last).
  */
-export async function refitCalibration(deps = _deps) {
+export async function refitCalibration(writer, deps = _deps) {
     try {
+        if (!WRITERS.includes(writer)) throw new Error(`no such writer: ${writer}`)
         const today = deps.today()
-        const graded = await (await deps.net()).collection(FORECASTS).find({ writer: 'prometheus', outcome: { $in: [0, 1] } }, { projection: { _id: 0, node_id: 1, p_raw: 1, outcome: 1, resolved_on: 1, absent: 1 } }).toArray()
+        const graded = await (await deps.net()).collection(FORECASTS).find({ writer, outcome: { $in: [0, 1] } }, { projection: { _id: 0, node_id: 1, p_raw: 1, outcome: 1, resolved_on: 1, absent: 1 } }).toArray()
         const fit = fitCalibration(graded, today)
         const coll = (await deps.own()).collection(COLLECTION)
-        const prev = await coll.findOne({ _id: DOC_ID }, { projection: { _id: 0, prev: 0 } })
-        const doc = { a: fit.a, b: fit.b, n: fit.n, questions: fit.questions, applies: fit.applies, fitted_on: today, raw: fit.raw }
-        await coll.updateOne({ _id: DOC_ID }, { $set: { ...doc, prev: prev ?? null } }, { upsert: true })
+        const prev = await coll.findOne({ _id: writer }, { projection: { _id: 0, prev: 0 } })
+        const doc = { writer, a: fit.a, b: fit.b, n: fit.n, questions: fit.questions, applies: fit.applies, fitted_on: today, raw: fit.raw }
+        await coll.updateOne({ _id: writer }, { $set: { ...doc, prev: prev ?? null } }, { upsert: true })
         if (fit.applies && (!prev?.applies || Math.abs(prev.a - fit.a) > 0.05 || Math.abs(prev.b - fit.b) > 0.05)) {
-            logger.info(LOG, `HIS ODDS ARE CORRECTED (Roy: set off: true on ${COLLECTION}/${DOC_ID} to stop it)`, { a: fit.a, b: fit.b, questions: fit.questions, e70: calibrate(0.7, fit) })
+            logger.info(LOG, `${writer.toUpperCase()}'S ODDS ARE CORRECTED (Roy: set off: true on ${COLLECTION}/${writer} to stop it)`, { a: fit.a, b: fit.b, questions: fit.questions, e70: calibrate(0.7, fit) })
         }
         return doc
     } catch (err) {
-        logger.warn(LOG, 'the refit failed: the last one stands', err.message)
+        logger.warn(LOG, `${writer}: the refit failed — the last one stands`, err.message)
         return null
     }
 }

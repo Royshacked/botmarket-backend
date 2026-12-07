@@ -32,7 +32,7 @@ import { valuationBase, completeTrade } from './pricing.js'
 import { questionBook, commitQuestions, writeEnds, partKey } from './questions.js'
 import { epsQuestion, epsFor, EPS_BAND } from '../situation/companyEarnings.js'
 import { storyQuestions, STORY_DAYS, nextReportOf, etToday } from '../situation/events.js'
-import { loadCalibration } from './calibration.js'
+import { loadCalibration } from '../situation/calibration.js'
 import { saveTrade } from './store.js'
 import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
 import { TRIGGERS, REVISION_TRIGGERS } from './model.js'
@@ -62,7 +62,7 @@ const _deps = {
     report: (s, today) => nextReportOf(s, today),
     cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
     base: (s, price) => valuationBase(s, price),
-    calibration: () => loadCalibration(),
+    calibration: () => loadCalibration('prometheus'),
     commit: (pending, o) => commitQuestions(pending, o),
     ends: (ends) => writeEnds(ends),
     save: (t) => saveTrade(t),

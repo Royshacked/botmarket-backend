@@ -34,6 +34,7 @@ import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js
 import { saveSetups, liveSetups } from './store.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { logger } from '../logger.service.js'
+import { loadCalibration } from '../situation/calibration.js'
 
 const LOG = '[proteusRun]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -116,6 +117,8 @@ const _deps = {
         const c = await (await situationDb()).collection(CNODES).find({ status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray()
         return [...(head?.nodes ?? []).filter(n => n.status === 'live'), ...c]
     },
+    // His correction (situation/calibration.js — the one step, on his own graded rows), read once a run.
+    calibration: () => loadCalibration('proteus'),
     network: (qs, o) => writeNetwork(qs, o),
     unnetwork: (ids, o) => withdrawNetwork(ids, o),
     save: (d) => saveSetups(d),
@@ -200,6 +203,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
     let cost = 0, payer = null
     const started = deps.now()
     try {
+        await Promise.resolve().then(() => deps.calibration?.()).catch(() => null)
         const trade = await deps.trade(sym)
         if (!trade) return { ok: false, reason: 'no live trade', cost_usd: 0 }
         if (!(trade.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict))) return { ok: false, reason: 'no_horizons', cost_usd: 0 }

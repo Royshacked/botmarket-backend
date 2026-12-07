@@ -19,7 +19,8 @@ import { getDb, getDbName, closeDb } from '../providers/mongodb.provider.js'
 import { QUEUE } from '../services/prometheus/layer.js'
 // The name it had then (prometheus/grading.GRADES is the one call table since one-source step 1).
 const GRADES = 'situation_prometheus_trade_grades'
-import { COLLECTION as CALIBRATION } from '../services/prometheus/calibration.js'
+// The name it got then (one-source step 6 moved it on, 2026-12-07: scripts/migrate-one-calibration.mjs).
+const CALIBRATION = 'situation_prometheus_calibration'
 import { PARTS } from '../services/situation/companyNetDb.js'
 
 dns.setServers(['8.8.8.8', '1.1.1.1'])

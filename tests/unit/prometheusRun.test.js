@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { runTrade, openingText, translateDraft, savedLine, reportRefusal, eventRefusal, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
 import { RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
-import { _setParams } from '../../services/prometheus/calibration.js'
+import { _setParams } from '../../services/situation/calibration.js'
 
 // One run of Prometheus on one company (prometheus-company-layer.md §2–§6; step 5) — the model scripted.
 
@@ -56,7 +56,7 @@ function deps(script, over = {}) {
 }
 
 test('a run: he writes a question, a refused hand-in is fixed, the trade saved on the network\'s ids', async () => {
-    _resetBusy(); _setParams(null)
+    _resetBusy(); _setParams('prometheus', null)
     const d = deps([
         ['write_question', QUESTION],
         ['submit_trade', draft([{ node_id: 'pq9', option: 'approved' }])],
@@ -143,7 +143,7 @@ test('the draft\'s pq ids become the network\'s; the saved line', () => {
 })
 
 test('the report (state-chain §11.2): code writes its EPS question, he prices it; no story question → refused', async () => {
-    _resetBusy(); _setParams(null)
+    _resetBusy(); _setParams('prometheus', null)
     const STORY = { ...QUESTION, question: 'Does Acme\'s December report show the lead drug\'s launch orders above plan?', decided_by: '2026-12-15', source: 'Acme\'s release', options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders', ends: 'e' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders', ends: 'e' }] }
     const withStory = (d) => ({ ...d, questions: [...d.questions, 'pq2'] })
     // The script is set after (the stream reads it through `d`).
@@ -192,7 +192,7 @@ test('the report (state-chain §11.2): code writes its EPS question, he prices i
 })
 
 test("the report asked AS WRITTEN: a story question the network wrote past the report's days is refused after the commit", async () => {
-    _resetBusy(); _setParams(null)
+    _resetBusy(); _setParams('prometheus', null)
     const STORY = { ...QUESTION, question: "Does Acme's December report show the lead drug's launch orders above plan?", decided_by: '2026-12-15', source: "Acme's release", options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders', ends: 'e' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders', ends: 'e' }] }
     const d = deps([], { report: async () => ({ date: '2026-12-10', estimate: null }),
         // The network decides it on a later day (hung under a question due in March).

@@ -314,3 +314,12 @@ test('gradePass: a follow-up of his waits for the question above it, is graded u
     assert.deepEqual(dropped, [['n_c2', 'the question it hung under was answered down, not up']])
     assert.equal(r.waiting, 1, 'under a live question: waits')
 })
+
+test('gradePass refits HIS correction once a pass (situation/calibration.js); a failed refit is named, never fatal', async () => {
+    const coll = () => ({ find: () => ({ toArray: async () => [] }), replaceOne: async () => {} })
+    const base = { read: async () => ({ collection: coll }), write: async () => ({ collection: coll }), now: () => new Date('2027-01-10T23:00:00Z') }
+    const r = await gradePass({ ...base, refit: async () => ({ writer: 'proteus', applies: false }) })
+    assert.deepEqual(r.calibration, { writer: 'proteus', applies: false })
+    const bad = await gradePass({ ...base, refit: async () => { throw new Error('down') } })
+    assert.deepEqual([bad.ok, bad.calibration], [true, { error: 'down' }])
+})

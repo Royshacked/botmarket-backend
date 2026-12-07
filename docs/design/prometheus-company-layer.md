@@ -204,7 +204,8 @@ today's coverage without switching anything; step 6 is the switch.
 4. **The new tools** — BUILT 2026-12-04: services/prometheus/tools.js (his tool set; read_filing reads EDGAR documents
    and FMP's earnings calls — plan-gated, refused in words), questions.js (write_question holds a question for the run;
    at the hand-in commitQuestions writes the run's into his part `pro:<SYM>`: his calibrated odds, the raw kept, mapped by
-   companyParts.mapPart, linked by storyLinks) and calibration.js (§10's correction, off until 40 resolved questions).
+   companyParts.mapPart, linked by storyLinks) and calibration.js (§10's correction, off until 40 resolved questions; since 2026-12-07 situation/calibration.js, one
+   step for every writer — one-source.md §2.2).
    His parts sit beside the co cap, are not grown by the weekly and get no network story (companyParts). consult is
    not in his set (it needs a desk's context).
 5. **The prompt and the run** — BUILT 2026-12-04: prompts/prometheus_trade.md, services/prometheus/run.js (runTrade),

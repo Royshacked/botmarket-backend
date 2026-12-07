@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { checkQuestion, questionBook, calibrated, commitQuestions, partKey, MAX_PER_RUN, EPS_ID } from '../../services/prometheus/questions.js'
 import { epsQuestion } from '../../services/situation/companyEarnings.js'
 import { itemHeadings, passages, readText, foundText, valuationText, makeRunHandlers, RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
-import { _setParams } from '../../services/prometheus/calibration.js'
+import { _setParams } from '../../services/situation/calibration.js'
 
 // His tools and his questions (prometheus-company-layer.md §2, §3; step 4).
 
@@ -42,7 +42,7 @@ test('a question of his: an event, dated, sourced, 2–4 answers with odds and w
 })
 
 test('the run\'s question book: his pending questions and the network\'s, odds through the branch above', () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     const book = questionBook(NODES)
     const a = book.add(checkQuestion(q(), { symbol: 'ACME', today: TODAY }).value)
     assert.equal(a.value.id, 'pq1')
@@ -59,7 +59,7 @@ test('the run\'s question book: his pending questions and the network\'s, odds t
 })
 
 test('after a COMMIT the book knows his questions by their node ids, and pq numbers run on (CR 2026-12-04: a resubmit was refused "no live question")', () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     const nodes = [...NODES]
     const book = questionBook(nodes)
     book.add(checkQuestion(q(), { symbol: 'ACME', today: TODAY }).value)
@@ -129,7 +129,7 @@ test('the tool set: kept, changed, new; nothing the design drops', () => {
 })
 
 test('the handlers: write_question holds it; read_filing reads EDGAR only; get_events joins the calendar', async () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     const book = questionBook(NODES)
     const io = {
         latest: async () => ({ form: '10-K', date: '2026-02-01', url: 'https://www.sec.gov/Archives/edgar/data/1/2/a.htm' }),
@@ -175,7 +175,7 @@ function fakeDb(seed = {}) {
 }
 
 test('commit: his questions written into his own part, with his raw odds, mapped and linked; ids handed back', async () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     const book = questionBook(NODES)
     book.add(checkQuestion(q(), { symbol: 'ACME', today: TODAY }).value)
     book.add({ ...checkQuestion(q({ question: 'Does Acme\'s supplier Widgetco lose its main plant by 2027?', about: ['WDG'] }), { symbol: 'ACME', today: TODAY }).value, under: { node_id: 'n_fed', option: 'cut' } })
@@ -240,7 +240,7 @@ test('commit: nothing pending writes nothing; a failed mapping writes nothing', 
 })
 
 test('code\'s EPS question: he prices it (never writes it); committed in code\'s shape — its band, its report, due a week after', async () => {
-    _setParams(null)
+    _setParams('prometheus', null)
     assert.match(checkQuestion(q({ question: 'Does Acme beat the EPS consensus in its Q4 report?' }), { symbol: 'ACME', today: TODAY }).reason, /price_eps/)
     const book = questionBook(NODES)
     assert.match(book.priceEps({ beats: 0.5, in_line: 0.3, misses: 0.2 }).reason, /no EPS question/)

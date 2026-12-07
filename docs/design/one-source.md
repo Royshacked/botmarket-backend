@@ -227,7 +227,13 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
      revision of a name now ends or follows its answers (one end_branch call), and the follow-up gaps wake names within
      each layer's caps. The 41 company follow-ups whose main parent a rebuild removed are dropped at the next weekly
      company run.
-6. Odds: one calibration step per writer (2.2).
+6. Odds: one calibration step per writer (2.2). **BUILT 2026-12-07:** prometheus/calibration.js → situation/calibration.js,
+   by writer (WRITERS prometheus, proteus): one store (`situation_calibration`, `_id` the writer — migration
+   scripts/migrate-one-calibration.mjs carries Roy's `off` and drops `situation_prometheus_calibration`), the fit on the
+   writer's own rows of the one question table. Proteus: his run loads his correction, toNetwork publishes his odds
+   through it (calibrateAnswers, summed back to 1) with his raw beside (`p_raw`) and the published as `first_p`; his
+   grading pass refits it. On dev at the build neither writer has a graded question — nothing applies yet (40 needed):
+   no odds change today. The network's model odds (giveOdds) stay as given — not a writer's own.
 7. Promotion beyond sector → macro (2.5).
 8. Storage, if question 1 says so.
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
