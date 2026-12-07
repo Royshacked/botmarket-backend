@@ -92,6 +92,19 @@ const _deps = {
     // The week's NEW main questions linked to the company questions (layers §8.9).
     mainLinks: async (nodes, ids, note) => (await import('./network.js')).linksFor(nodes, ids, [], { note }),
 }
+/** Every week's company scores, a row a company a part a week (building.md §3) — the series the building read judges. */
+export const COMPANY_SCORES = 'situation_company_scores'
+
+/** A part's scores of one week → its history rows (the numbers and the three strongest paths each window). Pure. */
+export function scoreHistoryRows(part, asOf, rows = []) {
+    const paths = (ps) => (ps ?? []).slice(0, 3).map(x => ({ question: x.question, label: x.label, weight: x.weight }))
+    return rows.filter(r => r?.code).map(r => ({
+        _id: `${part}|${r.code}|${asOf}`, part, code: r.code, symbol: String(r.code).replace(/^C_/, ''), name: r.name ?? null, as_of: asOf,
+        p_win: r.p_win ?? null, p_lose: r.p_lose ?? null, paths: paths(r.paths),
+        far: r.far ? { p_win: r.far.p_win ?? null, p_lose: r.far.p_lose ?? null, paths: paths(r.far.paths) } : null,
+    }))
+}
+
 /** Tests: `earningsRows` reaches companyEarnings.js (FMP's earnings rows for a symbol). */
 export function _setDeps(d) { const { earningsRows, ...rest } = d; Object.assign(_deps, rest); if (earningsRows) _setEarningsDeps({ rows: earningsRows }) }
 
@@ -744,6 +757,10 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
         // Last week's scores kept beside (flags.js: a company's big move since the week before).
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
+        // EVERY week's scores KEPT (building.md §3, Roy 2026-12-07: "fix companies so their trend is identified also"): a row
+        // a company a part a week — this week's, and last week's again (idempotent: the history starts with the week before).
+        const history = parts.flatMap(p => [...scoreHistoryRows(p.key, today, scores.get(p.key) ?? []), ...(p.scores?.as_of && p.scores.as_of !== today ? scoreHistoryRows(p.key, p.scores.as_of, p.scores.rows ?? []) : [])])
+        for (const h of history) await db.collection(COMPANY_SCORES).replaceOne({ _id: h._id }, h, { upsert: true })
         // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.
         const frozen = callRecords(scores, new Map(looks.map(d => [d.symbol, d.basket])), today, head.run?.run_id ?? null)
         for (const c of frozen) for (const row of callRowsOf(c)) await db.collection(CALLS).replaceOne({ _id: row._id }, row, { upsert: true })

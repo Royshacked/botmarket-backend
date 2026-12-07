@@ -93,11 +93,19 @@ test('weeklyFlags: compares with the week before, adds company moves from the pa
         companyFlags: async () => ({ from_below: [{ basket: 'sub_industry:1', signals: [{ signal: '1.01', showing: ['A', 'B', 'C'], on_file: 9, share: 0.33 }] }] }),
         basketNames: async () => new Map([['sub_industry:1', 'Education Services']]), signalName: async () => (s) => (s === '1.01' ? '8-K 1.01 (material agreement)' : s),
         parts: async () => [{ key: 'co:X', scores: { rows: [{ symbol: 'X', code: 'C_X', p_win: 0.7, p_lose: 0 }] }, scores_prev: { rows: [{ symbol: 'X', code: 'C_X', p_win: 0.4, p_lose: 0 }] } }],
-        payer: async () => null, system: () => 'F', call: async (a) => ({ data: { lines: [{ flag: 1, line: 'Homebuilding moves toward a loss.' }] } }),
+        payer: async () => null, system: () => 'F', call: async (a) => { written.push(a.user); return { data: { lines: [{ flag: 1, line: 'Homebuilding moves toward a loss.' }] } } },
+        // What is building (building.js) rides the same doc, its own line kept — never sent to the line writer.
+        building: async (ctx) => { asked.push(ctx); return { flags: [{ kind: 'building', target: 'trade', code: 'AVGO', direction: 'up', line: 'its target raised twice — AI orders' }], gaps: ['the setups could not be read'], cost_usd: 0.1 } },
         db: async () => ({ collection: () => ({ replaceOne: async (q, d) => saved.push(d) }) }) })
+    const written = [], asked = []
     const r = await weeklyFlags('run_1')
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.flags.map(f => `${f.kind}:${f.target ?? f.name}:${f.code ?? f.signals[0].signal}`), ['move:target:HOME', 'below:Education Services:8-K 1.01 (material agreement)', 'move:company:C_X'])
+    assert.deepEqual(r.flags.map(f => `${f.kind}:${f.target ?? f.name}:${f.code ?? f.signals[0].signal}`), ['move:target:HOME', 'below:Education Services:8-K 1.01 (material agreement)', 'move:company:C_X', 'building:trade:AVGO'])
     assert.equal(r.flags[0].line, 'Homebuilding moves toward a loss.')
-    assert.deepEqual([saved[0]._id, saved[0].compared_with, saved[0].counts.move, saved[0].counts.below], ['run_1', 'run_0', 2, 1])
+    assert.equal(r.flags[3].line, 'its target raised twice — AI orders')
+    assert.ok(!written[0].includes('AVGO'), 'the writer never sees the building flags')
+    assert.deepEqual(asked, [{ asOf: '2026-11-27', run_id: 'run_1' }])
+    assert.equal(r.cost_usd, 0.1)
+    assert.match(r.gap, /the setups could not be read/)
+    assert.deepEqual([saved[0]._id, saved[0].compared_with, saved[0].counts.move, saved[0].counts.below, saved[0].counts.building], ['run_1', 'run_0', 2, 1, 1])
 })

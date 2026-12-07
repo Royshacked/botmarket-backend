@@ -1,6 +1,6 @@
 # What is building — one judged read across every contract (design, 2026-12-07)
 
-**Status: written for Roy's go — not built.**
+**Status: BUILT 2026-12-07 (§6) — not pushed; runs with the next weekly's flags.**
 
 Roy, 2026-12-07: "If a certain industry is on 20 percent for buy, and a week after it's on 30 and a week after it's on 50 —
 it's still not a call but something is happening there." And on how to see it: not a fixed rule ("2 weeks up, 1 week down,
@@ -66,3 +66,24 @@ a year). A company's series reads from the week it starts; the first useful read
 2. building.js: the five readers, the judgement call and its check; the flag written with the others.
 3. The finder weekly and live (§4).
 4. Tests; a dev pass on the real series; the flags shown where they are.
+
+## 6. Built (2026-12-07)
+
+- **services/situation/building.js** — the registry (`registerReader`; the five of today in `registerDefaults`: `network`
+  — sectors, industries at every level, themes, the market, the head's line back a week at a time, never across a build;
+  `company`; `trade`; `setup`), the shape (`normalize`: readings with dated, labelled values, each label's `unit` and
+  `sense` — +1 higher is up, −1 lower is up, 0 no side), the judgement (prompts/situation_building.md; one call a kind,
+  BATCH 60 a call — a departure from "one call", for size; the network's model, Luna on dev), the check (`checkFinding`:
+  the direction must be the label's own over the readings, every cite a stored reading as shown), MIN_READINGS 3 (one
+  change is a move, not something building).
+- **Both directions**: "up" is better for the contract — a chance to win rising or to lose falling, a rating or target
+  raised, a setup's target-first chance rising; "down" the reverse.
+- **In the weekly flags** (flags.weeklyFlags): `building` flags in the same doc, their own line (the writer never sees
+  them), the cost on the doc; shown in the view's "Moving this week" as "Building up · industry" (frontend `flagWord`).
+- **Companies' history**: `situation_company_scores` (companyParts.scoreHistoryRows), written each weekly with last week's
+  again — the first company series are judged two weeklies from now.
+- **The first pass on dev (2026-12-07, a dry run, nothing saved)**: 164 network series (152 with 3 weeks), 153 trades (24
+  with 3 revisions), 115 setup horizons (8), 0 companies; 184 judged, 37 building, 3 dropped by the check (setups' odds
+  cited wrong) — $0.02 on Luna.
+- **Open**: users read the view's flag lines (and the view's odds) as they are — the "never how" pass covered Axl, not the
+  Analysis view's own numbers.

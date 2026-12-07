@@ -1519,6 +1519,11 @@ services/
                             before kept, `off: true` stops it; a reader loads the source's). calibrate(p, params),
                             calibrateAnswers (summed back to 1), paramsOf / loadCalibration(writer) — a run's start —
                             refitCalibration(writer) — the writer's grading pass. Migration: scripts/migrate-one-calibration.mjs
+  situation/building.js     WHAT IS BUILDING (building.md, 2026-12-07): one judged read across every contract, both ways.
+                            A REGISTRY of readers (registerReader; registerDefaults: network targets, companies'
+                            weekly scores, the house's trades, its setups) → one series shape (normalize) → a model's
+                            judgement a kind (prompts/situation_building.md) → code's check (checkFinding: direction
+                            and every cited reading) → `building` flags in flags.weeklyFlags. A new contract = one reader.
   situation/questionStore.js THE QUESTIONS' DOORS (one-source.md §2.9, step 8 move 1): readCompany(filter) over the one query
                             (companyQuery — in companyNetDb.js, the light module, re-exported), readCompanyNode, readNode
                             (company side, then the head), readHead / headNodes, insertCompany, replaceCompany, updateCompany

@@ -10,7 +10,9 @@
 //   below    — an industry flagged from below (the company flags of the week);
 //   crisis   — the market or a sector: its chance of a LARGE fall (the row's `tail`, industries.TAIL_AT) at or past
 //              TAIL_AT, or up TAIL_RISE in a week (coverage §6, Roy 2026-11-30), with the paths carrying it;
-//   upside   — the same for a large rise.
+//   upside   — the same for a large rise;
+//   building — what is BUILDING on any contract, up or down, JUDGED by a model over its series and checked by code
+//              (building.js, docs/design/building.md, Roy 2026-12-07) — it writes its own line.
 // Code finds them; ONE short call (Sonnet) writes a sentence for each from the numbers only. A branch flag's full chain
 // is the scenario read (scenario.js), on demand.
 
@@ -39,7 +41,7 @@ export const WIDE_AT = 4
 /** The run a week's flags compare with: the latest at least this many days before. */
 export const WEEK_GAP_DAYS = 6
 export const FLAGS_MODEL = 'claude-sonnet-5-5', FLAGS_EFFORT = 'low'
-export const FLAG_KINDS = Object.freeze(['move', 'jump', 'woken', 'heat', 'below', 'crisis', 'upside'])
+export const FLAG_KINDS = Object.freeze(['move', 'jump', 'woken', 'heat', 'below', 'crisis', 'upside', 'building'])
 /** A tail flag (coverage §6): the chance of a large move at or past this… */
 export const TAIL_AT = 0.25
 /** …or up this much since the week before. Both provisional: set from the first dev weeks. */
@@ -54,6 +56,7 @@ const _deps = {
     signalName: async () => (await import('./companyFlags.js')).signalName,
     parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray() },
     call: (args) => callStructured(args), system: () => _prompt(),
+    building: async (ctx) => (await import('./building.js')).buildingFlags(ctx),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
 }
@@ -215,6 +218,9 @@ export async function weeklyFlags(run_id, { write = true } = {}) {
             flags.push(...moveFlags(p.scores_prev.rows.map(r => ({ ...r, name: r.symbol })), (p.scores?.rows ?? []).map(r => ({ ...r, name: r.symbol })), { kind: 'company' }).map(f => ({ ...f, part: p.key })))
         }
         let cost = 0, gap = null
+        // WHAT IS BUILDING, on every contract (building.js): judged and checked there, each with its own line.
+        const built = write ? await Promise.resolve(_deps.building({ asOf, run_id })).catch(err => ({ flags: [], gaps: [`what is building was not read: ${err.message}`], cost_usd: 0 })) : { flags: [], gaps: [], cost_usd: 0 }
+        cost += built.cost_usd ?? 0
         if (write && flags.length) {
             let payer = null
             try { payer = await _deps.payer() } catch { /* unbooked */ }
@@ -224,6 +230,8 @@ export async function weeklyFlags(run_id, { write = true } = {}) {
                 for (const l of res?.data?.lines ?? []) if (flags[l.flag - 1]) flags[l.flag - 1].line = clean(l.line, 400)
             } catch (err) { gap = `the lines were not written: ${err.message}` }
         }
+        flags.push(...(built.flags ?? []))
+        if (built.gaps?.length) gap = [gap, ...built.gaps].filter(Boolean).join('; ')
         const doc = { _id: run_id, run_id, as_of: asOf, compared_with: prevMeta?.run_id ?? null, flags, counts: Object.fromEntries(FLAG_KINDS.map(k => [k, flags.filter(f => f.kind === k).length])), gap, cost_usd: cost, at: new Date().toISOString() }
         await (await _deps.db()).collection(NETWORK_FLAGS).replaceOne({ _id: run_id }, doc, { upsert: true })
         return { ok: true, ...doc }

@@ -165,7 +165,9 @@ export function tableQuestions(nodes, n = QUESTIONS_SHOWN) {
 export function flagLines(doc) {
     return (doc?.flags ?? []).map(f => ({ kind: f.kind, code: f.code ?? f.basket ?? null, name: f.name ?? f.question ?? null, line: f.line ?? null, toward: f.toward ?? null,
         // A crisis / upside flag's window and chance (flags.tailFlags, coverage §6).
-        ...(f.window ? { window: f.window } : {}), ...(typeof f.p === 'number' ? { p: r3(f.p) } : {}) }))
+        ...(f.window ? { window: f.window } : {}), ...(typeof f.p === 'number' ? { p: r3(f.p) } : {}),
+        // What is building (building.js): its contract kind, the way it builds, and whether it looks real.
+        ...(f.kind === 'building' ? { target: f.target ?? null, direction: f.direction ?? null, real: f.real ?? null } : {}) }))
 }
 
 /**
