@@ -86,15 +86,16 @@ export function themeChecks(theme, live = [], dropped = []) {
  * ONE notice either way — made live, or left proposed and why; he can still drop it. A theme he dropped is never brought back
  * by a question (nor its companies under another name: themeChecks); one Roy or the finder proposed waits for him. → `{ ok, theme, live, already?, scored?, reasons?, reason?, cost_usd }`. Never throws.
  */
-export async function addUserTheme({ name, question = null } = {}) {
-    const p = await proposeUserTheme({ name, question })
+export async function addUserTheme({ name, question = null, capped = true, force = false } = {}) {
+    const p = await proposeUserTheme({ name, question, capped })
     try {
         if (!p.ok) return { ...p, live: false, unlock: undefined }
         const theme = p.theme, cost = p.cost_usd ?? 0
         if (p.already === 'live') return { ok: true, theme, live: true, already: 'live', cost_usd: 0 }
         if (p.already === 'dropped') return { ok: true, theme, live: false, already: 'dropped', reasons: ['the house dropped it before'], cost_usd: 0 }
         // Only a USER's proposal goes live on its own: one Roy or the finder proposed waits for Roy, whoever asks.
-        if (p.already && theme.named_by !== 'user') return { ok: true, theme, live: false, already: 'waiting', reasons: ["it is proposed already and waiting for the house's decision"], cost_usd: 0 }
+        // `force` (a user's analysis, axl-analysis-offer.md §2 3 — themes go live right away): one waiting for Roy goes on too.
+        if (p.already && theme.named_by !== 'user' && !force) return { ok: true, theme, live: false, already: 'waiting', reasons: ["it is proposed already and waiting for the house's decision"], cost_usd: 0 }
         // One notice a theme (a repeated question does not post it again).
         const notice = async (content) => {
             if (theme.noticed_on) return
@@ -153,7 +154,7 @@ export async function planUserTheme({ name } = {}) {
  * neither pass the limit nor add one group twice. → `{ ok, theme, already?, reason?, cost_usd, unlock }` (`unlock` frees the
  * group's lock: the caller's, once it is done with the theme). Never throws.
  */
-export async function proposeUserTheme({ name, question = null } = {}) {
+export async function proposeUserTheme({ name, question = null, capped = true } = {}) {
     const n = text(name, 60), none = async () => {}
     if (!n || themeCode(n).length < 3) return { ok: false, reason: 'no group name to propose', unlock: none }
     let db = null, locked = false
@@ -166,7 +167,8 @@ export async function proposeUserTheme({ name, question = null } = {}) {
         const was = themeOnFile(await db.collection(THEMES).find({}, { projection: { _id: 0 } }).toArray(), n)
         if (was) return { ok: true, already: was.status, theme: was, cost_usd: 0, unlock }
         const today = _deps.now().toISOString().slice(0, 10)
-        try { await db.collection(THEME_CLAIMS).updateOne({ _id: `day:${today}`, n: { $lt: USER_PROPOSALS_A_DAY } }, { $inc: { n: 1 } }, { upsert: true }) }
+        // `capped: false` — a user's analysis (axl-analysis-offer.md §2 1: no cap) counts the day's searches but is never refused.
+        try { await db.collection(THEME_CLAIMS).updateOne({ _id: `day:${today}`, ...(capped ? { n: { $lt: USER_PROPOSALS_A_DAY } } : {}) }, { $inc: { n: 1 } }, { upsert: true }) }
         catch (err) { if (err?.code === 11000) { await unlock(); return { ok: false, reason: "today's theme searches from users' questions are used — ask again tomorrow", cost_usd: 0, unlock: none } } throw err }
         const r = await proposeTheme({ name: n, note: question ? `A user asked: "${text(question, 300)}"` : null, named_by: 'user' })
         return { ...r, unlock }

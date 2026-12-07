@@ -17,6 +17,8 @@ import { needsQuestions } from './questions.js'
 /** The modes the picker offers → the agent that holds the floor in each. */
 // `analyst` (the Coverage mode) left on 2026-12-05 with the analyst's desk (prometheus-company-layer.md §11 step 6).
 export const MODES = Object.freeze({ general: 'axl', mentor: 'mentor', portfolio: 'portfolio', forecast: 'forecast' })
+/** Modes the admin alone may pick — the Forecast mode since 2026-12-07 (axl-analysis-offer.md §2 4). */
+export const ADMIN_MODES = new Set(['forecast'])
 
 /** The mode a floor means. Pure; exported for tests and the client's twin (mode.utils). */
 export function modeOf(floor) {
@@ -34,6 +36,8 @@ export function makeModes({ sessions = sessionService, lock = withSessionLock, a
         const session = await sessions.get({ sessionId, userId: user._id })
         if (!session || session.status !== 'active') return { reason: 'not_found' }
         if (!canSpeak(agent, session, user)) return { reason: 'forbidden' }
+        // A mode only the admin picks (axl-analysis-offer.md §2 4, Roy 2026-12-06): a user asks Axl, who offers the analysis.
+        if (ADMIN_MODES.has(mode) && user?.role !== 'admin') return { reason: 'forbidden' }
         // Axl's lane (step 5a): a switch never waits behind a builder at work — only behind Axl's own turn.
         const done = lock(laneKey(sessionId, 'axl'), async () => {
             const r = await sessions.setFloor({ sessionId, userId: user._id, agent })

@@ -15,6 +15,7 @@
 import { tradeText } from './prometheus/view.js'
 import { profileFor } from './stockProfile.service.js'
 import { profileBrief } from './stockProfile.format.js'
+import { plainTrade, likelihood, departmentWords } from './plainWords.js'
 
 const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/
 
@@ -31,7 +32,46 @@ export function prometheusBlock(p) {
     return "THE HOUSE'S TRADE: none — the house's analyst has not worked this company up. Give plain facts only (what it does, the price, the next print), no view of the house's, and OFFER to ask the forecast about it (the Forecast mode in the prompt box) for the analyst's work-up. Never say it is being worked up."
 }
 
-/** The view → the text Axl reads. Pure — exported for testing. */
+/**
+ * The view → the text Axl reads FOR A USER (axl-analysis-offer.md §3, Roy 2026-12-07): our analysis department's view in
+ * what it SEES — the outlook in words, the ways up and down as events, the rating and target, why — and NEVER HOW (no
+ * questions, odds or percent chances, scenarios, forecasts, network, names). Not covered: the offer, which says what
+ * coverage means. Pure — exported for testing.
+ */
+export function formatCompanyViewForUser(v) {
+    const t = v.prometheus?.trade
+    const f = v.forecast
+    const head = `OUR ANALYSIS DEPARTMENT ON ${v.symbol} — material for you, never quoted. Say what the department SEES, as "our analysis department" (its rating and target with their dates, why, the ways up and down, what would change its mind), beside your own reading (news, web, knowledge) said as yours. NEVER HOW: no questions, odds or percent chances, scenarios, forecasts, a network, models or anyone by name. Not advice: the department's view. No offer to trade.`
+    const outlook = f && !f.error ? plainOutlook(f) : null
+    const trade = t ? `ITS RATING (the department's, dated):\n${plainTrade(tradeText(t, { story: false }))}`
+        : v.prometheus?.error ? `ITS RATING: could not be read just now — say so; do not call the name uncovered.`
+            : `NOT COVERED: the department has no rating on ${v.symbol}. Give your own reading only (what it does, the price, the next report, the news), and END with the offer, short, saying what coverage means — e.g. "Our analysis department doesn't cover ${v.symbol} yet. Want them to start? They'll analyse it now and keep following it — their view updates as news comes in. I'll bring you their first read when it's ready." On a yes, call start_analysis.`
+    const tech = v.technicals.profile
+        ? `HOW IT TRADES (measured from its candles, ${day(v.technicals.profile.built?.swing) ?? 'recent'}):\n${profileBrief(v.technicals.profile, { scales: TECH_SCALES })}`
+        : 'HOW IT TRADES: not available.'
+    return [head, outlook, trade, tech].filter(Boolean).join('\n\n')
+}
+
+/** The forecast's company read → the department's outlook in words (no odds, no questions as questions). Pure. */
+export function plainOutlook(f) {
+    const lean = (o) => {
+        if (!o) return 'no view'
+        const on = o.on === 'company' ? '' : ` (its ${o.on}, ${o.name})`
+        if (o.call === 'win') return `expected to do well${on}`
+        if (o.call === 'lose') return `expected to do poorly${on}`
+        const up = o.p_win ?? 0, down = o.p_lose ?? 0
+        return Math.max(up, down) < 0.4 ? `no clear lean${on}` : `leaning ${up > down ? 'up' : 'down'}${on}`
+    }
+    const way = (l) => `  - ${departmentWords(l.question)} → ${l.answer} (${likelihood(l.p)}, a ${l.size} move, ${WHEN[l.window] ?? l.window}${l.decided_by ? `, known by ${l.decided_by}` : ''})${l.why ? `: ${departmentWords(l.why)}` : ''}`
+    const s = f.story
+    return [`ITS OUTLOOK (the department's, ${f.run?.as_of ?? 'this week'}) — next 6 months: ${lean(f.odds?.near)}; 6–24 months: ${lean(f.odds?.far)}.`,
+        s?.text ? `  What it sees (${s.written_on ?? 'this week'}): ${departmentWords(s.text)}` : null,
+        s?.up?.length ? `  Ways up (events — say them as things that could happen, never as questions):\n${s.up.slice(0, FORECAST_PATHS).map(way).join('\n')}` : null,
+        s?.down?.length ? `  Ways down:\n${s.down.slice(0, FORECAST_PATHS).map(way).join('\n')}` : null,
+    ].filter(Boolean).join('\n')
+}
+
+/** The view → the text Axl reads FOR THE ADMIN (the machinery named: admin screens may — axl-analysis-offer.md §4 5). Pure — exported for testing. */
 export function formatCompanyView(v) {
     const covBlock = prometheusBlock(v.prometheus ?? {})
     const fc = formatForecast(v.forecast)

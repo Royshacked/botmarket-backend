@@ -14,7 +14,8 @@ import { makeForecastActions } from '../../services/desks/actions/forecast.actio
 import { weekStart, canAsk, recordQuestion, markQuestion, COLLECTION } from '../../services/forecastQuestions.service.js'
 import { deskOf, PIPELINE_KEYS } from '../../services/desks/registry.js'
 
-const user = { _id: 'u1', role: 'user' }
+// The mode is the admin's alone since 2026-12-07 (axl-analysis-offer.md §2 4).
+const user = { _id: 'u1', role: 'admin' }
 
 test('the card: the question (typed), by when (the house by default), and what to do with a near one (shown by default)', () => {
     const q = forecastQuestions()

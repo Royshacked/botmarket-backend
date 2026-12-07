@@ -232,7 +232,7 @@ function fakeDb(themes = []) {
         findOne: async (q) => state.claims.get(q._id) ?? null,
         insertOne: async (d) => { if (state.claims.has(d._id)) throw dup(); state.claims.set(d._id, { ...d }) },
         deleteOne: async (q) => { state.claims.delete(q._id) },
-        updateOne: async (q, u) => { const d = state.claims.get(q._id); if (d) { if (!(d.n < q.n.$lt)) throw dup(); d.n += u.$inc.n } else state.claims.set(q._id, { _id: q._id, n: u.$inc.n }) },
+        updateOne: async (q, u) => { const d = state.claims.get(q._id); if (d) { if (q.n && !(d.n < q.n.$lt)) throw dup(); d.n += u.$inc.n } else state.claims.set(q._id, { _id: q._id, n: u.$inc.n }) },
     }
     return { state, db: async () => ({ collection: (name) => (name === 'situation_theme_claims' ? claimsColl : themesColl) }) }
 }
@@ -281,6 +281,25 @@ test('addUserTheme: a reasonable USER proposal goes live and is scored now, one 
     assert.match(capped.reason, /today's theme searches/)
     f = fakeDb(); f.state.claims.set('code:T_uranium_miners', { _id: 'code:T_uranium_miners' }); _setDeps(deps())
     assert.match((await addUserTheme({ name: 'Uranium miners' })).reason, /another question is adding it right now/)
+})
+
+test('addUserTheme for a user\'s ANALYSIS (axl-analysis-offer.md §2 1 + 3): never capped (the day still counted); one waiting for Roy goes live too', async () => {
+    const { addUserTheme } = await import('../../services/situation/themes.js')
+    const answer = ['DESCRIPTION | Uranium miners.', 'EVIDENCE | 2026-11-20 | https://example.com/a | A | x.', 'EVIDENCE | 2026-11-21 | https://example.com/b | B | y.',
+        'MEMBER | CCJ | Cameco | m', 'MEMBER | UEC | Uranium Energy | m', 'MEMBER | NXE | NexGen | m'].join('\n')
+    const scored = []
+    let f = fakeDb(); f.state.claims.set('day:2026-11-30', { _id: 'day:2026-11-30', n: 3 })
+    const deps = () => ({ now: () => new Date('2026-11-30T10:00:00Z'), payer: async () => null, system: () => 'S', db: f.db,
+        call: async () => ({ text: answer, results: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] }), listing: async (s) => ({ name: `${s} Inc`, activelyTrading: true }),
+        tellRoy: async () => {}, scoreNow: async (code) => { scored.push(code); return { ok: true, cost_usd: 0 } } })
+    _setDeps(deps())
+    const r = await addUserTheme({ name: 'Uranium miners', capped: false, force: true })
+    assert.deepEqual([r.ok, r.live], [true, true])
+    assert.equal(f.state.claims.get('day:2026-11-30').n, 4)
+    f = fakeDb([{ code: 'T_finder_one', name: 'Finder one', status: 'proposed', named_by: 'finder', created_on: '2026-11-29', members: [{ symbol: 'CCJ' }, { symbol: 'UEC' }, { symbol: 'NXE' }], evidence: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] }]); _setDeps(deps())
+    assert.equal((await addUserTheme({ name: 'Finder one' })).already, 'waiting', 'a question still waits for Roy')
+    const forced = await addUserTheme({ name: 'Finder one', capped: false, force: true })
+    assert.equal(forced.already === 'waiting', false)
 })
 
 test('planUserTheme: what a question would do, from the records alone — live, dropped, waiting, check, search or capped', async () => {

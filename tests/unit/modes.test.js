@@ -39,6 +39,15 @@ test('picking a mode moves the floor — General is Axl; a builder keeps its par
     assert.equal(r.reason ?? (await r.done)?.reason, 'invalid_mode', 'the Coverage mode went 2026-12-05')
 })
 
+test('the Forecast mode is the admin\'s alone (axl-analysis-offer.md §2 4, 2026-12-07): a trader is refused, the admin picks it', async () => {
+    const { sessions, modes } = rig()
+    const s = await sessions.getActive({ userId: 'u1' })
+    assert.equal((await modes.setMode({ user, sessionId: s.sessionId, mode: 'forecast' })).reason, 'forbidden')
+    assert.equal((await sessions.get({ sessionId: s.sessionId, userId: 'u1' })).floor ?? 'axl', 'axl', 'the floor did not move')
+    const r = await modes.setMode({ user: { ...user, role: 'admin' }, sessionId: s.sessionId, mode: 'forecast' })
+    assert.equal((await r.done).floor, 'forecast')
+})
+
 test("a switch waits for Axl's running turn — never for a builder's (lanes, step 5a)", async () => {
     const { sessions, modes } = rig()
     const s = await sessions.getActive({ userId: 'u1' })

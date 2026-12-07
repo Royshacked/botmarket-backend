@@ -20,6 +20,7 @@ import { makeCompanyViewHandlers, COMPANY_VIEW_TOOL_SPEC } from '../tools/compan
 import { makeIndustryReadHandlers } from './strategy.agent.service.js'
 import { makeItemStatusHandlers, ITEM_STATUS_TOOL_SPEC } from '../tools/itemStatus.tools.js'
 import { makeSituationHandlers, SITUATION_TOOL_SPEC } from '../tools/situation.tools.js'
+import { makeAnalysisHandlers, ANALYSIS_TOOL_SPEC } from '../tools/analysis.tools.js'
 import { canSeeSituation } from '../situation/access.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -104,6 +105,9 @@ export const TOOLS = toolsFor({
     // A USER'S QUESTION TO THE FORECAST (forecast-questions.md §2, Roy 2026-11-29): checked against what the house already
     // tracks — every user. Its handler is makeForecastHandlers'. Appended last.
     ask_forecast: FORECAST_TOOL_SPEC.ask_forecast,
+    // THE USER'S YES TO THE OFFER (axl-analysis-offer.md §3, Roy 2026-12-07): our analysis department starts covering a
+    // company or a theme, in the background. Needs the session (where the read lands): not offered without one. Appended last.
+    start_analysis: ANALYSIS_TOOL_SPEC.start_analysis,
 })
 
 // Without the turn's handler (the social chat — a DM, no session to write the specialist's row into) the tool is not offered;
@@ -112,8 +116,9 @@ const TOOLS_NO_SPECIALIST = TOOLS.filter(t => t.name !== 'ask_specialist')
 const ANY_SPECIALIST = Object.keys(SUBAGENTS).length > 0
 
 /** The list this user is sent: get_situation only for the situation network's allow-list. Pure. */
-export function toolsForUser(userId, { specialist = true } = {}) {
-    const base = specialist && ANY_SPECIALIST ? TOOLS : TOOLS_NO_SPECIALIST
+export function toolsForUser(userId, { specialist = true, session = true } = {}) {
+    let base = specialist && ANY_SPECIALIST ? TOOLS : TOOLS_NO_SPECIALIST
+    if (!session) base = base.filter(t => t.name !== 'start_analysis')
     return canSeeSituation(userId) ? base : base.filter(t => t.name !== 'get_situation')
 }
 
@@ -197,6 +202,7 @@ async function chatStream({ messages = [], audience = null, isAdmin = false, sur
     _industryReadHandlers = makeIndustryReadHandlers,
     _itemStatusHandlers = makeItemStatusHandlers,
     _situationHandlers = makeSituationHandlers,
+    _analysisHandlers = makeAnalysisHandlers,
     _venueSection = buildVenueSection,
 } = {}) {
     // The venue rides the last USER message, not the system prompt: free cash moves whenever
@@ -262,7 +268,8 @@ ${audienceBlock}` : ''}` },
         ..._newsHandlers(),
         ..._experienceHandlers(userId),
         // Bound to the user (the research it starts) and the session (the "ready" line).
-        ..._companyViewHandlers({ userId, sessionId }),
+        // A user reads our analysis department's view in plain words (never how); the admin, the machinery named.
+        ..._companyViewHandlers({ isAdmin: isAdmin === true }),
         // Unbound: the industry strategist's MEASURED reads (news, moves, money, capex, geopolitics) — the same for every
         // reader. Her themes (list_themes / get_theme) are not offered since she sleeps (2026-11-28).
         ...Object.fromEntries(Object.entries(_industryReadHandlers()).filter(([n]) => n !== 'list_themes' && n !== 'get_theme')),
@@ -270,6 +277,8 @@ ${audienceBlock}` : ''}` },
         ..._itemStatusHandlers(userId),
         // Bound: the allow-list is checked again inside (the tool is not offered off it, either).
         ..._situationHandlers(userId),
+        // Bound: the user (whose analysis) and the session (where its first read lands).
+        ..._analysisHandlers({ userId, sessionId }),
         ...(askSpecialist ? { ask_specialist: askSpecialist } : {}),
     }
     // The user addressed a specialist (a tab, a mention): the question is its — Axl asks it rather than answering.
@@ -280,7 +289,7 @@ ${audienceBlock}` : ''}` },
     const raw = await _run({
         log: LOG, requestedModel, userId,
         messages: conversation, systemPrompt,
-        tools: toolsForUser(userId, { specialist: Boolean(askSpecialist) }), toolHandlers,
+        tools: toolsForUser(userId, { specialist: Boolean(askSpecialist), session: Boolean(sessionId) }), toolHandlers,
         reasoningEffort, signal, onToken,
         tagCaptures: buildTagCaptures({
             ...route.captures,

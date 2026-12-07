@@ -321,9 +321,11 @@ export function makeForecastHandlers(deps = _deps) {
             if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
             const r = await deps.check(String(question))
             const company = r?.ok && r.verdict === 'company' && r.company ? await houseForecastText(r.company, deps) : null
-            // A group it does not track is proposed as a theme without holding Axl's turn up.
-            const group = r?.ok && r.verdict === 'group' ? await houseGroupText(r, { question, propose: 'background' }, deps) : null
-            return askText(r, company, group)
+            // A group it does not track is OFFERED, never added from here (axl-analysis-offer.md §3, Roy 2026-12-07): the user's yes
+            // calls start_analysis with the theme.
+            const group = r?.ok && r.verdict === 'group' ? await houseGroupText(r, {}, deps) : null
+            const offer = r?.ok && r.verdict === 'group' && !r.group?.code ? `\n\nNOT FOLLOWED AS A THEME: our analysis department does not follow "${r.group?.name ?? 'this group'}" as a theme of its own. After your reading, OFFER it (start_analysis with theme "${r.group?.name ?? ''}" on the user's yes).` : ''
+            return askText(r, company, group) + offer
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol, window, symbols } = {}) => {
             if (view === 'book') {

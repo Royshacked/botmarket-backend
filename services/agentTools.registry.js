@@ -798,6 +798,15 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["question"]
     },
+    // The user's yes to Axl's offer: our analysis department starts covering a company or a theme (services/tools/analysis.tools.js).
+    start_analysis: {
+        "type": "object",
+        "properties": {
+            "company": { "type": "string", "description": "one ticker, e.g. CVX — or leave out and pass theme" },
+            "theme": { "type": "string", "description": "the theme's name, e.g. Nuclear power — or leave out and pass company" },
+            "question": { "type": "string", "description": "what the user wanted to know, standing alone" }
+        }
+    },
     // Axl's read of the house's work on ONE company (services/tools/companyView.tools.js — Roy, 2026-11-21).
     get_company_view: {
         "type": "object",

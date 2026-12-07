@@ -173,7 +173,8 @@ export function stillWorking(session, agent, depth = 0) {
     if (chain && chain.status !== 'done' && (chain.origin === agent || chain.current?.to === agent)) return true
     if (session?.agentState?.[agent]?.go_pending) return true
     // `echo_map`: the deleted event analyst's status line (2026-11-30) — an old session may still carry one; it is no build's.
-    if (Object.values(session?.waiting ?? {}).some(w => w && w.kind !== 'echo_map')) return true
+    // `analysis`: our analysis department at work on Axl's offer (analysis.service.js) — no build waits on it.
+    if (Object.values(session?.waiting ?? {}).some(w => w && w.kind !== 'echo_map' && w.kind !== 'analysis')) return true
     return depth > 1
 }
 

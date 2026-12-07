@@ -132,7 +132,7 @@ test('Axl carries the tool, and it is APPENDED last', () => {
     // view 2026-11-21 (axl-one-voice.md), + the situation network 2026-11-23 (allow-listed users only), + ask_forecast 2026-11-29 — every one appended at the end.
     assert.deepEqual(names.slice(names.indexOf('get_news')), ['get_news', 'web_search', 'remember_about_user', 'ask_specialist',
         // − Pythia's themes (list_themes, get_theme) 2026-11-28: she sleeps (forecast-view.md).
-        'get_company_view', 'get_industry_news', 'get_industry_moves', 'get_industry_money', 'get_capex_leaders', 'get_geopolitics', 'get_item_status', 'get_situation', 'ask_forecast'])
+        'get_company_view', 'get_industry_news', 'get_industry_moves', 'get_industry_money', 'get_capex_leaders', 'get_geopolitics', 'get_item_status', 'get_situation', 'ask_forecast', 'start_analysis'])
 })
 
 test('the tool description holds the line against the brief and against advice', () => {

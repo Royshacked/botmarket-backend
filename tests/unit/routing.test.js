@@ -90,7 +90,9 @@ test("no route, edit or ask reaches the deleted analyst desk (`research` is no d
     const { readFileSync } = await import('node:fs')
     const prompt = readFileSync(new URL('../../prompts/axl_system_prompt.md', import.meta.url), 'utf8')
     assert.doesNotMatch(prompt, /<route>research|<edit>coverage|ask_specialist|research_analyst/)
-    assert.match(prompt, /the Forecast mode \(the picker in the prompt box\)/, 'a name the house does not cover goes to the Forecast mode')
+    // Since 2026-12-07 (axl-analysis-offer.md): the mode is the admin's; a name the house does not cover is OFFERED.
+    assert.doesNotMatch(prompt, /the Forecast mode \(the picker in the prompt box\)/)
+    assert.match(prompt, /on a yes, `start_analysis`/, 'a name the house does not cover is offered to our analysis department')
 })
 
 // Argus (the stock picker) was deleted on 2026-11-28 (forecast-view.md §7) — his tests went with him.

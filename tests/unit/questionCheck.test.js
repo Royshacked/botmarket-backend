@@ -83,6 +83,15 @@ test('ask_forecast: the house\'s answer from a match, a near one with what diffe
     assert.match(await h.ask_forecast({}), /Pass `question`/)
 })
 
+test('ask_forecast on a group the house does not follow: OFFERED (start_analysis on a yes), never added from Axl\'s turn (axl-analysis-offer.md §3, 2026-12-07)', async () => {
+    let added = 0
+    const h = makeForecastHandlers({ check: async () => ({ ok: true, as_of: '2026-11-28', verdict: 'group', group: { name: 'Cyber security', code: null, related: [] }, match: null }),
+        group: async () => ({ rows: [] }), addTheme: async () => { added++; return { ok: true } }, planTheme: async () => { added++; return { will: 'search' } } })
+    const t = await h.ask_forecast({ question: 'how is cyber security?' })
+    assert.match(t, /NOT FOLLOWED AS A THEME[\s\S]*start_analysis with theme "Cyber security" on the user's yes/)
+    assert.equal(added, 0)
+})
+
 test('the check: a GROUP — its name, the row that IS it (a code the house scores only), the nearest rows; nothing to read is new; the groups are in the prompt', async () => {
     const seen = []
     const call = (data) => async (a) => { seen.push(a.user); return { data } }

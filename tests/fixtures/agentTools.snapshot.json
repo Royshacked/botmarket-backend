@@ -2132,6 +2132,27 @@
                     "question"
                 ]
             }
+        },
+        {
+            "name": "start_analysis",
+            "description": "Start OUR ANALYSIS DEPARTMENT covering a company or a theme — ONLY after the user said yes to your offer (a company get_company_view found uncovered, or a theme the house does not track). Pass `company` (one ticker) OR `theme` (its name), and `question` (what the user wanted to know, standing alone). It runs in the background: tell the user it has started and that you will bring the department's first read here when it is ready (a few minutes). Never call it without the user's yes; never for a name that is covered already. If it refuses, say why in your own plain words.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "company": {
+                        "type": "string",
+                        "description": "one ticker, e.g. CVX — or leave out and pass theme"
+                    },
+                    "theme": {
+                        "type": "string",
+                        "description": "the theme's name, e.g. Nuclear power — or leave out and pass company"
+                    },
+                    "question": {
+                        "type": "string",
+                        "description": "what the user wanted to know, standing alone"
+                    }
+                }
+            }
         }
     ],
     "prometheus": [

@@ -848,6 +848,8 @@ services/
                             personal). Axl RELAYS the brief; it does not write market commentary.
                             Axl also carries web_search (2026-11-06) for global markets and geopolitics
                             the brief and get_news do not cover; same rules: not joined to the book, no advice
+  analysis.tools.js         start_analysis — Axl's, bound to the user AND the session (where the first read lands; not offered
+                            without one): the user's yes to the offer → analysis.service.startAnalysis (2026-12-07).
   news.tools.js             get_news — UNBOUND; `companies` (a ticker), `headlines` (the front page) or `topic`
                             (free text; anything unrecognised falls back to it). Every fetch through
                             news.service (one news pipe); formatNewsDigest — ≤12 dated, sourced headlines,
@@ -1026,6 +1028,16 @@ services/
                             stock's own σ over the horizon (strong at 0.5σ; stockProfile.horizonSigma, the flat 8% a year
                             without one) and LOW conviction caps a strong rating. (Its old callers — coverage.service's save,
                             the monitor's daily re-rate, coverage.assess — were deleted 2026-12-05, §11.)
+  analysis.service.js       OUR ANALYSIS DEPARTMENT (axl-analysis-offer.md, 2026-12-07): the user's yes to Axl's offer.
+                            startAnalysis checks at once (a ticker the house can read, liquid; one at a time a session),
+                            raises the pulse (session.setWaiting `analysis`, drawn under the prompt box; no build, no mode),
+                            runs in the background — a company → prometheus/layer.askCompany; a theme → themes.addUserTheme
+                            (uncapped, forced live) — and posts ONE summary as Axl's message, written by the network's model
+                            in plain words and checked by code (plainWords.howWord: never how; twice slipped → code's own).
+  plainWords.js             THE HOUSE'S WORK IN A USER'S WORDS (2026-12-07), pure: howWord (the machinery a user must never
+                            read), stripHandles (N12 / pq_x), likelihood (a chance in words), departmentWords (forecast /
+                            network / scenario → the department's), plainTrade. Shared by companyView (the user's view) and
+                            analysis.service.
   llmStructured.js          ONE STRUCTURED CALL, ANY MODEL (2026-12-07, the network on Luna on dev): callStructured routes by
                             the model (a registry candidate on OpenRouter → openaiCompat.callOpenAICompatStructured; a Claude
                             model, listed or not → anthropic.callAnthropicStructured); callWebSearch (Anthropic's search; a

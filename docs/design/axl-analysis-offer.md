@@ -1,6 +1,6 @@
 # Our analysis department — Axl offers the analysis (design, 2026-12-06)
 
-**Status: AGREED with Roy 2026-12-06 (§2) — not built.**
+**Status: AGREED with Roy 2026-12-06 (§2); BUILT 2026-12-07 (§6) — not pushed, not driven yet.**
 
 Roy, 2026-12-06: a user asks Axl "how is CVX?" or "how is CVX for trading?" — Axl cannot tell whether they want to know
 about the company or want it analysed for trading. And no user should learn how the house works. So: Axl answers about
@@ -73,6 +73,25 @@ security").
    keep the machinery's words.
 6. **Tests and a browser drive** of the whole flow on paper: a covered name, an uncovered one (yes → pulse → summary),
    a theme, an event question as a user (no offer) and as the admin (the mode).
+
+## 6. Built (2026-12-07)
+
+- **The mode admin-only** — `modes.ADMIN_MODES` (setMode refuses a trader: `forbidden`); the picker shows it to the admin
+  only (frontend `mode.utils.modeOptionsFor`). The forecast desk itself stays open (canSpeak), so nothing else changed.
+- **The offer and the yes** — Axl's `start_analysis` tool (tools/analysis.tools.js; not offered without a session) →
+  `analysis.service.startAnalysis`. DEPARTURE from §3 2 (raised): not the builds lane — its own background run, because
+  the build path is the mode's (admin-only now) and waits on a Confirm; the pulse is the session's waiting line
+  (`waiting.analysis`, drawn under the prompt box by the existing `behindLines`; no build holds on it — builds.stillWorking).
+  A company is Prometheus's run (askCompany — as the mode's own company path does; no part is opened first, as §3 2 said); a
+  theme is `themes.addUserTheme` with `capped: false, force: true` (no daily cap; a theme waiting for Roy goes live too).
+- **One summary** — written by the network's model from the result in plain words; code checks it (plainWords.howWord)
+  and asks once more on a slip, then writes its own from the ratings alone. Posted as Axl's message; the pulse comes down.
+- **Never how** — services/plainWords.js (one place): a user's `get_company_view` reads the department's view with chances
+  in words, handles cut, the machinery's nouns turned (`formatCompanyViewForUser`; the admin keeps `formatCompanyView`).
+  `ask_forecast` on a group the house does not follow OFFERS it (it no longer adds the theme in the background). Axl's
+  prompt: the NEVER HOW section, both views when covered, no offer to trade, the offer when not.
+- **Labels** — the Forecast view is "Analysis" (the Floor list, the panel, its back button, Info); the book's origin chip.
+- **Not yet**: the browser drive (§4 6); `get_forecast`'s text still carries odds (Axl is told to say them in words).
 
 ## 5. Open (not decided)
 
