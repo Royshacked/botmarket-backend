@@ -57,8 +57,9 @@ a year). A company's series reads from the week it starts; the first useful read
   added, so Roy can drop one.
 - BUILT 2026-12-07: watch.js runs the finder before every weekly and rebuild (on the latest week's flags as leads — so the
   run scores what it found), `themes.liveFound` makes each reasonable one live (the user's themeChecks), the run's note
-  names what went live and what stays proposed (runUpdate `notes`), its spend booked on the run (`spent`). OPEN: MAX_LIVE
-  (10 live themes; 8 live on dev today) — past it a found theme stays proposed.
+  names what went live and what stays proposed (runUpdate `notes`), its spend booked on the run (`spent`). NO CAPS (Roy, 2026-12-07: "I don't want to limit things while developing — I want to see what the system is capable
+  of"): live themes unbounded (LIVE_GUARD 200 stops a runaway), the finder's themes a run unbounded (FINDER_GUARD 25), every
+  lead shown (LEADS_MAX 500), users' theme searches a day unbounded — each guard logs an error when it fires.
 
 ## 5. Build order
 

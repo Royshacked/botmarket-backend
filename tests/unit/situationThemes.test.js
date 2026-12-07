@@ -3,7 +3,7 @@
 // kept out of the industry series. Proposed, then live only when Roy confirms; at most MAX_LIVE live.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkTheme, themeCode, isThemeCode, themeTargets, withThemes, themeLines, proposeThemeRecord, confirmTheme, dropTheme, listThemes, MAX_LIVE, _setDeps } from '../../services/situation/themes.js'
+import { checkTheme, themeCode, isThemeCode, themeTargets, withThemes, themeLines, proposeThemeRecord, confirmTheme, dropTheme, listThemes, MAX_LIVE, LIVE_GUARD, _setDeps } from '../../services/situation/themes.js'
 import { exposureLine } from '../../services/situation/exposure.js'
 import { joinText } from '../../services/situation/join.js'
 import { writeTrees, _setIO as setGrowIO } from '../../services/situation/grow.js'
@@ -63,7 +63,7 @@ test('the scorecard keeps themes out of the industry baskets: their own series',
     assert.deepEqual(callsOf(rows, '2026-11-27').long, ['sub_industry:20104010'])
 })
 
-test('the store: proposed, then live only on confirm (with Roy\'s own members if given), at most MAX_LIVE; dropped stays as a record', async () => {
+test('the store: proposed, then live only on confirm (with Roy\'s own members if given), no cap on live themes (2026-12-07), only a runaway guard; dropped stays as a record', async () => {
     const docs = []
     const coll = { findOne: async (q) => docs.find(d => d.code === q.code) ?? null, countDocuments: async (q) => docs.filter(d => d.status === q.status).length,
         updateOne: async (q, u, o) => { let d = docs.find(x => x.code === q.code && (!q.status || x.status !== q.status.$ne)); if (!d && o?.upsert) { d = { code: q.code }; docs.push(d) } if (!d) return { matchedCount: 0 }; Object.assign(d, u.$set); return { matchedCount: 1 } },
@@ -75,12 +75,15 @@ test('the store: proposed, then live only on confirm (with Roy\'s own members if
     assert.deepEqual([c.ok, c.theme.status, c.theme.members.map(m => m.symbol), c.theme.confirmed_on], [true, 'live', ['IONQ', 'QBTS', 'RGTI'], '2026-11-27'])
     assert.match((await confirmTheme('T_quantum')).reason, /live already/)
     assert.match((await proposeThemeRecord({ name: 'Quantum', members: [] })).reason, /live already/)
-    for (let i = 0; i < MAX_LIVE - 1; i++) docs.push({ code: `T_x${i}`, status: 'live' })
+    assert.equal(MAX_LIVE, Infinity)
+    for (let i = 0; i < 20; i++) docs.push({ code: `T_x${i}`, status: 'live' })
     await proposeThemeRecord({ name: 'Optics', members: [{ symbol: 'LITE' }, { symbol: 'COHR' }] })
-    assert.match((await confirmTheme('T_optics')).reason, new RegExp(`${MAX_LIVE} themes are live already`))
+    assert.equal((await confirmTheme('T_optics')).ok, true, '21 live — no cap')
+    for (let i = 20; i < LIVE_GUARD; i++) docs.push({ code: `T_x${i}`, status: 'live' })
+    await proposeThemeRecord({ name: 'Lasers', members: [{ symbol: 'LITE' }, { symbol: 'COHR' }] })
+    assert.match((await confirmTheme('T_lasers')).reason, /a guard on a runaway/)
     assert.equal((await dropTheme('T_quantum')).ok, true)
     assert.equal(docs.find(d => d.code === 'T_quantum').status, 'dropped')
-    assert.equal((await confirmTheme('T_optics')).ok, true, 'room again after a drop')
 })
 
 test('a code another theme owns is refused (codes are cut to 24 characters)', async () => {
@@ -156,8 +159,8 @@ test('the scorecard reads open and held, so its calls follow the call rule', asy
     assert.match(fs.readFileSync(new URL('../../services/situation/scorecard.js', import.meta.url), 'utf8'), /p_lose: 1, open: 1, held: 1,/)
 })
 
-test('the theme finder: blocks read apart; one on file, one without evidence skipped, past the cap of three not read; the rest PROPOSED by the finder', async () => {
-    const { findThemes, readFinder, finderRecord, FINDER_MAX } = await import('../../services/situation/themes.js')
+test('the theme finder: blocks read apart; one on file, one without evidence skipped, every theme read (no cap since 2026-12-07); the rest PROPOSED by the finder', async () => {
+    const { findThemes, readFinder, finderRecord, FINDER_GUARD } = await import('../../services/situation/themes.js')
     const ev = (d, u) => `EVIDENCE | ${d} | ${u} | Src | Something concrete happened.`
     const answer = [
         'Here is what I found.',
@@ -169,8 +172,10 @@ test('the theme finder: blocks read apart; one on file, one without evidence ski
     ].join('\n')
     const results = ['https://a.com/1', 'https://a.com/2', 'https://a.com/3', 'https://a.com/4'].map(url => ({ url }))
     const blocks = readFinder(answer, results, '2026-07-30', '2026-11-27')
-    assert.equal(blocks.length, FINDER_MAX)
-    assert.deepEqual(blocks.map(b => [b.name, b.evidence.length, b.members.length]), [['Grid equipment', 1, 2], ['Space launch', 1, 2], ['Talk only', 0, 2]])
+    assert.equal(blocks.length, 5, 'every theme it found (no cap since 2026-12-07)')
+    assert.deepEqual(blocks.slice(0, 3).map(b => [b.name, b.evidence.length, b.members.length]), [['Grid equipment', 1, 2], ['Space launch', 1, 2], ['Talk only', 0, 2]])
+    const many = [...Array(FINDER_GUARD + 2)].map((_, i) => `THEME | T${i}\nDESCRIPTION | d`).join('\n')
+    assert.equal(readFinder(many, [], '2026-07-30', '2026-11-27').length, FINDER_GUARD, 'a runaway answer cut at the guard')
     const saved = [], docs = [{ code: 'T_grid_equipment', name: 'Grid equipment', status: 'live', members: [], named_by: 'roy' }]
     let asked = null
     _setDeps({ now: () => new Date('2026-11-27T10:00:00Z'), payer: async () => null, finderSystem: () => 'F',
@@ -183,7 +188,7 @@ test('the theme finder: blocks read apart; one on file, one without evidence ski
     const r = await findThemes({ asOf: '2026-11-27' })
     assert.match(asked.user, /ALREADY ON THE LIST[^\n]*Grid equipment/)
     assert.deepEqual(r.proposed, ['T_space_launch'])
-    assert.deepEqual(r.skipped.map(x => [x.name, x.why.split(' ')[0]]), [['Grid equipment', 'already'], ['Talk only', 'no']])
+    assert.deepEqual(r.skipped.map(x => [x.name, x.why.split(' ')[0]]), [['Grid equipment', 'already'], ['Talk only', 'no'], ['Private stuff', 'fewer'], ['A fifth', 'fewer']])
     assert.deepEqual([saved[0].named_by, saved[0].status, saved[0].members.map(m => m.symbol)], ['finder', 'proposed', ['RKLB', 'FLY']])
     assert.ok(r.cost_usd > 0)
     _setDeps({ call: async () => { throw new Error('down') } })
@@ -207,7 +212,7 @@ test('themeLeads: the week\'s big events, the triage\'s passes and the themes he
 })
 
 
-test('themeChecks: enough listed members and dated evidence, not mostly a live theme, room under MAX_LIVE', async () => {
+test('themeChecks: enough listed members and dated evidence, not mostly a live theme, and no cap on how many are live (a runaway guard only)', async () => {
     const { themeChecks, THEME_MIN_MEMBERS } = await import('../../services/situation/themes.js')
     const m = (...xs) => xs.map(symbol => ({ symbol }))
     const ok = { code: 'T_n', members: m('CEG', 'VST', 'CCJ', 'GEV'), evidence: [{ text: 'a' }, { text: 'b' }] }
@@ -216,7 +221,7 @@ test('themeChecks: enough listed members and dated evidence, not mostly a live t
     assert.match(themeChecks({ ...ok, members: m('CEG', 'VST') }, []).reasons.join(), new RegExp(`2 listed companies, ${THEME_MIN_MEMBERS} are needed`))
     assert.match(themeChecks({ ...ok, evidence: [] }, []).reasons.join(), /too little dated evidence/)
     assert.match(themeChecks({ ...ok, members: m('GEV', 'ETN', 'X') }, [grid]).reasons.join(), /in the live theme "Grid equipment"/)
-    assert.match(themeChecks(ok, Array.from({ length: 10 }, (_, i) => ({ code: `T_${i}`, name: `${i}`, members: [] }))).reasons.join(), /10 themes are live already/)
+    assert.equal(themeChecks(ok, Array.from({ length: 50 }, (_, i) => ({ code: `T_${i}`, name: `${i}`, members: [] }))).ok, true, '50 live — no cap')
 })
 
 /** A fake situation db: themes and the claims (an atomic conditional upsert, a unique _id insert). */
@@ -276,9 +281,10 @@ test('addUserTheme: a reasonable USER proposal goes live and is scored now, one 
     assert.match(renamed.reasons.join(), /were in the theme "Nuclear energy", which the house dropped/)
     // The day's searches: reserved before the search, a failed one counting; a group being added is locked.
     f = fakeDb(); f.state.claims.set('day:2026-11-30', { _id: 'day:2026-11-30', n: 3 }); _setDeps(deps())
-    const capped = await addUserTheme({ name: 'Uranium miners' })
-    assert.deepEqual([capped.ok, capped.live], [false, false])
-    assert.match(capped.reason, /today's theme searches/)
+    // No daily cap since 2026-12-07 (Roy: "I don't want to limit things while developing"): the search goes on, counted.
+    const uncapped = await addUserTheme({ name: 'Uranium miners' })
+    assert.equal(uncapped.reason ?? null, null)
+    assert.equal(f.state.claims.get('day:2026-11-30').n, 4)
     f = fakeDb(); f.state.claims.set('code:T_uranium_miners', { _id: 'code:T_uranium_miners' }); _setDeps(deps())
     assert.match((await addUserTheme({ name: 'Uranium miners' })).reason, /another question is adding it right now/)
 })

@@ -316,14 +316,14 @@ links inside 120 days), live only on Roy's confirm (admin routes `/api/situation
 equal-weight daily returns of its CURRENT members (`themeIndex`; an edit to the members rewrites the past line — a known
 limit). The scorecard's `themes` series grades each side against the industries' average, beside the verdict. THE
 FINDER (`findThemes`, prompts/situation_theme_finder.md) runs at every tree REBUILD — and since 2026-12-07 every WEEKLY too, its
-themes made LIVE at once when reasonable (`themes.liveFound`, building.md §4): at most 3 new themes, never one on file,
+themes made LIVE at once when reasonable (`themes.liveFound`, building.md §4): every theme worth proposing (no cap since 2026-12-07 — Roy: "I don't want to limit things while developing"; FINDER_GUARD 25 stops a runaway), never one on file,
 proposed for Roy (`finderRecord`: proposed / confirmed / dropped / waiting). First five live on dev 2026-11-27: Grid
 equipment, Optics in data centres, GLP-1 pills, Satellite broadband, Quantum computing.
 
 **From a user's question (Roy, 2026-11-30: "if it's reasonable it should create the theme and that's it — a bad experience
 to be thrown to another place and then confirm and at the end not getting any information").** A group the Forecast mode's
 check names and the house does not track (forecast-questions §2 `group`) is proposed by the same web search,
-`named_by: 'user'` (`themes.proposeUserTheme`: never one on file again, by code or name; at most 3 a day house-wide, each a
+`named_by: 'user'` (`themes.proposeUserTheme`: never one on file again, by code or name; no daily cap since 2026-12-07 (still counted), each a
 paid search), and goes LIVE with no confirm when REASONABLE (`themes.themeChecks`): at least 3 listed members, at least 2
 dated pieces of evidence from its search, at most half its members in one live theme, room under the 10. It is then
 SCORED AT ONCE (`themeNow.scoreThemeNow`, a new run, kind `event`): the network's questions mapped onto it, its OWN story

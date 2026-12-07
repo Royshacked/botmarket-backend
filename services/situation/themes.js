@@ -5,7 +5,8 @@
 // unchanged. Its own company layer comes with the company stage.
 //
 // A theme is PROPOSED (its members and dated evidence from a web search, proposeTheme) and goes LIVE only when Roy
-// confirms it; at most MAX_LIVE live at once. Inside the network a theme is a row like an industry: level 'theme',
+// confirms it (or, reasonable, on its own — a user's, the finder's). No limit on how many (Roy, 2026-12-07: "I don't want
+// to limit things while developing"): LIVE_GUARD only stops a runaway. Inside the network a theme is a row like an industry: level 'theme',
 // code `T_<slug>`, so the mapping, the scores, the call rule and the limits work for it unchanged.
 
 import { callWebSearch } from '../llmStructured.js'
@@ -26,7 +27,9 @@ const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_theme_
 const _finderPrompt = makePromptLoader(join(__dirname, '../../prompts/situation_theme_finder.md'), LOG)
 
 export const THEMES = 'situation_themes'
-export const MAX_LIVE = 10
+/** No cap on live themes (Roy, 2026-12-07): MAX_LIVE is kept as a name, unbounded; LIVE_GUARD stops a runaway, logged. */
+export const MAX_LIVE = Infinity
+export const LIVE_GUARD = 200
 export const THEME_STATUSES = Object.freeze(['proposed', 'live', 'dropped'])
 // 'user': a user's question about a group the house does not track (the Forecast mode, Roy 2026-11-30).
 export const NAMED_BY = Object.freeze(['roy', 'finder', 'scan', 'user'])
@@ -76,7 +79,7 @@ export function themeChecks(theme, live = [], dropped = []) {
         const shared = (t.members ?? []).filter(m => mine.has(m.symbol)).length
         if (mine.size && shared / mine.size > THEME_OVERLAP_MAX) reasons.push(`most of its companies were in the theme "${t.name}", which the house dropped`)
     }
-    if (live.filter(x => x.code !== theme?.code).length >= MAX_LIVE) reasons.push(`${MAX_LIVE} themes are live already`)
+    if (live.filter(x => x.code !== theme?.code).length >= LIVE_GUARD) { reasons.push(`${LIVE_GUARD} themes are live already (a guard on a runaway)`); logger.error(LOG, 'the live-theme guard fired', { live: live.length }) }
     return { ok: !reasons.length, reasons }
 }
 
@@ -119,8 +122,8 @@ export async function addUserTheme({ name, question = null, capped = true, force
     }
 }
 
-/** Themes users' questions may propose, house-wide, a day: each is a paid web search. */
-export const USER_PROPOSALS_A_DAY = 3
+/** Users' theme searches a day (each a paid web search): unbounded since 2026-12-07 (Roy: no limits while developing) — the day is still counted. */
+export const USER_PROPOSALS_A_DAY = Infinity
 
 /** Claims beside the themes: a day's user proposals (`day:<date>`, its count) and a group being added (`code:<code>`). */
 export const THEME_CLAIMS = 'situation_theme_claims'
@@ -151,7 +154,7 @@ export async function proposeUserTheme({ name, question = null, capped = true } 
         if (was) return { ok: true, already: was.status, theme: was, cost_usd: 0, unlock }
         const today = _deps.now().toISOString().slice(0, 10)
         // `capped: false` — a user's analysis (axl-analysis-offer.md §2 1: no cap) counts the day's searches but is never refused.
-        try { await db.collection(THEME_CLAIMS).updateOne({ _id: `day:${today}`, ...(capped ? { n: { $lt: USER_PROPOSALS_A_DAY } } : {}) }, { $inc: { n: 1 } }, { upsert: true }) }
+        try { await db.collection(THEME_CLAIMS).updateOne({ _id: `day:${today}`, ...(capped && Number.isFinite(USER_PROPOSALS_A_DAY) ? { n: { $lt: USER_PROPOSALS_A_DAY } } : {}) }, { $inc: { n: 1 } }, { upsert: true }) }
         catch (err) { if (err?.code === 11000) { await unlock(); return { ok: false, reason: "today's theme searches from users' questions are used — ask again tomorrow", cost_usd: 0, unlock: none } } throw err }
         const r = await proposeTheme({ name: n, note: question ? `A user asked: "${text(question, 300)}"` : null, named_by: 'user' })
         return { ...r, unlock }
@@ -270,10 +273,12 @@ async function listedOnly(list) {
 }
 
 // ─── the THEME FINDER (layers §8.4 way 2): a model with web search, once a month at the rebuild; proposals only ───
-export const FINDER_MAX = 3
+/** The finder's themes a run: no cap (Roy, 2026-12-07) — FINDER_GUARD stops a runaway answer, logged. */
+export const FINDER_MAX = Infinity
+export const FINDER_GUARD = 25
 export const FINDER_SEARCHES = 8
 
-/** The answer's THEME blocks → `[{ name, description, members, evidence, refused }]`, at most FINDER_MAX. Pure. */
+/** The answer's THEME blocks → `[{ name, description, members, evidence, refused }]` (FINDER_GUARD: a runaway cut, logged). */
 export function readFinder(text, results, from, until) {
     const blocks = []
     for (const line of String(text ?? '').split('\n')) {
@@ -281,11 +286,13 @@ export function readFinder(text, results, from, until) {
         if (/^THEME\s*\|/.test(t)) blocks.push({ name: t.split('|').slice(1).join('|').trim(), lines: [] })
         else if (blocks.length) blocks.at(-1).lines.push(t)
     }
-    return blocks.filter(b => b.name).slice(0, FINDER_MAX).map(b => ({ name: b.name.slice(0, 60), ...readProposal(b.lines.join('\n'), results, from, until) }))
+    const named = blocks.filter(b => b.name)
+    if (named.length > FINDER_GUARD) logger.error(LOG, 'the finder guard cut its answer', { themes: named.length, kept: FINDER_GUARD })
+    return named.slice(0, FINDER_GUARD).map(b => ({ name: b.name.slice(0, 60), ...readProposal(b.lines.join('\n'), results, from, until) }))
 }
 
-/** The most leads the finder is shown. */
-export const LEADS_MAX = 30
+/** The finder is shown every lead (Roy, 2026-12-07: no limits); LEADS_MAX only stops a runaway, logged. */
+export const LEADS_MAX = 500
 
 /**
  * LEADS from the company scan (layers §8.7 3; Roy, 2026-11-28): the week's flagged companies across industries — big
@@ -300,7 +307,9 @@ export function themeLeads(flags) {
         ...(flags.surprising ?? []).filter(s => passed.has(`${s.symbol}|${s.kind}|${s.day}`)).map(s => `${s.symbol} ${text(s.name, 50)}: ${text(s.why ?? s.kind, 160)}`),
         ...(flags.heat ?? []).map(h => `the theme ${h.name} is heating up: ${h.signals.map(s => `${s.signal} at ${s.showing.join(', ')}`).join('; ')}`),
     ]
-    return [...new Set(lines)].slice(0, LEADS_MAX)
+    const all = [...new Set(lines)]
+    if (all.length > LEADS_MAX) logger.error(LOG, 'the leads guard cut the list', { leads: all.length, kept: LEADS_MAX })
+    return all.slice(0, LEADS_MAX)
 }
 
 /**
@@ -421,14 +430,14 @@ export async function proposeThemeRecord(input) {
     return { ok: true, theme: c.value }
 }
 
-/** Roy confirms a proposed theme (optionally with his own member list): it goes LIVE, if fewer than MAX_LIVE are. */
+/** Roy confirms a proposed theme (optionally with his own member list): it goes LIVE (LIVE_GUARD only stops a runaway). */
 export async function confirmTheme(code, { members = null } = {}) {
     const db = await _deps.db()
     const t = await db.collection(THEMES).findOne({ code }, { projection: { _id: 0 } })
     if (!t) return { ok: false, reason: 'no such theme' }
     if (t.status === 'live') return { ok: false, reason: `${t.name} is live already` }
     const live = await db.collection(THEMES).countDocuments({ status: 'live' })
-    if (live >= MAX_LIVE) return { ok: false, reason: `${MAX_LIVE} themes are live already: drop one first` }
+    if (live >= LIVE_GUARD) { logger.error(LOG, 'the live-theme guard fired', { live }); return { ok: false, reason: `${LIVE_GUARD} themes are live already (a guard on a runaway)` } }
     const c = checkTheme({ ...t, members: members ?? t.members, status: 'live', confirmed_on: _deps.now().toISOString().slice(0, 10), dropped_on: null })
     if (!c.ok) return c
     await db.collection(THEMES).updateOne({ code }, { $set: c.value })

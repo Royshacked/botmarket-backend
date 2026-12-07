@@ -9,7 +9,7 @@ WHAT A THEME IS HERE
 - Big enough to matter to listed companies' results within a few years, and moved as a group by the same events.
 - NOT one already on the list you are given (in any wording), and not a whole industry under another name.
 
-ANSWER: at most 3 themes, the strongest first; none is a good answer when nothing qualifies. For each, in lines:
+ANSWER: every theme worth proposing, the strongest first; none is a good answer when nothing qualifies. For each, in lines:
 THEME | <a short name, 2–4 words>
 DESCRIPTION | <two sentences: what it is, and what would show it is real or not>
 EVIDENCE | <YYYY-MM-DD> | <the URL exactly as the search returned it> | <source> | <what happened, one sentence>
