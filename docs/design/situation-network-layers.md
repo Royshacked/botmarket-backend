@@ -315,7 +315,8 @@ a story keeps the themes it was written for (`node.themes`) whatever the mapping
 links inside 120 days), live only on Roy's confirm (admin routes `/api/situation/themes`, at most 10). Its line: the
 equal-weight daily returns of its CURRENT members (`themeIndex`; an edit to the members rewrites the past line — a known
 limit). The scorecard's `themes` series grades each side against the industries' average, beside the verdict. THE
-FINDER (`findThemes`, prompts/situation_theme_finder.md) runs at every tree REBUILD: at most 3 new themes, never one on file,
+FINDER (`findThemes`, prompts/situation_theme_finder.md) runs at every tree REBUILD — and since 2026-12-07 every WEEKLY too, its
+themes made LIVE at once when reasonable (`themes.liveFound`, building.md §4): at most 3 new themes, never one on file,
 proposed for Roy (`finderRecord`: proposed / confirmed / dropped / waiting). First five live on dev 2026-11-27: Grid
 equipment, Optics in data centres, GLP-1 pills, Satellite broadband, Quantum computing.
 
@@ -373,7 +374,7 @@ when big — and the two-stage variant, early themes in the company layer, matur
    (more companies, more often, with substance: contracts, results, money) — counted against its usual level, not only
    first mentions (Quantum on 2026-11-27: not new for IBM and NVIDIA, but accelerating). A private company's news counts
    for its listed owner (Quantinuum → Honeywell).
-2. **The theme finder:** a model with web search, monthly (at the rebuild): "what new themes are emerging that could
+2. **The theme finder:** a model with web search, weekly (since 2026-12-07; was monthly, at the rebuild): "what new themes are emerging that could
    change which US industries or companies win, with dated evidence?" Like the sector search: only links the searches
    returned, dates inside the window, substance over talk; its hit rate is tracked, so a finder that only repeats popular
    themes is seen. About $0.20–0.50 a month on Sonnet.

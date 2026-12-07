@@ -32,7 +32,7 @@ import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
 import { modelFor } from './testModel.js'
-import { findThemes, themeLeads } from './themes.js'
+import { findThemes, themeLeads, liveFound, foundLines } from './themes.js'
 import { buildTrees } from './treeBuild.js'
 import { FLAGS, readFlags } from './companyFlags.js'
 import { weeklyFlags, NETWORK_FLAGS } from './flags.js'
@@ -63,6 +63,7 @@ const _io = {
     now: () => new Date(),
     // The finder gets the company scan's leads of the latest flagged week (layers §8.7 3).
     findThemes: async (o) => findThemes({ ...o, leads: themeLeads(await readFlags().catch(() => null)) }),
+    liveFound: (codes) => liveFound(codes),
     db: () => situationDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
     // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
@@ -307,6 +308,14 @@ export async function tick() {
             else await save({ failed: { kind: k, at: now.toISOString(), reason: String(r.reason ?? 'failed').slice(0, 300) }, costs: keepCosts([{ at: now.toISOString(), usd: r.cost_usd ?? 0, failed: k }]) })
             return { did: k, ...r }
         }
+        // THE THEME FINDER, every weekly and rebuild (building.md §4, Roy 2026-12-07): its themes go LIVE at once when
+        // reasonable — before the run, so the run scores them — and the run's note says what went live (Roy drops any).
+        const finder = async () => {
+            if (!treesOn()) return { lines: [], gaps: [], cost_usd: 0 }
+            const found = await _io.findThemes({ asOf: today }).catch(err => ({ proposed: [], gaps: [`the theme finder failed: ${err.message}`], cost_usd: 0 }))
+            const made = await _io.liveFound(found.proposed ?? [])
+            return { lines: foundLines(made), gaps: found.gaps ?? [], cost_usd: found.cost_usd ?? 0 }
+        }
         if (kind === 'build') return scheduled('build', (ceiling) => _io.build({ asOf: today, kind: 'build', ceiling }))
         if (kind === 'sectors') return scheduled('sectors', () => _io.sectors({ asOf: today }))
         if (kind === 'rebuild') return scheduled('rebuild', async (ceiling) => {
@@ -316,13 +325,15 @@ export async function tick() {
             const st = await _io.state(today, trees ? { questions: false } : {})
             if (!st.ok) return { ok: false, reason: st.reason, cost_usd: st.cost_usd ?? 0 }
             const ss = _io.sectorsOn() || trees ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [], ...(trees ? { questions: false } : {}) }) : { sectors: [], cost_usd: 0, gaps: [] }
-            // THE THEME FINDER (layers §8.4 way 2), once a month here: new themes PROPOSED for Roy's confirm, none live.
-            const found = trees ? await _io.findThemes({ asOf: today }).catch(err => ({ proposed: [], gaps: [`the theme finder failed: ${err.message}`], cost_usd: 0 })) : { proposed: [], gaps: [], cost_usd: 0 }
-            if (found.proposed.length) ss.gaps.push(`themes proposed for your confirm: ${found.proposed.join(', ')}`)
+            const found = await finder()
             const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd + found.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps, ...found.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
-            return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling })
+            return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling, notes: found.lines })
         })
-        if (kind === 'weekly') return scheduled('weekly', (ceiling) => _io.update({ kind: 'weekly', asOf: today, ceiling }))
+        if (kind === 'weekly') return scheduled('weekly', async (ceiling) => {
+            const found = await finder()
+            // The finder's spend rides the run (its cost is the run's: a weekly is booked with it).
+            return _io.update({ kind: 'weekly', asOf: today, ceiling, notes: [...found.lines, ...found.gaps], spent: found.cost_usd })
+        })
         // An event update: the day's one, inside the weekly budget. Spent whether it saved or not (a failure's cost counted);
         // the pending story goes with it.
         const gapOpen = !w.last_event_at || now - new Date(w.last_event_at) >= EVENT_MIN_GAP_MS

@@ -55,6 +55,10 @@ a year). A company's series reads from the week it starts; the first useful read
 - WEEKLY, not only with the monthly rebuild: after the weekly run, on the week's company flags as leads.
 - LIVE AT ONCE, as a user's theme is: a theme it finds goes live (members, scored), and the weekly note names what was
   added, so Roy can drop one.
+- BUILT 2026-12-07: watch.js runs the finder before every weekly and rebuild (on the latest week's flags as leads — so the
+  run scores what it found), `themes.liveFound` makes each reasonable one live (the user's themeChecks), the run's note
+  names what went live and what stays proposed (runUpdate `notes`), its spend booked on the run (`spent`). OPEN: MAX_LIVE
+  (10 live themes; 8 live on dev today) — past it a found theme stays proposed.
 
 ## 5. Build order
 

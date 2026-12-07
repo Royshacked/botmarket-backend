@@ -435,6 +435,41 @@ export async function confirmTheme(code, { members = null } = {}) {
     return { ok: true, theme: c.value }
 }
 
+/**
+ * THE FINDER'S THEMES LIVE AT ONCE (docs/design/building.md §4, Roy 2026-12-07: "agreed"): each code the finder proposed is
+ * made live when REASONABLE (themeChecks — the user's own test: members, evidence, not mostly a live or dropped theme, room
+ * under MAX_LIVE), so the run it was found before scores it; one that fails stays proposed, with why. Roy can drop any.
+ * → `{ live: [code], held: [{ code, reasons }] }`. Never throws.
+ */
+export async function liveFound(codes = []) {
+    const out = { live: [], held: [] }
+    if (!codes.length) return out
+    try {
+        const all = await listThemes()
+        for (const code of codes) {
+            const t = all.find(x => x.code === code)
+            if (!t || t.status !== 'proposed') { out.held.push({ code, reasons: ['not a proposed theme'] }); continue }
+            const live = all.filter(x => x.status === 'live')
+            const checks = themeChecks(t, live, all.filter(x => x.status === 'dropped'))
+            if (!checks.ok) { out.held.push({ code, reasons: checks.reasons }); continue }
+            const c = await confirmTheme(code)
+            if (!c.ok) { out.held.push({ code, reasons: [c.reason] }); continue }
+            t.status = 'live'
+            out.live.push(code)
+        }
+    } catch (err) { logger.warn(LOG, "the finder's themes were not made live", { error: err.message }) }
+    if (out.live.length || out.held.length) logger.info(LOG, "the finder's themes", out)
+    return out
+}
+
+/** The finder's themes, said in the run's note: what went live (droppable) and what was held, with why. Pure. */
+export function foundLines({ live = [], held = [] } = {}) {
+    return [
+        ...(live.length ? [`new themes LIVE from the finder: ${live.join(', ')} — drop any that should not be one`] : []),
+        ...held.map(h => `the finder's ${h.code} stays proposed: ${h.reasons.join('; ')}`),
+    ]
+}
+
 /** Roy drops a theme: it leaves the network from the next run; its record stays. */
 export async function dropTheme(code) {
     const db = await _deps.db()

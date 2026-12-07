@@ -50,6 +50,27 @@ test('tick: off unless SITUATION_NETWORK; the first build; then the weekly; each
     } finally { if (keep === undefined) delete process.env.SITUATION_NETWORK; else process.env.SITUATION_NETWORK = keep }
 })
 
+test('the weekly runs the THEME FINDER first (building.md §4, 2026-12-07): its themes live at once, said in the run\'s note, its spend booked on the run', async () => {
+    const keep = [process.env.SITUATION_NETWORK, process.env.SITUATION_TREES]
+    try {
+        process.env.SITUATION_NETWORK = 'true'
+        process.env.SITUATION_TREES = 'true'
+        const order = [], updates = []
+        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T12:00:00Z'), busy: async () => {}, free: async () => {}, card: async () => {}, control: async () => {}, flags: async () => {}, note: async () => {},
+            latest: async () => ({ run_id: 'r1', as_of: '2024-12-31' }), db: async () => fakeDb([{ kind: 'build', as_of: '2024-12-31', complete: true }]),
+            findThemes: async () => { order.push('finder'); return { proposed: ['T_a', 'T_b'], gaps: [], cost_usd: 0.4 } },
+            liveFound: async (codes) => { order.push(`live ${codes.join(',')}`); return { live: ['T_a'], held: [{ code: 'T_b', reasons: ['too few companies'] }] } },
+            update: async (o) => { order.push(o.kind); updates.push(o); return { ok: true, run_id: 'r2' } } })
+        assert.equal((await tick()).did, 'weekly')
+        assert.deepEqual(order, ['finder', 'live T_a,T_b', 'weekly'])
+        assert.deepEqual(updates[0].notes, ['new themes LIVE from the finder: T_a — drop any that should not be one', "the finder's T_b stays proposed: too few companies"])
+        assert.equal(updates[0].spent, 0.4)
+        assert.equal(updates[0].fresh, undefined, 'a weekly carries no fresh state')
+    } finally {
+        for (const [k, v] of [['SITUATION_NETWORK', keep[0]], ['SITUATION_TREES', keep[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
+})
+
 test('tick: the watch — new articles to triage; material news is one event update a day, inside the budget', async () => {
     const keep = process.env.SITUATION_NETWORK
     try {

@@ -1424,7 +1424,8 @@ services/
                             A head with no sector state → a `sectors` run first. The watch also reads each sector's terms
                             and largest names; the triage names the LAYERS the news touches (eventLayers).
   situation/themes.js       THEMES (layers §8.4): T_ rows beside the industries, proposed by web search, live on Roy's
-                            confirm (≤10), an equal-weight member line, their own scorecard series; the finder at a rebuild.
+                            confirm (≤10), an equal-weight member line, their own scorecard series; the finder every weekly and rebuild, its themes live at once
+                            when reasonable (liveFound — building.md §4, 2026-12-07; foundLines for the run's note).
                             From a user's question (2026-11-30): addUserTheme — proposed (≤3 a day), live with no confirm
                             when themeChecks pass, scored at once (themeNow.js), a notice card to Roy.
   situation/themeNow.js     A THEME MADE LIVE, SCORED NOW: the questions mapped onto it, its own story (growWeekly

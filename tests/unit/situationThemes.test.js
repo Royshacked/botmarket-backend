@@ -302,6 +302,23 @@ test('addUserTheme for a user\'s ANALYSIS (axl-analysis-offer.md §2 1 + 3): nev
     assert.equal(forced.already === 'waiting', false)
 })
 
+test('liveFound: the finder\'s themes made live at once when reasonable; one that fails the checks stays proposed, with why; foundLines says both', async () => {
+    const { liveFound, foundLines } = await import('../../services/situation/themes.js')
+    const ev = [{ url: 'https://e/a' }, { url: 'https://e/b' }]
+    const f = fakeDb([
+        { code: 'T_good', name: 'Good', status: 'proposed', named_by: 'finder', created_on: '2026-12-01', members: [{ symbol: 'A' }, { symbol: 'B' }, { symbol: 'C' }], evidence: ev },
+        { code: 'T_thin', name: 'Thin', status: 'proposed', named_by: 'finder', created_on: '2026-12-01', members: [{ symbol: 'D' }], evidence: ev },
+    ])
+    _setDeps({ db: f.db, now: () => new Date('2026-12-07T10:00:00Z') })
+    const r = await liveFound(['T_good', 'T_thin', 'T_none'])
+    assert.deepEqual(r.live, ['T_good'])
+    assert.equal(f.state.themes.find(t => t.code === 'T_good').status, 'live')
+    assert.deepEqual(r.held.map(h => h.code), ['T_thin', 'T_none'])
+    assert.match(r.held[0].reasons.join(), /listed companies/)
+    assert.deepEqual(foundLines(r).slice(0, 2), ['new themes LIVE from the finder: T_good — drop any that should not be one', "the finder's T_thin stays proposed: it has 1 listed companies, 3 are needed"])
+    assert.deepEqual(await liveFound([]), { live: [], held: [] })
+})
+
 test('toNodes: a follow-up written for a theme keeps it (grow.ownsTheme reads it next week — dropped, the theme asked for its story again every weekly)', async () => {
     const { toNodes } = await import('../../services/situation/odds.js')
     const { ownsTheme, nodesAsQuestions } = await import('../../services/situation/grow.js')

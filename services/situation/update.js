@@ -444,8 +444,9 @@ export async function growWeekly({ nodes, prev, results, asOf, exposures, names 
  * sectors: [{ sector, state, questions }] }`). `layers` limits an event update to the layers its news touched ('macro'
  * and / or sector codes); a weekly update and a rebuild run every layer. Never throws.
  */
-export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Date().toISOString().slice(0, 10), fresh = null, layers = null, ceiling = Infinity } = {}) {
-    let cost = fresh?.cost_usd ?? 0
+export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Date().toISOString().slice(0, 10), fresh = null, layers = null, ceiling = Infinity, notes = [], spent = 0 } = {}) {
+    // `spent`: what the caller paid before the run, booked on it (the weekly's theme finder).
+    let cost = (fresh?.cost_usd ?? 0) + spent
     // The cost of the steps after the contract, kept on the run (`cost_by_stage`): the next weekly holds it back from it.
     const stage = { links: 0, rewrite: 0 }
     // The builds' weekly ceiling (watch.js passes what is left): checked before each paid step after the news calls; past
@@ -773,7 +774,8 @@ export async function runUpdate({ kind = 'weekly', trigger = null, asOf = new Da
             // What the steps after the contract cost (the next weekly holds it back from the contract's budget).
             cost_by_stage: { ...stage, contract: contract?.cost_usd ?? 0 },
             changes: spread.changes, rounds: spread.rounds, settled: spread.settled, review, entries,
-            gaps: [...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...(contract?.gaps ?? []), ...dataGaps, ...targetGaps],
+            // `notes`: what the run's caller has to say in its note (the weekly's theme finder).
+            gaps: [...notes, ...results.flatMap(r => r.news?.gaps ?? []), ...layerGaps, ...checkGaps, ...outcomeGaps, ...(growth?.gaps ?? []), ...(contract?.gaps ?? []), ...dataGaps, ...targetGaps],
             // The targets the network's questions are mapped onto (NEW TARGETS above); carried run to run.
             ...(mappedTargets ? { mapped_targets: mappedTargets } : {}), ...(newMapped ? { newly_mapped: newMapped } : {}), ...(filledDegrees ? { degrees_filled: filledDegrees } : {}), ...(marketDropped ? { market_narrow_dropped: marketDropped } : {}),
             // A tree network stays one: the marker carried, with this update's growing and the checks.
