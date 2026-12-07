@@ -18,7 +18,8 @@ import { KEY } from '../situation/model.js'
 export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
 export const MIN_EV = 0.2
-export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 5, MAX_TARGETS = 2
+// Questions a hand-in: the report and up to six of the company's other events each want a reaction (one-source.md §3.2).
+export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 7, MAX_TARGETS = 2
 /** A house question this confident (an answer's odds at least this) makes flat reaction odds a claim to explain (§11.3). */
 export const HOUSE_CONFIDENT = 0.65
 /** Reaction odds this close together (the largest − the smallest) are FLAT. */
@@ -96,6 +97,8 @@ function checkQuestion(q, { today, ends, vocab, ids, report }) {
             if (!first) return `question ${id}: no report date is known — give \`on\` instead`
             q.on = first
         }
+        // An event with no day set: read on the day its question is answered (one-source.md §3.2, Roy: "A") — no `on`.
+        if (q.upon) return null
         if (!isDay(q.on) || q.on <= today || q.on > q.by) return `question ${id}: a reaction question needs \`on\` — the day whose close is read, after ${today}, no later than \`by\`${q.report === true ? ` (the report's first close is ${first})` : ''}`
         if (first && q.report !== true && q.on === report.date && first !== report.date) return `question ${id}: the report comes ${HOUR_WORDS[report.hour] ?? 'at an hour not known'} on ${report.date} — that day's close does not hold it; its first close is ${first}. Set report: true`
     }
@@ -122,6 +125,8 @@ function checkQuestion(q, { today, ends, vocab, ids, report }) {
  * refused without `house_why`. Pure.
  */
 export function checkOf(q, house = [], { eps = null } = {}) {
+    // The question his reaction must hang off: its event's (bindEvent), or — a report reaction — the report's EPS question.
+    const need = q.kind !== 'reaction' ? null : q.event_node ? house.find(h => h.node_id === q.event_node) ?? null : q.report === true ? eps : null
     const out = []
     for (const o of Array.isArray(q.of) ? q.of : []) {
         const h = house.find(x => x.handle === o?.node)
@@ -134,9 +139,12 @@ export function checkOf(q, house = [], { eps = null } = {}) {
         out.push({ node_id: h.node_id, handle: h.handle, option: o.option, answer: o.answer, direction: o.direction, strength: o.strength, why: str(o.why, 300) })
     }
     const pct = (p) => Math.round(p * 100)
-    if (q.kind === 'reaction' && q.report === true && eps && !out.some(x => x.node_id === eps.node_id)) return { ok: false, reason: `question ${q.id}: a reaction to the report hangs off its EPS question — of: ${eps.handle} (${eps.options.map(o => `${o.key} ${pct(o.p)}%`).join(' · ')})` }
+    if (need && !out.some(x => x.node_id === need.node_id)) {
+        const opts = need.options.map(o => `${o.key} ${pct(o.p)}%`).join(' · ')
+        return { ok: false, reason: q.report === true || need.event?.kind === 'report' ? `question ${q.id}: a reaction to the report hangs off its EPS question — of: ${need.handle} (${opts})` : `question ${q.id}: a reaction to "${need.event?.what ?? need.question}" hangs off its question — of: ${need.handle} (${opts})` }
+    }
     // That link is the RULE's: the links model judges his `of`, but cannot leave it out (one-source.md §6 answer 3).
-    if (q.kind === 'reaction' && q.report === true && eps) for (const x of out) if (x.node_id === eps.node_id) x.required = true
+    if (need) for (const x of out) if (x.node_id === need.node_id) x.required = true
     if (q.kind === 'reaction' && out.length) {
         const ps = (q.answers ?? []).map(a => a.odds)
         const flat = Math.max(...ps) - Math.min(...ps) <= FLAT_SPREAD
@@ -156,22 +164,65 @@ export function checkQuestions(raw, { cands, today, report = null, house = [] })
     const ends = cands.horizons.map(h => h.ends_on).sort().at(-1)
     const vocab = [...new Set(cands.horizons.flatMap(h => levelVocabulary(cands, h)))]
     const ids = new Set(), same = new Set()
-    const eps = house.find(h => /EPS/.test(h.what ?? '')) ?? null
+    const eps = house.find(h => h.event?.kind === 'report') ?? house.find(h => /EPS/.test(h.what ?? '')) ?? null
     const out = []
     for (const q of qs) {
-        // Copies: the check sets a report reaction's day on them, never on his draft.
+        // Copies: the check sets a reaction's day (and its event) on them, never on his draft.
+        const b = bindEvent(q, house, { report, eps })
+        if (b) return { ok: false, reason: b }
         const e = checkQuestion(q, { today, ends, vocab, ids, report })
         if (e) return { ok: false, reason: e }
-        const k = q.kind === 'reaction' ? `reaction|${q.on}` : q.kind === 'calm' ? `calm|${q.by}` : null
+        const k = q.kind === 'reaction' ? (q.upon ? `reaction|upon:${q.upon}` : `reaction|${q.on}`) : q.kind === 'calm' ? `calm|${q.by}` : null
         if (k && same.has(k)) return { ok: false, reason: `question ${q.id}: you ask that already (${k.replace('|', ' on ')}) — one question, once` }
         if (k) same.add(k)
         const of = checkOf(q, house, { eps })
         if (!of.ok) return of
-        out.push({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report === true ? { report: true } : {}),
+        out.push({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event_node ? { event: q.event_node } : {}), ...(q.report === true ? { report: true } : {}),
             answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })),
             of: of.value, ...(str(q.house_why) ? { house_why: str(q.house_why, 600) } : {}) })
     }
+    // EVERY EVENT within his horizons has his reaction (one-source.md §3.2; Roy, 2026-12-07: "any known event of the
+    // company") — the report's included, when its EPS question is live.
+    const missing = house.filter(h => h.event && eventDue(h.event, { today, ends, report }) && !out.some(q => q.event === h.node_id))
+    if (missing.length) return { ok: false, reason: `every known event within your horizons needs your reaction question (kind reaction, \`event\`: its name) — missing: ${missing.map(h => `${h.handle} (${h.event.kind === 'report' ? 'the report' : h.event.what})`).join(', ')}` }
     return { ok: true, value: out }
+}
+
+/** The day a reaction to an event is read (the first close that holds it), or — no day set — its deadline. Pure. */
+export function eventDay(ev, report = null) {
+    if (ev.kind === 'report') return firstCloseAfter(report?.date ? report : { date: ev.on, hour: null })
+    return ev.on ? firstCloseAfter({ date: ev.on, hour: null }) : ev.by
+}
+/** An event his reaction is required on: after today, its day within his horizons. Pure. */
+export const eventDue = (ev, { today, ends, report = null }) => { const d = eventDay(ev, report); return isDay(d) && d > today && d <= ends }
+
+/**
+ * A reaction tied to its EVENT (`event`: the house question's name, H…; or `report: true`) → an error text or null. Sets on
+ * the copy: `event_node` (the house question it reacts to); a report event → `report: true` (its day the report's first
+ * close, as before); a dated event → `on` its first close (an hour unknown: the next session's), `by` at least that day;
+ * an event with no day → `upon` (read on the day its question is answered), `by` its deadline. Pure but for the copy.
+ */
+export function bindEvent(q, house = [], { report = null, eps = null } = {}) {
+    if (q.event == null) {
+        if (q.kind === 'reaction' && q.report === true && eps) q.event_node = eps.node_id
+        return null
+    }
+    if (q.kind !== 'reaction') return `question ${q.id}: only a reaction question reacts to an event (event)`
+    const evs = house.filter(h => h.event)
+    const h = evs.find(x => x.handle === q.event)
+    if (!h) return `question ${q.id}: event — ${q.event} is not one of the events (${evs.map(x => `${x.handle} ${x.event.kind === 'report' ? 'the report' : x.event.what}`).join(', ') || 'none'})`
+    q.event_node = h.node_id
+    delete q.event
+    if (h.event.kind === 'report') { q.report = true; return null }
+    if (h.event.on) {
+        q.on = eventDay(h.event)
+        if (!isDay(q.by) || q.by < q.on) q.by = q.on
+        return null
+    }
+    delete q.on
+    q.upon = h.node_id
+    q.by = h.event.by
+    return null
 }
 
 /** One horizon's hand-in → `{ ok, value }` or `{ ok: false, reason }`. `h` — candidateLevels' horizon; `qs` his checked

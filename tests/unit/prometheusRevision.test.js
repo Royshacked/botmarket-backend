@@ -21,7 +21,7 @@ function trade(over = {}) {
     const r = completeTrade({ horizons: [{ ends_on: '2027-06-04', decided_by: 'the Q2 print', conviction: 'medium', breaks: 'a miss', scenarios: [
         { key: 'beat', label: 'beat', direction: 'up', p: 0.6, answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 },
         { key: 'miss', label: 'miss', direction: 'down', p: 0.3, answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 4, multiple: 16 },
-        { key: 'rest', label: 'rest', direction: 'flat', p: 0.1, answers: [] }] }], questions: ['n_print'], why: 'w', story: 's' },
+        { key: 'rest', label: 'rest', direction: 'flat', p: 0.1, answers: [] }] }], questions: ['n_print'], why: 'w', story: 's', searched: 'its filings and news' },
     { symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' }, state: { price: 100, sigma: SIGMA, input: INPUT }, base: { price: 100, fwd: { pe: 5 } }, oddsOf })
     assert.equal(r.ok, true, r.reason)
     return { ...r.value, ...over }

@@ -55,7 +55,7 @@ function fakeDb() {
         }),
     }
 }
-function deps({ trades = [], setups = [], hour = 15, run, bars = async () => [], on = true } = {}) {
+function deps({ trades = [], setups = [], hour = 15, run, bars = async () => [], on = true, events } = {}) {
     const db = fakeDb(), retired = [], runs = []
     return {
         db, retired, runs,
@@ -64,6 +64,7 @@ function deps({ trades = [], setups = [], hour = 15, run, bars = async () => [],
             retire: async (s) => { retired.push(s) }, bars, pause: null,
             run: run ?? (async (s, o) => { runs.push(`${s} ${o.trigger.kind}`); return { ok: true, setups: { id: `x_${s}` }, cost_usd: 0.005 } }),
             now: () => new Date(`2026-12-07T${String(hour).padStart(2, '0')}:00:00Z`),
+            ...(events ? { events } : {}),
         },
     }
 }
@@ -228,4 +229,17 @@ test('the tick: a question wake runs once a doc after the close, logged with its
     _reset()
     x.d.now = () => new Date('2026-12-08T23:00:00Z')
     assert.deepEqual((await proteusTick(x.d)).ran, [], 'the next evening: already run for this doc')
+})
+
+test("an event of his name without his reaction wakes him once a day, after the close (one-source.md §3.2); a failed read wakes nothing", async () => {
+    const setups = [doc([sc()], { symbol: 'ACME', trade_id: 't1' })]
+    const events = async () => new Map([['ACME', { kind: 'event_unasked', detail: 'no reaction of yours on: the FDA decision (on 2027-01-15)' }], ['GONE', { kind: 'event_unasked', detail: 'x' }]])
+    const x = deps({ trades: [T('ACME', 't1')], setups, hour: 23, events })
+    const r = await proteusTick(x.d)
+    assert.deepEqual(x.runs, ['ACME event_unasked'], 'a name with no live trade is not woken')
+    assert.equal(r.ran[0].kind, 'event_unasked')
+    assert.match(x.db.rowsLog[0].detail, /the FDA decision/)
+    _reset()
+    const y = deps({ trades: [T('ACME', 't1')], setups, hour: 23, events: async () => { throw new Error('down') } })
+    assert.equal((await proteusTick(y.d)).ran.length, 0)
 })

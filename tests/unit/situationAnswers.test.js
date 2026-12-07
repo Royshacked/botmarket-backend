@@ -2,7 +2,7 @@
 // over the node as read, then graded — never twice, never over a node changed meanwhile.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { answerNode, answerStored } from '../../services/situation/answers.js'
+import { answerNode, answerStored, dropStored } from '../../services/situation/answers.js'
 import { toNodes } from '../../services/situation/odds.js'
 import { toNetwork } from '../../services/proteus/network.js'
 
@@ -75,3 +75,12 @@ test('Proteus through the one write path: a question the check refuses is droppe
     assert.ok(n.options.filter(o => o.dormant).every(o => o.signpost), 'his answers\' own words are the signposts')
 })
 
+
+test('dropStored: a void question dropped over a live node only, never graded', async () => {
+    const sets = []
+    const coll = { updateOne: async (q, u) => { sets.push([q, u]); return { matchedCount: q.node_id === 'n1' ? 1 : 0 } } }
+    const deps = { write: async () => ({ collection: () => coll }) }
+    assert.deepEqual(await dropStored('n1', { on: '2027-03-12', why: 'not answered' }, deps), { ok: true, dropped: true })
+    assert.deepEqual(sets[0], [{ node_id: 'n1', status: 'live' }, { $set: { status: 'dropped', dropped_on: '2027-03-12', dropped_why: 'not answered' } }])
+    assert.deepEqual(await dropStored('n2', {}, deps), { ok: true, dropped: false })
+})

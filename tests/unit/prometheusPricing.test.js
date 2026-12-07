@@ -23,7 +23,7 @@ const horizon = (over = {}) => ({
     ],
     ...over,
 })
-const draft = (over = {}) => ({ horizons: [horizon()], questions: ['n_print'], why: 'a beat is likelier than the price says', story: 'The story.', ...over })
+const draft = (over = {}) => ({ horizons: [horizon()], questions: ['n_print'], why: 'a beat is likelier than the price says', story: 'The story.', searched: 'its filings and news', ...over })
 const ctx = (over = {}) => ({
     symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' },
     state: { price: 100, sigma: SIGMA, illiquid: false, input: { price: 100, paths: [], calendar: [] } }, base: BASE, oddsOf, ...over,

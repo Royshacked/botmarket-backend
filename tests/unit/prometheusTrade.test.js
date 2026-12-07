@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkScenario, checkHorizonDraft, checkDraft, checkInput, checkTrade, newTradeId, MAX_HORIZONS } from '../../services/prometheus/model.js'
+import { checkScenario, checkHorizonDraft, checkDraft, checkInput, checkTrade, checkEvents, newTradeId, MAX_HORIZONS } from '../../services/prometheus/model.js'
 import { saveTrade, liveTrade, tradeHistory, liveTrades, liveSymbols, _resetIndexes, COLLECTION } from '../../services/prometheus/store.js'
 
 // Prometheus as the network's company layer — THE TRADE's record (prometheus-company-layer.md §4, §6; step 1).
@@ -11,7 +11,7 @@ const up = (over = {}) => ({ key: 'beat_and_raise', label: 'Beats and raises the
 const down = (over = {}) => ({ key: 'guide_cut', label: 'Cuts the guide', direction: 'down', answers: [{ node_id: 'n_print', option: 'cut' }], multiple: 20, p: 0.25, ...over })
 const flat = (over = {}) => ({ key: 'rest', label: 'Nothing decisive', direction: 'flat', answers: [], p: 0.35, ...over })
 const hz = (over = {}) => ({ ends_on: '2027-03-15', decided_by: 'the Q4 print on 2027-02-20', conviction: 'medium', breaks: 'a guide cut', scenarios: [up(), down(), flat()], ...over })
-const draft = (over = {}) => ({ horizons: [hz()], questions: ['n_print'], why: 'A buy into the print', story: 'The print decides it.', ...over })
+const draft = (over = {}) => ({ horizons: [hz()], questions: ['n_print'], why: 'A buy into the print', story: 'The print decides it.', searched: 'its filings and news', ...over })
 
 const priced = (h, prices = [130, 80, 100]) => ({ ...h, scenarios: h.scenarios.map((s, i) => ({ ...s, price: prices[i] })) })
 const stored = (over = {}) => {
@@ -216,4 +216,32 @@ test('the store forces a saved trade live, whatever the caller set', async () =>
     assert.equal(db.rows[0].status, 'live')
     assert.equal(db.rows[0].superseded_at, null)
     assert.equal(await liveTrade('NONE', deps), null)
+})
+
+// ─── one-source step 4: the company's known events, checked at the hand-in (one-source.md §3.1) ───
+test("checkEvents: each with its kind, its day or its deadline, and its question; none only with where he looked", () => {
+    const fda = { what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'N3' }
+    const deal = { what: 'the deal closes', kind: 'deal', by: '2027-06-30', question: 'pq1' }
+    const r = checkEvents([fda, deal], { today: TODAY })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.value.events.map(e => [e.kind, e.on, e.by, e.question]), [['fda', '2027-01-15', null, 'N3'], ['deal', null, '2027-06-30', 'pq1']])
+    assert.match(checkEvents([], { today: TODAY }).reason, /searched/)
+    assert.deepEqual(checkEvents([], { today: TODAY, searched: 'its 8-Ks and news' }).value, { events: [], searched: 'its 8-Ks and news' })
+    assert.equal(checkEvents(undefined, { stored: true }).ok, true, 'a stored trade from before them has neither')
+    assert.match(checkEvents([{ ...fda, kind: 'report' }], { today: TODAY }).reason, /kind — one of fda.*the report is code's/)
+    assert.match(checkEvents([{ ...fda, by: '2027-02-01' }], { today: TODAY }).reason, /one of the two/)
+    assert.match(checkEvents([{ ...fda, on: undefined }], { today: TODAY }).reason, /one of the two/)
+    assert.match(checkEvents([{ ...fda, on: '2026-12-01' }], { today: TODAY }).reason, /after 2026-12-04/)
+    assert.match(checkEvents([{ ...fda, question: '' }], { today: TODAY }).reason, /question — the name/)
+})
+
+test("the draft: an event's question is one the trade rests on; the stored trade keeps the events", () => {
+    const d = checkDraft(draft({ events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' }] }), { today: TODAY })
+    assert.equal(d.ok, true, d.reason)
+    assert.deepEqual(d.value.questions, ['n_print', 'n_fda'])
+    assert.match(checkDraft(draft({ searched: undefined }), { today: TODAY }).reason, /searched/)
+    const t = checkTrade(stored({ events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' }], searched: null }))
+    assert.equal(t.ok, true, t.reason)
+    assert.equal(t.value.events[0].question, 'n_fda')
+    assert.equal(checkTrade(stored()).ok, true, 'an old trade without events still reads')
 })

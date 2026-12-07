@@ -18,13 +18,14 @@ import { toolsFor } from '../agentTools.registry.js'
 import { makeToolHandler, COMMON_TOOL_HANDLERS } from '../agentUtils.js'
 import { VALUATION_TOOLS, VALUATION_TOOL_HANDLERS } from '../tools/valuation.tools.js'
 import { getFundamentals, getEarnings, getStockPeers, getAnalystActions, fetchStockNews, getEarningsRowsRaw, getEarningsCallTranscript } from '../../providers/fmp.provider.js'
-import { getSecFilings, latestFiling, filingText } from '../../providers/sec.provider.js'
+import { getSecFilings, latestFiling, filingText, get8kFilings } from '../../providers/sec.provider.js'
+import { ITEMS as EIGHT_K_ITEMS } from '../situation/companyLook.js'
 import { fetchFedEvents } from '../../providers/fred.provider.js'
 import { liveQuestions, rankCandidates } from '../situation/questionCheck.js'
 import { isNoise } from '../situation/news.js'
 import { companyState, stateText } from './state.js'
 import { priceScenario, horizonNumbers, monthsTo, marginPct } from './pricing.js'
-import { checkScenario } from './model.js'
+import { checkScenario, EVENT_KINDS } from './model.js'
 import { checkQuestion } from './questions.js'
 
 const LOG = '[prometheusTools]'
@@ -33,6 +34,11 @@ export const FILING_WINDOW = 9000
 /** Passages a search returns, and their size. */
 export const PASSAGES = 4, PASSAGE = 1800
 export const NEWS_DAYS = 30, NEWS_SHOWN = 30
+/** How far back get_events lists the company's 8-Ks — the trail to its known events (one-source.md §3.1). */
+export const EVENT_FILING_DAYS = 90
+/** 8-K items the look does not name (companyLook.ITEMS), as get_events says them. */
+const EIGHT_K_MORE = Object.freeze({ '1.04': 'mine safety', '2.03': 'new debt', '3.02': 'unregistered share sale', '3.03': 'shareholder rights changed',
+    '5.01': 'change in control', '5.03': 'charter or bylaws changed', '5.07': 'shareholder vote results', '5.08': 'shareholder meeting date', '8.01': 'other events' })
 export const FOUND_SHOWN = 10
 const FORMS = { '10-K': ['10-K', '20-F', '40-F'], '10-Q': ['10-Q', '6-K'], '8-K': ['8-K'] }
 const pct = (p) => (typeof p === 'number' ? `${Math.round(p * 100)}%` : '?')
@@ -59,6 +65,13 @@ const DRAFT_SCHEMA = {
         questions: { type: 'array', items: { type: 'string' }, description: 'the names (N1, N2, …, or pq ids) of every question the trade rests on' },
         why: { type: 'string', description: 'one line: the trade, or why there is none' },
         story: { type: 'string', description: 'the company\'s whole story in words: what could lift it, what could sink it, the odds and the dates, what the trade is and what breaks it' },
+        events: { type: 'array', description: 'THE COMPANY\'S KNOWN EVENTS within your horizons — every one you found (an FDA decision, a trial readout, a deal closing or its vote, a court date, a contract, a raise or buyback, an index change, a launch, a leadership change), each with the question that asks it. The report is code\'s — never list it.', items: { type: 'object', properties: {
+            what: { type: 'string', description: 'the event in a few words' }, kind: { type: 'string', enum: [...EVENT_KINDS] },
+            on: { type: 'string', description: 'YYYY-MM-DD — its scheduled day, when one is set (a PDUFA date, a vote, a hearing, an announced readout)' },
+            by: { type: 'string', description: 'YYYY-MM-DD — the deadline, when no day is set (a deal "expected to close by", a contract award)' },
+            question: { type: 'string', description: 'the question that asks it: N… or your pq id' },
+        }, required: ['what', 'kind', 'question'] } },
+        searched: { type: 'string', description: 'when you found no event: where you looked (its filings, its news, the web)' },
     },
     required: ['horizons', 'why', 'story'],
 }
@@ -100,7 +113,7 @@ export const RUN_TOOL_SPECS = [
     },
     {
         name: 'get_events',
-        description: 'The company\'s DATED calendar from the data the house holds: the next earnings date, the dates its network questions are decided by, the Fed\'s meetings ahead. A date the data does not hold (a PDUFA, a court date, an investor day, a lock-up, an index change) — find it with web_search and make it a question\'s decided_by.',
+        description: 'The company\'s DATED calendar from the data the house holds: the next earnings date, the dates its network questions are decided by, the Fed\'s meetings ahead, and its company filings (8-K) of the last 90 days by what they announce (an agreement, a deal done, a vote, a leadership change) — the trail to its known events. A date the data does not hold (a PDUFA, a court date, a vote, an investor day, a lock-up, an index change) — find it with web_search; each event goes in the hand-in\'s events with its question.',
         input_schema: { type: 'object', properties: { ticker: { type: 'string' } }, required: ['ticker'] },
     },
     {
@@ -235,6 +248,7 @@ const _io = {
     fundamentals: getFundamentals, filings: getSecFilings, earnings: getEarnings, peers: getStockPeers, actions: getAnalystActions,
     news: fetchStockNews, earningsRows: getEarningsRowsRaw, transcript: getEarningsCallTranscript,
     latest: latestFiling, text: filingText, fed: () => fetchFedEvents({ days: 120 }), state: (s) => companyState(s),
+    filings8k: (s, since) => get8kFilings(s, { since }),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -272,17 +286,25 @@ export function makeRunHandlers(ctx, io = _io) {
         }, 'fetch the news'),
         get_events: h('get_events', async ({ ticker }) => {
             const t = up(ticker)
-            const [rows, fed, st] = await Promise.all([
+            const since = new Date(Date.parse(`${ctx.today}T00:00:00Z`) - EVENT_FILING_DAYS * 864e5).toISOString().slice(0, 10)
+            const [rows, fed, st, k8] = await Promise.all([
                 Promise.resolve(io.earningsRows(t, 8)).catch(() => []),
                 Promise.resolve(io.fed()).catch(() => []),
                 t === sym ? ctx.state : Promise.resolve(io.state(t)).catch(() => null),
+                Promise.resolve().then(() => io.filings8k?.(t, since) ?? null).catch(() => null),
             ])
+            // Its 8-Ks by item, the results (2.02) and the plain exhibits (9.01) left out: what each announced.
+            const filed = (k8?.filings ?? []).filter(f => f.day >= since).reverse().map(f => {
+                const items = String(f.items ?? '').split(',').map(x => x.trim()).filter(x => x && !['2.02', '9.01', '7.01'].includes(x))
+                return items.length ? `- ${f.day}: ${items.map(x => `${x} ${EIGHT_K_ITEMS[x] ?? EIGHT_K_MORE[x] ?? 'other'}`).join(', ')}` : null
+            }).filter(Boolean).slice(0, 12)
             const next = (rows ?? []).filter(r => r?.date >= ctx.today && r.epsActual == null).map(r => `- ${r.date} earnings${r.epsEstimated != null ? ` (EPS est. ${r.epsEstimated})` : ''}`)
             const net = (st?.calendar ?? []).filter(e => e.kind !== 'earnings').map(e => `- ${e.date} ${e.kind}: ${e.what}`)
             const f = (fed ?? []).slice(0, 6).map(e => `- ${String(e.date ?? e.day ?? '').slice(0, 10)} Fed: ${e.title ?? e.name ?? e.event ?? 'meeting'}`)
             return [`${t} — the dated calendar (from today, ${ctx.today}):`, ...(next.length ? next : ['- no earnings date held']),
                 ...(net.length ? ['The network\'s questions on it are decided:', ...net] : []), ...(f.length ? ['The Fed:', ...f] : []),
-                'Not in the data: a PDUFA, a court date, an investor day, a lock-up, an index change — web_search them, and date the question by them.'].join('\n')
+                ...(filed.length ? [`Its company filings (8-K) of the last ${EVENT_FILING_DAYS} days — read one with read_filing for the date it sets:`, ...filed] : k8 ? [`Its company filings (8-K): nothing announced in the last ${EVENT_FILING_DAYS} days.`] : []),
+                'Not in the data: a PDUFA, a court date, a vote, an investor day, a lock-up, an index change — web_search them. Every known event within your horizons goes in the hand-in\'s events, with its question (its scheduled day as `on`, or its deadline as `by`).'].join('\n')
         }, 'read the calendar'),
         read_company_state: h('read_company_state', async ({ ticker }) => {
             const t = up(ticker)

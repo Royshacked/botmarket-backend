@@ -18,6 +18,15 @@ const _deps = { read: () => situationDb(), write: () => situationWriteDb(), grad
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
+/**
+ * A company-side question VOID — its event never came to be read (one-source.md §3.2: a reaction to an event that was not
+ * answered by its deadline): dropped, never graded → `{ ok, dropped }`. Written over a live node only. Throws on a failed write.
+ */
+export async function dropStored(node_id, { on, why = '' } = {}, deps = _deps) {
+    const w = await (await deps.write()).collection(CNODES).updateOne({ node_id, status: 'live' }, { $set: { status: 'dropped', dropped_on: on ?? null, dropped_why: why } })
+    return { ok: true, dropped: Boolean(w?.matchedCount) }
+}
+
 /** A node answered (pure): THE answer's shape for every layer — propagate.resolve on one node. */
 export const answerNode = (node, option, { on, by = 'code', evidence = '', unforeseen = false } = {}) => resolve([node], node.node_id, option, { on, by, evidence, unforeseen })[0]
 

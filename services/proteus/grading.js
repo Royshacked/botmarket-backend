@@ -20,18 +20,22 @@
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
 import { trackScenario, rowsOf, weekClosed, cancelAlternatives, closedOnly } from './track.js'
-import { firstCloseAfter } from './model.js'
+import { firstCloseAfter, nextWeekday } from './model.js'
 import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
-import { answerStored } from '../situation/answers.js'
+import { answerStored, dropStored } from '../situation/answers.js'
+import { CNODES } from '../situation/companyNetDb.js'
+import { latestRun, readRunKept } from '../situation/store.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusGrades]'
 /** His horizons' grades: the one call table (rows `proteus|…`). */
 export const GRADES = CALLS
 export const REPLAY_YEARS = 5, REPLAY_STEP = 5, MIN_REPLAYS = 20
+/** A reaction to an event with no day (`upon`) whose question is not answered this many days past its deadline is void. */
+export const UPON_GRACE_DAYS = 10
 /** The ATR ratio a `calm` question counts as calm. */
 export const CALM_X = 1.1
 const FINAL = ['closed', 'died', 'expired', 'cancelled']
@@ -191,6 +195,21 @@ export function gradeHorizon(doc, h, rows, today) {
     }
 }
 
+/**
+ * A reaction to an event with no day set (`upon`) against its house question as it stands (`node`) → `{ q }` the question
+ * with its day (`on`: the day the answer was given — a weekend's, the next session), `{ wait: true }`, or `{ void: why }`
+ * (the question gone, or not answered UPON_GRACE_DAYS past its deadline). Pure.
+ */
+export function uponDay(q, node, today) {
+    if (node?.status === 'resolved' && /^\d{4}-\d{2}-\d{2}$/.test(String(node.resolved?.on ?? '').slice(0, 10))) {
+        const d = String(node.resolved.on).slice(0, 10)
+        return { q: { ...q, on: [0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay()) ? nextWeekday(d) : d } }
+    }
+    if (!node || !['live', 'resolved'].includes(node.status)) return { void: "its event's question is gone" }
+    const late = new Date(Date.parse(`${q.by}T00:00:00Z`) + UPON_GRACE_DAYS * DAY_MS).toISOString().slice(0, 10)
+    return today > late ? { void: `its event was not answered by ${q.by}` } : { wait: true }
+}
+
 /** The doc's own questions (once a name) graded as a horizon-less one: no key, side or scale. */
 export const DOC_LEVEL = Object.freeze({ key: null, side: null, scale: null })
 
@@ -258,6 +277,14 @@ const _deps = {
     answer: (id, option, ctx) => answerStored(id, option, ctx),
     // His questions' rows, into the one question table (each once).
     putRows: (rows) => putQuestionRows(rows),
+    // A house question as it stands (the parts', else the head's) — the day an event with no day was answered.
+    node: async (id) => {
+        const c = await (await situationDb()).collection(CNODES).findOne({ node_id: id }, { projection: { _id: 0, node_id: 1, status: 1, resolved: 1 } })
+        if (c) return c
+        const h = await latestRun()
+        return (h ? (await readRunKept(h.run_id))?.nodes ?? [] : []).find(n => n.node_id === id) ?? null
+    },
+    drop: (id, ctx) => dropStored(id, ctx),
     now: () => new Date(),
 }
 /** Test seam. */
@@ -296,7 +323,22 @@ export async function gradePass(deps = _deps) {
                     if (gq) { await deps.putRows(gq.rows); asked.add(questionKey(d, h, q)); out.graded++ } else out.waiting++
                 }
             }
-            for (const q of docQs) {
+            for (const q0 of docQs) {
+                // An event with no day: read on the day its question was answered; void when it never was.
+                let q = q0
+                if (q0.upon) {
+                    // A failed read waits (never taken as a question gone).
+                    const node = await Promise.resolve().then(() => deps.node(q0.upon)).then(n => ({ n }), () => null)
+                    if (!node) { out.waiting++; continue }
+                    const u = uponDay(q0, node.n, today)
+                    if (u.wait) { out.waiting++; continue }
+                    if (u.void) {
+                        if (q0.node_id) await Promise.resolve(deps.drop?.(q0.node_id, { on: today, why: u.void })).catch(err => logger.warn(LOG, 'a void question not dropped', { node_id: q0.node_id, error: err.message }))
+                        asked.add(questionKey(d, DOC_LEVEL, q0))
+                        continue
+                    }
+                    q = u.q
+                }
                 const gq = gradeQuestion(d, DOC_LEVEL, q, rows, today, reports)
                 if (!gq) { out.waiting++; continue }
                 // The network's node answered through the one path, which grades it (his first odds, the base rate beside);

@@ -89,19 +89,45 @@ company call vs its basket, Prometheus's trade vs SPY, Proteus's setup in R, ano
 The two stores stay behind them (the main network's per-run snapshots, the company side's long-lived nodes) — see
 question 1.
 
-## 3. Proteus: every event, not only the report
+## 3. Proteus: every event, not only the report — REDRAWN 2026-12-07, AGREED (Roy: "A"), BUILT (step 4)
 
-Today only the report is REQUIRED of him (a reaction hanging off the EPS question); his picture of the house's
-questions holds only the report's EPS and story and the trade's.
-- His picture holds EVERY known event in the register that touches the name within his horizons: the report, the Fed
-  meetings, CPI and the other required releases, and the company's dated events.
-- Each needs his reaction question, hanging off the house's question on that event (the Fed reaction off the
-  network's Fed question), refused without it — the same rule as the report.
-- An event with no house question yet is the house's gap first (the register's `network` owner): his question on it
-  waits until the network asks it.
+Roy, 2026-12-07: "Any known event of the company — reports, merge, FDA approval, contract etc." and "Prometheus don't
+have them because he was looking only at reports — make sure we fixed it". This replaces the earlier draft: the market's
+events (the Fed, CPI and the other releases) are NOT his required reactions; the COMPANY's known events are.
+
+What dev holds today (2026-12-07): 403 live questions of Prometheus's on 152 names — 334 tied to a report, 69 on other
+events on 54 names (FDA 7, court 5, contract 5, trial 4, capital 9, a vote 1, mergers), and NONE carries the event's
+day: every one is "by <deadline>" (Vertex's FDA decision "by February 28, 2027", Marvell–Lumentum "close by June 30").
+The prompt already says "every known event is questioned", but nothing checks it and his calendar tool shows only
+earnings dates and the Fed.
+
+3.1 Prometheus finds the company's events — checked, not only asked:
+- His hand-in names the company's KNOWN EVENTS within his horizons (`events`): each `{ what, kind, on | by, question }`
+  — kind one of report · fda · trial · deal (merger, acquisition, spin) · vote · court · contract · capital (raise,
+  buyback, dividend) · index · product · management · other; `on` its scheduled DAY when one is set (a PDUFA date, a
+  shareholder vote, a court date, a readout announced for a day, an investor day), else `by` the deadline; `question` the
+  network question that asks it (his, written; or one he links).
+- Refused without: every event its question; the report always among them (as today: EPS + story). An empty list is
+  allowed only with where he looked (`searched`: the filings, the news, the web) — the search is part of the hand-in.
+- The event's day lives on the TRADE's event (`on` / `by`), not on the question — one place, read by the register and
+  by Proteus (built so; the draft said the question would carry it).
+- get_events shows what the data holds beyond earnings: the 8-Ks of the last 90 days by item (1.01 an agreement, 2.01 a
+  deal closed, 5.07 a vote, 8.01 other), a merger proxy's meeting date — and says to search the rest.
+- The register (events.js) lists each trade's events: a dated one with its question; one without its question is
+  Prometheus's gap (event_unasked, as the report's).
+
+3.2 Proteus reacts to each:
+- His picture holds every event of the name within his horizons (the report and each of Prometheus's `events`), each
+  with its question (an H handle).
+- DATED event → his reaction question `on` that day, hanging off that event's question — the rule's link (`required`,
+  as the report's to its EPS today); refused without it.
+- OPEN event (no day) → (Roy: "A") his reaction is required too, read on the day the house question is ANSWERED (the
+  answer's date: news-dated, so a day or two late at worst; a weekend's, the next session); `by` its deadline. Not
+  answered UPON_GRACE_DAYS (10) past the deadline, or the question gone: VOID — his node dropped, never graded.
+- The market's events stay out of his required list (he may still hang a question off the Fed's).
+- The register's reverse check: an event of a covered name with no reaction of his is his gap and wakes him, within
+  his caps (MAX_QUESTIONS 5 a hand-in rises to cover the events: the report + up to 6 others).
 - Splits are certain — left out.
-- The register (events.js) gets the reverse check: a covered name's events with no reaction question of his are his gap,
-  and wake him (as Prometheus's do), within his own limits.
 
 ## 4. Ready for other assets — currencies, crypto, commodities, plug and play
 
@@ -164,7 +190,17 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
    pair; his as proposed when the call fails. One network-model call a hand-in, on the run's cost. Old links stay as
    written: his old two-way pairs (no `up` flag) go when his node is re-set; the main network's stored runs are not
    rewritten (a new link only ever touches a new question).
-4. Proteus every event (§3).
+4. Proteus every event (§3). BUILT 2026-12-07:
+   - Prometheus: `events` + `searched` in the hand-in (model.checkEvents, EVENT_KINDS, at most 12; an event's question
+     joins `questions`); run.eventRefusal before and after the commit; get_events lists the last 90 days' 8-Ks by item
+     (sec.get8kFilings, companyLook.ITEMS); the prompt asks him to look every run.
+   - The register (events.js): each trade's events (a gone question = his gap, `event_unasked`); Proteus's reverse check
+     (owner `proteus`, by his own "within his horizons" rule — model.eventDay) → proteusWakes → his layer's daily wake.
+   - Proteus: housePicture carries the events (`event`); a reaction names its event (`event: H…` / `report: true`) and
+     code sets the day (bindEvent: a dated one's first close, an hour unknown → the next session; an open one `upon`);
+     every event due is required (checkQuestions), its link the rule's; MAX_QUESTIONS 5 → 7; grading.uponDay reads an
+     open one on its answer's day or voids it (answers.dropStored).
+   - On dev at the build: 31 names lack a report reaction (now required) and will wake him — 5 a tick, $5 a day.
 5. Follow-ups as one event (2.6).
 6. Odds: one calibration step per writer (2.2).
 7. Promotion beyond sector → macro (2.5).

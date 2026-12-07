@@ -107,6 +107,18 @@ export function reportRefusal({ symbol, report, eps = null, draft, nodes = [], p
     return `the report on ${report.date} is a known event and has no story question: write_question one decided ${report.date} to ${addDays(report.date, STORY_DAYS)} (what else the report shows that your case turns on), or rest on a network question that asks it`
 }
 
+/**
+ * The hand-in's EVENTS check (one-source.md §3.1) → a refusal (text) or null: every known event he names has its question —
+ * a live question of the network's or one he wrote (`pending` the book's, before the commit). `draft` in the network's ids
+ * (translateDraft). Pure.
+ */
+export function eventRefusal({ draft, nodes = [], pending = [] }) {
+    const known = new Set([...nodes.filter(n => n.status === 'live').map(n => n.node_id), ...pending.map(q => q.id)])
+    const bad = (draft.events ?? []).filter(e => e?.question && !known.has(e.question))
+    if (!bad.length) return null
+    return `${bad.map(e => `the event "${e.what}" names ${e.question}, which is not a live question`).join('; ')} — name the question that asks it (N… from the state or find_question), or write it (write_question) and name its pq id`
+}
+
 /** The run's first message: why he is looking, what changed, the state, today's valuation base. Pure. */
 export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null, report = null }) {
     const why = {
@@ -135,6 +147,7 @@ export function translateDraft(draft, idOf, handles = null) {
     return {
         ...draft,
         questions: (draft.questions ?? []).map(t),
+        ...(Array.isArray(draft.events) ? { events: draft.events.map(e => ({ ...e, question: e?.question ? t(e.question) : e?.question })) } : {}),
         horizons: (draft.horizons ?? []).map(h => ({ ...h, scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })) })),
     }
 }
@@ -189,6 +202,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             // 0. The report asked (the top of this file).
             const r0 = reportRefusal({ symbol: sym, report, eps: book.eps, draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: book.pending })
             if (r0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: r0 }); return `Refused: ${say(r0)}` }
+            const e0 = eventRefusal({ draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: book.pending })
+            if (e0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: e0 }); return `Refused: ${say(e0)}` }
             // 1. Dry, against his pending questions too.
             const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
             if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${say(dry.reason)}` }
@@ -212,6 +227,9 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: r1, as_written: asWritten })
                 return `Refused: ${say(r1)}. Your questions as the network wrote them: ${asWritten || 'none kept'} (a question under another is decided on that one's day).`
             }
+            // 2c. Every event's question AS WRITTEN (one the network dropped at the commit is no question).
+            const e1 = eventRefusal({ draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes() })
+            if (e1) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: e1 }); return `Refused: ${say(e1)}` }
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
             const now = questionBook(allNodes)
             const real = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })

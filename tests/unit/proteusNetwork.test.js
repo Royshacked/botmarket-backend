@@ -203,3 +203,23 @@ test('ofNote: his proposals in words for the model', () => {
     assert.match(note, /setup analyst's on ACME/)
     assert.match(note, /"What EPS does ACME report\?" → beats raises .* \(medium\)/)
 })
+
+// ─── one-source step 4: the company's events in his picture; a reaction keeps its event ───
+test("housePicture: the company's events, each by its question, marked as an event; the report's EPS as the report", () => {
+    const FDA = { node_id: 'n_fda', status: 'live', part: 'pro:ACME', question: 'Does the FDA approve it?', resolve_by: '2027-01-15', options: [opt('approved', 0.7), opt('rejected', 0.3)] }
+    const trade = { ...TRADE, events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', by: null, question: 'n_fda' }, { what: 'gone', kind: 'deal', by: '2027-05-01', question: 'n_nope' }] }
+    const p = housePicture(trade, [EPS, STORY, AI, FDA], { symbol: 'ACME', report: REPORT })
+    assert.deepEqual(p.map(h => [h.handle, h.node_id, h.event?.kind ?? null]), [['H1', 'n_eps', 'report'], ['H2', 'n_story', null], ['H3', 'n_fda', 'fda'], ['H4', 'n_ai', null]])
+    assert.match(p[2].what, /the event: the FDA decision — on 2027-01-15/)
+    assert.match(houseText(p), /H3 \(the event: the FDA decision/)
+})
+
+test('a reaction to an event: its event and day kept on the node; one with no day is the same question by its event', () => {
+    const q = { id: 'q1', kind: 'reaction', text: 'how the deal lands', by: '2027-03-01', upon: 'n_eps', event: 'n_eps', answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }], of: [] }
+    const t = toNetwork([q], { symbol: 'ACME', today: TODAY, house: [EPS] })
+    assert.deepEqual([t.nodes[0].proteus.upon, t.nodes[0].proteus.event, t.nodes[0].proteus.on], ['n_eps', 'n_eps', undefined])
+    assert.equal(t.nodes[0].resolve_by, '2027-03-01', 'decided by its deadline')
+    assert.equal(sameKey(q), 'reaction|upon:n_eps')
+    const again = toNetwork([{ ...q, answers: [{ id: 'up', odds: 0.6 }, { id: 'within', odds: 0.2 }, { id: 'down', odds: 0.2 }] }], { symbol: 'ACME', today: TODAY, house: [EPS], mine: t.nodes })
+    assert.deepEqual(again.reused, [t.nodes[0].node_id], 'asked again: the same node')
+})

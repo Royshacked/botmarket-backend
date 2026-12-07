@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, checkQuestions, checkOf, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
+import { checkSetups, checkHorizon, checkQuestions, checkOf, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -209,4 +209,50 @@ test("an answer id the network's one check would refuse is said at hand-in (one-
     const r = checkQuestions([q], { cands: CANDS, today: TODAY })
     assert.equal(r.ok, false)
     assert.match(r.reason, /lower_snake/)
+})
+
+// ─── one-source step 4: a reaction to every known event of the company within his horizons (one-source.md §3.2) ───
+const EV_HOUSE = [
+    { handle: 'H1', node_id: 'n_eps', what: "the report's EPS (2026-12-10)", event: { kind: 'report', what: 'the report', on: '2026-12-10', by: null }, options: [{ key: 'beats', p: 0.6 }, { key: 'in_line', p: 0.25 }, { key: 'misses', p: 0.15 }] },
+    { handle: 'H2', node_id: 'n_fda', what: 'the event: the FDA decision — on 2027-01-15', event: { kind: 'fda', what: 'the FDA decision', on: '2027-01-15', by: null }, options: [{ key: 'approved', p: 0.7 }, { key: 'rejected', p: 0.3 }] },
+    { handle: 'H3', node_id: 'n_deal', what: 'the event: the deal closes — no day set, by 2027-03-01', event: { kind: 'deal', what: 'the deal closes', on: null, by: '2027-03-01' }, options: [{ key: 'closes', p: 0.8 }, { key: 'fails', p: 0.2 }] },
+    { handle: 'H4', node_id: 'n_late', what: 'the event: a vote — on 2027-09-01', event: { kind: 'vote', what: 'a vote', on: '2027-09-01', by: null }, options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] },
+]
+const ANS = [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }]
+const react = (id, over) => ({ id, kind: 'reaction', text: `reaction ${id}`, answers: ANS, ...over })
+const ofH = (h, opt) => [{ node: h, option: opt, answer: 'up', direction: 'raises', strength: 'medium' }]
+
+test('bindEvent: a dated event read on its first close (by at least that day); one with no day on the day it is answered; the report as before', () => {
+    const d = react('q1', { event: 'H2', by: '2027-01-05' })
+    assert.equal(bindEvent(d, EV_HOUSE), null)
+    assert.deepEqual([d.on, d.by, d.event_node, d.event, d.upon], ['2027-01-18', '2027-01-18', 'n_fda', undefined, undefined], 'Friday the 15th: an hour not known, the next session (Monday)')
+    const o = react('q2', { event: 'H3', on: '2027-02-01', by: '2027-02-01' })
+    assert.equal(bindEvent(o, EV_HOUSE), null)
+    assert.deepEqual([o.on, o.upon, o.by], [undefined, 'n_deal', '2027-03-01'])
+    const r = react('q3', { event: 'H1', by: '2026-12-31' })
+    assert.equal(bindEvent(r, EV_HOUSE), null)
+    assert.deepEqual([r.report, r.event_node], [true, 'n_eps'])
+    const legacy = react('q4', { report: true })
+    bindEvent(legacy, EV_HOUSE, { eps: EV_HOUSE[0] })
+    assert.equal(legacy.event_node, 'n_eps', 'report: true is the report event')
+    assert.match(bindEvent(react('q5', { event: 'H9' }), EV_HOUSE), /H9 is not one of the events \(H1 the report, H2 the FDA decision/)
+    assert.match(bindEvent({ id: 'q6', kind: 'calm', event: 'H2' }, EV_HOUSE), /only a reaction question reacts to an event/)
+    assert.equal(eventDay({ kind: 'report', on: '2026-12-10' }, REPORT), '2026-12-11', 'the report by its hour (after the close)')
+})
+
+test('every known event within his horizons needs his reaction, hanging off its question; one past his horizons does not', () => {
+    const ctx = { cands: CANDS, today: TODAY, report: REPORT, house: EV_HOUSE }
+    const all = [
+        react('q1', { report: true, by: '2026-12-31', of: ofH('H1', 'beats') }),
+        react('q2', { event: 'H2', of: ofH('H2', 'approved') }),
+        react('q3', { event: 'H3', of: ofH('H3', 'closes') }),
+    ]
+    const r = checkQuestions(all, ctx)
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.value.map(q => [q.event, q.on ?? null, q.upon ?? null]), [['n_eps', '2026-12-11', null], ['n_fda', '2027-01-18', null], ['n_deal', null, 'n_deal']])
+    assert.equal(r.value[1].of[0].required, true, "the event's link is the rule's")
+    assert.match(checkQuestions(all.slice(0, 2), ctx).reason, /missing: H3 \(the deal closes\)/)
+    assert.match(checkQuestions(all.slice(1), ctx).reason, /missing: H1 \(the report\)/)
+    assert.match(checkQuestions([all[0], react('q2', { event: 'H2', of: ofH('H3', 'closes') }), all[2]], ctx).reason, /reaction to "the FDA decision" hangs off its question — of: H2/)
+    assert.match(checkQuestions([...all, react('q4', { event: 'H3', of: ofH('H3', 'closes') })], ctx).reason, /q4: you ask that already/)
 })

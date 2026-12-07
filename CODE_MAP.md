@@ -1085,7 +1085,11 @@ services/
                             recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; refit stored in
                             `situation_prometheus_calibration` (the one before kept, `off: true` stops it; a reader loads
                             the source's); calibrate / loadCalibration
-  prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure: checkDraft (his
+  prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure. One-source step 4:
+                            checkEvents — the company's known events in his hand-in (`events`: what, kind EVENT_KINDS, on |
+                            by, question; none only with `searched`), kept on the trade; run.eventRefusal refuses an event
+                            whose question is not live or his; tools.get_events lists the last 90 days' 8-Ks by item.
+                            checkDraft (his
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
                             the band's side, has_trade, trigger + prev, the input snapshot the state diff reads)
@@ -1120,7 +1124,12 @@ services/
                             structureOfRows, the right way up), stops checked vs each scale's noise from the start (from the
                             rebound's high, flagged, when exceeded — §6 9), targets (chart, break, his PT, the scale's natural),
                             entries (now · a 1/1.5/2/3 limit ladder · the break), base / break scenarios with R:R; levelsText (ids)
-  proteus/model.js          CODE'S CHECK (step 4), pure: checkSetups / checkHorizon — every BUY / SELL horizon once, ids only,
+  proteus/model.js          One-source step 4: bindEvent (a reaction names its event — `event: H…` / report: true; code sets
+                            the day: a dated one's first close, one with no day `upon` its question's answer), eventDay /
+                            eventDue (within his horizons — the register uses the same), every event due needs his reaction
+                            (checkQuestions), its link the rule's (`required`); MAX_QUESTIONS 7. grading.uponDay grades an
+                            open one on its answer's day or voids it (situation/answers.dropStored).
+                            CODE'S CHECK (step 4), pure: checkSetups / checkHorizon — every BUY / SELL horizon once, ids only,
                             sides, dates inside the horizon, questions (first / reaction / calm; a report reaction's day set by
                             code: report: true → firstCloseAfter the report's hour), EV from his odds ≥ MIN_EV (+0.2R), a short's reason.
                             Since state-chain.md §11.3 his questions are the hand-in's, ONCE a name (checkQuestions; per horizon
@@ -1442,7 +1451,10 @@ services/
                             MARKET_WORDS and date; each event without its question a GAP with its owner (prometheus — the EPS
                             unpriced, no story · network · source/none — no consensus, a report today). storyQuestions (shared
                             with his hand-in), prometheusWakes (his gaps → revision's event_unasked). readEvents (a failed
-                            source named, never "no events") → GET /api/situation/events (admin)
+                            source named, never "no events") → GET /api/situation/events (admin). One-source step 4: each
+                            trade's own events (`events` — a gone question his gap) and PROTEUS's reverse check (an event
+                            within his BUY / SELL horizons without his reaction: owner proteus) → proteusWakes → his layer's
+                            daily `event_unasked` wake
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.

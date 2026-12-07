@@ -266,3 +266,18 @@ test('code\'s EPS question: he prices it (never writes it); committed in code\'s
     assert.deepEqual(n.p_raw, { beats: 0.4, in_line: 0.4, misses: 0.2 })
     assert.equal(r.idOf.get(EPS_ID), n.node_id)
 })
+
+test("get_events lists the company's 8-Ks of the last 90 days by what they announce — results and exhibits left out", async () => {
+    const io = {
+        earningsRows: async () => [], fed: async () => [],
+        filings8k: async () => ({ filings: [{ day: '2026-06-01', items: '1.01' }, { day: '2026-11-10', items: '1.01,9.01' }, { day: '2026-11-20', items: '2.02,9.01' }, { day: '2026-11-25', items: '5.07' }] }),
+    }
+    const hs = makeRunHandlers({ symbol: 'ACME', today: TODAY, book: questionBook([]), state: {}, onSubmit: () => 'saved' }, io)
+    const ev = await hs.get_events({ ticker: 'ACME' })
+    assert.match(ev, /Its company filings \(8-K\) of the last 90 days/)
+    assert.match(ev, /- 2026-11-25: 5\.07 shareholder vote results\n- 2026-11-10: 1\.01 material agreement/)
+    assert.doesNotMatch(ev, /2026-11-20|2026-06-01/)
+    assert.match(ev, /goes in the hand-in's events/)
+    const none = await makeRunHandlers({ symbol: 'ACME', today: TODAY, book: questionBook([]), state: {}, onSubmit: () => 'saved' }, { ...io, filings8k: async () => ({ filings: [] }) }).get_events({ ticker: 'ACME' })
+    assert.match(none, /nothing announced in the last 90 days/)
+})

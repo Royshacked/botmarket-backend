@@ -27,6 +27,7 @@ import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { gradePass } from './grading.js'
 import { evOf, MIN_EV } from './model.js'
 import { latestRun, readRunKept } from '../situation/store.js'
+import { readEvents, proteusWakes } from '../situation/events.js'
 import { CNODES } from '../situation/companyNetDb.js'
 import { logger } from '../logger.service.js'
 
@@ -167,6 +168,9 @@ const _deps = {
         return new Map([...(h?.nodes ?? []).filter(n => want.has(n.node_id)), ...c].map(n => [n.node_id, n]))
     },
     grade: () => gradePass(),
+    // The register's events without his reaction (one-source.md §3.2) — read only when its sources did (a failed calendar
+    // read is never "no reaction missing", nor a gap).
+    events: async () => { const r = await readEvents(); return r.sources?.trades === 'ok' && r.sources?.proteus === 'ok' ? proteusWakes(r) : new Map() },
     now: () => new Date(),
     pause: () => new Promise(r => setTimeout(r, 300)),
 }
@@ -210,6 +214,12 @@ export async function proteusTick(deps = _deps) {
                     if (w) _pending.push(w)
                 } catch (err) { logger.warn(LOG, 'bars not read', { symbol: d.symbol, error: err.message }) }
                 await deps.pause?.()
+            }
+            // An event of a name he sets up without his reaction (the register's gap): a wake, once a day.
+            const gapsOf = await Promise.resolve(deps.events?.() ?? new Map()).catch(err => { logger.warn(LOG, 'the register not read', err.message); return new Map() })
+            for (const [symbol, w] of gapsOf) {
+                if (!tradeOf.has(symbol) || _pending.some(x => x.symbol === symbol)) continue
+                _pending.push({ symbol, kind: 'event_unasked', trade_id: tradeOf.get(symbol), detail: w.detail })
             }
             if (_pending.length) logger.info(LOG, 'bar wakes', { n: _pending.length, kinds: _pending.map(w => `${w.symbol} ${w.kind}`) })
             // His grades, on the same day's bars (grading.js).

@@ -40,27 +40,32 @@ const r3 = (x) => Math.round(x * 1000) / 1000
 const up = (s) => String(s ?? '').toUpperCase()
 
 /**
- * THE HOUSE'S QUESTIONS ON THE NAME, as he is shown them: the next report's EPS and story questions, then every question
- * the trade rests on — each live one once, named H1, H2, … with its answers and their odds now (through the branch above).
+ * THE HOUSE'S QUESTIONS ON THE NAME, as he is shown them: the next report's EPS and story questions, the company's known
+ * events (the trade's `events` — one-source.md §3.2), then every question the trade rests on — each live one once, named
+ * H1, H2, … with its answers and their odds now (through the branch above). An EVENT's question carries `event` — `{ kind,
+ * what, on, by }` (the report's EPS: kind report, on its date): his reaction to it is required (model.checkQuestions).
  * `nodes` the network's live questions (the head's and the parts'). → `[{ handle, node_id, question, resolve_by, what,
- * options: [{ key, label, p }] }]`. Pure.
+ * options: [{ key, label, p }], event? }]`. Pure.
  */
 export function housePicture(trade, nodes = [], { symbol, report = null } = {}) {
     const sym = up(symbol ?? trade?.symbol)
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const live = (n) => n && n.status === 'live' && n.by !== BY
     const out = [], seen = new Set()
-    const add = (n, what) => {
+    const add = (n, what, event = null) => {
         if (!live(n) || seen.has(n.node_id)) return
         seen.add(n.node_id)
         out.push({ handle: `H${out.length + 1}`, node_id: n.node_id, question: n.question, resolve_by: n.resolve_by ?? null, what,
-            options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: o.label, p: r3(marginal(nodes, n.node_id, o.key, byId) ?? o.p ?? 0) })) })
+            options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: o.label, p: r3(marginal(nodes, n.node_id, o.key, byId) ?? o.p ?? 0) })),
+            ...(event ? { event } : {}) })
     }
     if (report?.date) {
         // THIS report's EPS question (its date), never last quarter's still open (review 2026-12-07).
-        for (const id of epsFor(nodes.filter(n => n.by !== BY), sym, report.date)) add(byId.get(id), `the report's EPS (${report.date})`)
+        for (const id of epsFor(nodes.filter(n => n.by !== BY), sym, report.date)) add(byId.get(id), `the report's EPS (${report.date})`, { kind: 'report', what: 'the report', on: report.date, by: null })
         for (const id of storyQuestions(sym, report.date, nodes.filter(n => n.by !== BY), trade?.questions ?? [])) add(byId.get(id), `the report's story (${report.date})`)
     }
+    // The company's known events (the trade's), each by its question.
+    for (const e of trade?.events ?? []) add(byId.get(e.question), `the event: ${e.what} — ${e.on ? `on ${e.on}` : `no day set, by ${e.by}`}`, { kind: e.kind, what: e.what, on: e.on ?? null, by: e.by ?? null })
     for (const id of trade?.questions ?? []) add(byId.get(id), 'the trade rests on it')
     return out
 }
@@ -72,14 +77,14 @@ export function houseText(picture = [], mine = []) {
     for (const h of picture) L.push(`- ${h.handle} (${h.what}; decided by ${h.resolve_by ?? '—'}): "${h.question}" — ${h.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
     if (mine.length) {
         L.push('YOUR QUESTIONS LIVE IN THE NETWORK (asked before — one a name: ask the same again, same kind and day, to keep it; your new odds replace the old):')
-        for (const n of mine) L.push(`- "${n.question}" (${n.proteus?.kind}${n.proteus?.on ? ` on ${n.proteus.on}` : ''}, by ${n.resolve_by}) — ${n.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
+        for (const n of mine) L.push(`- "${n.question}" (${n.proteus?.kind}${n.proteus?.on ? ` on ${n.proteus.on}` : n.proteus?.upon ? ' on the day its event is answered' : ''}, by ${n.resolve_by}) — ${n.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
     }
     return L.join('\n')
 }
 
 /** A question's identity — one a name (the top of this file). Pure. */
 export function sameKey(q) {
-    if (q.kind === 'reaction') return `reaction|${q.on}`
+    if (q.kind === 'reaction') return q.upon ? `reaction|upon:${q.upon}` : `reaction|${q.on}`
     if (q.kind === 'calm') return `calm|${q.by}`
     const levels = (q.answers ?? []).filter(a => !a.none).map(a => `${a.chart}:${a.dir}:${a.level}`).sort().join(',')
     return `first|${q.by}|${levels}`
@@ -103,7 +108,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
     const shaped = questions.map(q => ({ id: q.id, question: q.text, tree, layer: wasOf.get(q.id)?.layer ?? layer, impact: 'medium', given: null,
         options: q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), ends: null })) }))
     const odds = new Map(questions.map(q => [q.id, { p: q.answers.map(a => a.odds), signposts: Object.fromEntries(q.answers.map(a => [a.id, answerLabel(q, a)])),
-        resolve_by: q.kind === 'reaction' ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
+        resolve_by: q.kind === 'reaction' && q.on ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
         reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text }]))
     const built = toNodes(shaped, odds, today, {
         ids: new Map([...[...wasOf].map(([qid, w]) => [qid, w.node_id]), ...ids]),
@@ -113,7 +118,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
             return {
                 set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium', origin: was?.origin ?? layer,
                 asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? mineP, p_raw: mineP,
-                proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
+                proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event ? { event: q.event } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
             }
         },
     })

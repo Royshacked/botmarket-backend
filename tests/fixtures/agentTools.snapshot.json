@@ -2470,7 +2470,7 @@
         },
         {
             "name": "get_events",
-            "description": "The company's DATED calendar from the data the house holds: the next earnings date, the dates its network questions are decided by, the Fed's meetings ahead. A date the data does not hold (a PDUFA, a court date, an investor day, a lock-up, an index change) — find it with web_search and make it a question's decided_by.",
+            "description": "The company's DATED calendar from the data the house holds: the next earnings date, the dates its network questions are decided by, the Fed's meetings ahead, and its company filings (8-K) of the last 90 days by what they announce (an agreement, a deal done, a vote, a leadership change) — the trail to its known events. A date the data does not hold (a PDUFA, a court date, a vote, an investor day, a lock-up, an index change) — find it with web_search; each event goes in the hand-in's events with its question.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -2755,6 +2755,56 @@
                     "story": {
                         "type": "string",
                         "description": "the company's whole story in words: what could lift it, what could sink it, the odds and the dates, what the trade is and what breaks it"
+                    },
+                    "events": {
+                        "type": "array",
+                        "description": "THE COMPANY'S KNOWN EVENTS within your horizons — every one you found (an FDA decision, a trial readout, a deal closing or its vote, a court date, a contract, a raise or buyback, an index change, a launch, a leadership change), each with the question that asks it. The report is code's — never list it.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "what": {
+                                    "type": "string",
+                                    "description": "the event in a few words"
+                                },
+                                "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                        "fda",
+                                        "trial",
+                                        "deal",
+                                        "vote",
+                                        "court",
+                                        "contract",
+                                        "capital",
+                                        "index",
+                                        "product",
+                                        "management",
+                                        "other"
+                                    ]
+                                },
+                                "on": {
+                                    "type": "string",
+                                    "description": "YYYY-MM-DD — its scheduled day, when one is set (a PDUFA date, a vote, a hearing, an announced readout)"
+                                },
+                                "by": {
+                                    "type": "string",
+                                    "description": "YYYY-MM-DD — the deadline, when no day is set (a deal \"expected to close by\", a contract award)"
+                                },
+                                "question": {
+                                    "type": "string",
+                                    "description": "the question that asks it: N… or your pq id"
+                                }
+                            },
+                            "required": [
+                                "what",
+                                "kind",
+                                "question"
+                            ]
+                        }
+                    },
+                    "searched": {
+                        "type": "string",
+                        "description": "when you found no event: where you looked (its filings, its news, the web)"
                     }
                 },
                 "required": [

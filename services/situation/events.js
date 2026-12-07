@@ -7,13 +7,19 @@
 //   a MARKET event: the Fed's meetings and FRED's release calendar (fred.provider) — a network question on it (matched by
 //            its words and its date);
 //   a SPLIT of a covered name (FMP's calendar): certain, nothing to ask — listed, never a gap (code restates the trade).
-// An event without its question is a GAP, named with its OWNER (code · prometheus · network). The register only reads;
+//   a COMPANY EVENT of a covered name (one-source.md §3.1; Roy, 2026-12-07: "any known event of the company — reports,
+//            merge, FDA approval, contract etc."): the events his trade names (`events`: an FDA date, a vote, a deal, a
+//            court date, a contract…), each with its day (`on`) or its deadline (`by`) and the question that asks it;
+//   PROTEUS's REACTION (one-source.md §3.2): each event of a name he sets up (a BUY / SELL horizon), within his horizons,
+//            needs his reaction question hanging off its question (`proteus.event`) — the report's off its EPS question.
+// An event without its question is a GAP, named with its OWNER (code · prometheus · network · proteus). The register only reads;
 // a gap's wake is its owner's (§11.5 step 2). Events a READER finds (a PDUFA, a court date, a vote) are questions by
 // construction — Prometheus hands each in with its question.
 
 import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { epsFor } from './companyEarnings.js'
+import { eventDay } from '../proteus/model.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { fetchFedEventsRange } from '../../providers/fred.provider.js'
 import { getSplitsCalendarRaw, getEarningsCalendarRaw } from '../../providers/fmp.provider.js'
@@ -72,8 +78,9 @@ export function storyQuestions(symbol, reportOn, nodes = [], ids = []) {
  * @param {Array} p.nodes    live network questions `{ node_id, question, resolve_by }`
  * @param {Array} p.cnodes   live company-part questions `{ node_id, question, resolve_by, earnings }`
  */
-export function eventRegister({ trades = [], reports = [], fed = [], splits = [], nodes = [], cnodes = [], today }) {
+export function eventRegister({ trades = [], reports = [], fed = [], splits = [], nodes = [], cnodes = [], mine = [], today }) {
     const byId = new Map([...nodes, ...cnodes].map(n => [n.node_id, n]))
+    const isLive = (id) => (byId.get(id)?.status ?? null) === 'live'
     const company = [], market = [], gaps = []
     const covered = new Map(trades.map(t => [String(t.symbol).toUpperCase(), t]))
 
@@ -103,6 +110,41 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
         for (const g of e.gaps) gaps.push({ symbol: sym, kind: 'report', date: r.date, ...g })
         company.push(e)
     }
+    // A covered name's own events (his trade's `events`): each with its question, live. One resolved is over (it happened);
+    // one gone (dropped, never written) is his gap.
+    for (const t of trades) {
+        const sym = String(t.symbol).toUpperCase()
+        for (const ev of t.events ?? []) {
+            const date = ev.on ?? ev.by
+            if (!isDay(date) || date < today) continue
+            const st = byId.get(ev.question)?.status ?? null
+            if (st && st !== 'live') continue
+            const e = { symbol: sym, kind: 'event', event_kind: ev.kind, what: ev.what, date, dated: Boolean(ev.on), questions: { event: st ? [ev.question] : [] }, gaps: [] }
+            if (!st) e.gaps.push({ want: 'question', owner: 'prometheus' })
+            for (const g of e.gaps) gaps.push({ symbol: sym, kind: 'event', what: ev.what, date, ...g })
+            company.push(e)
+        }
+    }
+    // Proteus's reactions (one-source.md §3.2): a name he sets up — a BUY / SELL horizon still running — each event within
+    // his horizons whose question is live (else the house's gap first) needs his reaction hanging off that question.
+    for (const t of trades) {
+        const sym = String(t.symbol).toUpperCase()
+        const ends = (t.horizons ?? []).filter(h => ['buy', 'sell'].includes(h.verdict) && (!h.ends_on || h.ends_on > today)).map(h => h.ends_on).filter(isDay).sort().at(-1)
+        if (!ends) continue
+        const his = mine.filter(n => n.status === 'live' && n.proteus?.kind === 'reaction' && String(n.part ?? '').toUpperCase() === `PRO:${sym}`)
+        // His own rule for "within his horizons" (proteus/model.eventDue: the day the reaction is read) — else a borderline
+        // event the register wants and his check does not would wake him every day.
+        const readOn = (e) => eventDay(e.kind === 'report' ? { kind: 'report', on: e.date } : { kind: e.event_kind, on: e.dated ? e.date : null, by: e.dated ? null : e.date }, e.kind === 'report' ? { date: e.date, hour: e.hour } : null)
+        for (const e of company.filter(x => (x.kind === 'report' || x.kind === 'event') && x.symbol === sym && readOn(x) > today && readOn(x) <= ends)) {
+            const houseQ = e.kind === 'report' ? e.questions.eps?.[0] : e.kind === 'event' ? e.questions.event?.[0] : null
+            if (!houseQ || !isLive(houseQ)) continue
+            const asked = his.some(n => n.proteus.event === houseQ || (e.kind === 'report' && n.proteus.report && n.proteus.on >= e.date))
+            if (asked) continue
+            const g = { want: 'reaction', owner: 'proteus', question: houseQ }
+            e.gaps.push(g)
+            gaps.push({ symbol: sym, kind: e.kind, what: e.what ?? 'the report', date: e.date, ...g })
+        }
+    }
     // A covered name's split: certain — listed, nothing to ask.
     for (const s of splits) {
         const sym = String(s?.symbol ?? '').toUpperCase()
@@ -128,6 +170,8 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
         covered: covered.size, reports: company.filter(e => e.kind === 'report').length,
         reports_without_eps: company.filter(e => e.gaps.some(g => g.want === 'eps')).length,
         reports_without_story: company.filter(e => e.gaps.some(g => g.want === 'story')).length,
+        events: company.filter(e => e.kind === 'event').length, events_without_question: company.filter(e => e.kind === 'event' && e.gaps.some(g => g.want === 'question')).length,
+        without_reaction: company.filter(e => e.gaps.some(g => g.want === 'reaction')).length,
         splits: company.filter(e => e.kind === 'split').length,
         market: market.length, market_required: market.filter(e => e.required).length, market_gaps: market.filter(e => e.gap).length,
     }
@@ -190,15 +234,17 @@ export async function readEvents(deps = _deps) {
         try { const v = await fn(); sources[name] = 'ok'; return v ?? empty } catch (err) { sources[name] = `failed: ${err.message}`; logger.warn(LOG, `${name} not read`, err.message); return empty }
     }
     const db = await deps.db()
-    const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1, 'horizons.scenarios.answers': 1 } }).toArray(), [])
-    const [nodes, cnodes, reports, fed, splits] = await Promise.all([
+    const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1, events: 1, 'horizons.ends_on': 1, 'horizons.verdict': 1, 'horizons.scenarios.answers': 1 } }).toArray(), [])
+    const [nodes, cnodes, mine, reports, fed, splits] = await Promise.all([
         read('network', () => (deps.network ? deps.network() : db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, about: 1, part: 1 } }).toArray()), []),
-        read('company', () => db.collection('situation_company_nodes').find({ status: 'live', by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
+        // The live ones, and the events' questions answered (an event over is no gap).
+        read('company', () => db.collection('situation_company_nodes').find({ $or: [{ status: 'live' }, { node_id: { $in: trades.flatMap(t => (t.events ?? []).map(e => e.question)) } }], by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
+        read('proteus', () => db.collection('situation_company_nodes').find({ status: 'live', by: 'proteus' }, { projection: { _id: 0, node_id: 1, status: 1, part: 1, proteus: 1 } }).toArray(), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),
     ])
-    return { ...eventRegister({ trades, reports, fed, splits, nodes, cnodes, today }), sources }
+    return { ...eventRegister({ trades, reports, fed, splits, nodes, cnodes, mine, today }), sources }
 }
 
 /**
@@ -210,8 +256,25 @@ export function prometheusWakes(register) {
     for (const e of register?.company ?? []) {
         const mine = (e.gaps ?? []).filter(g => g.owner === 'prometheus')
         if (!mine.length) continue
+        if (out.has(e.symbol)) continue
+        if (e.kind === 'event') { out.set(e.symbol, { kind: 'event_unasked', event_on: e.date, detail: `${e.what} (${e.dated ? 'on' : 'by'} ${e.date}): its question is gone — ask it again` }); continue }
         const what = mine.map(g => (g.want === 'eps' ? 'its EPS question is not priced' : 'it has no story question')).join(' and ')
         out.set(e.symbol, { kind: 'event_unasked', report_on: e.date, detail: `the report on ${e.date}${e.hour ? ` (${e.hour})` : ''}: ${what}` })
+    }
+    return out
+}
+
+/**
+ * The register's gaps that are PROTEUS's (owner proteus: an event of a name he sets up without his reaction) → Map
+ * SYMBOL → `{ kind: 'event_unasked', detail }` — what wakes his run (proteus/layer.js; one-source.md §3.2). Pure.
+ */
+export function proteusWakes(register) {
+    const out = new Map()
+    for (const e of register?.company ?? []) {
+        if (!(e.gaps ?? []).some(g => g.owner === 'proteus')) continue
+        const line = `${e.kind === 'report' ? 'the report' : e.what} (${e.kind === 'event' && !e.dated ? 'by' : 'on'} ${e.date})`
+        const w = out.get(e.symbol)
+        out.set(e.symbol, { kind: 'event_unasked', detail: w ? `${w.detail}; ${line}` : `no reaction of yours on: ${line}` })
     }
     return out
 }

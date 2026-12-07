@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { eventRegister, readEvents, storyQuestions, prometheusWakes, REPORT_DAYS } from '../../services/situation/events.js'
+import { eventRegister, readEvents, storyQuestions, prometheusWakes, proteusWakes, REPORT_DAYS } from '../../services/situation/events.js'
 
 // The event register (docs/design/state-chain.md §11.2; Roy, 2026-12-06: "every known event is questioned").
 
@@ -119,4 +119,41 @@ test('review 2026-12-07: the register reads what the hand-in check reads — a s
     assert.deepEqual(r.company[0].questions, { eps: [], story: ['n_len'] })
     assert.deepEqual(r.gaps.map(g => g.want), ['eps'])
     assert.equal(prometheusWakes(r).get('LEN').report_on, '2026-12-16')
+})
+
+// ─── one-source step 4: the company's own events (his trade's) and Proteus's reactions (one-source.md §3) ───
+test("the company's events: listed with their question; one gone is Prometheus's gap, one answered is over", () => {
+    const trade = { symbol: 'ACME', id: 't', events: [
+        { what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' },
+        { what: 'the deal closes', kind: 'deal', by: '2027-06-30', question: 'n_gone' },
+        { what: 'a contract', kind: 'contract', by: '2027-02-01', question: 'n_done' },
+        { what: 'last month', kind: 'vote', on: '2026-11-01', question: 'n_fda' },
+    ] }
+    const cnodes = [{ node_id: 'n_fda', status: 'live' }, { node_id: 'n_done', status: 'resolved' }]
+    const r = eventRegister({ trades: [trade], cnodes, today: TODAY })
+    const ev = r.company.filter(e => e.kind === 'event')
+    assert.deepEqual(ev.map(e => [e.what, e.date, e.dated, e.questions.event]), [['the FDA decision', '2027-01-15', true, ['n_fda']], ['the deal closes', '2027-06-30', false, []]])
+    assert.deepEqual(r.gaps.map(g => [g.what, g.want, g.owner]), [['the deal closes', 'question', 'prometheus']])
+    assert.equal(r.counts.events_without_question, 1)
+    assert.match(prometheusWakes(r).get('ACME').detail, /the deal closes \(by 2027-06-30\): its question is gone/)
+})
+
+test("Proteus's reactions: each event within his BUY / SELL horizons, its question live, needs his — the report's off its EPS", () => {
+    const trade = { symbol: 'ACME', id: 't', horizons: [{ ends_on: '2027-03-31', verdict: 'buy' }, { ends_on: '2027-12-31', verdict: 'hold' }], events: [
+        { what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'n_fda' },
+        { what: 'a vote', kind: 'vote', on: '2027-06-01', question: 'n_vote' },
+    ] }
+    const cnodes = [{ node_id: 'n_fda', status: 'live' }, { node_id: 'n_vote', status: 'live' },
+        { node_id: 'n_eps', status: 'live', earnings: { kind: 'eps', symbol: 'ACME', report_on: '2027-01-20' } }]
+    const reports = [{ symbol: 'ACME', date: '2027-01-20', hour: 'amc', epsEstimate: 1 }]
+    const r = eventRegister({ trades: [trade], reports, cnodes, today: TODAY })
+    assert.deepEqual(r.gaps.filter(g => g.owner === 'proteus').map(g => [g.kind, g.question]), [['report', 'n_eps'], ['event', 'n_fda']], 'the vote is past his BUY horizon')
+    assert.match(proteusWakes(r).get('ACME').detail, /no reaction of yours on: the FDA decision \(on 2027-01-15\); the report \(on 2027-01-20\)/)
+    const mine = [{ node_id: 'p1', status: 'live', part: 'pro:ACME', proteus: { kind: 'reaction', event: 'n_fda', on: '2027-01-18' } },
+        { node_id: 'p2', status: 'live', part: 'pro:ACME', proteus: { kind: 'reaction', report: true, on: '2027-01-21' } }]
+    const done = eventRegister({ trades: [trade], reports, cnodes, mine, today: TODAY })
+    assert.equal(done.gaps.filter(g => g.owner === 'proteus').length, 0, 'his reactions, by event (and a report reaction from before the event field)')
+    assert.equal(proteusWakes(done).size, 0)
+    const hold = eventRegister({ trades: [{ ...trade, horizons: [{ ends_on: '2027-03-31', verdict: 'hold' }] }], reports, cnodes, today: TODAY })
+    assert.equal(hold.gaps.filter(g => g.owner === 'proteus').length, 0, 'no BUY / SELL: no setups, nothing of his')
 })

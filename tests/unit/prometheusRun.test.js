@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { runTrade, openingText, translateDraft, savedLine, reportRefusal, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
+import { runTrade, openingText, translateDraft, savedLine, reportRefusal, eventRefusal, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
 import { RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
 import { _setParams } from '../../services/prometheus/calibration.js'
 
@@ -20,7 +20,7 @@ const draft = (answersUp = [{ node_id: 'pq1', option: 'approved' }], over = {}) 
         { key: 'approval', label: 'approved, earnings ramp', direction: 'up', p: 0.6, answers: answersUp, forward_metric: 6.5, multiple: 22 },
         { key: 'rejection', label: 'rejected', direction: 'down', p: 0.3, answers: [{ node_id: 'pq1', option: 'rejected' }], forward_metric: 4, multiple: 15 },
         { key: 'rest', label: 'the rest', direction: 'flat', p: 0.1, answers: [] }] }],
-    questions: ['pq1', 'n_fed'], why: 'approval is likelier than the price says', story: 'Acme waits on the FDA.', ...over,
+    questions: ['pq1', 'n_fed'], why: 'approval is likelier than the price says', story: 'Acme waits on the FDA.', searched: 'its filings and news', ...over,
 })
 
 function deps(script, over = {}) {
@@ -198,4 +198,15 @@ test('reportRefusal: a report past every horizon is still asked; no report asks 
     assert.equal(reportRefusal({ symbol: 'ACME', report: null, draft: draft() }), null)
     const near = { date: '2026-12-10', estimate: 1 }
     assert.equal(reportRefusal({ symbol: 'ACME', report: near, eps: null, draft: draft(), nodes: [{ node_id: 's', part: 'pro:ACME', status: 'live', resolve_by: '2026-12-12' }] }), null)
+})
+
+test('eventRefusal: every event names a live question or one he wrote; translateDraft carries the events into the network ids', () => {
+    const draft = { events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', question: 'N1' }, { what: 'the deal', kind: 'deal', by: '2027-06-30', question: 'pq1' }] }
+    const handles = { id: (h) => (h === 'N1' ? 'n_fda' : null) }
+    const t = translateDraft(draft, new Map(), handles)
+    assert.deepEqual(t.events.map(e => e.question), ['n_fda', 'pq1'])
+    assert.equal(eventRefusal({ draft: t, nodes: [{ node_id: 'n_fda', status: 'live' }], pending: [{ id: 'pq1' }] }), null)
+    assert.match(eventRefusal({ draft: t, nodes: [{ node_id: 'n_fda', status: 'live' }] }), /the event "the deal" names pq1, which is not a live question/)
+    assert.match(eventRefusal({ draft: t, nodes: [{ node_id: 'n_fda', status: 'resolved' }], pending: [{ id: 'pq1' }] }), /names n_fda/)
+    assert.equal(translateDraft({ questions: [] }, new Map()).events, undefined, 'no events: none added')
 })

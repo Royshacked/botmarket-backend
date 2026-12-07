@@ -195,7 +195,7 @@ export function completeTrade(draft, ctx) {
         trigger: ctx.trigger, prev: ctx.prev ?? null, status: 'live', superseded_at: null,
         illiquid: ctx.state?.illiquid === true, input: ctx.state?.input ?? { price },
         horizons, has_trade: horizons.some(h => h.verdict !== 'hold'),
-        questions: d.value.questions, why: d.value.why, story: d.value.story,
+        questions: d.value.questions, why: d.value.why, story: d.value.story, events: d.value.events, searched: d.value.searched,
     }
     return checkTrade(trade)
 }

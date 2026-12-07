@@ -44,7 +44,7 @@ export const RUN_MODEL = 'gpt-6-luna'
 export const MAX_ROUNDS = 8
 export const MAX_SUBMITS = 4
 export const AGENT = 'proteus'
-export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved'])
+export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved', 'event_unasked'])
 /** Years of daily bars read: the weekly chart's six and the yearly scale's σ history before them. */
 export const BAR_YEARS = 8
 /** How far ahead the next report is looked for (a quarter and a half). */
@@ -55,6 +55,7 @@ const QUESTION_SPEC = { type: 'object', required: ['id', 'kind', 'text', 'by', '
     id: { type: 'string', description: 'q1, q2, …' }, kind: { type: 'string', enum: ['first', 'reaction', 'calm'] },
     text: { type: 'string' }, by: { type: 'string', description: 'YYYY-MM-DD' }, on: { type: 'string', description: 'reaction: the day whose close is read' },
     report: { type: 'boolean', description: 'reaction to THE NEXT REPORT: code sets `on` to the first close that holds it' },
+    event: { type: 'string', description: "reaction to one of the company's EVENTS — its house question's name (H…): code sets the day (its first close; an event with no day set is read on the day its question is answered)" },
     answers: { type: 'array', items: { type: 'object', required: ['id', 'odds'], properties: { id: { type: 'string' }, odds: ODDS, none: { type: 'boolean' }, chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' } } } },
     of: { type: 'array', description: 'the house\'s answers it hangs off: an answer of the house\'s (H1, H2, …) raises or lowers one of yours', items: { type: 'object', required: ['node', 'option', 'answer', 'direction', 'strength'], properties: {
         node: { type: 'string', description: 'H1, H2, …' }, option: { type: 'string', description: 'the house question\'s answer key' }, answer: { type: 'string', description: 'your answer id' },

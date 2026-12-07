@@ -50,6 +50,10 @@ export const SUM_TOLERANCE = 0.011
 export const MAX_PATHS = 300
 export const MAX_CALENDAR = 60
 export const MAX_QUESTIONS = 40
+/** THE COMPANY'S KNOWN EVENTS (one-source.md §3.1; Roy, 2026-12-07: "any known event of the company — reports, merge, FDA
+ *  approval, contract etc."): the kinds his hand-in names them by. The report is code's own (reportRefusal), never listed. */
+export const EVENT_KINDS = Object.freeze(['fda', 'trial', 'deal', 'vote', 'court', 'contract', 'capital', 'index', 'product', 'management', 'other'])
+export const MAX_EVENTS = 12
 
 /** A ticker: upper case, 1–12, letters first (themes.js's rule). */
 export const TICKER = /^[A-Z][A-Z0-9.-]{0,11}$/
@@ -161,7 +165,7 @@ export function checkHorizonDraft(h = {}, { today, where = 'horizon', stored = f
  * HIS DRAFT for one company → `{ ok, value }`: 1–4 horizons in date order, the questions he wrote or linked, `why` (one
  * line — the trade, or why there is none) and the story. `today` (YYYY-MM-DD) dates the horizons. Pure.
  */
-export function checkDraft(d = {}, { today } = {}) {
+export function checkDraft(d = {}, { today, stored = false } = {}) {
     const raw = Array.isArray(d.horizons) ? d.horizons : []
     if (raw.length < MIN_HORIZONS || raw.length > MAX_HORIZONS) return bad(`${MIN_HORIZONS}–${MAX_HORIZONS} horizons, set for this company`)
     const horizons = []
@@ -178,7 +182,39 @@ export function checkDraft(d = {}, { today } = {}) {
     if (!why) return bad('why — one line: the trade, or why there is none')
     const story = String(d.story ?? '').trim().slice(0, 6000)
     if (!story) return bad('the story — what could lift it, what could sink it, the odds and the dates, what breaks the trade')
-    return ok({ horizons, questions: [...new Set(qs)], why, story })
+    const ev = checkEvents(d.events, { today, searched: d.searched, stored })
+    if (!ev.ok) return ev
+    // An event's question is one the trade rests on.
+    return ok({ horizons, questions: [...new Set([...qs, ...ev.value.events.map(e => e.question)])], why, story, ...ev.value })
+}
+
+/**
+ * HIS COMPANY'S KNOWN EVENTS (one-source.md §3.1) → `{ ok, value: { events, searched } }`: each `{ what, kind, on | by,
+ * question }` — `on` the scheduled day when one is set, else `by` the deadline; `question` the question that asks it (a
+ * name, translated to the network's id before the save). None found is said with where he looked (`searched`) — at the
+ * hand-in; a stored trade (`stored`) from before them has neither. `today` dates them (none: not checked). Pure.
+ */
+export function checkEvents(raw, { today = null, searched = null, stored = false } = {}) {
+    const list = Array.isArray(raw) ? raw : []
+    if (list.length > MAX_EVENTS) return bad(`events: at most ${MAX_EVENTS}`)
+    const events = []
+    for (const [i, e] of list.entries()) {
+        const at = `event ${i + 1}`
+        const what = text(e?.what, 200)
+        if (!what) return bad(`${at}: what — the event in a few words`)
+        if (!EVENT_KINDS.includes(e.kind)) return bad(`${at} (${what}): kind — one of ${EVENT_KINDS.join(', ')} (the report is code's, never listed)`)
+        const on = e.on ?? null, by = e.by ?? null
+        if ((on == null) === (by == null)) return bad(`${at} (${what}): on — its scheduled day — OR by — the deadline when no day is set; one of the two`)
+        const day = on ?? by
+        if (!realDate(day)) return bad(`${at} (${what}): ${on ? 'on' : 'by'} must be a date (YYYY-MM-DD)`)
+        if (today && (day <= today || days(today, day) > MAX_HORIZON_DAYS)) return bad(`${at} (${what}): its date must be after ${today} and within 24 months`)
+        const question = text(e.question, 80)
+        if (!question) return bad(`${at} (${what}): question — the name of the question that asks it (N…, or the pq id of one you wrote)`)
+        events.push({ what, kind: e.kind, on, by, question })
+    }
+    const said = text(searched, 300) || null
+    if (!events.length && !said && !stored) return bad("events: the company's known events within your horizons (an FDA date, a vote, a deal, a court date, a contract, a trial readout…), each with its question — or, when there are none, `searched`: where you looked (its filings, its news, the web)")
+    return ok({ events, searched: said })
 }
 
 /** The input a trade read, kept so the state diff (§7.1) has something to compare against. Bounded. Pure. */
@@ -265,7 +301,7 @@ export function checkTrade(t = {}) {
     }
     const has = horizons.some(h => h.verdict !== 'hold')
     if (t.has_trade !== has) return bad(`has_trade must be ${has}: ${has ? 'a horizon is not a hold' : 'every horizon is a hold'}`)
-    const draft = checkDraft({ horizons: raw.map(h => ({ ...h })), questions: t.questions, why: t.why, story: t.story }, {})
+    const draft = checkDraft({ horizons: raw.map(h => ({ ...h })), questions: t.questions, why: t.why, story: t.story, events: t.events, searched: t.searched }, { stored: true })
     if (!draft.ok) return draft
     return ok({
         id: t.id, symbol: t.symbol, made_at: t.made_at, modeled_at, model: text(t.model, 80),
@@ -278,5 +314,6 @@ export function checkTrade(t = {}) {
         // The last stock split its per-share numbers were restated for (prometheus/split.js) — applied once.
         split_through: realDate(t.split_through) ? t.split_through : null,
         questions: draft.value.questions, why: draft.value.why, story: draft.value.story,
+        events: draft.value.events, searched: draft.value.searched,
     })
 }

@@ -74,7 +74,7 @@ const draft = (downOption) => ({
     horizons: [{ ends_on: '2027-07-15', decided_by: 'the Fed in June', conviction: 'medium', breaks: 'the Fed holds', scenarios: [
         { key: 'cut', label: 'the Fed cuts', direction: 'up', p: 0.6, answers: [{ node_id: 'N1', option: 'cut' }], forward_metric: 6, multiple: 20 },
         { key: 'hold', label: 'the Fed holds', direction: 'down', p: 0.4, answers: [{ node_id: 'N1', option: downOption }], forward_metric: 4, multiple: 18 }] }],
-    questions: ['N1'], why: 'rates', story: 'Acme borrows.',
+    questions: ['N1'], why: 'rates', story: 'Acme borrows.', searched: 'its filings and news',
 })
 
 test('a run in his names: a wrong key is refused in his names with the keys it has; the other side then rests and saves on the network id', async () => {
