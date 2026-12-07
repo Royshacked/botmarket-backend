@@ -1,6 +1,6 @@
 # One source of truth for the network's mechanisms
 
-Status: PROPOSAL, 2026-12-07 — Roy's answers to §6 in (§6), question 3 open; nothing built.
+Status: PROPOSAL, 2026-12-07 — Roy's answers to §6 in; 2.6 follow-ups redrawn, its question (§7) open; nothing built.
 
 Roy, 2026-12-07: "I want one source of truth and if needed helpers for special layers." And: "About Proteus - not
 only eps, every event." Models stay as they are (no test).
@@ -50,10 +50,26 @@ A question whose effects reach enough members of the layer above moves up (today
 Extended: a company question that moves several companies' cases → its industry / sector. Proteus's price questions
 never promote (a price path is no driver of the case).
 
-### 2.6 Follow-ups — one event: a question resolved → its OWNER is asked
-The resolution (2.7) emits one event; the owner's helper decides whether a follow-up is asked:
-the main network (growWeekly), Prometheus (his `question_resolved` wake), Proteus (his `resolved` wake, step 4). No
-separate follow-up machinery per layer.
+### 2.6 Follow-ups — one grow rule, the owner writes
+A follow-up is a question under an ANSWER (`given`), asked before the answer is known ("if the CEO goes, who
+replaces him?"); its odds are conditional on that branch. Today (checked 2026-12-07):
+- main: the weekly Grow (Opus) — every live answer gets follow-ups (≤ PER_BRANCH, depth ≤ MAX_DEPTH) or `ends` with a
+  reason; the review's own follow-ups are off under trees;
+- company: Prometheus may hang a question under an answer when he runs (`under`); nothing asks him to — the parts'
+  weekly growth was deleted 2026-12-05;
+- Proteus: none (`given: null`);
+- when the parent resolves: the main network DROPS the other answers' follow-ups (`dropOrphans`, never graded); the
+  company side DETACHES a question whose main parent left (`given: null`, `was_under`) — two rules.
+The design:
+- ONE rule, in code: every live answer at ≥ FOLLOW_UP_MIN_P, under the depth limit, has follow-ups or `ends` (with
+  why). An answer with neither is its OWNER's gap — the same register as the events' gaps;
+- the OWNER writes (helper): the network's Grow for its own questions; Prometheus for his (the gap wakes him, inside
+  his wake caps — a new revision trigger after `event_unasked`); Proteus none — his reactions end by their kind
+  (a price path's follow-up is his next setup);
+- written through the one write path (2.1), `given` checked there;
+- ONE rule when a parent resolves (2.7): the answer's follow-ups lose `given` (now plain questions, their odds no
+  longer conditional); the other answers' are dropped, never graded — on every layer;
+- the owner is woken by the resolution (main: next week's Grow; Prometheus `question_resolved`; Proteus `resolved`).
 
 ### 2.7 Resolution — `questions.resolve(node, option, { by, evidence })`
 ONE write path for every layer: `propagate.resolve` → the store (guarded on status, as runParts is now) → ONE grade row
@@ -134,7 +150,7 @@ system for all with helpers for special cases / 6 for now off - that's for later
 - 1 → A: ONE collection for every question (a migration). Built in two moves: the doors first (2.9), then the stores
   swapped behind them — the migration touches one service, no reader. Mind the Atlas 512 MB cap on dev + test.
 - 2 → B for now: one-way everywhere; Proteus's "to above" the one exception.
-- 3 → OPEN (Roy asked why not B). Proposed: B, with the required link kept by code — the links model judges every
+- 3 → B (Roy: "3b"), with the required link kept by code — the links model judges every
   `of` (direction, strength, may add), but cannot drop the link the rule requires (an event reaction off that event's
   house question). Cost: one network-model call per hand-in.
 - 4 → ONE rule for every question: a question whose effects reach enough members of the layer above moves up —
@@ -157,3 +173,11 @@ The questions as asked:
 5. Proteus's odds: calibrated from his own grades once there are enough (like Prometheus), or raw?
 6. Proteus on the new classes: decided "no" on 2026-12-06 — kept as an off flag in the descriptor, so it is a switch
    later?
+
+## 7. Open: follow-ups (2.6)
+
+1. Prometheus's company questions held to the same grow rule (an answer without follow-ups or `ends` wakes him), or
+   follow-ups stay his choice when he runs? Proposed: the same rule.
+2. A company question whose main parent leaves: dropped (the main rule) or detached and kept (today's company rule)?
+   Proposed: the main rule — resolved the other way → dropped; resolved this way → plain question.
+3. Proteus: no follow-ups (his next setup is the follow-up)? Proposed: none.
