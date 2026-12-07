@@ -1,0 +1,166 @@
+// HIS QUESTIONS IN THE NETWORK (docs/design/state-chain.md §11.3, build step 3; Roy, 2026-12-06: "keep the connection
+// between questions down to setups" · "the effect as usual — from above and from the sides, and to above and to the
+// sides, and to setup" · his weight "from day one").
+//
+// His questions (model.js: first · reaction · calm) are asked ONCE A NAME — at the top of his hand-in — and written into
+// the company's tree: Prometheus's part for the name (`pro:<SYM>`, created bare when the name has none), as nodes
+// `by: 'proteus'`, resolved by CODE on the bars (grading.js), never by the weekly review. Each hangs OFF the house's
+// questions it rests on (`of`: an answer of the house's → an answer of his, raises / lowers, small / medium / large — the
+// network's own strengths, network.STRENGTH_SHIFT), and the link is written BOTH WAYS at the same shift: the spread moves
+// his odds when the house's move (from above), and his move the house's (to above) — equal weight from day one.
+//
+// ONCE A NAME: a question equal to a live one of his (the same kind and day — a reaction's `on`, a calm's `by`, a first's
+// `by` and its answers) is the same node: his new odds re-set it (a fresh anchor) and its links are his new ones.
+//
+// The readers that show the company's questions (Prometheus's state and runs, the company page, the event register's
+// story) leave his out (NOT_PROTEUS): a price path is no driver of the company's case. The spreads keep them.
+//
+//   housePicture(trade, nodes, { symbol, report })     → the house's questions on the name, named H1, H2, … (pure)
+//   houseText(picture, mine)                           → his first message's part (pure)
+//   toNetwork(questions, ctx)                           → { nodes, links, idOf, reused }          (pure)
+//   writeNetwork(questions, ctx, deps)                  → { ok, idOf, reason }                    (never throws)
+//   resolveNode(node, option, ctx)                      → the node resolved by code               (pure)
+
+import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { PARTS, CNODES, PROTEUS_BY } from '../situation/companyNetDb.js'
+import { newId } from '../situation/model.js'
+import { anchorFor, marginal, resolve } from '../situation/propagate.js'
+import { STRENGTH_SHIFT } from '../situation/network.js'
+import { MACRO } from '../situation/sectors.js'
+import { isEps } from '../situation/companyEarnings.js'
+import { storyQuestions } from '../situation/events.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[proteusNetwork]'
+export const BY = PROTEUS_BY
+export const partKey = (symbol) => `pro:${String(symbol).toUpperCase()}`
+
+const r3 = (x) => Math.round(x * 1000) / 1000
+const up = (s) => String(s ?? '').toUpperCase()
+
+/**
+ * THE HOUSE'S QUESTIONS ON THE NAME, as he is shown them: the next report's EPS and story questions, then every question
+ * the trade rests on — each live one once, named H1, H2, … with its answers and their odds now (through the branch above).
+ * `nodes` the network's live questions (the head's and the parts'). → `[{ handle, node_id, question, resolve_by, what,
+ * options: [{ key, label, p }] }]`. Pure.
+ */
+export function housePicture(trade, nodes = [], { symbol, report = null } = {}) {
+    const sym = up(symbol ?? trade?.symbol)
+    const byId = new Map(nodes.map(n => [n.node_id, n]))
+    const live = (n) => n && n.status === 'live' && n.by !== BY
+    const out = [], seen = new Set()
+    const add = (n, what) => {
+        if (!live(n) || seen.has(n.node_id)) return
+        seen.add(n.node_id)
+        out.push({ handle: `H${out.length + 1}`, node_id: n.node_id, question: n.question, resolve_by: n.resolve_by ?? null, what,
+            options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: o.label, p: r3(marginal(nodes, n.node_id, o.key, byId) ?? o.p ?? 0) })) })
+    }
+    if (report?.date) {
+        for (const n of nodes) if (live(n) && isEps(n) && up(n.earnings.symbol) === sym) add(n, `the report's EPS (${report.date})`)
+        for (const id of storyQuestions(sym, report.date, nodes.filter(n => n.by !== BY), trade?.questions ?? [])) add(byId.get(id), `the report's story (${report.date})`)
+    }
+    for (const id of trade?.questions ?? []) add(byId.get(id), 'the trade rests on it')
+    return out
+}
+
+/** The house's questions in his first message. Pure. */
+export function houseText(picture = [], mine = []) {
+    const L = ['THE HOUSE\'S QUESTIONS ON IT — what your questions hang off (`of`), by name:']
+    if (!picture.length) L.push('- none live: your questions stand alone (no `of`).')
+    for (const h of picture) L.push(`- ${h.handle} (${h.what}; decided by ${h.resolve_by ?? '—'}): "${h.question}" — ${h.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
+    if (mine.length) {
+        L.push('YOUR QUESTIONS LIVE IN THE NETWORK (asked before — one a name: ask the same again, same kind and day, to keep it; your new odds replace the old):')
+        for (const n of mine) L.push(`- "${n.question}" (${n.proteus?.kind}${n.proteus?.on ? ` on ${n.proteus.on}` : ''}, by ${n.resolve_by}) — ${n.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
+    }
+    return L.join('\n')
+}
+
+/** A question's identity — one a name (the top of this file). Pure. */
+export function sameKey(q) {
+    if (q.kind === 'reaction') return `reaction|${q.on}`
+    if (q.kind === 'calm') return `calm|${q.by}`
+    const levels = (q.answers ?? []).filter(a => !a.none).map(a => `${a.chart}:${a.dir}:${a.level}`).sort().join(',')
+    return `first|${q.by}|${levels}`
+}
+
+const KIND_LABELS = { up: 'closes up more than a normal day (over 1 ATR)', within: 'closes within a normal day', down: 'closes down more than a normal day (over 1 ATR)', yes: 'the daily range is back to normal', no: 'the daily range stays wide' }
+const answerLabel = (q, a) => (a.none ? 'neither by the date' : a.chart ? `a ${a.chart === 'week' ? 'weekly' : 'daily'} close ${a.dir} ${a.level}` : KIND_LABELS[a.id] ?? a.id)
+
+/**
+ * His questions as the network's (the top of this file) → `{ nodes (new and re-set), links (his, both ways), idOf: Map(q id
+ * → node id), reused: [node_id] }`. `ctx`: symbol, today, as_of, `mine` his live nodes on the name, `house` the network's
+ * live nodes (for anchors), `layer`. Questions carry `of` checked (checkOf's value). Pure.
+ */
+export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO }) {
+    const sym = up(symbol), part = partKey(sym)
+    const byKey = new Map(mine.filter(n => n.status === 'live').map(n => [sameKey({ ...n.proteus, by: n.proteus?.by ?? n.resolve_by }), n]))
+    const nodes = [], links = [], idOf = new Map(), reused = []
+    for (const q of questions) {
+        const was = byKey.get(sameKey(q))
+        const node_id = was?.node_id ?? newId('node')
+        if (was) reused.push(node_id)
+        idOf.set(q.id, node_id)
+        const options = q.answers.map(a => ({ key: a.id, label: answerLabel(q, a), p: a.odds, signpost: null, effects: [], ends: null, dormant: false }))
+        nodes.push({
+            ...(was ?? {}), node_id, tree: part.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase(), layer: was?.layer ?? layer, origin: was?.origin ?? layer,
+            question: q.text, kind: 'open', status: 'live', options, given: null, role: null, role_of: null, lag: null,
+            resolve_by: q.kind === 'reaction' ? q.on : q.by, resolved: null, impact: 'medium', uncertainty: 'medium', confidence: 'medium',
+            reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text, set_by: BY, by: BY, part, about: [sym],
+            asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? Object.fromEntries(options.map(o => [o.key, o.p])),
+            p_raw: Object.fromEntries(options.map(o => [o.key, o.p])),
+            proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report ? { report: true } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
+        })
+        for (const o of q.of ?? []) {
+            const shift = STRENGTH_SHIFT[o.strength] * (o.direction === 'lowers' ? -1 : 1)
+            const base = { shift, lag: null, why: o.why, live: true, by: BY }
+            links.push({ ...base, link_id: newId('link'), from: { node_id: o.node_id, option: o.option }, to: { node_id, option: o.answer } })
+            links.push({ ...base, link_id: newId('link'), from: { node_id, option: o.answer }, to: { node_id: o.node_id, option: o.option } })
+        }
+    }
+    // Anchors: his numbers as set now, against the sources as they stand.
+    const all = [...house.filter(n => !nodes.some(x => x.node_id === n.node_id)), ...nodes]
+    return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, idOf, reused }
+}
+
+/** A node of his resolved by code from the bars (the grader's answer). Pure. */
+export function resolveNode(node, option, { on, evidence }) {
+    return resolve([node], node.node_id, option, { on, by: 'code', evidence })[0]
+}
+
+const _deps = {
+    read: () => situationDb(),
+    write: () => situationWriteDb(),
+}
+/** Test seam. */
+export function _setDeps(d) { Object.assign(_deps, d) }
+
+/**
+ * Write his questions (checked, with `of`) into the network → `{ ok, idOf, reused, reason }`: the nodes inserted or
+ * re-set, the part's links — his old ones on a re-set node replaced, both ways — and the part created bare when the name
+ * has none. `ctx`: symbol, today, as_of, `house` the network's live nodes. Never throws.
+ */
+export async function writeNetwork(questions = [], { symbol, today, as_of, house = [] }, deps = _deps) {
+    if (!questions.length) return { ok: true, idOf: new Map(), reused: [] }
+    const sym = up(symbol), key = partKey(sym)
+    try {
+        const rdb = await deps.read()
+        const [part, mine] = await Promise.all([
+            rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, key: 1, links: 1, status: 1 } }),
+            rdb.collection(CNODES).find({ part: key, by: BY, status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray(),
+        ])
+        const layer = house.find(n => n.part === key)?.layer ?? MACRO
+        const t = toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer })
+        const touched = new Set(t.nodes.map(n => n.node_id))
+        const kept = (part?.links ?? []).filter(l => !(l.by === BY && (touched.has(l.from?.node_id) || touched.has(l.to?.node_id))))
+        const wdb = await deps.write()
+        for (const n of t.nodes) await wdb.collection(CNODES).replaceOne({ node_id: n.node_id }, n, { upsert: true })
+        // A name with no part of his (a trade with no question of its own): a bare one, so the spread reads the links.
+        const bare = part ? {} : { kind: 'co', source: 'prometheus', symbol: sym, name: sym, basket: null, picked: [{ symbol: sym, exposure: 'the company the house covers' }], network: [], opened_on: today, quiet_weeks: 0 }
+        await wdb.collection(PARTS).updateOne({ key }, { $set: { ...bare, key, links: [...kept, ...t.links], ...(part && part.status !== 'gone' ? {} : { status: 'open' }) } }, { upsert: true })
+        logger.info(LOG, 'his questions in the network', { symbol: sym, written: t.nodes.length - t.reused.length, reused: t.reused.length, links: t.links.length })
+        return { ok: true, idOf: t.idOf, reused: t.reused }
+    } catch (err) {
+        logger.warn(LOG, 'his questions could not be written into the network', { symbol: sym, error: err.message })
+        return { ok: false, idOf: new Map(), reused: [], reason: err.message }
+    }
+}

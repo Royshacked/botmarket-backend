@@ -1,7 +1,10 @@
 // THE SETUP'S SHAPE AND CODE'S CHECK (docs/design/proteus-setup-layer.md §4–§6; build step 4). Pure.
 //
-// Proteus hands in, per BUY / SELL horizon of the trade (candidateLevels' horizons), a SETUP or none:
-//   { key, setup, why, scale, scale_why, short_why?, relation?, relation_why?, questions: [...], scenarios: [...] }
+// Proteus hands in his QUESTIONS once a name (state-chain.md §11.3: never once a horizon) and, per BUY / SELL horizon of
+// the trade (candidateLevels' horizons), a SETUP or none:
+//   { questions: [...], horizons: [{ key, setup, why, scale, scale_why, short_why?, relation?, relation_why?, scenarios }] }
+// Each question hangs off the house's questions it rests on (`of`, by their names H1, H2, … — checkOf): a report reaction
+// off the report's EPS question; flat reaction odds against a confident house are refused without his reason.
 // Every price is an ID from the candidates (§2: he never invents a number); a question's level is one of the prices the
 // candidates name. Code completes it — the ids into prices, reward : risk, the expected value from HIS odds — and refuses:
 //   - a horizon missing, unknown, or a HOLD;
@@ -14,6 +17,13 @@ export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
 export const MIN_EV = 0.2
 export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 5, MAX_TARGETS = 2
+/** A house question this confident (an answer's odds at least this) makes flat reaction odds a claim to explain (§11.3). */
+export const HOUSE_CONFIDENT = 0.65
+/** Reaction odds this close together (the largest − the smallest) are FLAT. */
+export const FLAT_SPREAD = 0.1
+/** How his answer leans on the house's: the network's link words (situation/network.js STRENGTH_SHIFT). */
+export const OF_DIRECTIONS = Object.freeze(['raises', 'lowers'])
+export const OF_STRENGTHS = Object.freeze(['small', 'medium', 'large'])
 export const RELATIONS = Object.freeze(['alternatives', 'together'])
 export const WHEN_KINDS = Object.freeze(['now', 'date', 'close'])
 export const QUESTION_KINDS = Object.freeze(['first', 'reaction', 'calm'])
@@ -100,15 +110,72 @@ function checkQuestion(q, { today, ends, vocab, ids, report }) {
     return null
 }
 
-/** One horizon's hand-in → `{ ok, value }` or `{ ok: false, reason }`. `h` — candidateLevels' horizon. Pure. */
-export function checkHorizon(d, h, { cands, today, report = null }) {
+/**
+ * His `of` on one question against the house's questions (`house`: proteus/network.housePicture — `{ handle, node_id,
+ * options: [{ key, p }] }`) → `{ ok, value: [{ node_id, handle, option, answer, direction, strength, why }] }` or `{ ok:
+ * false, reason }`. A report reaction hangs off the report's EPS question when one is live (`eps`, its picture entry);
+ * a reaction's flat odds (FLAT_SPREAD) against a house question it hangs off that is confident (HOUSE_CONFIDENT) are
+ * refused without `house_why`. Pure.
+ */
+export function checkOf(q, house = [], { eps = null } = {}) {
+    const out = []
+    for (const o of Array.isArray(q.of) ? q.of : []) {
+        const h = house.find(x => x.handle === o?.node)
+        if (!h) return { ok: false, reason: `question ${q.id}: of — ${o?.node ?? '?'} is not one of the house's questions (${house.map(x => x.handle).join(', ') || 'none'})` }
+        if (!h.options.some(x => x.key === o.option)) return { ok: false, reason: `question ${q.id}: of — ${h.handle} has no answer ${o.option} (${h.options.map(x => x.key).join(' / ')})` }
+        if (!(q.answers ?? []).some(a => a.id === o.answer)) return { ok: false, reason: `question ${q.id}: of — ${o.answer} is not one of its answers` }
+        if (!OF_DIRECTIONS.includes(o.direction) || !OF_STRENGTHS.includes(o.strength)) return { ok: false, reason: `question ${q.id}: of — direction ${OF_DIRECTIONS.join(' / ')}, strength ${OF_STRENGTHS.join(' / ')}` }
+        out.push({ node_id: h.node_id, handle: h.handle, option: o.option, answer: o.answer, direction: o.direction, strength: o.strength, why: str(o.why, 300) })
+    }
+    const pct = (p) => Math.round(p * 100)
+    if (q.kind === 'reaction' && q.report === true && eps && !out.some(x => x.node_id === eps.node_id)) return { ok: false, reason: `question ${q.id}: a reaction to the report hangs off its EPS question — of: ${eps.handle} (${eps.options.map(o => `${o.key} ${pct(o.p)}%`).join(' · ')})` }
+    if (q.kind === 'reaction' && out.length) {
+        const ps = (q.answers ?? []).map(a => a.odds)
+        const flat = Math.max(...ps) - Math.min(...ps) <= FLAT_SPREAD
+        const sure = out.map(x => house.find(h => h.node_id === x.node_id)).filter(Boolean).flatMap(h => h.options).find(o => o.p >= HOUSE_CONFIDENT)
+        if (flat && sure && !str(q.house_why)) return { ok: false, reason: `question ${q.id}: your reaction odds are flat (${ps.map(pct).join(' / ')}) while the house is ${pct(sure.p)}% on ${sure.key} — start from the house's view, or say why it does not move the reaction (house_why: e.g. a beat already priced in)` }
+    }
+    return { ok: true, value: out }
+}
+
+/**
+ * His questions, once a name → `{ ok, value: [question] }` or `{ ok: false, reason }`: each checked (dates to the latest
+ * horizon's end, levels any horizon's candidates name), then its `of`. Pure.
+ */
+export function checkQuestions(raw, { cands, today, report = null, house = [] }) {
+    const qs = (Array.isArray(raw) ? raw : []).map(q => ({ ...q }))
+    if (qs.length > MAX_QUESTIONS) return { ok: false, reason: `at most ${MAX_QUESTIONS} questions` }
+    const ends = cands.horizons.map(h => h.ends_on).sort().at(-1)
+    const vocab = [...new Set(cands.horizons.flatMap(h => levelVocabulary(cands, h)))]
+    const ids = new Set(), same = new Set()
+    const eps = house.find(h => /EPS/.test(h.what ?? '')) ?? null
+    const out = []
+    for (const q of qs) {
+        // Copies: the check sets a report reaction's day on them, never on his draft.
+        const e = checkQuestion(q, { today, ends, vocab, ids, report })
+        if (e) return { ok: false, reason: e }
+        const k = q.kind === 'reaction' ? `reaction|${q.on}` : q.kind === 'calm' ? `calm|${q.by}` : null
+        if (k && same.has(k)) return { ok: false, reason: `question ${q.id}: you ask that already (${k.replace('|', ' on ')}) — one question, once` }
+        if (k) same.add(k)
+        const of = checkOf(q, house, { eps })
+        if (!of.ok) return of
+        out.push({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report === true ? { report: true } : {}),
+            answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })),
+            of: of.value, ...(str(q.house_why) ? { house_why: str(q.house_why, 600) } : {}) })
+    }
+    return { ok: true, value: out }
+}
+
+/** One horizon's hand-in → `{ ok, value }` or `{ ok: false, reason }`. `h` — candidateLevels' horizon; `qs` his checked
+ *  questions (checkQuestions), the answers a scenario rests on. Pure. */
+export function checkHorizon(d, h, { cands, today, qs = [] }) {
     const k = h.key
     const why = str(d?.why, 2000)
     if (!why) return { ok: false, reason: `${k}: say why (why)` }
     const base = { key: k, ends_on: h.ends_on, side: h.side, verdict: h.verdict, why }
     if (d.setup !== true) {
         if (d.setup !== false) return { ok: false, reason: `${k}: setup must be true or false` }
-        return { ok: true, value: { ...base, setup: false, scenarios: [], questions: [] } }
+        return { ok: true, value: { ...base, setup: false, scenarios: [] } }
     }
     if (!SCALE_KEYS.includes(d.scale)) return { ok: false, reason: `${k}: scale must be one of ${SCALE_KEYS.join(' / ')}` }
     if (d.scale !== h.default_scale && !str(d.scale_why)) return { ok: false, reason: `${k}: you read it on the ${d.scale} scale, not the default ${h.default_scale} — say why (scale_why)` }
@@ -116,12 +183,6 @@ export function checkHorizon(d, h, { cands, today, report = null }) {
     const sg = h.side === 'short' ? -1 : 1
     const byId = (list, id) => list.find(x => x.id === id)
     const vocab = levelVocabulary(cands, h)
-    // His questions first: a scenario may rest on one of their answers.
-    // Copies: the check sets a report reaction's day on them, never on his draft.
-    const qs = (Array.isArray(d.questions) ? d.questions : []).map(q => ({ ...q }))
-    if (qs.length > MAX_QUESTIONS) return { ok: false, reason: `${k}: at most ${MAX_QUESTIONS} questions` }
-    const qIds = new Set()
-    for (const q of qs) { const e = checkQuestion(q, { today, ends: h.ends_on, vocab, ids: qIds, report }); if (e) return { ok: false, reason: `${k}: ${e}` } }
     const sc = Array.isArray(d.scenarios) ? d.scenarios : []
     if (!sc.length || sc.length > MAX_SCENARIOS) return { ok: false, reason: `${k}: a setup has 1 to ${MAX_SCENARIOS} scenarios (none at all → setup: false)` }
     if (sc.length > 1 && (!RELATIONS.includes(d.relation) || !str(d.relation_why))) return { ok: false, reason: `${k}: with several scenarios say how they relate — relation (${RELATIONS.join(' / ')}) and relation_why` }
@@ -163,7 +224,7 @@ export function checkHorizon(d, h, { cands, today, report = null }) {
         if (s.answer != null) {
             const [qid, aid] = String(s.answer).split('.')
             const q = qs.find(x => x.id === qid)
-            if (!q || !q.answers.some(a => a.id === aid)) return { ok: false, reason: `${at}: answer ${s.answer} is not one of your questions' (write it q1.a)` }
+            if (!q || !q.answers.some(a => a.id === aid)) return { ok: false, reason: `${at}: answer ${s.answer} is not one of your questions' (write it q1.up — your questions are at the top, once)` }
             rests = { question: qid, answer: aid }
         }
         // His odds, given a fill, and the EV.
@@ -189,18 +250,22 @@ export function checkHorizon(d, h, { cands, today, report = null }) {
         value: {
             ...base, setup: true, scale: d.scale, scale_why: str(d.scale_why), short_why: h.side === 'short' ? str(d.short_why) : null,
             relation: sc.length > 1 ? d.relation : null, relation_why: sc.length > 1 ? str(d.relation_why) : null,
-            questions: qs.map(q => ({ id: q.id, kind: q.kind, text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.report === true ? { report: true } : {}), answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}) })) })),
             scenarios: out,
         },
     }
 }
 
 /**
- * His whole hand-in against the candidates → `{ ok, value: { horizons } }` or `{ ok: false, reason }`. Every candidate
- * horizon answered once; the trade's event exit ("breaks if") and time exit carried in from the trade. Pure.
+ * His whole hand-in against the candidates → `{ ok, value: { questions, horizons } }` or `{ ok: false, reason }`. His
+ * questions once (checkQuestions, against the house's: `house`); every candidate horizon answered once; the trade's
+ * event exit ("breaks if") and time exit carried in from the trade. Pure.
  */
-export function checkSetups(draft, { cands, trade, today, report = null }) {
+export function checkSetups(draft, { cands, trade, today, report = null, house = [] }) {
     const hs = Array.isArray(draft?.horizons) ? draft.horizons : []
+    const per = hs.find(x => Array.isArray(x?.questions) && x.questions.length)
+    if (per) return { ok: false, reason: `${per.key}: your questions go ONCE, at the top (questions) — never per horizon; a scenario on any horizon rests on them` }
+    const qc = checkQuestions(draft?.questions, { cands, today, report, house })
+    if (!qc.ok) return qc
     const want = cands.horizons.map(h => h.key)
     const got = hs.map(x => x?.key)
     const extra = got.filter(x => !want.includes(x))
@@ -211,10 +276,10 @@ export function checkSetups(draft, { cands, trade, today, report = null }) {
     if (missing.length) return { ok: false, reason: `every BUY / SELL horizon answered — a setup or setup: false — missing: ${missing.join(', ')}` }
     const out = []
     for (const h of cands.horizons) {
-        const r = checkHorizon(hs.find(x => x.key === h.key), h, { cands, today, report })
+        const r = checkHorizon(hs.find(x => x.key === h.key), h, { cands, today, qs: qc.value })
         if (!r.ok) return r
         const th = (trade.horizons ?? []).find(x => x.key === h.key)
         out.push({ ...r.value, pt: th?.pt ?? null, event_exit: th?.breaks ?? null, time_exit: h.ends_on })
     }
-    return { ok: true, value: { horizons: out } }
+    return { ok: true, value: { questions: qc.value, horizons: out } }
 }

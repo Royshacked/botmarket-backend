@@ -260,6 +260,25 @@ above and from the sides, and to above and to the sides, and to setup".
    ≈ 3 hours in one pass. Open: a market gap's question (PPI, retail sales, GDP — the network's), a reader's dated event
    refused without its question (§11.6 2), a failed wake retried daily with no backoff.
 3. **Proteus's questions into the network**: `of` links, his opening with the house's questions, once per name, the spread.
+   BUILT 2026-12-07 (services/proteus/network.js; model.js, run.js, grading.js; companyParts.runParts):
+   - his questions are the hand-in's, ONCE a name (a horizon's own refused); two reactions on one day refused; one equal to
+     a live one of his (same kind and day) re-sets that node — his new odds, a fresh anchor;
+   - his opening names the house's questions on the name — the report's EPS and story, then the trade's — H1, H2, … with
+     their odds now, and his own live ones;
+   - `of`: an answer of the house's raises / lowers an answer of his, small / medium / large (the network's link words,
+     log-odds 0.4 / 0.8 / 1.4); a report reaction must hang off the report's EPS question when one is live;
+   - THE RULE: reaction odds whose largest − smallest ≤ 0.10 (FLAT_SPREAD) hanging off a house answer at ≥ 65%
+     (HOUSE_CONFIDENT) are refused unless he says why (`house_why`);
+   - in the network: nodes in Prometheus's part for the name (`pro:<SYM>`, a bare one when there is none), `by: proteus`,
+     no company effects (a price path is no driver of the case); each `of` a link BOTH WAYS at the same shift — from above
+     and to above, equal weight from day one; the weekly company spread (runParts) and the main side's
+     (readCompanyNet) move them and by them; never reviewed on the news, never linked to new main questions by a model;
+     resolved by CODE when graded (the question waits if the write fails);
+   - the readers of the COMPANY's questions leave his out (Prometheus's state, runs and revisions, the company page,
+     the Forecast question's check, a user's question's links, the event register's story);
+   - the setup doc carries `questions[].node_id` and each scenario's `rests_on.node_id` (step 4 wakes on them).
+   Open: the spread is the company layer's weekly cadence (not on every move); the network's own calibration scorecard
+   is not checked yet for his rows (§11.4).
 4. **The setup's `rests_on`**: the resolution wake; the EV recomputed on the spread.
 5. **QA / CR / docs**, then a pass over the covered names.
 

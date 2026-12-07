@@ -205,3 +205,31 @@ test('a fill still open when the trade\'s revision ended its horizon exits at th
     assert.deepEqual(g.scenarios.A.exit, { date: '2026-12-09', price: 102, why: 'revised' })
     assert.equal(g.his_r, 1.4, '(102 − 95) ÷ 5')
 })
+
+test('the doc\'s questions (once a name): graded once, horizon-less, after their node is resolved in the network', async () => {
+    const store = new Map(), resolved = []
+    const q = { ...FIRST, node_id: 'n_his', by: '2026-12-31' }
+    const docs = [DOC(H({ scenarios: [] , setup: false }), { questions: [q] })]
+    const coll = (name) => ({
+        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : [...store.keys()].map(k => ({ _id: k }))) }),
+        replaceOne: async (x, doc) => { store.set(x._id, doc) },
+    })
+    let fail = true
+    const deps = {
+        read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
+        bars: async () => rows([...flat(100, 3), [100, 112, 99, 111]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
+        reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
+        resolveNode: async (id, option, on) => { if (fail) { fail = false; throw new Error('db down') } resolved.push([id, option, on]) },
+    }
+    const first = await gradePass(deps)
+    assert.equal(store.has('d1|q|q1'), false, 'the node not resolved: the question waits')
+    assert.equal(first.waiting >= 1, true)
+    await gradePass(deps)
+    assert.deepEqual(resolved, [['n_his', 'a', '2026-12-11']])
+    const row = store.get('d1|q|q1')
+    assert.equal(row.answer, 'a')
+    assert.equal(row.key, null)
+    assert.equal(row.node_id, 'n_his')
+    await gradePass(deps)
+    assert.equal(resolved.length, 1, 'once')
+})

@@ -23,7 +23,7 @@ import { situationDb } from '../situation/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { readHead, viewOf, leadCall } from '../situation/networkView.js'
 import { readRunKept } from '../situation/store.js'
-import { PARTS, CNODES, RUNNING } from '../situation/companyNetDb.js'
+import { PARTS, CNODES, RUNNING, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { companyPaths } from '../situation/companyStory.js'
 import { marginal } from '../situation/propagate.js'
 import { windowOf } from '../situation/horizon.js'
@@ -326,7 +326,7 @@ export async function companyState(symbol, deps = _deps) {
     const net = await _safe(gaps, 'company_parts', async () => {
         const db = await deps.db()
         const parts = await db.collection(PARTS).find({ status: { $in: [...RUNNING] }, 'picked.symbol': sym }, { projection: { _id: 0, key: 1, name: 1, picked: 1, network: 1, why: 1 } }).toArray()
-        const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(p => p.key) }, status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray() : []
+        const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(p => p.key) }, status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, review: 0 } }).toArray() : []
         return { parts, cnodes }
     }, { parts: [], cnodes: [] })
     const company_paths = companyPaths(sym, { parts: net.parts, cnodes: net.cnodes, headNodes: run?.nodes ?? [], asOf: head?.as_of ?? today })

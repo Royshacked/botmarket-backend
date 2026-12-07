@@ -46,6 +46,7 @@ import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
 import { neededEps, resolveEps, isEps, epsDue, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
 import { PARTS, CNODES, spreadSide } from './companyNet.js'
+import { PROTEUS_BY } from './companyNetDb.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -659,7 +660,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     cnodes = eps.nodes
     for (const g of eps.gaps) logger.warn(LOG, g)
     for (const p of stored) {
-        const mine = cnodes.filter(n => n.part === p.key)
+        // Proteus's questions in the part (a price path) are answered by code on the bars, never reviewed on the news.
+        const mine = cnodes.filter(n => n.part === p.key && n.by !== PROTEUS_BY)
         if (!mine.some(n => n.status === 'live') || (p.reviewed_on && p.reviewed_on >= weekAgo)) continue
         if (cost >= budget) { failed.push({ key: p.key, reason: `the budget ($${budget}) is spent: not reviewed` }); continue }
         const r = await reviewPart(p, mine, { asOf: today, names: codeNames })
@@ -693,7 +695,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     const goneKeys = new Set(gone.map(p => p.key))
     const running = stored.filter(p => !goneKeys.has(p.key))
     const tried = save ? new Set((await db.collection(MAINLINKS).find({}, { projection: { _id: 1 } }).toArray()).map(d => String(d._id))) : new Set()
-    const mainNew = await linkNewMain(head, cnodes, running, tried, failed)
+    // The main questions are linked to the company's own questions; Proteus's hang off the house's by his own links.
+    const mainNew = await linkNewMain(head, cnodes.filter(n => n.by !== PROTEUS_BY), running, tried, failed)
     cost += mainNew.cost_usd
     for (const p of stored) if (mainNew.byPart.has(p.key)) p.links = [...(p.links ?? []), ...mainNew.byPart.get(p.key)]
 

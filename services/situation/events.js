@@ -170,7 +170,7 @@ export async function readEvents(deps = _deps) {
     const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1 } }).toArray(), [])
     const [nodes, cnodes, reports, fed, splits] = await Promise.all([
         read('network', () => db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1 } }).toArray(), []),
-        read('company', () => db.collection('situation_company_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
+        read('company', () => db.collection('situation_company_nodes').find({ status: 'live', by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),

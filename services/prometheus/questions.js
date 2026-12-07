@@ -20,7 +20,7 @@
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
-import { PARTS, CNODES } from '../situation/companyNetDb.js'
+import { PARTS, CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { shapeCompanyQuestion, withWritten, mapPart, partBranches, partLayer, linkCandidates, factLine, asksEps, PROMETHEUS } from '../situation/companyParts.js'
 import { EPS_KEYS, epsDue } from '../situation/companyEarnings.js'
 import { toNodes, storyLinks } from '../situation/odds.js'
@@ -187,7 +187,7 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         const [stored, looks, others] = await Promise.all([
             rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0 } }),
             rdb.collection(LOOK).find({ symbol: { $in: syms } }, { projection: { _id: 0 } }).toArray(),
-            rdb.collection(CNODES).find({ status: 'live' }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+            rdb.collection(CNODES).find({ status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
         ])
         const look = new Map(looks.map(d => [d.symbol, d]))
         const me = look.get(sym)

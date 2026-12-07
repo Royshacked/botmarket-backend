@@ -11,6 +11,8 @@
 //                   doc's scenarios unfilled by then are cancelled; a filled one runs to its exits;
 //   apart           longs and shorts, each scale, and apart from Prometheus's grades.
 // One row a question and one a horizon, in `situation_proteus_grades`, written once. Daily, from his tick. Never throws.
+// His questions since state-chain.md §11.3 are the DOC's (once a name, `doc.questions`; a horizon's own on older docs):
+// a question's answer also RESOLVES its node in the network (by code, from the bars — network.resolveNode), first.
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
@@ -19,6 +21,8 @@ import { firstCloseAfter } from './model.js'
 import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
+import { CNODES } from '../situation/companyNetDb.js'
+import { resolveNode } from './network.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusGrades]'
@@ -182,14 +186,17 @@ export function gradeHorizon(doc, h, rows, today) {
     }
 }
 
-/** A question's row, or null while open. Pure. */
+/** The doc's own questions (once a name) graded as a horizon-less one: no key, side or scale. */
+export const DOC_LEVEL = Object.freeze({ key: null, side: null, scale: null })
+
+/** A question's row, or null while open. `h` its horizon (an old doc's), or DOC_LEVEL. Pure. */
 export function gradeQuestion(doc, h, q, rows, today, reports) {
     const got = resolveQuestion(q, rows, h.as_of ?? doc.as_of, today)
     if (got == null) return null
     const his = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
     const base = baseRate(q, rows, h.as_of ?? doc.as_of, { reports })
     return {
-        _id: `${doc.id}|${h.key}|${q.id}`, type: 'question', setup_id: doc.id, symbol: doc.symbol, key: h.key, side: h.side, scale: h.scale ?? null,
+        _id: `${doc.id}|${h.key ?? 'q'}|${q.id}`, type: 'question', setup_id: doc.id, node_id: q.node_id ?? null, symbol: doc.symbol, key: h.key, side: h.side, scale: h.scale ?? null,
         kind: q.kind, text: q.text, by: q.by, answer: got, his, base: base?.p ?? null, base_n: base?.n ?? null, base_on: base?.on ?? null,
         brier: brier(his, got), brier_base: base ? brier(base.p, got) : null, graded_on: today,
     }
@@ -231,6 +238,12 @@ const _deps = {
         const cal = await fetchEarningsCalendarByDate(from, to, { symbol: s })
         return (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && /^\d{4}-\d{2}-\d{2}$/.test(r.date ?? '')).map(r => ({ date: r.date, hour: r.hour || null }))
     },
+    // His node answered in the network, by code (still live: a node two docs asked is resolved once).
+    resolveNode: async (id, option, on, evidence) => {
+        const db = await situationWriteDb()
+        const n = await db.collection(CNODES).findOne({ node_id: id, status: 'live' }, { projection: { _id: 0 } })
+        if (n) await db.collection(CNODES).replaceOne({ node_id: id }, resolveNode(n, option, { on, evidence }))
+    },
     now: () => new Date(),
 }
 /** Test seam. */
@@ -248,7 +261,8 @@ export async function gradePass(deps = _deps) {
         for (const d of docs) {
             // A horizon carried into a later doc (held — a fill open) is graded once, on the doc that made it.
             const pending = (d.horizons ?? []).filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !done.has(`${d.id}|${h.key}|${q.id}`)))
-            if (!pending.length) continue
+            const docQs = (d.questions ?? []).filter(q => !done.has(`${d.id}|q|${q.id}`))
+            if (!pending.length && !docQs.length) continue
             if (!cache.has(d.symbol)) {
                 const from = Date.parse(`${d.as_of}T00:00:00Z`) - (REPLAY_YEARS + 1.5) * 365 * DAY_MS
                 cache.set(d.symbol, {
@@ -266,6 +280,16 @@ export async function gradePass(deps = _deps) {
                     const gq = gradeQuestion(d, h, q, rows, today, reports)
                     if (gq) { await wdb.collection(GRADES).replaceOne({ _id: gq._id }, gq, { upsert: true }); out.graded++ } else out.waiting++
                 }
+            }
+            for (const q of docQs) {
+                const gq = gradeQuestion(d, DOC_LEVEL, q, rows, today, reports)
+                if (!gq) { out.waiting++; continue }
+                // The network's node first: a failed write leaves the question ungraded, tried again tomorrow.
+                if (q.node_id) {
+                    try { await deps.resolveNode(q.node_id, gq.answer, today, `${d.symbol}: ${q.text} — answered ${gq.answer} on the closes (code).`) } catch (err) { logger.warn(LOG, 'a node not resolved', { node_id: q.node_id, error: err.message }); out.waiting++; continue }
+                }
+                await wdb.collection(GRADES).replaceOne({ _id: gq._id }, gq, { upsert: true })
+                out.graded++
             }
         }
         if (out.graded) logger.info(LOG, 'grades', out)

@@ -7,8 +7,11 @@
 //     trigger   what made the run: trade (a new or revised trade), due (a setup's "when" came due), died (a setup died
 //               before a fill), expired (an unfilled limit reached its valid_until), asked (an admin)
 //
-// No reading tools: everything he judges from is in his first message — the trade, the calendar, code's facts and
-// code's candidates (§1). A trade with no BUY / SELL horizon needs no run (`no_horizons`, no cost).
+// No reading tools: everything he judges from is in his first message — the trade, the HOUSE'S QUESTIONS on the name
+// (state-chain.md §11.3: the report's EPS and story, the trade's — named H1, H2, …, with their odds now), the calendar,
+// code's facts and code's candidates (§1). A trade with no BUY / SELL horizon needs no run (`no_horizons`, no cost).
+// His questions are asked ONCE a name, each hanging off the house's (`of`), and go into the network when the setups are
+// saved (network.js) — the doc's questions carry their node ids, a scenario's `rests_on` the node it rests on.
 
 import { randomUUID } from 'crypto'
 import { fileURLToPath } from 'url'
@@ -23,6 +26,10 @@ import { fmpDaily } from '../stockProfile.service.js'
 import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
 import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
+import { housePicture, houseText, writeNetwork, BY as PROTEUS_BY, partKey } from './network.js'
+import { situationDb } from '../situation/sourceDb.js'
+import { latestRun, readRunKept } from '../situation/store.js'
+import { CNODES } from '../situation/companyNetDb.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { saveSetups, liveSetups } from './store.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
@@ -44,13 +51,24 @@ export const BAR_YEARS = 8
 export const REPORT_DAYS = 140
 
 const ODDS = { type: 'number', minimum: 0, maximum: 1 }
+const QUESTION_SPEC = { type: 'object', required: ['id', 'kind', 'text', 'by', 'answers'], properties: {
+    id: { type: 'string', description: 'q1, q2, …' }, kind: { type: 'string', enum: ['first', 'reaction', 'calm'] },
+    text: { type: 'string' }, by: { type: 'string', description: 'YYYY-MM-DD' }, on: { type: 'string', description: 'reaction: the day whose close is read' },
+    report: { type: 'boolean', description: 'reaction to THE NEXT REPORT: code sets `on` to the first close that holds it' },
+    answers: { type: 'array', items: { type: 'object', required: ['id', 'odds'], properties: { id: { type: 'string' }, odds: ODDS, none: { type: 'boolean' }, chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' } } } },
+    of: { type: 'array', description: 'the house\'s answers it hangs off: an answer of the house\'s (H1, H2, …) raises or lowers one of yours', items: { type: 'object', required: ['node', 'option', 'answer', 'direction', 'strength'], properties: {
+        node: { type: 'string', description: 'H1, H2, …' }, option: { type: 'string', description: 'the house question\'s answer key' }, answer: { type: 'string', description: 'your answer id' },
+        direction: { type: 'string', enum: ['raises', 'lowers'] }, strength: { type: 'string', enum: ['small', 'medium', 'large'] }, why: { type: 'string' } } } },
+    house_why: { type: 'string', description: 'a reaction whose odds stay flat against a confident house: why' },
+} }
 const LEVEL_CLOSE = { chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' } }
 export const SUBMIT_SPEC = {
     name: 'submit_setups',
     description: 'Hand in THE SETUPS: every BUY / SELL horizon of the trade answered once — a setup, or setup: false with why. Every price BY ID from the candidate levels. Code checks it (candidates only, each scenario\'s expected value ≥ +0.2R on your odds, a short with its reason) and saves it; a refusal says what to fix.',
     input_schema: {
         type: 'object', required: ['horizons'],
-        properties: { horizons: { type: 'array', items: { type: 'object', required: ['key', 'setup', 'why'], properties: {
+        properties: { questions: { type: 'array', description: 'YOUR QUESTIONS — once for the name, never per horizon; a scenario on any horizon rests on one', items: QUESTION_SPEC },
+            horizons: { type: 'array', items: { type: 'object', required: ['key', 'setup', 'why'], properties: {
             key: { type: 'string', description: 'the horizon (h1, h2, …)' },
             setup: { type: 'boolean' },
             why: { type: 'string', description: 'for users: the plan, or why there is none — plain words' },
@@ -59,19 +77,13 @@ export const SUBMIT_SPEC = {
             short_why: { type: 'string', description: 'a SELL horizon\'s short setup: why the case calls for one' },
             relation: { type: 'string', enum: ['alternatives', 'together'] },
             relation_why: { type: 'string' },
-            questions: { type: 'array', items: { type: 'object', required: ['id', 'kind', 'text', 'by', 'answers'], properties: {
-                id: { type: 'string', description: 'q1, q2, …' }, kind: { type: 'string', enum: ['first', 'reaction', 'calm'] },
-                text: { type: 'string' }, by: { type: 'string', description: 'YYYY-MM-DD' }, on: { type: 'string', description: 'reaction: the day whose close is read' },
-                report: { type: 'boolean', description: 'reaction to THE NEXT REPORT: code sets `on` to the first close that holds it' },
-                answers: { type: 'array', items: { type: 'object', required: ['id', 'odds'], properties: { id: { type: 'string' }, odds: ODDS, none: { type: 'boolean' }, ...LEVEL_CLOSE } } },
-            } } },
             scenarios: { type: 'array', items: { type: 'object', required: ['id', 'label', 'entry', 'stop', 'targets', 'valid_until', 'odds'], properties: {
                 id: { type: 'string', description: 'A, B, …' }, label: { type: 'string', description: 'for users, plain words' },
                 entry: { type: 'string', description: '"now" or an entry id (E…)' }, stop: { type: 'string', description: 'a stop id (S…)' },
                 targets: { type: 'array', items: { type: 'string' }, description: 'one or two target ids (T…)' },
                 when: { type: 'object', properties: { kind: { type: 'string', enum: ['now', 'date', 'close'] }, on: { type: 'string' }, ...LEVEL_CLOSE, why: { type: 'string' } } },
                 valid_until: { type: 'string', description: 'YYYY-MM-DD' },
-                answer: { type: 'string', description: 'the answer it rests on, e.g. q1.a' },
+                answer: { type: 'string', description: 'the answer of yours it rests on, e.g. q1.up' },
                 odds: { type: 'object', required: ['fill', 'target_first', 'stop_first'], properties: { fill: ODDS, target_first: ODDS, stop_first: ODDS } },
             } } },
         } } } },
@@ -94,6 +106,14 @@ const _deps = {
         const rows = (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && r.date >= today).sort((a, b) => a.date.localeCompare(b.date))
         return rows.length ? { date: rows[0].date, hour: rows[0].hour || null } : null
     },
+    // The network's live questions: the head's and the parts' (his own among them — `mine`).
+    nodes: async () => {
+        const h = await latestRun()
+        const head = h ? await readRunKept(h.run_id) : null
+        const c = await (await situationDb()).collection(CNODES).find({ status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray()
+        return [...(head?.nodes ?? []).filter(n => n.status === 'live'), ...c]
+    },
+    network: (qs, o) => writeNetwork(qs, o),
     save: (d) => saveSetups(d),
     live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
@@ -130,7 +150,7 @@ export function lastSetupText(prev, tracks = {}) {
     return L.join('\n')
 }
 
-export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger, prev = null, tracks = {}, held = [] }) {
+export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger, prev = null, tracks = {}, held = [], house = null }) {
     const sides = [...new Set(cands.horizons.map(h => h.side))]
     return [
         `TODAY: ${today}. COMPANY: ${trade.symbol}. WHY THIS RUN: ${trigger.kind}${trigger.detail ? ` — ${trigger.detail}` : ''}.`,
@@ -138,6 +158,7 @@ export function openingText({ trade, calendar = [], report = null, facts, cands,
         held.length ? `HELD — not yours to redo now: ${held.map(k => `${k} (a plan of it is filled and open; it runs to its own exits)`).join(', ')}.` : null,
         '', lastSetupText(prev, tracks),
         '', tradeText(trade, { price: cands.close, story: true }),
+        house ? `\n${house}` : null,
         '', 'THE CALENDAR:', ...(calendar.length ? calendar.map(e => `- ${e.date} ${e.kind}: ${e.what}`) : ['- nothing dated']),
         report ? `THE NEXT REPORT: ${report.date}, ${HOUR_WORDS[report.hour] ?? 'at an hour not known'} — the first close that holds it: ${firstCloseAfter(report)} (a reaction question on it: report: true).` : 'THE NEXT REPORT: no date known.',
         '', ...sides.map(s => `${factsText(facts, { side: s })}${sides.length > 1 ? ` [read for the ${s} side]` : ''}`),
@@ -216,10 +237,14 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             const saved = await deps.save({ ...docOf([]), model: 'code' })
             return saved.ok ? { ok: true, setups: saved.value, cost_usd: 0, attempts: 0, reply: 'every horizon held' } : { ok: false, reason: saved.reason, cost_usd: 0 }
         }
-        const [state, report] = await Promise.all([
+        const [state, report, nodes] = await Promise.all([
             Promise.resolve(deps.state(sym)).catch(() => null),
             Promise.resolve(deps.report ? deps.report(sym, today) : null).catch(() => null),
+            Promise.resolve().then(() => deps.nodes?.() ?? []).catch(() => []),
         ])
+        // THE HOUSE'S QUESTIONS on the name (H1, H2, …) and his own live ones (one a name).
+        const house = housePicture(trade, nodes, { symbol: sym, report })
+        const mine = nodes.filter(n => n.by === PROTEUS_BY && n.part === partKey(sym))
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
 
@@ -228,9 +253,16 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         const onSubmit = async (draft) => {
             if (out.doc) return 'Already saved — your work is done.'
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
-            const c = checkSetups(draft, { cands, trade, today, report })
+            const c = checkSetups(draft, { cands, trade, today, report, house })
             if (!c.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
-            const doc = { ...docOf(c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null }))), report }
+            // His questions into the network (once a name; a failed write keeps the setups, unlinked, and says so).
+            const net = c.value.questions.length ? await Promise.resolve(deps.network?.(c.value.questions, { symbol: sym, today, as_of: all.as_of, house: nodes }) ?? { ok: true, idOf: new Map() })
+                .catch(err => ({ ok: false, idOf: new Map(), reason: err.message })) : { ok: true, idOf: new Map() }
+            const nodeOf = (qid) => net.idOf?.get(qid) ?? null
+            const questions = c.value.questions.map(q => ({ ...q, node_id: nodeOf(q.id) }))
+            const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null,
+                scenarios: h.scenarios.map(s => (s.rests_on ? { ...s, rests_on: { ...s.rests_on, node_id: nodeOf(s.rests_on.question) } } : s)) }))
+            const doc = { ...docOf(horizons), report, questions, ...(net.ok ? {} : { network: { ok: false, reason: net.reason } }) }
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
             out.doc = saved.value
@@ -240,7 +272,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev, tracks, held: held.map(h => h.key) }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev, tracks, held: held.map(h => h.key), house: houseText(house, mine) }) }],
                 systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

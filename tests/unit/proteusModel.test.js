@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV } from '../../services/proteus/model.js'
+import { checkSetups, checkHorizon, checkOf, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -18,7 +18,13 @@ const Q = { id: 'q1', kind: 'first', text: 'which first', by: '2027-03-31', answ
     { id: 'a', chart: 'day', dir: 'over', level: 346.06, odds: 0.4 }, { id: 'b', chart: 'day', dir: 'under', level: 278, odds: 0.25 }, { id: 'c', none: true, odds: 0.35 }] }
 const A = { id: 'A', label: 'the dip', entry: 'E1', stop: 'S1', targets: ['T1'], valid_until: '2027-03-31', answer: 'q1.c', odds: { fill: 0.4, target_first: 0.5, stop_first: 0.5 } }
 const setup = (over = {}) => ({ key: 'h1', setup: true, why: 'a plan', scale: 'long', questions: [Q], scenarios: [A], ...over })
-const check = (h) => checkSetups({ horizons: [h] }, { cands: CANDS, trade: TRADE, today: TODAY })
+// His questions are the hand-in's, once a name (state-chain.md §11.3): a horizon written with its own is lifted to the top.
+const lift = (d) => {
+    const qs = new Map()
+    for (const h of d.horizons ?? []) for (const q of h.questions ?? []) qs.set(q.id, q)
+    return { questions: [...(d.questions ?? []), ...qs.values()], horizons: (d.horizons ?? []).map(({ questions, ...h }) => h) }
+}
+const check = (h) => checkSetups(lift({ horizons: [h] }), { cands: CANDS, trade: TRADE, today: TODAY })
 
 test('a valid setup is completed: ids into prices, reward : risk, the EV, the trade\'s event and time exits', () => {
     const r = check(setup())
@@ -44,9 +50,9 @@ test('no setup is an answer with a reason', () => {
 })
 
 test('every BUY / SELL horizon answered once; a HOLD or unknown one refused', () => {
-    assert.match(checkSetups({ horizons: [] }, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /missing: h1/)
-    assert.match(checkSetups({ horizons: [setup(), { key: 'h2', setup: false, why: 'x' }] }, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no such BUY \/ SELL horizon: h2/)
-    assert.match(checkSetups({ horizons: [setup(), setup()] }, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /h1 twice/)
+    assert.match(checkSetups(lift({ horizons: [] }), { cands: CANDS, trade: TRADE, today: TODAY }).reason, /missing: h1/)
+    assert.match(checkSetups(lift({ horizons: [setup(), { key: 'h2', setup: false, why: 'x' }] }), { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no such BUY \/ SELL horizon: h2/)
+    assert.match(checkSetups(lift({ horizons: [setup(), setup()] }), { cands: CANDS, trade: TRADE, today: TODAY }).reason, /h1 twice/)
 })
 
 test('never another number: an id outside the candidates, a level no candidate names', () => {
@@ -128,16 +134,16 @@ test('a reaction to the report: code sets its day (report: true); the report\'s 
     const report = { date: '2026-12-10', hour: 'amc' }
     const react = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.3 }, { id: 'within', odds: 0.4 }, { id: 'down', odds: 0.3 }] }
     const draft = { horizons: [setup({ questions: [Q, react] })] }
-    const r = checkSetups(draft, { cands: CANDS, trade: TRADE, today: TODAY, report })
+    const r = checkSetups(lift(draft), { cands: CANDS, trade: TRADE, today: TODAY, report })
     assert.equal(r.ok, true, r.reason)
-    const q = r.value.horizons[0].questions[1]
+    const q = r.value.questions[1]
     assert.equal(q.on, '2026-12-11')
     assert.equal(q.report, true)
     assert.equal(draft.horizons[0].questions[1].on, undefined, 'his draft is not changed')
-    const wrong = checkSetups({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-10' }] })] }, { cands: CANDS, trade: TRADE, today: TODAY, report })
+    const wrong = checkSetups(lift({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-10' }] })] }), { cands: CANDS, trade: TRADE, today: TODAY, report })
     assert.match(wrong.reason, /the report comes after the close on 2026-12-10 — that day's close does not hold it; its first close is 2026-12-11\. Set report: true/)
-    assert.equal(checkSetups({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-11' }] })] }, { cands: CANDS, trade: TRADE, today: TODAY, report }).ok, true)
-    assert.match(checkSetups(draft, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no report date is known/)
+    assert.equal(checkSetups(lift({ horizons: [setup({ questions: [Q, { ...react, report: undefined, on: '2026-12-11' }] })] }), { cands: CANDS, trade: TRADE, today: TODAY, report }).ok, true)
+    assert.match(checkSetups(lift(draft), { cands: CANDS, trade: TRADE, today: TODAY }).reason, /no report date is known/)
 })
 
 test('a wait already true at today\'s close is refused; a break entry carries its chart', () => {
@@ -145,14 +151,54 @@ test('a wait already true at today\'s close is refused; a break entry carries it
     assert.match(r.reason, /a close under 346\.06 is already true at today's close \(317\.18\)/)
     const H2 = { ...H1, entries: H1.entries.map(e => (e.kind === 'break' ? { ...e, chart: 'week' } : e)) }
     const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], when: { kind: 'close', chart: 'week', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
-    const ok = checkSetups({ horizons: [setup({ scenarios: [brk] })] }, { cands: { ...CANDS, horizons: [H2] }, trade: TRADE, today: TODAY })
+    const ok = checkSetups(lift({ horizons: [setup({ scenarios: [brk] })] }), { cands: { ...CANDS, horizons: [H2] }, trade: TRADE, today: TODAY })
     assert.equal(ok.value.horizons[0].scenarios[0].entry.chart, 'week')
 })
 
 test('a weekly close-wait is refused only on a closed week', () => {
     const w = { ...A, when: { kind: 'close', chart: 'week', dir: 'under', level: 346.06, why: 'x' } }
-    const midweek = checkSetups({ horizons: [setup({ scenarios: [w] })] }, { cands: { ...CANDS, as_of: '2026-12-02' }, trade: TRADE, today: TODAY })
+    const midweek = checkSetups(lift({ horizons: [setup({ scenarios: [w] })] }), { cands: { ...CANDS, as_of: '2026-12-02' }, trade: TRADE, today: TODAY })
     assert.doesNotMatch(midweek.reason ?? '', /already true/)
-    const friday = checkSetups({ horizons: [setup({ scenarios: [w] })] }, { cands: { ...CANDS, as_of: '2026-12-04' }, trade: TRADE, today: TODAY })
+    const friday = checkSetups(lift({ horizons: [setup({ scenarios: [w] })] }), { cands: { ...CANDS, as_of: '2026-12-04' }, trade: TRADE, today: TODAY })
     assert.match(friday.reason, /already true/)
+})
+
+// ─── state-chain.md §11.3: once a name, hanging off the house's ───
+const HOUSE = [
+    { handle: 'H1', node_id: 'n_eps', what: "the report's EPS (2026-12-10)", options: [{ key: 'beats', p: 0.9 }, { key: 'in_line', p: 0.06 }, { key: 'misses', p: 0.04 }] },
+    { handle: 'H2', node_id: 'n_ai', what: 'the trade rests on it', options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] },
+]
+const REPORT = { date: '2026-12-10', hour: 'amc' }
+const REACT = { id: 'q2', kind: 'reaction', text: 'the report', by: '2026-12-31', report: true, answers: [{ id: 'up', odds: 0.55 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.15 }],
+    of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }] }
+
+test('questions once a name: at the top, never per horizon; the same reaction day twice refused', () => {
+    assert.match(checkSetups({ horizons: [setup()] }, { cands: CANDS, trade: TRADE, today: TODAY }).reason, /ONCE, at the top/)
+    const r = checkSetups({ questions: [Q], horizons: [{ ...setup(), questions: undefined }] }, { cands: CANDS, trade: TRADE, today: TODAY })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.value.horizons[0].questions, undefined)
+    assert.equal(r.value.horizons[0].scenarios[0].rests_on.question, 'q1')
+    const two = { ...REACT, id: 'q3' }
+    assert.match(checkSetups({ questions: [REACT, two], horizons: [{ key: 'h1', setup: false, why: 'x' }] }, { cands: CANDS, trade: TRADE, today: TODAY, report: REPORT, house: HOUSE }).reason, /q3: you ask that already/)
+})
+
+test('of: the house\'s answer by name, raising or lowering his; a report reaction hangs off its EPS question', () => {
+    const r = checkSetups({ questions: [REACT], horizons: [{ key: 'h1', setup: false, why: 'x' }] }, { cands: CANDS, trade: TRADE, today: TODAY, report: REPORT, house: HOUSE })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.value.questions[0].of, [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }])
+    const bare = { ...REACT, of: [] }
+    assert.match(checkOf(bare, HOUSE, { eps: HOUSE[0] }).reason, /hangs off its EPS question — of: H1 \(beats 90%/)
+    assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], node: 'H9' }] }, HOUSE).reason, /H9 is not one of the house's questions \(H1, H2\)/)
+    assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], option: 'huge' }] }, HOUSE).reason, /H1 has no answer huge/)
+    assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], answer: 'a' }] }, HOUSE).reason, /a is not one of its answers/)
+    assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], strength: 'huge' }] }, HOUSE).reason, /strength small \/ medium \/ large/)
+    assert.equal(checkOf({ ...Q, of: [] }, HOUSE).ok, true, 'a first question may stand alone')
+})
+
+test(`flat reaction odds against a confident house (${HOUSE_CONFIDENT * 100}%+) are refused without his reason`, () => {
+    const flat = { ...REACT, answers: [{ id: 'up', odds: 0.35 }, { id: 'within', odds: 0.35 }, { id: 'down', odds: 0.3 }] }
+    assert.match(checkOf(flat, HOUSE, { eps: HOUSE[0] }).reason, /flat \(35 \/ 35 \/ 30\) while the house is 90% on beats/)
+    assert.equal(checkOf({ ...flat, house_why: 'the beat is priced in: the stock ran 20% into it' }, HOUSE, { eps: HOUSE[0] }).ok, true)
+    const unsure = [{ ...HOUSE[0], options: [{ key: 'beats', p: 0.5 }, { key: 'in_line', p: 0.3 }, { key: 'misses', p: 0.2 }] }]
+    assert.equal(checkOf(flat, unsure, { eps: unsure[0] }).ok, true, 'an unsure house: flat is fine')
 })

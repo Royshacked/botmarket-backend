@@ -269,3 +269,25 @@ test('runParts: the company side spreads — a main branch that moved pushes a p
     assert.ok(w2.u.$set.anchor && w2.u.$set.anchor.on === AS_OF, 'anchored now')
     assert.equal(p(w2.u.$set, 'yes'), 0.5)
 })
+
+test('runParts: Proteus\'s questions in a part are spread like any (from above), never reviewed on the news', async () => {
+    // His reaction question, due today (a review would read it), hangs off n3 "up", whose odds moved since his anchor.
+    const his = node('ph', [['up', 0.4], ['within', 0.4], ['down', 0.2]], { part: 'pro:IONQ', by: 'proteus', resolve_by: AS_OF, anchor: { p: { up: 0.4, within: 0.4, down: 0.2 }, src: { L: 0.2 } } })
+    const parts = [{ key: 'pro:IONQ', kind: 'co', source: 'prometheus', status: 'open', picked: [{ symbol: 'IONQ' }], why: 'w', reviewed_on: '2026-01-01', links: [link('L', ['n3', 'up'], ['ph', 'up'])] }]
+    const writes = [], called = []
+    const coll = (name) => ({
+        find: (q) => ({ toArray: async () => (name === 'situation_company_parts' ? parts.filter(x => q.status.$in.includes(x.status)) : name === 'situation_company_nodes' ? [his].filter(n => q.part.$in.includes(n.part)) : [look('IONQ', 'sub_industry:45103010', 9e9)]) }),
+        updateOne: async (q, u) => { writes.push({ name, q, u }) }, insertMany: async () => {}, replaceOne: async () => {},
+    })
+    setParts({ head: async () => HEAD, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [], basketNames: async () => new Map(),
+        earningsRows: async () => [], stories: async () => ({ ok: true, stories: {} }), mainLinks: async (...a) => { called.push('links'); return { ok: true, links: [], cost_usd: 0 } },
+        call: async () => { called.push('review'); return { data: { events: [], due: [] } } },
+        db: async () => ({ collection: coll }), payer: async () => null, news: async () => [{ title: 'IONQ news', publishedDate: AS_OF }], grade: async () => ({ graded: 0, lost: 0 }) })
+    const r = await runParts({ asOf: AS_OF, save: true })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(r.reviewed, [], 'his question is code\'s to answer')
+    assert.ok(!called.includes('review'))
+    assert.ok(!called.includes('links'), 'the main questions are not linked to his')
+    const w = writes.find(x => x.name === 'situation_company_nodes' && x.q.node_id === 'ph')
+    assert.ok(p(w.u.$set, 'up') > 0.45, `moved from above: ${p(w.u.$set, 'up')}`)
+})

@@ -35,7 +35,7 @@ import { questionBook } from './questions.js'
 import { newTradeId } from './model.js'
 import { situationDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
-import { CNODES } from '../situation/companyNetDb.js'
+import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { readEvents, prometheusWakes } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
@@ -150,7 +150,7 @@ const _deps = {
     nodes: async () => {
         const h = await latestRun()
         const head = h ? await readRunKept(h.run_id) : null
-        const c = await (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray()
+        const c = await (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray()
         return [...(head?.nodes ?? []), ...c]
     },
     run: (s, o) => runTrade(s, o),

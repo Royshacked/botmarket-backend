@@ -26,7 +26,7 @@ import { resolveStreamFn } from '../llmModels.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
-import { CNODES } from '../situation/companyNetDb.js'
+import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
 import { questionBook, commitQuestions, partKey } from './questions.js'
@@ -60,7 +60,7 @@ const _deps = {
     head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
     // The name's next report with its consensus (FMP's rows — the EPS question's own source).
     report: async (s, today) => nextReport(await getEarningsRowsRaw(s, 8), today),
-    cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+    cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
     base: (s, price) => valuationBase(s, price),
     calibration: () => loadCalibration(),
     commit: (pending, o) => commitQuestions(pending, o),

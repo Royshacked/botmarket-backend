@@ -11,6 +11,10 @@ export const PARTS = 'situation_company_parts', CNODES = 'situation_company_node
 /** The parts whose questions still run: open, and closed-and-running (their questions run on until answered). */
 export const RUNNING = Object.freeze(['open', 'closed'])
 export const EMPTY_NET = Object.freeze({ nodes: Object.freeze([]), links: Object.freeze([]) })
+/** Proteus's questions in the network (proteus/network.js — state-chain.md §11.3): a price path, resolved by code on the
+ *  bars. The spreads keep them; a reader of the COMPANY's questions (its case) leaves them out with NOT_PROTEUS. */
+export const PROTEUS_BY = 'proteus'
+export const NOT_PROTEUS = Object.freeze({ by: { $ne: PROTEUS_BY } })
 
 const _deps = { db: () => situationDb() }
 export function _setDeps(d) { Object.assign(_deps, d) }

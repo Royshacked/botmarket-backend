@@ -174,3 +174,40 @@ test('a held horizon carries its FILLED plans only, each with its fill', async (
     assert.equal(h1.scenarios[0].filled.date, prev.as_of)
     assert.equal(h1.made_at, prev.made_at)
 })
+
+test('the house\'s questions in his opening; his, once a name, written into the network; the doc and the plan carry the nodes', async () => {
+    const saved = [], wrote = []
+    let opening = ''
+    const nodes = [
+        { node_id: 'n_eps', status: 'live', question: 'What EPS does ACME report?', resolve_by: '2027-01-27', earnings: { kind: 'eps', symbol: 'ACME' }, part: 'pro:ACME', options: [{ key: 'beats', label: 'beats', p: 0.9 }, { key: 'in_line', label: 'in line', p: 0.06 }, { key: 'misses', label: 'misses', p: 0.04 }] },
+        { node_id: 'n_old', status: 'live', by: 'proteus', part: 'pro:ACME', question: 'his old one', resolve_by: '2027-01-21', proteus: { kind: 'reaction', on: '2027-01-21', by: '2027-01-29' }, options: [{ key: 'up', p: 0.4 }, { key: 'within', p: 0.4 }, { key: 'down', p: 0.2 }] },
+    ]
+    const q = (odds, why) => ({ id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-01-29', report: true, ...(why ? { house_why: why } : {}),
+        answers: [{ id: 'up', odds: odds[0] }, { id: 'within', odds: odds[1] }, { id: 'down', odds: odds[2] }], of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
+    const hand = (odds) => (o) => { opening = o; const g = goodHand(o); g.horizons[0].questions = undefined; g.horizons[0].scenarios[0].answer = 'q1.up'; return { questions: [q(odds)], ...g } }
+    const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, {
+        ...deps({ saved, hands: [hand([0.35, 0.35, 0.3]), hand([0.6, 0.3, 0.1])] }),
+        nodes: async () => nodes,
+        network: async (qs, o) => { wrote.push({ qs, o }); return { ok: true, idOf: new Map([['q1', 'node_his']]) } },
+    })
+    assert.equal(r.ok, true, r.reason)
+    assert.match(opening, /THE HOUSE'S QUESTIONS ON IT/)
+    assert.match(opening, /- H1 \(the report's EPS \(2027-01-20\); decided by 2027-01-27\): "What EPS does ACME report\?" — beats 90% · in_line 6% · misses 4%/)
+    assert.match(opening, /YOUR QUESTIONS LIVE IN THE NETWORK[^\n]*\n- "his old one" \(reaction on 2027-01-21/)
+    assert.match(r.reply, /Refused: question q1: your reaction odds are flat \(35 \/ 35 \/ 30\) while the house is 90% on beats/)
+    assert.equal(wrote.length, 1, 'written once, after the refusal was fixed')
+    assert.equal(wrote[0].qs[0].of[0].node_id, 'n_eps')
+    assert.equal(wrote[0].o.symbol, 'ACME')
+    assert.equal(saved[0].questions[0].node_id, 'node_his')
+    assert.equal(saved[0].questions[0].on, '2027-01-21')
+    assert.deepEqual(saved[0].horizons[0].scenarios[0].rests_on, { question: 'q1', answer: 'up', node_id: 'node_his' })
+})
+
+test('a failed network write keeps the setups, unlinked, and says so on the doc', async () => {
+    const saved = []
+    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6 }, { id: 'no', odds: 0.4 }] }], ...g } }
+    const r = await runSetups('ACME', {}, { ...deps({ saved, hands: [hand] }), nodes: async () => [], network: async () => ({ ok: false, idOf: new Map(), reason: 'db down' }) })
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual(saved[0].network, { ok: false, reason: 'db down' })
+    assert.equal(saved[0].questions[0].node_id, null)
+})
