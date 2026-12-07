@@ -1134,7 +1134,11 @@ services/
                             `pro:<SYM>`, `by: proteus`, no effects, `proteus` = the bars' resolution spec;
                             each `of` a link BOTH WAYS at the same STRENGTH_SHIFT — equal weight from day one; one a name:
                             sameKey re-sets a live node, fresh anchor); writeNetwork (nodes replaced/inserted, his old links on a
-                            re-set node replaced, a bare part when the name has none); answered by code through
+                            re-set node replaced, a bare part when the name has none; since one-source step 3 his `of` are
+                            PROPOSALS judged by the links model — judgeOf (the model's links on his, turned down from the
+                            house's; the rule's `required` report link kept), ofNote, his as proposed when the call fails —
+                            written through situation/links.addLinks with the link back up `up: true`; the call's cost on
+                            the run); answered by code through
                             situation/answers.answerStored (grading.js). The readers of the
                             company's questions leave his out (companyNetDb.NOT_PROTEUS); the spreads and runParts keep them,
                             runParts never reviews them on the news nor links the main questions to them
@@ -1476,6 +1480,11 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
+  situation/links.js        THE ONE LINK WRITER (one-source.md §2.3, step 3): checkLinks (model.checkLink, once a branch pair, one
+                            way — `up: true` the one exception, a Proteus link back up to the house's question; stamped `by`),
+                            addLinks (a part's links checked against both ends and the part as it stands, $push), pullLinks
+                            (by writer and node). network.linksFor's answer goes through checkLinks; Prometheus's commit,
+                            runParts' new main links and Proteus's writeNetwork write through addLinks
   situation/answers.js      THE ONE ANSWER PATH (one-source.md §2.7, step 2): answerNode (propagate.resolve on one node — the
                             answer's one shape), answerStored (a company-side node answered over the node as read — still live,
                             unchanged — then graded by grades.gradeNodes, a base rate beside; Proteus's grading). The main

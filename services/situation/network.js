@@ -18,6 +18,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { checkNode, newId, SETTLED_AT, realDate } from './model.js'
 import { anchorFor } from './propagate.js'
+import { checkLinks } from './links.js'
 import { isLong } from './horizon.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
@@ -337,7 +338,10 @@ export async function linksFor(nodes, newIds = [], newOptions = [], { note = nul
             const lag = Number.isInteger(l.lag_days?.min) && Number.isInteger(l.lag_days?.max) && l.lag_days.min >= 0 && l.lag_days.min <= l.lag_days.max ? l.lag_days : null
             links.push({ link_id: newId('link'), from: { node_id: f.node_id, option: l.from.option }, to: { node_id: t.node_id, option: l.to.option }, shift, lag, why: l.why ?? null, live: true })
         }
-        return { ok: true, links, cost_usd: cost }
+        // THE ONE LINK WRITER's rules on the model's answer (links.js): once a branch pair, one way.
+        const c = checkLinks(links, { nodesById: new Map(live.map(n => [n.node_id, n])) })
+        if (c.refused.length) logger.info(LOG, 'links refused by the writer', { refused: c.refused.map(r => r.reason) })
+        return { ok: true, links: c.links, cost_usd: cost }
     } catch (err) {
         logger.warn(LOG, 'the links call failed', { error: err.message })
         return { ok: false, links: [], cost_usd: cost }

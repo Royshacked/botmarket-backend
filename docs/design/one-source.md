@@ -154,7 +154,16 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
      write went) and is graded there, his base rate beside. The main network's answers are saved with their run and
      graded on their rows (unchanged); runParts writes its batch over the nodes as read and grades through the same
      `gradeNodes`. The follow-up event on an answer is step 5.
-3. Links: one writer (2.3).
+3. Links: one writer (2.3). BUILT 2026-12-07 (services/situation/links.js): `checkLinks` — `model.checkLink` (the main
+   run's save validator), once a branch pair, one way (§6 answer 2) with Proteus's link back up (`up: true`) the one
+   exception, stamped `by`; `addLinks` / `pullLinks` for the company side's parts ($push / $pull, checked against both
+   ends and the part as it stands). The links model's answer (`network.linksFor`) goes through `checkLinks`; Prometheus's
+   commit, runParts' new main links and Proteus's write go through `addLinks`. Proteus's `of` are now PROPOSALS the links
+   model judges (§6 answer 3, `judgeOf`): its links on his questions, turned to run from the house's down to his; the
+   report reaction's link to the EPS question (`required`, marked by `checkOf`) kept when the model gave none between that
+   pair; his as proposed when the call fails. One network-model call a hand-in, on the run's cost. Old links stay as
+   written: his old two-way pairs (no `up` flag) go when his node is re-set; the main network's stored runs are not
+   rewritten (a new link only ever touches a new question).
 4. Proteus every event (§3).
 5. Follow-ups as one event (2.6).
 6. Odds: one calibration step per writer (2.2).

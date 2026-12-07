@@ -21,6 +21,7 @@
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { PARTS, CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
+import { addLinks } from '../situation/links.js'
 import { shapeCompanyQuestion, withWritten, mapPart, partBranches, partLayer, linkCandidates, factLine, asksEps, PROMETHEUS } from '../situation/companyParts.js'
 import { EPS_KEYS, epsDue } from '../situation/companyEarnings.js'
 import { toNodes, storyLinks } from '../situation/odds.js'
@@ -231,11 +232,14 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         for (const b of m.network ?? []) if (!network.some(x => x.node_id === b.node_id && x.option === b.option)) network.push(b)
         const record = { ...part, picked, network, status: 'open', opened_on: stored?.opened_on ?? today, reviewed_on: today, quiet_weeks: 0 }
         const wdb = await deps.writeDb()
-        // The links ADDED, never the list re-set (review 2026-12-07: Proteus's, written meanwhile, were erased).
-        await wdb.collection(PARTS).updateOne({ key }, { $set: record, $unset: { closed_on: '', closed_why: '', gone_on: '' }, $push: { links: { $each: l.links ?? [] } } }, { upsert: true })
+        await wdb.collection(PARTS).updateOne({ key }, { $set: record, $unset: { closed_on: '', closed_why: '', gone_on: '' }, $setOnInsert: { links: [] } }, { upsert: true })
         await wdb.collection(CNODES).insertMany(m.nodes.map(n => ({ ...n })))
+        // The links through THE ONE LINK WRITER (situation/links.js): checked against both ends, once a pair, one way —
+        // ADDED, never the list re-set (review 2026-12-07: Proteus's, written meanwhile, were erased).
+        const added = await addLinks(wdb, key, l.links ?? [], { nodes: [...(head.nodes ?? []), ...others, ...m.nodes], by: SOURCE })
+        if (added.refused.length) logger.info(LOG, 'links refused by the writer', { symbol: sym, refused: added.refused.map(r => r.reason) })
         const idOf = new Map([...built.idOf.entries()].filter(([, id]) => m.nodes.some(n => n.node_id === id)))
-        logger.info(LOG, 'his questions written', { symbol: sym, written: m.nodes.length, dropped: built.dropped.length, links: (l.links ?? []).length })
+        logger.info(LOG, 'his questions written', { symbol: sym, written: m.nodes.length, dropped: built.dropped.length, links: added.added.length })
         return { ok: true, idOf, nodes: m.nodes, dropped: built.dropped, part: record, cost_usd: cost }
     } catch (err) {
         logger.warn(LOG, 'his questions could not be written', { symbol: sym, error: err.message })

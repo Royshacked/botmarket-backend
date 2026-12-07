@@ -168,7 +168,7 @@ function fakeDb(seed = {}) {
         collection: (name) => ({
             findOne: async (q) => structuredClone(rows(name).find(r => match(r, q)) ?? null),
             find: (q) => ({ toArray: async () => structuredClone(rows(name).filter(r => match(r, q))) }),
-            updateOne: async (q, u, o = {}) => { let r = rows(name).find(x => match(x, q)); if (!r && o.upsert) { r = { ...q }; rows(name).push(r) } if (r) { Object.assign(r, u.$set); for (const k of Object.keys(u.$unset ?? {})) delete r[k]; for (const [k, v] of Object.entries(u.$push ?? {})) r[k] = [...(r[k] ?? []), ...(v.$each ?? [v])] } },
+            updateOne: async (q, u, o = {}) => { let r = rows(name).find(x => match(x, q)); if (!r && o.upsert) { r = { ...q, ...(u.$setOnInsert ?? {}) }; rows(name).push(r) } if (r) { Object.assign(r, u.$set); for (const k of Object.keys(u.$unset ?? {})) delete r[k]; for (const [k, v] of Object.entries(u.$push ?? {})) r[k] = [...(r[k] ?? []), ...(v.$each ?? [v])] } },
             insertMany: async (ds) => { rows(name).push(...structuredClone(ds)) },
         }),
     }
@@ -186,7 +186,9 @@ test('commit: his questions written into his own part, with his raw odds, mapped
         readDb: async () => db, writeDb: async () => db,
         map: async (nodes, targets, o) => { mapped.push({ targets: targets.map(t => t.symbol), branches: o.branches.length });
             return { ok: true, nodes: nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: [{ code: 'C_ACME', direction: 'up', bucket: 'large' }] })) })), network: [{ node_id: 'n_fed', option: 'cut', effects: [{ code: 'C_ACME', direction: 'up', bucket: 'small' }] }] } },
-        links: async (nodes) => ({ ok: true, links: [{ from: { node_id: 'n_fed', option: 'cut' }, to: { node_id: nodes[0].node_id } }], cost_usd: 0.01 }),
+        // Two proposals: one sound, one to an answer the question lacks — the one link writer refuses that one.
+        links: async (nodes) => ({ ok: true, links: [{ from: { node_id: 'n_fed', option: 'cut' }, to: { node_id: nodes[0].node_id, option: nodes[0].options[0].key }, shift: 0.4 },
+            { from: { node_id: 'n_fed', option: 'cut' }, to: { node_id: nodes[0].node_id, option: 'no_such' }, shift: 0.4 }], cost_usd: 0.01 }),
     }
     const r = await commitQuestions(book.pending, { symbol: 'ACME', today: TODAY }, deps)
     assert.equal(r.ok, true, r.reason)
@@ -196,6 +198,7 @@ test('commit: his questions written into his own part, with his raw odds, mapped
     assert.equal(part.source, 'prometheus')
     assert.deepEqual(part.picked.map(p => p.symbol), ['ACME', 'WDG'])
     assert.equal(part.links.length, 1)
+    assert.equal(part.links[0].by, 'prometheus', 'stamped by the writer')
     assert.equal(part.network.length, 1)
     const nodes = db.store.get('situation_company_nodes')
     assert.equal(nodes.length, 2)

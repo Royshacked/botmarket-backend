@@ -44,6 +44,7 @@ import { checkResolutions } from './outcomes.js'
 import { dropOrphans } from './propagate.js'
 import { callRecords, callRowsOf, gradeCalls } from './companyGrades.js'
 import { CALLS, gradeNodes } from './grades.js'
+import { addLinks } from './links.js'
 import { neededEps, resolveEps, isEps, epsDue, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
 import { PARTS, CNODES, spreadSide } from './companyNet.js'
@@ -735,9 +736,14 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         // never stands for an answer that was not saved.
         const questionsGraded = answered.length ? await _deps.gradeQuestions(answered) : 0
         for (const id of mainNew.asked) await db.collection(MAINLINKS).updateOne({ _id: id }, { $set: { on: today } }, { upsert: true })
-        // The week's new main questions' links, on the parts that hold their company end.
-        // Added, never the list re-set (review 2026-12-07: a re-set list erased links written meanwhile).
-        for (const p of stored) if (mainNew.byPart.has(p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $push: { links: { $each: mainNew.byPart.get(p.key) } } })
+        // The week's new main questions' links, on the parts that hold their company end — through THE ONE LINK WRITER
+        // (links.js: both ends checked, once a pair, one way), added, never the list re-set (review 2026-12-07).
+        const ends = [...(head.nodes ?? []), ...cnodes]
+        for (const p of stored) {
+            if (!mainNew.byPart.has(p.key)) continue
+            const r = await addLinks(db, p.key, mainNew.byPart.get(p.key), { nodes: ends, by: 'network' })
+            if (r.refused.length) logger.info(LOG, `${p.key}: links refused by the writer`, { refused: r.refused.map(x => x.reason) })
+        }
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })

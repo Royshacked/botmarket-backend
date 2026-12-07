@@ -259,6 +259,8 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             // His questions into the network (once a name; a failed write keeps the setups, unlinked, and says so).
             const net = c.value.questions.length ? await Promise.resolve(deps.network?.(c.value.questions, { symbol: sym, today, as_of: all.as_of, house: nodes }) ?? { ok: true, idOf: new Map() })
                 .catch(err => ({ ok: false, idOf: new Map(), reason: err.message })) : { ok: true, idOf: new Map() }
+            // The links model's judgment of his `of` (one-source.md §6 answer 3) is the run's cost too.
+            cost += net.cost_usd ?? 0
             const nodeOf = (qid) => net.idOf?.get(qid) ?? null
             const questions = c.value.questions.map(q => ({ ...q, node_id: nodeOf(q.id) }))
             const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null,

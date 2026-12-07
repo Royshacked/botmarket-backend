@@ -185,7 +185,7 @@ test('questions once a name: at the top, never per horizon; the same reaction da
 test('of: the house\'s answer by name, raising or lowering his; a report reaction hangs off its EPS question', () => {
     const r = checkSetups({ questions: [REACT], horizons: [{ key: 'h1', setup: false, why: 'x' }] }, { cands: CANDS, trade: TRADE, today: TODAY, report: REPORT, house: HOUSE })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.value.questions[0].of, [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it' }])
+    assert.deepEqual(r.value.questions[0].of, [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it', required: true }], "the rule's link, marked: the links model cannot leave it out")
     const bare = { ...REACT, of: [] }
     assert.match(checkOf(bare, HOUSE, { eps: HOUSE[0] }).reason, /hangs off its EPS question — of: H1 \(beats 90%/)
     assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], node: 'H9' }] }, HOUSE).reason, /H9 is not one of the house's questions \(H1, H2\)/)

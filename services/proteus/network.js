@@ -24,7 +24,8 @@ import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { PARTS, CNODES, PROTEUS_BY } from '../situation/companyNetDb.js'
 import { newId } from '../situation/model.js'
 import { anchorFor, marginal } from '../situation/propagate.js'
-import { STRENGTH_SHIFT } from '../situation/network.js'
+import { STRENGTH_SHIFT, linksFor } from '../situation/network.js'
+import { addLinks, pullLinks } from '../situation/links.js'
 import { MACRO } from '../situation/sectors.js'
 import { epsFor } from '../situation/companyEarnings.js'
 import { toNodes } from '../situation/odds.js'
@@ -94,7 +95,7 @@ const answerLabel = (q, a) => (a.none ? 'neither by the date' : a.chart ? `a ${a
  * ride on as a layer's. `ctx`: symbol, today, as_of, `mine` his live nodes on the name, `house` the network's live nodes
  * (for anchors), `layer`. Questions carry `of` checked (checkOf's value). Pure (but ids).
  */
-export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO }) {
+export function toNetwork(questions = [], { symbol, today, as_of, mine = [], house = [], layer = MACRO, ids = new Map(), judged = null }) {
     const sym = up(symbol), part = partKey(sym), tree = part.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase()
     const byKey = new Map(mine.filter(n => n.status === 'live').map(n => [sameKey({ ...n.proteus, by: n.proteus?.by ?? n.resolve_by }), n]))
     const wasOf = new Map(questions.map(q => [q.id, byKey.get(sameKey(q))]).filter(([, w]) => w))
@@ -105,7 +106,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
         resolve_by: q.kind === 'reaction' ? q.on : q.by, lag: null, confidence: 'high', base_rate: null,
         reasoning: q.house_why ? `${q.text} — against the house: ${q.house_why}` : q.text }]))
     const built = toNodes(shaped, odds, today, {
-        ids: new Map([...wasOf].map(([qid, w]) => [qid, w.node_id])),
+        ids: new Map([...[...wasOf].map(([qid, w]) => [qid, w.node_id]), ...ids]),
         extra: (s) => {
             const q = questions.find(x => x.id === s.id), was = wasOf.get(s.id)
             const mineP = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
@@ -117,23 +118,62 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
         },
     })
     // The run says which of his did not pass, and why (one-source.md §2.1: one check for every writer's).
-    const nodes = [], links = [], idOf = new Map(), reused = []
+    const nodes = [], proposed = [], idOf = new Map(), reused = []
     for (const q of questions) {
         const node_id = built.idOf.get(q.id)
         if (!node_id) continue
         if (wasOf.has(q.id)) reused.push(node_id)
         idOf.set(q.id, node_id)
         nodes.push(built.nodes.find(n => n.node_id === node_id))
+        // His `of`: proposals, from the house's answer down to his (one-source.md §6 answer 3: the links model judges them).
         for (const o of q.of ?? []) {
-            const shift = STRENGTH_SHIFT[o.strength] * (o.direction === 'lowers' ? -1 : 1)
-            const base = { shift, lag: null, why: o.why, live: true, by: BY }
-            links.push({ ...base, link_id: newId('link'), from: { node_id: o.node_id, option: o.option }, to: { node_id, option: o.answer } })
-            links.push({ ...base, link_id: newId('link'), from: { node_id, option: o.answer }, to: { node_id: o.node_id, option: o.option } })
+            proposed.push({ link_id: newId('link'), from: { node_id: o.node_id, option: o.option }, to: { node_id, option: o.answer },
+                shift: STRENGTH_SHIFT[o.strength] * (o.direction === 'lowers' ? -1 : 1), lag: null, why: o.why, live: true, by: BY, ...(o.required ? { required: true } : {}) })
         }
     }
+    // The links: the model's judgment when there is one (judgeOf), else his as proposed; each from the house's down to
+    // his with its one exception — the same link back UP (Roy, §6 answer 2), at the same shift.
+    const down = judged ? judgeOf(proposed, judged, nodes.map(n => n.node_id)) : proposed.map(({ required, ...l }) => l)
+    const hisIds = new Set(nodes.map(n => n.node_id))
+    const links = [...down, ...down.filter(l => !hisIds.has(l.from.node_id) && hisIds.has(l.to.node_id))
+        .map(l => ({ ...l, link_id: newId('link'), from: l.to, to: l.from, up: true }))]
     // Anchors: his numbers as set now, against the sources as they stand.
     const all = [...house.filter(n => !nodes.some(x => x.node_id === n.node_id)), ...nodes]
-    return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, idOf, reused, dropped: built.dropped }
+    return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, proposed, idOf, reused, dropped: built.dropped }
+}
+
+/**
+ * HIS `of` JUDGED (one-source.md §6 answer 3, Roy: "3b"): the links model's links on his questions (`modelLinks`, among
+ * the house's and his) → the links written: each that touches one of his, turned to run from the house's down to his
+ * (a link he would send up is the same pair); a link the RULE requires (a report reaction off the report's EPS question,
+ * `required`) kept as he proposed when the model gave none between that pair of questions. Pure.
+ */
+export function judgeOf(proposed = [], modelLinks = [], hisIds = []) {
+    const his = new Set(hisIds), out = []
+    for (const l of modelLinks) {
+        const fromHis = his.has(l.from?.node_id), toHis = his.has(l.to?.node_id)
+        if (!fromHis && !toHis) continue
+        const x = fromHis && !toHis ? { ...l, from: l.to, to: l.from } : l
+        out.push({ ...x, by: BY })
+    }
+    for (const p of proposed.filter(x => x.required)) {
+        const { required, ...l } = p
+        if (!out.some(x => x.from.node_id === l.from.node_id && x.to.node_id === l.to.node_id)) out.push(l)
+    }
+    return out
+}
+
+/** His proposals in words, for the links model (`house` and `his` the nodes by id). Pure. */
+export function ofNote(proposed = [], byId = new Map(), symbol = '') {
+    const label = (n, k) => n?.options?.find(o => o.key === k)?.label ?? k
+    const L = [`The NEW questions are the setup analyst's on ${symbol}: each is read on the stock's closes (a price path), so it MOVES ON the house's questions and never moves them. Give the links FROM the house's questions TO his.`,
+        'He proposes these — judge each: keep it, change its direction or strength, or leave it out; add any he missed:']
+    for (const p of proposed) {
+        const f = byId.get(p.from.node_id), t = byId.get(p.to.node_id)
+        L.push(`- "${f?.question ?? p.from.node_id}" → ${label(f, p.from.option)} ${p.shift > 0 ? 'raises' : 'lowers'} "${t?.question ?? p.to.node_id}" → ${label(t, p.to.option)} (${Object.entries(STRENGTH_SHIFT).find(([, v]) => v === Math.abs(p.shift))?.[0] ?? 'small'})${p.why ? ` — ${p.why}` : ''}`)
+    }
+    if (!proposed.length) L.push("- none: link them to the house's questions only where an answer clearly moves his.")
+    return L.join('\n')
 }
 
 /**
@@ -145,7 +185,7 @@ export async function withdrawNetwork(ids = [], { symbol }, deps = _deps) {
     try {
         const wdb = await deps.write()
         await wdb.collection(CNODES).updateMany({ node_id: { $in: ids }, by: BY }, { $set: { status: 'dropped' } })
-        await wdb.collection(PARTS).updateOne({ key: partKey(symbol) }, { $pull: { links: { by: BY, $or: [{ 'from.node_id': { $in: ids } }, { 'to.node_id': { $in: ids } }] } } })
+        await pullLinks(wdb, partKey(symbol), { by: BY, nodeIds: ids })
         return { ok: true }
     } catch (err) {
         logger.warn(LOG, 'his unsaved questions could not be withdrawn', { symbol, error: err.message })
@@ -156,14 +196,18 @@ export async function withdrawNetwork(ids = [], { symbol }, deps = _deps) {
 const _deps = {
     read: () => situationDb(),
     write: () => situationWriteDb(),
+    // The links model (network.linksFor — the house's, Opus) judging his `of` (one-source.md §6 answer 3).
+    links: (nodes, ids, note) => linksFor(nodes, ids, [], { note }),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
- * Write his questions (checked, with `of`) into the network → `{ ok, idOf, reused, reason }`: the nodes inserted or
- * re-set, the part's links — his old ones on a re-set node replaced, both ways — and the part created bare when the name
- * has none. `ctx`: symbol, today, as_of, `house` the network's live nodes. Never throws.
+ * Write his questions (checked, with `of`) into the network → `{ ok, idOf, reused, reason, links, cost_usd }`: the nodes
+ * inserted or re-set, the part's links — his `of` JUDGED by the links model (judgeOf; the rule's required link kept; his
+ * as proposed when the call fails), through THE ONE LINK WRITER (situation/links.js), his old ones on a re-set node out —
+ * and the part created bare when the name has none. `ctx`: symbol, today, as_of, `house` the network's live nodes. Never
+ * throws.
  */
 export async function writeNetwork(questions = [], { symbol, today, as_of, house = [] }, deps = _deps) {
     if (!questions.length) return { ok: true, idOf: new Map(), reused: [] }
@@ -175,7 +219,20 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
             rdb.collection(CNODES).find({ part: key, by: BY, status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray(),
         ])
         const layer = house.find(n => n.part === key)?.layer ?? MACRO
-        const t = toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer })
+        const first = toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer })
+        // The links model judges his `of` among his questions and the house's on the name (the ones he hangs off, the
+        // name's own part's); a failed call leaves his as proposed, said.
+        const named = new Set([...first.proposed.map(l => l.from.node_id)])
+        const around = house.filter(n => n.status === 'live' && (named.has(n.node_id) || n.part === key) && n.by !== BY)
+        const byId = new Map([...around, ...first.nodes].map(n => [n.node_id, n]))
+        let judged = null, cost_usd = 0
+        if (first.nodes.length && around.length) {
+            const r = await Promise.resolve().then(() => deps.links([...around, ...first.nodes], first.nodes.map(n => n.node_id), ofNote(first.proposed, byId, sym))).catch(err => ({ ok: false, reason: err.message }))
+            cost_usd = r?.cost_usd ?? 0
+            if (r?.ok) judged = r.links ?? []
+            else logger.warn(LOG, 'his links not judged: written as he proposed', { symbol: sym, reason: r?.reason ?? 'the links call failed' })
+        }
+        const t = judged ? toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer, ids: first.idOf, judged }) : first
         const touched = new Set(t.nodes.map(n => n.node_id))
         const wdb = await deps.write()
         for (const n of t.nodes) await wdb.collection(CNODES).replaceOne({ node_id: n.node_id }, n, { upsert: true })
@@ -187,14 +244,16 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
                 quiet_weeks: 0, status: 'closed', closed_on: today, closed_why: "only Proteus's questions" }, $setOnInsert: { links: [] } }, { upsert: true })
         }
         // His old links on a re-set node out, his new in — each its own step, never the list re-set (review 2026-12-07:
-        // a re-set list erased links Prometheus wrote meanwhile).
-        if (touched.size) await wdb.collection(PARTS).updateOne({ key }, { $pull: { links: { by: BY, $or: [{ 'from.node_id': { $in: [...touched] } }, { 'to.node_id': { $in: [...touched] } }] } } })
-        if (t.links.length) await wdb.collection(PARTS).updateOne({ key }, { $push: { links: { $each: t.links } } })
+        // a re-set list erased links Prometheus wrote meanwhile), the new through the one writer.
+        await pullLinks(wdb, key, { by: BY, nodeIds: [...touched] })
+        const added = await addLinks(wdb, key, t.links, { nodes: [...house, ...t.nodes], by: BY })
+        if (added.refused.length) logger.info(LOG, 'links refused by the writer', { symbol: sym, refused: added.refused.map(r => r.reason) })
         if (t.dropped.length) logger.warn(LOG, 'questions of his refused by the check', { symbol: sym, dropped: t.dropped.map(d => `${d.question}: ${d.note}`) })
-        logger.info(LOG, 'his questions in the network', { symbol: sym, written: t.nodes.length - t.reused.length, reused: t.reused.length, links: t.links.length })
-        return { ok: true, idOf: t.idOf, reused: t.reused, written: t.nodes.map(n => n.node_id).filter(id => !t.reused.includes(id)), dropped: t.dropped.map(d => ({ question: d.question, note: d.note })) }
+        logger.info(LOG, 'his questions in the network', { symbol: sym, written: t.nodes.length - t.reused.length, reused: t.reused.length, proposed: first.proposed.length, links: added.added.length, judged: Boolean(judged) })
+        return { ok: true, idOf: t.idOf, reused: t.reused, written: t.nodes.map(n => n.node_id).filter(id => !t.reused.includes(id)), dropped: t.dropped.map(d => ({ question: d.question, note: d.note })),
+            links: { proposed: first.proposed.length, written: added.added.length, judged: Boolean(judged) }, cost_usd }
     } catch (err) {
         logger.warn(LOG, 'his questions could not be written into the network', { symbol: sym, error: err.message })
-        return { ok: false, idOf: new Map(), reused: [], reason: err.message }
+        return { ok: false, idOf: new Map(), reused: [], reason: err.message, cost_usd: 0 }
     }
 }

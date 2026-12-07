@@ -135,6 +135,8 @@ export function checkOf(q, house = [], { eps = null } = {}) {
     }
     const pct = (p) => Math.round(p * 100)
     if (q.kind === 'reaction' && q.report === true && eps && !out.some(x => x.node_id === eps.node_id)) return { ok: false, reason: `question ${q.id}: a reaction to the report hangs off its EPS question — of: ${eps.handle} (${eps.options.map(o => `${o.key} ${pct(o.p)}%`).join(' · ')})` }
+    // That link is the RULE's: the links model judges his `of`, but cannot leave it out (one-source.md §6 answer 3).
+    if (q.kind === 'reaction' && q.report === true && eps) for (const x of out) if (x.node_id === eps.node_id) x.required = true
     if (q.kind === 'reaction' && out.length) {
         const ps = (q.answers ?? []).map(a => a.odds)
         const flat = Math.max(...ps) - Math.min(...ps) <= FLAT_SPREAD

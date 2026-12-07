@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { housePicture, houseText, toNetwork, writeNetwork, withdrawNetwork, sameKey, partKey } from '../../services/proteus/network.js'
+import { housePicture, houseText, toNetwork, writeNetwork, withdrawNetwork, judgeOf, ofNote, sameKey, partKey } from '../../services/proteus/network.js'
 import { answerNode } from '../../services/situation/answers.js'
 import { STRENGTH_SHIFT } from '../../services/situation/network.js'
 import { propagate } from '../../services/situation/propagate.js'
@@ -159,4 +159,47 @@ test('answerNode (the one answer path): by code, his answer at 1', () => {
     assert.equal(n.status, 'resolved')
     assert.deepEqual(n.resolved, { option: 'up', evidence: 'the closes', on: TODAY, by: 'code', unforeseen: false })
     assert.deepEqual(n.options.map(o => o.p), [1, 0, 0])
+})
+
+// ─── one-source step 3: his `of` judged by the links model; the rule's link kept; one way + the way up ───
+test("judgeOf: the model's links on his, turned to run from the house's down; the rule's required link kept when it gave none", () => {
+    const req = { link_id: 'p1', from: { node_id: 'n_eps', option: 'beats' }, to: { node_id: 'n_his', option: 'up' }, shift: 0.8, by: 'proteus', required: true }
+    const opt = { link_id: 'p2', from: { node_id: 'n_ai', option: 'holds' }, to: { node_id: 'n_his', option: 'up' }, shift: 0.4, by: 'proteus' }
+    const model = [
+        { link_id: 'm1', from: { node_id: 'n_his', option: 'down' }, to: { node_id: 'n_story', option: 'yes' }, shift: -0.4 },   // sent up: turned down
+        { link_id: 'm2', from: { node_id: 'n_ai', option: 'holds' }, to: { node_id: 'n_story', option: 'yes' }, shift: 0.4 },     // not his: not his to write
+    ]
+    const out = judgeOf([req, opt], model, ['n_his'])
+    assert.deepEqual(out.map(l => [l.from.node_id, l.to.node_id, l.by]), [['n_story', 'n_his', 'proteus'], ['n_eps', 'n_his', 'proteus']], 'the optional one left out by the model; the required kept')
+    assert.equal(out[1].required, undefined)
+    const kept = judgeOf([req], [{ link_id: 'm3', from: { node_id: 'n_eps', option: 'misses' }, to: { node_id: 'n_his', option: 'down' }, shift: 1.4 }], ['n_his'])
+    assert.deepEqual(kept.map(l => l.link_id), ['m3'], 'the model linked that pair: its judgment stands')
+})
+
+test('writeNetwork: his `of` judged by the links model, written one way down and once up; a failed call writes his as proposed', async () => {
+    const db = fakeDb()
+    let asked = null
+    const links = async (nodes, ids, note) => {
+        asked = { nodes: nodes.map(n => n.node_id), ids, note }
+        return { ok: true, cost_usd: 0.07, links: [{ link_id: 'm1', from: { node_id: 'n_eps', option: 'beats' }, to: { node_id: ids[0], option: 'up' }, shift: STRENGTH_SHIFT.large, lag: null, live: true }] }
+    }
+    const r = await writeNetwork([Q], { symbol: 'ACME', today: TODAY, as_of: '2026-12-04', house: [EPS, AI] }, { read: async () => db, write: async () => db, links })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.cost_usd, 0.07)
+    assert.deepEqual(r.links, { proposed: 1, written: 2, judged: true })
+    assert.ok(asked.nodes.includes('n_eps') && asked.ids.length === 1)
+    assert.match(asked.note, /He proposes these/)
+    const ls = db.store.get('situation_company_parts')[0].links
+    assert.deepEqual(ls.map(l => [l.from.node_id === 'n_eps' ? 'down' : 'up', l.shift, l.up ?? false]), [['down', STRENGTH_SHIFT.large, false], ['up', STRENGTH_SHIFT.large, true]])
+    const db2 = fakeDb()
+    const f = await writeNetwork([Q], { symbol: 'ACME', today: TODAY, as_of: '2026-12-04', house: [EPS] }, { read: async () => db2, write: async () => db2, links: async () => ({ ok: false, cost_usd: 0.01 }) })
+    assert.deepEqual([f.ok, f.links.judged, f.links.written], [true, false, 2])
+    assert.equal(db2.store.get('situation_company_parts')[0].links[0].shift, STRENGTH_SHIFT.medium, 'as he proposed')
+})
+
+test('ofNote: his proposals in words for the model', () => {
+    const t = toNetwork([Q], { symbol: 'ACME', today: TODAY, house: [EPS] })
+    const note = ofNote(t.proposed, new Map([[EPS.node_id, EPS], [t.nodes[0].node_id, t.nodes[0]]]), 'ACME')
+    assert.match(note, /setup analyst's on ACME/)
+    assert.match(note, /"What EPS does ACME report\?" → beats raises .* \(medium\)/)
 })
