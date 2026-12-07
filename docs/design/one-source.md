@@ -45,10 +45,19 @@ main and company, Proteus's `of` for his.
 
 ### 2.4 Spread — already one (`propagate`, `spreadSide`). No change.
 
-### 2.5 Promotion — `layers.promote`, one rule for every layer
-A question whose effects reach enough members of the layer above moves up (today: sector → macro by sectors reached).
-Extended: a company question that moves several companies' cases → its industry / sector. Proteus's price questions
-never promote (a price path is no driver of the case).
+### 2.5 Promotion — WITHDRAWN 2026-12-07: answers travel by links, questions stay where they are written
+~~A question whose effects reach enough members of the layer above moves up (today: sector → macro by sectors reached).
+Extended: a company question that moves several companies' cases → its industry / sector.~~
+
+Roy, 2026-12-07, asked whether to bring promotion back (the trees had removed it, situation-network-trees.md §4): "each
+question leads to an answer that may affect — downwards, sideways and upwards — all questions". So no question moves
+between layers; it is placed by what it is about when written (the trees' rule, for every writer), and its answer
+reaches every question it bears on through LINKS (the one link writer, 2.3), spread in every direction — companyNet's
+two-sided spread (each side moved with the other as fixed sources): the main network's weekly update, Roy's override, a
+theme and a user's question spread the main questions with the company questions beside them (UP), the weekly company
+run spreads the parts' questions with the main network beside them (DOWN), and the parts' links run company → company
+(SIDEWAYS). On dev that day the parts held 1,815 sideways links, 273 down and 182 up. The one-way rule (6, answer 2)
+is per PAIR, not per direction. layers.promote stays only for a network not built as trees (none since 2026-11-26).
 
 ### 2.6 Follow-ups — one grow rule, the owner writes
 A follow-up is a question under an ANSWER (`given`), asked before the answer is known ("if the CEO goes, who
@@ -234,7 +243,8 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
    through it (calibrateAnswers, summed back to 1) with his raw beside (`p_raw`) and the published as `first_p`; his
    grading pass refits it. On dev at the build neither writer has a graded question — nothing applies yet (40 needed):
    no odds change today. The network's model odds (giveOdds) stay as given — not a writer's own.
-7. Promotion beyond sector → macro (2.5).
+7. Promotion beyond sector → macro (2.5). **WITHDRAWN 2026-12-07 (Roy: an answer may affect every question — down,
+   sideways, up): nothing to build; answers travel by links in every direction (companyNet, built). See 2.5.**
 8. Storage, if question 1 says so.
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
    built alongside steps 2-4, since those touch the same places; a second class then plugs in.
@@ -261,7 +271,8 @@ system for all with helpers for special cases / 6 for now off - that's for later
 - 3 → B (Roy: "3b"), with the required link kept by code — the links model judges every
   `of` (direction, strength, may add), but cannot drop the link the rule requires (an event reaction off that event's
   house question). Cost: one network-model call per hand-in.
-- 4 → ONE rule for every question: a question whose effects reach enough members of the layer above moves up —
+- 4 → (WITHDRAWN 2026-12-07, see 2.5: no promotion — answers reach every question through links, in every direction)
+  ONE rule for every question: a question whose effects reach enough members of the layer above moves up —
   company → industry / sector, sector → macro. No exception needed for Proteus: his questions carry no effects, so the
   rule never lifts them.
 - 5 → ONE grading system for everything graded, not only odds: questions' odds (Brier, 2.8) AND calls (company calls
