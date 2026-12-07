@@ -1,0 +1,109 @@
+# One source of truth for the network's mechanisms
+
+Status: PROPOSAL, 2026-12-07 — not agreed, nothing built.
+
+Roy, 2026-12-07: "I want one source of truth and if needed helpers for special layers." And: "About Proteus - not
+only eps, every event." Models stay as they are (no test).
+
+The rule (CLAUDE.md): a shared MECHANISM is one service; a layer's own JUDGMENT (what to ask, what it means) stays its
+own, as a helper the one service calls.
+
+## 1. Where it stands (inventory, 2026-12-07)
+
+| Mechanism | Shared today | Diverges |
+|---|---|---|
+| Write a question | `odds.toNodes` → `model.checkNode` for the main build, the user question, the company and Prometheus | four validators (checkNode, Prometheus checkQuestion, Proteus checkQuestion, shapeCompanyQuestion); the weekly news and the outcomes review call checkNode directly; Proteus builds his nodes by hand (`proteus/network.toNetwork`) |
+| Odds | `odds.giveOdds` (model, runs combined) for main and company; `update.applyAnswer` for weekly moves | Prometheus's own odds calibrated (Platt); Proteus's raw |
+| Links | `network.linksFor` (one model call, one way) for main and company | Proteus's `of`: no model, written BOTH ways |
+| Spread | `propagate` + `companyNet.spreadSide` everywhere | — (already one) |
+| Promotion | `layers.promote`, sector → macro only | none for company, Prometheus, Proteus; skipped for tree runs |
+| Follow-ups | `grow` / `update.growWeekly` (main) | company weekly growth deleted 2026-12-05; Proteus none; outcomes' follow-ups off |
+| Resolution | every path ends in `propagate.resolve` | four deciders, four write paths (news model; company review; EPS by code; Proteus by bars) |
+| Grading (question odds) | `situation_forecasts` + `scorecard.nodeScores` for the MAIN network only | company questions not graded at all; Prometheus graded from nodes; Proteus its own Brier, on the setup doc's odds — three Brier copies |
+| Storage | — | main: per-run snapshots (`situation_nodes`, `situation_links`); company / Prometheus / Proteus: long-lived `situation_company_nodes`, links embedded in the part doc |
+
+## 2. The design: one service per mechanism, a helper per layer
+
+### 2.1 Write — `questions.write(questions, helper)`
+ONE path: the helper shapes → `checkNode` (the one validator of the node) → `toNodes` → the store. The layer's own
+rules stay helpers that run before it:
+- company: `shapeCompanyQuestion` (about, picked);
+- Prometheus: no price, no EPS of his own (his `checkQuestion`, trimmed to what checkNode does not check);
+- Proteus: his kinds (reaction / calm / first), dates on the bars, `sameKey` re-set (his `checkQuestion`);
+- the weekly news and the outcomes review: through the same path, not checkNode directly.
+Proteus's `toNetwork` stops building nodes by hand.
+
+### 2.2 Odds — `odds.set(node, source)`
+Two sources, one door: the network's model (`giveOdds`) or the writer's own odds. A writer's own odds go through ONE
+calibration step, fitted on that writer's own graded rows (today Prometheus's Platt fit; Proteus gets the same once he
+has enough graded rows — until then raw, as today). The raw odds are always kept (`p_raw`).
+
+### 2.3 Links — `links.add(links, helper)` / `links.pull(...)`
+One writer: validation (both ends live, option exists), dedupe, `STRENGTH_SHIFT`, direction, stamped `by`; added and
+pulled, never the list re-set (already so since step 5). Who PROPOSES a link stays the layer's: the links model for the
+main and company, Proteus's `of` for his.
+
+### 2.4 Spread — already one (`propagate`, `spreadSide`). No change.
+
+### 2.5 Promotion — `layers.promote`, one rule for every layer
+A question whose effects reach enough members of the layer above moves up (today: sector → macro by sectors reached).
+Extended: a company question that moves several companies' cases → its industry / sector. Proteus's price questions
+never promote (a price path is no driver of the case).
+
+### 2.6 Follow-ups — one event: a question resolved → its OWNER is asked
+The resolution (2.7) emits one event; the owner's helper decides whether a follow-up is asked:
+the main network (growWeekly), Prometheus (his `question_resolved` wake), Proteus (his `resolved` wake, step 4). No
+separate follow-up machinery per layer.
+
+### 2.7 Resolution — `questions.resolve(node, option, { by, evidence })`
+ONE write path for every layer: `propagate.resolve` → the store (guarded on status, as runParts is now) → ONE grade row
+(2.8) → the follow-up event (2.6). The DECIDERS stay helpers: the news model (main, company), code on the reported
+EPS, code on the bars (Proteus, every event's reaction).
+
+### 2.8 Grading — ONE table, ONE Brier
+Every question of every layer, when resolved, writes one row into `situation_forecasts`: its first odds, its odds at
+fixed distances before the answer, the answer, the writer (`network` / `company` / `prometheus` / `proteus` / `user`)
+and the layer. ONE scorer (`scorecard.nodeScores`) — the Prometheus and Proteus copies go. A writer's calibration
+(2.2) is fitted from these rows. Proteus's "against a base rate" stays as a helper column, not a second scorer.
+Out of scope: grading DECISIONS (company calls vs their basket, Prometheus's trades vs SPY, Proteus's setups in R) —
+those are calls, not odds, and stay their own.
+
+### 2.9 Storage — one read/write service over the two stores
+`questions.read / write / resolve` and `links.add / pull` are the only doors; no reader goes to a collection directly.
+The two stores stay behind them (the main network's per-run snapshots, the company side's long-lived nodes) — see
+question 1.
+
+## 3. Proteus: every event, not only the report
+
+Today only the report is REQUIRED of him (a reaction hanging off the EPS question); his picture of the house's
+questions holds only the report's EPS and story and the trade's.
+- His picture holds EVERY known event in the register that touches the name within his horizons: the report, the Fed
+  meetings, CPI and the other required releases, and the company's dated events.
+- Each needs his reaction question, hanging off the house's question on that event (the Fed reaction off the
+  network's Fed question), refused without it — the same rule as the report.
+- An event with no house question yet is the house's gap first (the register's `network` owner): his question on it
+  waits until the network asks it.
+- Splits are certain — left out.
+- The register (events.js) gets the reverse check: a covered name's events with no reaction question of his are his gap,
+  and wake him (as Prometheus's do), within his own limits.
+
+## 4. Build order
+
+1. Grading: one table, one Brier, every layer (2.8) — the measure the rest is checked by.
+2. Write and resolve: one path each (2.1, 2.7); Proteus through toNodes.
+3. Links: one writer (2.3).
+4. Proteus every event (§3).
+5. Follow-ups as one event (2.6).
+6. Odds: one calibration step per writer (2.2).
+7. Promotion beyond sector → macro (2.5).
+8. Storage, if question 1 says so.
+
+## 5. Questions for Roy
+
+1. Storage: one collection for every question (the main network's too, a run becoming a snapshot of it — a migration),
+   or the two stores kept behind one service (no migration)? Proposed: behind one service first.
+2. Links: Proteus's are two-way (§11: "to above"), the rest one-way. One rule for all — two-way everywhere, or one-way
+   with "to above" only for his?
+3. Proteus's `of`: kept as he declares them, or checked by the links model like everyone's?
+4. Promotion: company → industry / sector wanted, or sector → macro only?
+5. Proteus's odds: calibrated from his own grades once there are enough (like Prometheus), or raw?
