@@ -49,6 +49,16 @@ export const plainForecast = (text) => departmentWords(stripHandles(text))
     .replace(/(?<![+\-−\d.$])(\d{1,3})%/g, (_, n) => likelihood(Number(n) / 100))
 
 /**
+ * Every written LINE in a view's answer (any `line` field, at any depth: the flags', the tails', the industries') → the
+ * trader's words (plainForecast). Numbers, codes and the rest stay as they are. A new object; the input is not changed.
+ */
+export function plainLines(x) {
+    if (Array.isArray(x)) return x.map(plainLines)
+    if (!x || typeof x !== 'object') return x
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'line' && typeof v === 'string' ? plainForecast(v) : plainLines(v)]))
+}
+
+/**
  * A trade's text (prometheus/view.tradeText) → the user's: handles cut, a path's chance said in words ("— 40%" → "—
  * possible"), the machinery's nouns the department's.
  */

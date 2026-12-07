@@ -232,3 +232,13 @@ test("a trader's forecast reads: a chance said in words, a price move kept; the 
     assert.equal(await h.a(), 'WIN very likely')
     assert.deepEqual(await h.b(), { x: 1 })
 })
+
+test('the view\'s written lines, for a trader: every `line` at any depth in plain words; numbers and the input untouched', async () => {
+    const { plainLines } = await import('../../services/plainWords.js')
+    const view = { flags: [{ kind: 'building', line: 'chance to win, 6m rose 40% to 65% — the network sees it (N3: yes)', p: 0.65 }], rows: [{ tail: { line: 'large fall 30%' } }], n: 3 }
+    const out = plainLines(view)
+    assert.equal(out.flags[0].line, 'chance to win, 6m rose possible to likely — our analysis sees it')
+    assert.equal(out.flags[0].p, 0.65)
+    assert.equal(out.rows[0].tail.line, 'large fall less likely')
+    assert.equal(view.flags[0].line, 'chance to win, 6m rose 40% to 65% — the network sees it (N3: yes)', 'the input is not changed')
+})

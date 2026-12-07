@@ -39,8 +39,8 @@ test('the check: the direction must be the series\' own (its sense), every cite 
     assert.match(checkFinding({ ...good, label: 'made up' }, s).why, /no number with a side/)
     assert.match(checkFinding(good, undefined).why, /no such series/)
     // Down, on a trade: the rating score falling, the text cited as shown.
-    const t = tradeSeries([{ symbol: 'X', made_at: '2026-11-01', horizons: [{ verdict: 'buy', pt: 50 }] }, { symbol: 'X', made_at: '2026-11-15', horizons: [{ verdict: 'hold', pt: 46 }] }, { symbol: 'X', made_at: '2026-12-01', horizons: [{ verdict: 'sell', pt: 40 }] }]).map(normalize)[0]
-    const down = checkFinding({ n: 1, direction: 'down', label: 'price target, horizon 1', what: 'w', why: 'y', real: 'real', confirm: '', breaks: '', cites: [{ on: '2026-11-01', label: 'rating, horizon 1', value: 'Buy' }, { on: '2026-12-01', label: 'price target, horizon 1', value: '$40.00' }] }, t)
+    const t = tradeSeries([{ symbol: 'X', made_at: '2026-11-01', horizons: [{ ends_on: '2027-06-30', verdict: 'buy', pt: 50 }] }, { symbol: 'X', made_at: '2026-11-15', horizons: [{ ends_on: '2027-06-30', verdict: 'hold', pt: 46 }] }, { symbol: 'X', made_at: '2026-12-01', horizons: [{ ends_on: '2027-06-30', verdict: 'sell', pt: 40 }] }]).map(normalize)[0]
+    const down = checkFinding({ n: 1, direction: 'down', label: 'price target, to 2027-06-30', what: 'w', why: 'y', real: 'real', confirm: '', breaks: '', cites: [{ on: '2026-11-01', label: 'rating, to 2027-06-30', value: 'Buy' }, { on: '2026-12-01', label: 'price target, to 2027-06-30', value: '$40.00' }] }, t)
     assert.equal(down.ok, true, down.why)
 })
 
@@ -55,8 +55,18 @@ test('the series of the five contracts: the network\'s targets, companies, trade
     const co = companySeries(hist)
     assert.deepEqual(co.map(s => [s.kind, s.id, s.readings.map(r => r.values['chance to win, 6m'])]), [['company', 'NVDA in ind:45301020', [0.4, 0.5]]])
     assert.deepEqual([ratingScore('Strong Buy'), ratingScore('buy'), ratingScore('hold'), ratingScore('sell'), ratingScore('strong sell'), ratingScore(null)], [2, 1, 0, -1, -2, 0])
-    const su = setupSeries([{ symbol: 'LEN', made_at: '2026-12-01', trigger: { detail: 'revised' }, horizons: [{ key: 'h1', side: 'short', verdict: 'sell', why: 'w', scenarios: [{ id: 'A', entry: { price: 77 }, odds: { fill: 0.4, target_first: 0.45, stop_first: 0.3 }, ev: 0.2 }] }] }])
-    assert.deepEqual([su[0].kind, su[0].id, su[0].readings[0].values['target-first chance'], su[0].labels['stop-first chance'].sense], ['setup', 'LEN h1', 0.45, -1])
+    const su = setupSeries([{ symbol: 'LEN', made_at: '2026-12-01', trigger: { detail: 'revised' }, horizons: [{ key: 'h1', ends_on: '2027-01-31', side: 'short', verdict: 'sell', why: 'w', scenarios: [{ id: 'A', entry: { price: 77 }, odds: { fill: 0.4, target_first: 0.45, stop_first: 0.3 }, ev: 0.2 }] }] }])
+    assert.deepEqual([su[0].kind, su[0].id, su[0].readings[0].values['target-first chance'], su[0].labels['stop-first chance'].sense], ['setup', 'LEN to 2027-01-31', 0.45, -1])
+})
+
+test('a horizon is known by its end date: a revision that renumbers them compares each with itself, never with another', () => {
+    const s = tradeSeries([
+        { symbol: 'AA', made_at: '2026-12-05', horizons: [{ key: 'h1', ends_on: '2027-03-31', verdict: 'hold', pt: 40 }, { key: 'h2', ends_on: '2027-09-30', verdict: 'hold', pt: 42 }] },
+        { symbol: 'AA', made_at: '2026-12-07', horizons: [{ key: 'h1', ends_on: '2027-01-21', verdict: 'sell', pt: 30 }, { key: 'h2', ends_on: '2027-06-30', verdict: 'hold', pt: 38 }, { key: 'h3', ends_on: '2027-09-30', verdict: 'buy', pt: 50 }] },
+    ]).map(normalize)[0]
+    assert.equal(seriesDirection(s, 'price target, to 2027-09-30'), 'up', 'the Sep-30 horizon, h2 then h3: $42 → $50')
+    assert.equal(seriesDirection(s, 'price target, to 2027-01-21'), null, 'a new horizon has one reading: nothing to build on')
+    assert.equal(s.readings[0].values['price target, to 2027-01-21'], undefined)
 })
 
 test('the read: every reader through one judgement and one check; a short series not judged; a failing reader a gap; batched by kind', async () => {

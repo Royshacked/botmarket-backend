@@ -86,5 +86,6 @@ a year). A company's series reads from the week it starts; the first useful read
 - **The first pass on dev (2026-12-07, a dry run, nothing saved)**: 164 network series (152 with 3 weeks), 153 trades (24
   with 3 revisions), 115 setup horizons (8), 0 companies; 184 judged, 37 building, 3 dropped by the check (setups' odds
   cited wrong) — $0.02 on Luna.
-- **Open**: users read the view's flag lines (and the view's odds) as they are — the "never how" pass covered Axl, not the
-  Analysis view's own numbers.
+- **Fixed 2026-12-07 (Roy: "yes")**: a horizon is matched by its END DATE (keys and places renumber when a revision adds or
+  drops one — 26 of 152 names); a trader reads the Analysis view's written lines in plain words (api/forecast →
+  plainWords.plainLines; the admin as they are). **Open**: the view's own numbers (the heat map's chances) for users.

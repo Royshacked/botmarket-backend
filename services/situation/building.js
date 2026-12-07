@@ -233,20 +233,25 @@ export function ratingScore(v) {
     return 0
 }
 
-/** Prometheus's trades: a name's revisions, oldest first — per horizon (by its place) the rating and the price target. Pure. */
+/**
+ * Prometheus's trades: a name's revisions, oldest first — per horizon the rating and the price target. A horizon is known
+ * by its END DATE (`to 2027-09-30`), never its place or key: a revision that adds or drops one (26 of 152 names on dev,
+ * 2026-12-07) renumbers them, and its numbers would be compared with another horizon's. Pure.
+ */
 export function tradeSeries(revs) {
     const by = new Map()
     for (const t of [...revs].sort((a, b) => String(a.made_at).localeCompare(String(b.made_at)))) {
         const s = by.get(t.symbol) ?? { kind: 'trade', id: t.symbol, name: `the house's trade on ${t.symbol}`, labels: {}, readings: [], why: [] }
         const values = {}
-        ;(t.horizons ?? []).forEach((h, i) => {
-            const n = i + 1
-            s.labels[`rating, horizon ${n}`] = { unit: 'text', sense: 0 }
-            s.labels[`rating score, horizon ${n}`] = { unit: 'score', sense: 1 }
-            values[`rating, horizon ${n}`] = String(h.verdict ?? 'none')
-            values[`rating score, horizon ${n}`] = ratingScore(h.verdict)
-            if (Number.isFinite(h.pt)) { s.labels[`price target, horizon ${n}`] = { unit: '$', sense: 1 }; values[`price target, horizon ${n}`] = h.pt }
-        })
+        for (const h of t.horizons ?? []) {
+            if (!h.ends_on) continue
+            const to = `to ${h.ends_on}`
+            s.labels[`rating, ${to}`] = { unit: 'text', sense: 0 }
+            s.labels[`rating score, ${to}`] = { unit: 'score', sense: 1 }
+            values[`rating, ${to}`] = String(h.verdict ?? 'none')
+            values[`rating score, ${to}`] = ratingScore(h.verdict)
+            if (Number.isFinite(h.pt)) { s.labels[`price target, ${to}`] = { unit: '$', sense: 1 }; values[`price target, ${to}`] = h.pt }
+        }
         s.readings.push({ on: t.made_at, values })
         s.why.push({ on: t.made_at, text: `${t.trigger?.detail ?? t.trigger?.kind ?? 'revised'} — ${t.why ?? ''}` })
         by.set(t.symbol, s)
@@ -254,18 +259,22 @@ export function tradeSeries(revs) {
     return [...by.values()]
 }
 
-/** Proteus's setups: a name's horizon (by its key), its revisions — scenario A's odds and expected R, its entry. Pure. */
+/**
+ * Proteus's setups: a name's horizon (by its END DATE, as the trades'), its revisions — scenario A's odds and expected R,
+ * its entry; the plan's entry in the why, so a changed plan is seen as one. Pure.
+ */
 export function setupSeries(revs) {
     const by = new Map()
     for (const u of [...revs].sort((a, b) => String(a.made_at).localeCompare(String(b.made_at)))) {
         for (const h of u.horizons ?? []) {
             const a = (h.scenarios ?? []).find(x => x.id === 'A') ?? h.scenarios?.[0]
-            const key = `${u.symbol}|${h.key}`
-            const s = by.get(key) ?? { kind: 'setup', id: `${u.symbol} ${h.key}`, name: `the house's setup on ${u.symbol}, ${h.key} (${h.side ?? 'no side'})`,
+            if (!h.ends_on) continue
+            const key = `${u.symbol}|${h.ends_on}`
+            const s = by.get(key) ?? { kind: 'setup', id: `${u.symbol} to ${h.ends_on}`, name: `the house's setup on ${u.symbol}, to ${h.ends_on} (${h.side ?? 'no side'})`,
                 labels: { 'fill chance': { unit: 'chance', sense: 1 }, 'target-first chance': { unit: 'chance', sense: 1 }, 'stop-first chance': { unit: 'chance', sense: -1 }, 'expected R': { unit: 'R', sense: 1 }, entry: { unit: '$', sense: 0 }, rating: { unit: 'text', sense: 0 } },
                 readings: [], why: [] }
             s.readings.push({ on: u.made_at, values: { 'fill chance': a?.odds?.fill, 'target-first chance': a?.odds?.target_first, 'stop-first chance': a?.odds?.stop_first, 'expected R': a?.ev, entry: a?.entry?.price, rating: String(h.verdict ?? 'none') } })
-            s.why.push({ on: u.made_at, text: `${u.trigger?.detail ?? u.trigger?.kind ?? 'revised'} — ${h.why ?? ''}` })
+            s.why.push({ on: u.made_at, text: `${u.trigger?.detail ?? u.trigger?.kind ?? 'revised'} — plan A: ${a?.entry?.how ?? a?.label ?? 'none'} — ${h.why ?? ''}` })
             by.set(key, s)
         }
     }

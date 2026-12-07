@@ -2,6 +2,10 @@ import { forecastView, forecastLists, industryStory, companyStory, writeNote, ke
 import { latestRun } from '../../services/situation/store.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
+import { plainLines } from '../../services/plainWords.js'
+
+/** A trader reads the view's written lines in plain words (axl-analysis-offer.md — never how); the admin, as they are. */
+const forReader = (req, out) => (req.user?.role === 'admin' ? out : plainLines(out))
 
 const LOG    = '[forecast:controller]'
 const handle = makeHandle(LOG)
@@ -16,7 +20,7 @@ const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/
 
 /** GET /api/forecast — the whole view (`{ run: null }` before the first run). */
 export const getForecast = handle('getForecast', async (req, res) => {
-    res.json(await forecastView())
+    res.json(forReader(req, await forecastView()))
 })
 
 /** GET /api/forecast/lists — the house's Swing / Long term lists with the timing read (its own read: the slow one). */
@@ -32,7 +36,7 @@ export const getIndustry = handle('getIndustry', async (req, res) => {
     if (!BASKET.test(code)) throw httpError(400, 'not an industry or theme code')
     const out = await industryStory(code)
     if (!out) throw httpError(404, 'the network does not score that industry')
-    res.json(out)
+    res.json(forReader(req, out))
 })
 
 /** GET /api/forecast/companies/:symbol — one company's story as the network tells it. */
@@ -41,7 +45,7 @@ export const getCompany = handle('getCompany', async (req, res) => {
     if (!SYMBOL.test(symbol)) throw httpError(400, 'not a ticker')
     const out = await companyStory(symbol)
     if (!out) throw httpError(404, 'the network has no read yet')
-    res.json(out)
+    res.json(forReader(req, out))
 })
 
 /** POST /api/forecast/note — write the latest run's note now (admin only; one paid call). */
