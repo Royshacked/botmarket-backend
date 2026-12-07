@@ -1495,6 +1495,11 @@ services/
                             before kept, `off: true` stops it; a reader loads the source's). calibrate(p, params),
                             calibrateAnswers (summed back to 1), paramsOf / loadCalibration(writer) — a run's start —
                             refitCalibration(writer) — the writer's grading pass. Migration: scripts/migrate-one-calibration.mjs
+  situation/questionStore.js THE QUESTIONS' DOORS (one-source.md §2.9, step 8 move 1): readCompany(filter) over the one query
+                            (companyQuery — in companyNetDb.js, the light module, re-exported), readCompanyNode, readNode
+                            (company side, then the head), readHead / headNodes, insertCompany, replaceCompany, updateCompany
+                            (guarded); HEAVY, OPTION_FIELDS. Every company-side reader and writer comes through it; the main
+                            network's pipeline and run views read and save RUNS through store.js
   situation/followups.js    FOLLOW-UPS, ONE RULE (one-source.md §2.6, step 5): FOLLOW_UP_MIN_P, MAX_DEPTH (outcomes.js and
                             grow.js re-export them), depthOf, openBranches (a live answer at 20%+ under the depth limit with
                             no live follow-up and no `ends`) — read by Prometheus's book + hand-in, Proteus's check and the

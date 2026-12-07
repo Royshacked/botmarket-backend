@@ -15,8 +15,8 @@ import { callAnthropicStructured } from '../../providers/anthropic.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
-import { PARTS, CNODES } from './companyParts.js'
-import { NOT_PROTEUS } from './companyNetDb.js'
+import { PARTS } from './companyParts.js'
+import { readCompany } from './questionStore.js'
 import { testModel } from './testModel.js'
 import { logger } from '../logger.service.js'
 
@@ -119,7 +119,7 @@ const _deps = {
         const parts = await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, name: 1, symbol: 1 } }).toArray()
         if (!parts.length) return []
         const name = new Map(parts.map(p => [p.key, p.symbol ? `${p.symbol}${p.name ? ` (${p.name})` : ''}` : p.name ?? p.key]))
-        const rows = await db.collection(CNODES).find({ part: { $in: parts.map(p => p.key) }, status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, options: 1, resolve_by: 1, reasoning: 1, status: 1 } }).toArray()
+        const rows = await readCompany({ parts: parts.map(p => p.key), proteus: false }, { db, projection: { node_id: 1, part: 1, question: 1, options: 1, resolve_by: 1, reasoning: 1, status: 1 } })
         return rows.map(r => ({ ...r, part_name: name.get(r.part) }))
     },
     call: (args) => callAnthropicStructured(args),

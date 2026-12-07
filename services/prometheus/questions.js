@@ -25,8 +25,8 @@
 // register → revision's follow_up_gap). The `ends` he gives a live question are written at the save (writeEnds).
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
-import { latestRun, readRunKept } from '../situation/store.js'
-import { PARTS, CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
+import { PARTS } from '../situation/companyNetDb.js'
+import { readHead, readCompany, insertCompany, updateCompany, HEAVY } from '../situation/questionStore.js'
 import { addLinks } from '../situation/links.js'
 import { shapeCompanyQuestion, withWritten, mapPart, partBranches, partLayer, linkCandidates, factLine, asksEps, PROMETHEUS } from '../situation/companyParts.js'
 import { EPS_KEYS, epsDue } from '../situation/companyEarnings.js'
@@ -207,7 +207,7 @@ export function calibrated(options, key, cal = (p) => calibrate(p, paramsOf('pro
 }
 
 const _deps = {
-    head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
+    head: () => readHead(),
     readDb: () => situationDb(),
     writeDb: () => situationWriteDb(),
     map: (nodes, targets, o) => mapPart(nodes, targets, o),
@@ -223,11 +223,11 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 export async function writeEnds(ends = new Map(), deps = _deps) {
     if (!ends.size) return { ok: true, written: 0 }
     try {
-        const c = (await deps.writeDb()).collection(CNODES)
+        const db = await deps.writeDb()
         let written = 0
         for (const [k, why] of ends) {
             const [node_id, option] = k.split('|')
-            const w = await c.updateOne({ node_id, by: SOURCE, status: 'live', 'options.key': option }, { $set: { 'options.$.ends': why } })
+            const w = await updateCompany({ node_id, by: SOURCE, status: 'live', 'options.key': option }, { 'options.$.ends': why }, { db })
             written += w?.modifiedCount ?? w?.matchedCount ?? 0
         }
         return { ok: true, written }
@@ -254,7 +254,7 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         const [stored, looks, others] = await Promise.all([
             rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0 } }),
             rdb.collection(LOOK).find({ symbol: { $in: syms } }, { projection: { _id: 0 } }).toArray(),
-            rdb.collection(CNODES).find({ status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+            readCompany({ proteus: false }, { db: rdb, projection: HEAVY }),
         ])
         const look = new Map(looks.map(d => [d.symbol, d]))
         const me = look.get(sym)
@@ -301,7 +301,7 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         const record = { ...part, picked, network, status: 'open', opened_on: stored?.opened_on ?? today, reviewed_on: today, quiet_weeks: 0 }
         const wdb = await deps.writeDb()
         await wdb.collection(PARTS).updateOne({ key }, { $set: record, $unset: { closed_on: '', closed_why: '', gone_on: '' }, $setOnInsert: { links: [] } }, { upsert: true })
-        await wdb.collection(CNODES).insertMany(m.nodes.map(n => ({ ...n })))
+        await insertCompany(m.nodes, { db: wdb })
         // The links through THE ONE LINK WRITER (situation/links.js): checked against both ends, once a pair, one way —
         // ADDED, never the list re-set (review 2026-12-07: Proteus's, written meanwhile, were erased).
         const added = await addLinks(wdb, key, l.links ?? [], { nodes: [...(head.nodes ?? []), ...others, ...m.nodes], by: SOURCE })

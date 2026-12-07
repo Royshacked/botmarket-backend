@@ -10,7 +10,7 @@
 // grades through the same gradeNodes; one node at a time — Proteus's, answered on the bars — comes here.
 
 import { situationDb, situationWriteDb } from './sourceDb.js'
-import { CNODES } from './companyNetDb.js'
+import { readCompanyNode, updateCompany } from './questionStore.js'
 import { resolve } from './propagate.js'
 import { gradeNodes } from './grades.js'
 
@@ -23,7 +23,7 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * answered by its deadline): dropped, never graded → `{ ok, dropped }`. Written over a live node only. Throws on a failed write.
  */
 export async function dropStored(node_id, { on, why = '' } = {}, deps = _deps) {
-    const w = await (await deps.write()).collection(CNODES).updateOne({ node_id, status: 'live' }, { $set: { status: 'dropped', dropped_on: on ?? null, dropped_why: why } })
+    const w = await updateCompany({ node_id, status: 'live' }, { status: 'dropped', dropped_on: on ?? null, dropped_why: why }, { db: await deps.write() })
     return { ok: true, dropped: Boolean(w?.matchedCount) }
 }
 
@@ -37,12 +37,11 @@ export const answerNode = (node, option, { on, by = 'code', evidence = '', unfor
  * graded beside. Throws on a failed read or write (the caller waits and tries again).
  */
 export async function answerStored(node_id, option, ctx = {}, deps = _deps) {
-    const coll = (await deps.read()).collection(CNODES)
-    const n = await coll.findOne({ node_id }, { projection: { _id: 0 } })
+    const n = await readCompanyNode(node_id, { db: await deps.read() })
     if (!n || n.status !== 'live') return { ok: true, answered: false, status: n?.status ?? 'missing' }
     if (!(n.options ?? []).some(o => o.key === option)) return { ok: false, reason: `"${n.question}" has no answer ${option}` }
     const done = answerNode(n, option, ctx)
-    const w = await (await deps.write()).collection(CNODES).updateOne({ node_id, status: 'live', changed_on: n.changed_on ?? null }, { $set: done })
+    const w = await updateCompany({ node_id, status: 'live', changed_on: n.changed_on ?? null }, done, { db: await deps.write() })
     if (!w?.matchedCount) return { ok: true, answered: false, status: 'changed' }
     const graded = await deps.grade([done], ctx.base ? new Map([[node_id, ctx.base]]) : null)
     return { ok: true, answered: true, graded, node: done }

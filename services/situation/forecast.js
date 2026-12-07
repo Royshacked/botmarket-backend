@@ -29,8 +29,8 @@ import { MARKET_LEVEL, MARKET, SECTOR_LEVEL, SECTOR_ROWS } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
-import { PARTS, CNODES } from './companyParts.js'
-import { NOT_PROTEUS } from './companyNetDb.js'
+import { PARTS } from './companyParts.js'
+import { readCompany, HEAVY } from './questionStore.js'
 import { companyPaths } from './companyStory.js'
 import { tradeView } from '../prometheus/view.js'
 import { setupsView } from '../proteus/view.js'
@@ -79,12 +79,12 @@ const _deps = {
     parts: async () => (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, kind: 1, name: 1, symbol: 1, why: 1, picked: 1, 'scores.rows': 1 } }).toArray(),
     // The users' company parts for the "Asked by users" strip (forecast-questions.md §6 4) — never who asked.
     userParts: async () => (await situationDb()).collection(PARTS).find({ status: 'open', 'asked_by.on': { $exists: true } }, { projection: { _id: 0, key: 1, symbol: 1, name: 1, 'asked_by.on': 1, 'scores.rows': 1 } }).toArray(),
-    cnodes: async (keys) => (await situationDb()).collection(CNODES).find({ part: { $in: keys }, status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }).toArray(),
+    cnodes: (keys) => readCompany({ parts: keys, proteus: false }, { projection: { node_id: 1, part: 1, question: 1, resolve_by: 1, options: 1 } }),
     // A company's story (companyStory.js): the running parts that picked it, with their stored stories, and their live questions.
     companyParts: async (sym) => {
         const db = await situationDb()
         const parts = await db.collection(PARTS).find({ status: { $in: ['open', 'closed'] }, 'picked.symbol': sym }, { projection: { _id: 0, key: 1, name: 1, why: 1, picked: 1, network: 1, stories: 1 } }).toArray()
-        const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(x => x.key) }, status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray() : []
+        const cnodes = parts.length ? await readCompany({ parts: parts.map(x => x.key), proteus: false }, { db, projection: HEAVY }) : []
         return { parts, cnodes }
     },
 }

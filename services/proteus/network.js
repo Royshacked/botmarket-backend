@@ -21,7 +21,8 @@
 //   writeNetwork(questions, ctx, deps)                  → { ok, idOf, reason }                    (never throws)
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
-import { PARTS, CNODES, PROTEUS_BY } from '../situation/companyNetDb.js'
+import { PARTS, PROTEUS_BY } from '../situation/companyNetDb.js'
+import { readCompany, replaceCompany, updateCompany } from '../situation/questionStore.js'
 import { newId } from '../situation/model.js'
 import { anchorFor, marginal } from '../situation/propagate.js'
 import { STRENGTH_SHIFT, linksFor } from '../situation/network.js'
@@ -195,7 +196,7 @@ export async function withdrawNetwork(ids = [], { symbol }, deps = _deps) {
     if (!ids.length) return { ok: true }
     try {
         const wdb = await deps.write()
-        await wdb.collection(CNODES).updateMany({ node_id: { $in: ids }, by: BY }, { $set: { status: 'dropped' } })
+        await updateCompany({ node_id: { $in: ids }, by: BY }, { status: 'dropped' }, { db: wdb, many: true })
         await pullLinks(wdb, partKey(symbol), { by: BY, nodeIds: ids })
         return { ok: true }
     } catch (err) {
@@ -227,7 +228,7 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
         const rdb = await deps.read()
         const [part, mine] = await Promise.all([
             rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, links: 0, scores: 0, scores_prev: 0 } }),
-            rdb.collection(CNODES).find({ part: key, by: BY, status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray(),
+            readCompany({ parts: [key], by: BY }, { db: rdb, projection: { review: 0 } }),
         ])
         const layer = house.find(n => n.part === key)?.layer ?? MACRO
         const first = toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer })
@@ -246,7 +247,7 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
         const t = judged ? toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer, ids: first.idOf, judged }) : first
         const touched = new Set(t.nodes.map(n => n.node_id))
         const wdb = await deps.write()
-        for (const n of t.nodes) await wdb.collection(CNODES).replaceOne({ node_id: n.node_id }, n, { upsert: true })
+        for (const n of t.nodes) await replaceCompany(n, { db: wdb })
         // A name with no part (or a gone one): a CLOSED bare part — the spread reads closed parts' links, while a closed part
         // is never scored nor its calls frozen (review 2026-12-07: his questions alone kept a part open and scored).
         if (!part || part.status === 'gone') {

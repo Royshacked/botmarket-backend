@@ -26,9 +26,8 @@ import { runSetups } from './run.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { gradePass } from './grading.js'
 import { evOf, MIN_EV } from './model.js'
-import { latestRun, readRunKept } from '../situation/store.js'
+import { readHead, readCompany } from '../situation/questionStore.js'
 import { readEvents, proteusWakes } from '../situation/events.js'
-import { CNODES } from '../situation/companyNetDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusLayer]'
@@ -161,8 +160,8 @@ const _deps = {
     nodes: async (ids) => {
         if (!ids.length) return new Map()
         const [c, h] = await Promise.all([
-            (await situationDb()).collection(CNODES).find({ node_id: { $in: ids } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, options: 1, resolved: 1 } }).toArray(),
-            latestRun().then(r => (r ? readRunKept(r.run_id) : null)),
+            readCompany({ status: null, ids }, { projection: { node_id: 1, status: 1, question: 1, options: 1, resolved: 1 } }),
+            readHead(),
         ])
         const want = new Set(ids)
         return new Map([...(h?.nodes ?? []).filter(n => want.has(n.node_id)), ...c].map(n => [n.node_id, n]))

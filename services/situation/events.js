@@ -19,7 +19,7 @@
 // construction — Prometheus hands each in with its question.
 
 import { situationDb } from './sourceDb.js'
-import { latestRun, readRunKept } from './store.js'
+import { headNodes, readCompany, OPTION_FIELDS } from './questionStore.js'
 import { epsFor } from './companyEarnings.js'
 import { eventDay } from '../proteus/model.js'
 import { openBranches } from './followups.js'
@@ -226,7 +226,7 @@ export async function nextReportOf(symbol, today) {
 const _deps = {
     db: () => situationDb(),
     // The network's questions: the LATEST run's (review 2026-12-07: every run's "live" ones counted old runs' questions).
-    network: async () => { const h = await latestRun(); const run = h ? await readRunKept(h.run_id) : null; return (run?.nodes ?? []).filter(n => n.status === 'live') },
+    network: () => headNodes(),
     // The covered names' reports: FMP's dates and consensus, Finnhub's hour.
     reports: async (from, to, symbols) => {
         const rows = await getEarningsCalendarRaw(from, to, symbols)
@@ -253,10 +253,10 @@ export async function readEvents(deps = _deps) {
     const db = await deps.db()
     const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1, events: 1, 'horizons.ends_on': 1, 'horizons.verdict': 1, 'horizons.scenarios.answers': 1 } }).toArray(), [])
     const [nodes, cnodes, mine, reports, fed, splits] = await Promise.all([
-        read('network', () => (deps.network ? deps.network() : db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, about: 1, part: 1 } }).toArray()), []),
+        read('network', () => deps.network(), []),
         // The live ones, and the events' questions answered (an event over is no gap).
-        read('company', () => db.collection('situation_company_nodes').find({ $or: [{ status: 'live' }, { node_id: { $in: trades.flatMap(t => (t.events ?? []).map(e => e.question)) } }], by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1, by: 1, given: 1, 'options.key': 1, 'options.label': 1, 'options.p': 1, 'options.ends': 1, 'options.dormant': 1 } }).toArray(), []),
-        read('proteus', () => db.collection('situation_company_nodes').find({ status: 'live', by: 'proteus' }, { projection: { _id: 0, node_id: 1, status: 1, part: 1, proteus: 1, by: 1, question: 1, given: 1, 'options.key': 1, 'options.label': 1, 'options.p': 1, 'options.ends': 1, 'options.dormant': 1 } }).toArray(), []),
+        read('company', () => readCompany({ orIds: trades.flatMap(t => (t.events ?? []).map(e => e.question)), proteus: false }, { db, projection: { node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1, by: 1, given: 1, ...OPTION_FIELDS } }), []),
+        read('proteus', () => readCompany({ proteus: 'only' }, { db, projection: { node_id: 1, status: 1, part: 1, proteus: 1, by: 1, question: 1, given: 1, ...OPTION_FIELDS } }), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),

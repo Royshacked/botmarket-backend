@@ -24,9 +24,7 @@ import { dirname, join } from 'path'
 import { makePromptLoader } from '../agentUtils.js'
 import { resolveStreamFn } from '../llmModels.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
-import { situationDb } from '../situation/sourceDb.js'
-import { latestRun, readRunKept } from '../situation/store.js'
-import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
+import { readHead, readCompany, HEAVY } from '../situation/questionStore.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
 import { questionBook, commitQuestions, writeEnds, partKey } from './questions.js'
@@ -56,11 +54,11 @@ const _busy = new Set()
 
 const _deps = {
     state: (s) => companyState(s),
-    head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
+    head: () => readHead(),
     // The name's next report with its consensus (FMP's rows — the EPS question's own source).
     // The register's own source and rule (events.nextReportOf; review 2026-12-07: two sources woke a name every day).
     report: (s, today) => nextReportOf(s, today),
-    cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+    cnodes: () => readCompany({ status: ['live', 'resolved'], proteus: false }, { projection: HEAVY }),
     base: (s, price) => valuationBase(s, price),
     calibration: () => loadCalibration('prometheus'),
     commit: (pending, o) => commitQuestions(pending, o),

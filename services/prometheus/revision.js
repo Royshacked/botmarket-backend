@@ -35,9 +35,8 @@ import { diffState, diffText, restsOn } from './diff.js'
 import { lightUpdate, horizonSigma, monthsTo } from './pricing.js'
 import { questionBook } from './questions.js'
 import { newTradeId } from './model.js'
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
-import { latestRun, readRunKept } from '../situation/store.js'
-import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
+import { situationWriteDb } from '../situation/sourceDb.js'
+import { readHead, readCompany, HEAVY } from '../situation/questionStore.js'
 import { readEvents, prometheusWakes } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
@@ -152,9 +151,7 @@ const _deps = {
     trades: () => liveTrades(),
     state: (s) => companyState(s),
     nodes: async () => {
-        const h = await latestRun()
-        const head = h ? await readRunKept(h.run_id) : null
-        const c = await (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray()
+        const [head, c] = await Promise.all([readHead(), readCompany({ status: ['live', 'resolved'], proteus: false }, { projection: HEAVY })])
         return [...(head?.nodes ?? []), ...c]
     },
     run: (s, o) => runTrade(s, o),

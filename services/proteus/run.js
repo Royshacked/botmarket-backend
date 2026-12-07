@@ -27,9 +27,7 @@ import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
 import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
 import { housePicture, houseText, writeNetwork, withdrawNetwork, BY as PROTEUS_BY, partKey } from './network.js'
-import { situationDb } from '../situation/sourceDb.js'
-import { latestRun, readRunKept } from '../situation/store.js'
-import { CNODES } from '../situation/companyNetDb.js'
+import { headNodes, readCompany } from '../situation/questionStore.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { saveSetups, liveSetups } from './store.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
@@ -112,10 +110,8 @@ const _deps = {
     },
     // The network's live questions: the head's and the parts' (his own among them — `mine`).
     nodes: async () => {
-        const h = await latestRun()
-        const head = h ? await readRunKept(h.run_id) : null
-        const c = await (await situationDb()).collection(CNODES).find({ status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray()
-        return [...(head?.nodes ?? []).filter(n => n.status === 'live'), ...c]
+        const [head, c] = await Promise.all([headNodes(), readCompany({}, { projection: { review: 0 } })])
+        return [...head, ...c]
     },
     // His correction (situation/calibration.js — the one step, on his own graded rows), read once a run.
     calibration: () => loadCalibration('proteus'),

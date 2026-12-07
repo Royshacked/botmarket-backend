@@ -47,8 +47,9 @@ import { CALLS, gradeNodes } from './grades.js'
 import { addLinks } from './links.js'
 import { neededEps, resolveEps, isEps, epsDue, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
-import { PARTS, CNODES, spreadSide } from './companyNet.js'
+import { PARTS, spreadSide } from './companyNet.js'
 import { PROTEUS_BY } from './companyNetDb.js'
+import { readCompany, updateCompany, HEAVY } from './questionStore.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -591,7 +592,7 @@ export async function listParts() {
     if (!parts.length) return { parts: [] }
     const keys = parts.map(p => p.key), symbols = [...new Set(parts.flatMap(p => (p.picked ?? []).map(c => c.symbol)))]
     const [nodes, looks] = await Promise.all([
-        db.collection(CNODES).find({ part: { $in: keys }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
+        readCompany({ parts: keys, status: ['live', 'resolved'] }, { db, projection: HEAVY }),
         db.collection(LOOK).find({ symbol: { $in: symbols } }, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray(),
     ])
     const name = new Map(looks.map(d => [d.symbol, d.name]))
@@ -648,7 +649,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     const setNow = new Set()
 
     // 1. The weekly.
-    let cnodes = stored.length ? await db.collection(CNODES).find({ part: { $in: stored.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
+    let cnodes = stored.length ? await readCompany({ parts: stored.map(p => p.key), status: ['live', 'resolved'] }, { db }) : []
     const before = new Map(cnodes.map(n => [n.node_id, JSON.stringify(n)]))
     // As read: a node written back only if nobody changed it meanwhile (review 2026-12-07: a question Proteus's grades
     // resolved during the run went back to live).
@@ -721,7 +722,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         const answered = []
         for (const n of changed) {
             const r = asRead.get(n.node_id)
-            const w = await db.collection(CNODES).updateOne(r ? { node_id: n.node_id, status: r.status, changed_on: r.changed_on } : { node_id: n.node_id }, { $set: n }, { upsert: !r })
+            const w = await updateCompany(r ? { node_id: n.node_id, status: r.status, changed_on: r.changed_on } : { node_id: n.node_id }, n, { db, upsert: !r })
             if (r && w?.matchedCount === 0) { logger.info(LOG, 'a question changed during the run: not written back', { node_id: n.node_id }); continue }
             if (n.status === 'resolved' && r?.status !== 'resolved') answered.push(n)
         }

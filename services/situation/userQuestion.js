@@ -47,8 +47,8 @@ import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
 import { latestRun, readRunKept, saveRun, getBusy } from './store.js'
 import { carriedStats } from './model.js'
-import { buildPart, scoreParts, PARTS, CNODES } from './companyParts.js'
-import { NOT_PROTEUS } from './companyNetDb.js'
+import { buildPart, scoreParts, PARTS } from './companyParts.js'
+import { readCompany, insertCompany, HEAVY } from './questionStore.js'
 import { LOOK } from './companyLook.js'
 import { readHead } from './networkView.js'
 import { situationWriteDb, situationDb } from './sourceDb.js'
@@ -251,7 +251,7 @@ async function buildCompany({ symbol, question, userId }, deps) {
     // Every live company question: the links' candidates beside the network's (layers §8.9), and the EPS ones taken.
     let taken = new Set(), others = []
     try {
-        others = await db.collection(CNODES).find({ status: 'live', ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray()
+        others = await readCompany({ proteus: false }, { db, projection: HEAVY })
         taken = epsTaken(others.filter(n => n.earnings?.kind === 'eps'))
     } catch { /* none known: the build writes its own, linked to the network alone */ }
     // ONE RETRY when the odds come back empty (dev, 2026-11-29: 2 of 4 RKLB builds — the odds answer named no asked question).
@@ -300,7 +300,7 @@ async function saveCompany(draft, deps) {
     for (const p of oldest) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: on, closed_why: "the users' places were full (the oldest goes first)" } })
     const rows = await rowsAtSave(draft, head, db, deps)
     await db.collection(PARTS).updateOne({ key }, { $set: { ...draft.part, status: 'open', opened_on: on, scores: { as_of: on, head: head.run_id, rows } }, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
-    if (draft.nodes?.length) await db.collection(CNODES).insertMany(draft.nodes.map(n => ({ ...n })))
+    await insertCompany(draft.nodes ?? [], { db })
     // The head view reads afresh — NOT waited for: it re-reads the whole run, and the user's Confirm is answered now.
     Promise.resolve().then(() => deps.fresh()).catch(err => logger.warn(LOG, "the head view's fresh read failed (the part is saved)", err?.message))
     logger.info(LOG, "a user's company part saved", { key, questions: draft.nodes?.length ?? 0 })

@@ -75,7 +75,7 @@ test('readEvents: a source that fails is named, never read as "no events"', asyn
     const db = { collection: (n) => coll(n === 'situation_trades' ? trades : n === 'situation_nodes' ? nodes : cnodes) }
     let asked = null
     const r = await readEvents({
-        db: async () => db, now: () => new Date('2026-12-06T15:00:00Z'),
+        db: async () => db, now: () => new Date('2026-12-06T15:00:00Z'), network: async () => nodes,
         reports: async (from, to, syms) => { asked = { from, to, syms }; return reports },
         fed: async () => { throw new Error('FRED down') }, splits: async () => [],
     })

@@ -32,10 +32,11 @@ export const MOVED_SHOWN = 12
 const _deps = {
     db: () => situationDb(), head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
     parts: async () => {
-        const { PARTS, CNODES } = await import('./companyParts.js')
+        const { PARTS } = await import('./companyParts.js')
+        const { readCompany } = await import('./questionStore.js')
         const db = await situationDb()
         const parts = await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0 } }).toArray()
-        const cnodes = parts.length ? await db.collection(CNODES).find({ part: { $in: parts.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
+        const cnodes = parts.length ? await readCompany({ parts: parts.map(p => p.key), status: ['live', 'resolved'] }, { db }) : []
         return { parts, cnodes }
     },
     scoreParts: async (...a) => (await import('./companyParts.js')).scoreParts(...a),

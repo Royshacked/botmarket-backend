@@ -105,7 +105,8 @@ test('once a name: the same question re-sets his live node — his new odds, a f
 function fakeDb(seed = {}) {
     const store = new Map(Object.entries(seed).map(([k, v]) => [k, structuredClone(v)]))
     const rows = (n) => { if (!store.has(n)) store.set(n, []); return store.get(n) }
-    const match = (r, q) => Object.entries(q).every(([k, v]) => r[k] === v)
+    // Plain values and $in (the question store's one query names a part list).
+    const match = (r, q) => Object.entries(q).every(([k, v]) => (v && typeof v === 'object' && Array.isArray(v.$in) ? v.$in.includes(r[k]) : r[k] === v))
     return {
         store,
         collection: (name) => ({

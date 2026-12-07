@@ -26,8 +26,7 @@ import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
 import { answerStored, dropStored } from '../situation/answers.js'
-import { CNODES } from '../situation/companyNetDb.js'
-import { latestRun, readRunKept } from '../situation/store.js'
+import { readNode } from '../situation/questionStore.js'
 import { logger } from '../logger.service.js'
 import { refitCalibration } from '../situation/calibration.js'
 
@@ -293,12 +292,7 @@ const _deps = {
     // His correction refitted on his graded rows (situation/calibration.js — the one step for every writer).
     refit: () => refitCalibration('proteus'),
     // A house question as it stands (the parts', else the head's) — the day an event with no day was answered.
-    node: async (id) => {
-        const c = await (await situationDb()).collection(CNODES).findOne({ node_id: id }, { projection: { _id: 0, node_id: 1, status: 1, resolved: 1 } })
-        if (c) return c
-        const h = await latestRun()
-        return (h ? (await readRunKept(h.run_id))?.nodes ?? [] : []).find(n => n.node_id === id) ?? null
-    },
+    node: (id) => readNode(id, { projection: { node_id: 1, status: 1, resolved: 1 } }),
     drop: (id, ctx) => dropStored(id, ctx),
     now: () => new Date(),
 }

@@ -245,7 +245,14 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
    no odds change today. The network's model odds (giveOdds) stay as given — not a writer's own.
 7. Promotion beyond sector → macro (2.5). **WITHDRAWN 2026-12-07 (Roy: an answer may affect every question — down,
    sideways, up): nothing to build; answers travel by links in every direction (companyNet, built). See 2.5.**
-8. Storage, if question 1 says so.
+8. Storage, if question 1 says so. **Move 1 BUILT 2026-12-07 (the doors, no data moved):** situation/questionStore.js —
+   every company-side read and write (Prometheus, Proteus, the answer path, the weekly company run, the register, the
+   Forecast view, the question check, the scenario, the scorecard, the user's question) goes through one query builder
+   (companyQuery) and guarded writes; readHead / headNodes / readNode for the main network's questions beside them. The
+   main network's pipeline keeps store.js (a run is more than its questions). Checked on dev: each door's read returned
+   the same questions as the caller's own query (530 · 530 · 112 · 23), and the register read through them. The
+   register's fallback that read EVERY run's "live" questions is gone. Atlas went M0 → Flex the same day (5 GB, Roy), so
+   space is no reason for MOVE 2 (one collection, runs as slim snapshots) — it is decided on design grounds, apart.
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
    built alongside steps 2-4, since those touch the same places; a second class then plugs in.
 

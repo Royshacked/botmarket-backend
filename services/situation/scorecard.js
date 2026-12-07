@@ -374,12 +374,12 @@ export async function buildScorecard() {
 export async function companiesCard(db, startedOn) {
     try {
         // Imported here: companyParts → companyGrades → this module, so a static import would be a cycle.
-        const [{ PARTS, CNODES }, { FLAGS }] = await Promise.all([import('./companyParts.js'), import('./companyFlags.js')])
+        const [{ PARTS }, { FLAGS }, { readCompany }] = await Promise.all([import('./companyParts.js'), import('./companyFlags.js'), import('./questionStore.js')])
         const P = { projection: { _id: 0 } }
         const [calls, parts, cnodes, flags] = await Promise.all([
             db.collection(CALLS).find({ writer: 'company', ...(startedOn ? { as_of: { $gte: startedOn } } : {}) }, P).toArray(),
             db.collection(PARTS).find({ kind: 'co' }, { projection: { _id: 0, key: 1, kind: 1, source: 1 } }).toArray(),
-            db.collection(CNODES).find({ part: /^co:/ }, { projection: { _id: 0, part: 1, status: 1, options: 1, first_p: 1, earnings: 1 } }).toArray(),
+            readCompany({ status: null, partMatch: /^co:/ }, { db, projection: { part: 1, status: 1, options: 1, first_p: 1, earnings: 1 } }),
             db.collection(FLAGS).find({ triage: { $exists: true } }, { projection: { 'triage.verdicts.pass': 1 } }).toArray(),
         ])
         const passed = flags.reduce((s, f) => s + (f.triage?.verdicts ?? []).filter(v => v.pass).length, 0)
