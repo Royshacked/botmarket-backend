@@ -231,16 +231,17 @@ export async function drainQueue({ max = RUNS_PER_TICK } = {}, deps = _deps) {
  * A USER'S COMPANY QUESTION (the Forecast mode): a run of his now, the question as the caller's words. A name he MODELLED
  * in the last 7 days is answered from its trade (no run; a code reprice is no look of his). Under the day's ceiling, with
  * the queue's runs (its spend goes on a queue row); "0": none. The name's queued row, if any, is done by it. → runTrade's
- * result, `{ ok: true, trade, fresh: true }`, or `{ ok: false, reason: 'off' | 'ceiling' }`.
+ * result, `{ ok: true, trade, fresh: true }`, or `{ ok: false, reason: 'off' | 'ceiling' }`. `ceiling: false` — a user's
+ * analysis (axl-analysis-offer.md §2 1: no cap): the day's ceiling does not refuse it (its spend still counts toward it).
  */
-export async function askCompany(symbol, question, deps = { ..._deps, liveOf: async (s) => (await import('./store.js')).liveTrade(s) }) {
+export async function askCompany(symbol, question, deps = { ..._deps, liveOf: async (s) => (await import('./store.js')).liveTrade(s) }, { ceiling = true } = {}) {
     const s = up(symbol)
     const live = await deps.liveOf(s).catch(() => null)
     if (live && deps.now() - Date.parse(live.modeled_at ?? live.made_at) < 7 * 86_400_000) return { ok: true, trade: live, fresh: true, cost_usd: 0 }
     if (deps.off?.()) return { ok: false, reason: 'off' }
     const coll = (await (deps.wdb ?? deps.db)()).collection(QUEUE)
     const now = deps.now(), today = day(now)
-    if ((await spentToday(coll, today)) >= dailyUsd()) return { ok: false, reason: 'ceiling' }
+    if (ceiling && (await spentToday(coll, today)) >= dailyUsd()) return { ok: false, reason: 'ceiling' }
     // 'asked' either way: with a live trade the run revises it (run.js reads `prev` from the state).
     const res = await deps.run(s, { trigger: { kind: 'asked', ...(live ? { detail: 'a user asked about it' } : {}) }, context: question })
     if (res?.reason === 'busy') return res

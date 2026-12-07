@@ -3,10 +3,14 @@
 // what a user may read is what OUR ANALYSIS DEPARTMENT SEES (a rating, a target, why, the ways up and down); never how —
 // questions, odds, percent chances, scenarios, a network, forecasting, or an agent by name. Pure.
 
-/** The words a user must never read → the first found, or null. A price move in percent ("+12%") is fine. */
+/**
+ * The words a user must never read → the first found, or null. A price move in percent ("+12%") is fine, and so are the
+ * everyday senses of the house's nouns ("a telecom network", "bank branches") — only the machinery's are caught.
+ */
 export function howWord(text) {
     const s = String(text ?? '')
-    const m = s.match(/\b(questions?|odds|probabilit\w*|network|forecast\w*|scenarios?|nodes?|branch\w*|Prometheus|Proteus|Pythia|signposts?)\b/i)
+    const m = s.match(/\b(questions?|odds|probabilit\w*|forecast\w*|scenarios?|Prometheus|Proteus|Pythia|signposts?)\b/i)
+        ?? s.match(/\b(the|our|situation|forecasting|house's) network\b/i)
         ?? s.match(/\b(N\d{1,3}|pq_\w+|q\d+\.\w+)\b/)
         ?? s.match(/\d{1,3}\s?%\s*(chance|likely|probab\w*|odds)/i)
     return m ? m[0] : null
@@ -35,6 +39,14 @@ export const departmentWords = (text) => String(text ?? '')
     .replace(/\bthe (house's )?forecasts?\b/gi, 'our analysis')
     .replace(/\bforecasts?\b/gi, 'analysis')
     .replace(/\bscenarios?\b/gi, (w) => (/s$/i.test(w) ? 'paths' : 'path'))
+
+/**
+ * A forecast read (get_forecast / ask_forecast) → a trader's copy: every plain whole-number percent is a CHANCE in those
+ * reads, said in words ("WIN (70%)" → "WIN (likely)"); a signed or decimal one (a price move) is kept; handles cut; the
+ * machinery's nouns the department's. Axl reads it as material — his prompt keeps the rest (NEVER HOW).
+ */
+export const plainForecast = (text) => departmentWords(stripHandles(text))
+    .replace(/(?<![+\-−\d.$])(\d{1,3})%/g, (_, n) => likelihood(Number(n) / 100))
 
 /**
  * A trade's text (prometheus/view.tradeText) → the user's: handles cut, a path's chance said in words ("— 40%" → "—

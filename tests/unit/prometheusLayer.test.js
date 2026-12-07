@@ -164,6 +164,9 @@ test('a user\'s ask: a trade under 7 days answers it; else a run (a revision whe
     assert.equal(q.coll.rows.filter(r => r.ran_on === '2026-12-07').reduce((t, r) => t + r.ran_cost_usd, 0), 0.6)
     await withDaily('0.5', async () => assert.deepEqual(await askCompany('ccc', 'q', { ...ask, liveOf: async () => null }), { ok: false, reason: 'ceiling' }))
     assert.equal(runs.length, 2)
+    // A user's ANALYSIS (axl-analysis-offer.md §2 1: no cap): the ceiling does not refuse it.
+    await withDaily('0.5', async () => assert.equal((await askCompany('ccc', 'q', { ...ask, liveOf: async () => null }, { ceiling: false })).ok, true))
+    assert.equal(runs.length, 3)
     const f = fakeDb()
     assert.deepEqual(await queueName('zzz', 'asked', {}, { db: f.db, now }), { ok: true, queued: true })
     assert.deepEqual(await queueName('ZZZ', 'asked', {}, { db: f.db, now }), { ok: true, queued: false })

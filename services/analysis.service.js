@@ -45,7 +45,8 @@ const _deps = {
         const [{ situationDb }, { LOOK }] = await Promise.all([import('./situation/sourceDb.js'), import('./situation/companyLook.js')])
         return (await situationDb()).collection(LOOK).findOne({ symbol: sym }, { projection: { _id: 0, symbol: 1, name: 1, illiquid: 1 } })
     },
-    ask: async (sym, question) => (await import('./prometheus/layer.js')).askCompany(sym, question),
+    // No cap on a user's analysis (§2 1): the house's daily ceiling does not refuse it.
+    ask: async (sym, question) => { const l = await import('./prometheus/layer.js'); return l.askCompany(sym, question, undefined, { ceiling: false }) },
     tradeText: async (t) => (await import('./prometheus/view.js')).tradeText(t),
     addTheme: async (name, question) => (await import('./situation/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
     themeRead: async (name, code) => (await import('./tools/forecast.tools.js')).houseGroupRead({ group: { name, code, related: [] } }),
@@ -89,7 +90,8 @@ export async function startAnalysis({ userId, sessionId, company = null, theme =
         }
         const title = subject.kind === 'company' ? subject.symbol : subject.name
         const id = `ana_${randomUUID().slice(0, 8)}`
-        await deps.sessions.setWaiting({ sessionId, userId, key: WAIT_KEY, entry: { kind: 'analysis', id, title, text: pulseText(title), since: deps.now() } })
+        // The subject and question ride the line, so a restart can pick the work up again (sweep).
+        await deps.sessions.setWaiting({ sessionId, userId, key: WAIT_KEY, entry: { kind: 'analysis', id, title, text: pulseText(title), since: deps.now(), subject, question: question ? clean(question, 300) : null } })
         logger.info(LOG, 'started', { sessionId, subject })
         // Fire and forget: the turn answers now; the summary comes when the work is done.
         Promise.resolve().then(() => runAnalysis({ userId, sessionId, subject, question, id }, deps)).catch(err => logger.error(LOG, 'the run threw', { error: err.message }))
@@ -112,14 +114,45 @@ export async function runAnalysis({ userId, sessionId, subject, question = null,
         logger.warn(LOG, 'the analysis failed', { subject, error: err.message })
         content = `Our analysis department couldn't finish its look at ${subject.symbol ?? subject.name} just now. Ask me again and they'll pick it up.`
     }
-    await Promise.resolve(deps.sessions.append({ sessionId, userId, message: { agent: 'axl', role: 'assistant', content, ref: { analysis: { kind: subject.kind, id: subject.symbol ?? subject.name } } } }))
-        .catch(err => logger.warn(LOG, 'the summary was not posted', { error: err.message }))
+    await post({ userId, sessionId, content, subject }, deps)
     // The pulse off — only this analysis's (a new one started meanwhile is left).
     try {
         const s = await deps.sessions.get({ sessionId, userId })
         if (s?.waiting?.[WAIT_KEY]?.id === id) await deps.sessions.setWaiting({ sessionId, userId, key: WAIT_KEY, entry: null })
     } catch (err) { logger.warn(LOG, 'the pulse was not cleared', { error: err.message }) }
     logger.info(LOG, 'done', { sessionId, subject })
+}
+
+/**
+ * The summary into the session it was asked in — or, when that one was filed meanwhile (the user started a new chat), into
+ * the user's chat now, so it is never lost. Never throws.
+ */
+async function post({ userId, sessionId, content, subject }, deps) {
+    const message = { agent: 'axl', role: 'assistant', content, ref: { analysis: { kind: subject.kind, id: subject.symbol ?? subject.name } } }
+    try {
+        const r = await deps.sessions.append({ sessionId, userId, message })
+        if (!r?.reason) return
+        const now = await deps.sessions.getActive({ userId })
+        const again = now?.sessionId ? await deps.sessions.append({ sessionId: now.sessionId, userId, message }) : { reason: 'no_active' }
+        if (again?.reason) logger.warn(LOG, 'the summary was not posted', { sessionId, reason: again.reason })
+    } catch (err) { logger.warn(LOG, 'the summary was not posted', { error: err.message }) }
+}
+
+/**
+ * At boot: an analysis a restart cut off (its line still up) is RUN AGAIN — the user said yes; their read still comes.
+ * @returns {Promise<number>} the analyses picked up
+ */
+export async function sweep(deps = _deps) {
+    const list = await Promise.resolve(deps.sessions.findWaiting(WAIT_KEY)).catch(err => { logger.warn(LOG, 'sweep could not list sessions', { error: err.message }); return [] })
+    let n = 0
+    for (const s of list) {
+        const w = s.waiting?.[WAIT_KEY]
+        if (!w?.subject?.kind) { await Promise.resolve(deps.sessions.setWaiting({ sessionId: s.sessionId, userId: s.userId, key: WAIT_KEY, entry: null })).catch(() => {}); continue }
+        Promise.resolve().then(() => runAnalysis({ userId: s.userId, sessionId: s.sessionId, subject: w.subject, question: w.question ?? null, id: w.id }, deps)).catch(err => logger.error(LOG, 'a resumed run threw', { error: err.message }))
+        n++
+    }
+    if (n) logger.info(LOG, 'analyses a restart cut off — run again', { n })
+    return n
 }
 
 async function companyRun({ symbol }, question, userId, deps) {

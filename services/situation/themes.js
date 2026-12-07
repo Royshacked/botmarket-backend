@@ -129,23 +129,6 @@ export const THEME_CLAIMS = 'situation_theme_claims'
 export const themeOnFile = (all, name) => all.find(t => t.code === themeCode(name) || String(t.name).toLowerCase() === String(name).toLowerCase()) ?? null
 
 /**
- * What a user's question about a group WOULD do, from the records alone (no paid call, nothing reserved) → `{ will:
- * 'live' | 'dropped' | 'waiting' | 'check' | 'search' | 'capped', theme }`: on file live, dropped, waiting for Roy (proposed by
- * him or the finder), a user proposal to check again, or a new search — unless the day's searches are used. Axl's turn says
- * this before it starts the work in the background, never "being added" when it is not. Never throws.
- */
-export async function planUserTheme({ name } = {}) {
-    const n = text(name, 60)
-    try {
-        const db = await _deps.db()
-        const was = themeOnFile(await db.collection(THEMES).find({}, { projection: { _id: 0 } }).toArray(), n)
-        if (was) return { will: was.status === 'live' ? 'live' : was.status === 'dropped' ? 'dropped' : was.named_by === 'user' ? 'check' : 'waiting', theme: was }
-        const day = await db.collection(THEME_CLAIMS).findOne({ _id: `day:${_deps.now().toISOString().slice(0, 10)}` })
-        return { will: (day?.n ?? 0) >= USER_PROPOSALS_A_DAY ? 'capped' : 'search', theme: null }
-    } catch (err) { return { will: 'search', theme: null, reason: err.message } }
-}
-
-/**
  * A GROUP A USER ASKED ABOUT that the house does not track (the Forecast mode, Roy 2026-11-30: "why it didn't propose it as
  * theme?") → proposed as a theme like any other (proposeTheme: web search, members, evidence), `named_by: 'user'`. One
  * already on file (proposed, live or dropped, by its code or its name) is not proposed again (`already`, with its record).

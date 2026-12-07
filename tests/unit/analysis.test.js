@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startAnalysis, runAnalysis, subjectOf, fallbackCompany, WAIT_KEY, pulseText } from '../../services/analysis.service.js'
-import { howWord, stripHandles, likelihood, plainTrade, departmentWords } from '../../services/plainWords.js'
+import { howWord, stripHandles, likelihood, plainTrade, departmentWords, plainForecast } from '../../services/plainWords.js'
+import { plainHandlers } from '../../services/agents/axl.agent.service.js'
 import { makeAnalysisHandlers } from '../../services/tools/analysis.tools.js'
 import { formatCompanyViewForUser, plainOutlook } from '../../services/companyView.service.js'
 import { stillWorking } from '../../services/desks/builds.js'
@@ -82,7 +83,7 @@ test('a summary that slips (says how) is written again; twice → code\'s own, f
     const once = rig({ written: ['The network gives it 60% odds.', '**CVX** — rated BUY, target $180.'] })
     await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, once.deps); await settle()
     assert.equal(once.calls.length, 2)
-    assert.match(once.calls[1].user, /YOUR LAST TRY SAID "network"/)
+    assert.match(once.calls[1].user, /YOUR LAST TRY SAID "odds"/)
     assert.equal(once.posted[0].content, '**CVX** — rated BUY, target $180.')
     const twice = rig({ written: ['Our forecast says buy.'] })
     await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, twice.deps); await settle()
@@ -185,4 +186,49 @@ test('a user\'s company view, not covered: the offer, saying what coverage means
 
 test('the outlook leans when nothing is called', () => {
     assert.match(plainOutlook({ odds: { near: { on: 'company', p_win: 0.5, p_lose: 0.2 }, far: null } }), /next 6 months: leaning up; 6–24 months: no view\./)
+})
+
+// ─── The bug-hunt fixes (2026-12-07) ────────────────────────────────────────────────────────────────────────────────────
+
+test('a summary whose chat was filed meanwhile lands in the user\'s chat now — never lost', async () => {
+    const r = rig()
+    const to = []
+    r.deps.sessions.append = async ({ sessionId, message }) => { to.push(sessionId); return sessionId === 's1' ? { reason: 'not_found' } : { ok: true, message } }
+    r.deps.sessions.getActive = async () => ({ sessionId: 's2' })
+    await runAnalysis({ userId: 'u1', sessionId: 's1', subject: { kind: 'company', symbol: 'CVX' }, id: 'a' }, r.deps)
+    assert.deepEqual(to, ['s1', 's2'])
+})
+
+test('a restart: the line carries the subject and question; the sweep runs each again; a line without one is cleared', async () => {
+    const { sweep } = await import('../../services/analysis.service.js')
+    const r = rig()
+    await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX', question: 'how is CVX?' }, r.deps)
+    assert.deepEqual([r.waits[0].subject, r.waits[0].question], [{ kind: 'company', symbol: 'CVX' }, 'how is CVX?'])
+    await settle()
+    const again = rig()
+    const cleared = []
+    again.deps.sessions.findWaiting = async () => [
+        { sessionId: 's1', userId: 'u1', waiting: { [WAIT_KEY]: { id: 'x', subject: { kind: 'company', symbol: 'CVX' }, question: 'q' } } },
+        { sessionId: 's9', userId: 'u9', waiting: { [WAIT_KEY]: { id: 'old', text: 'no subject' } } },
+    ]
+    const setW = again.deps.sessions.setWaiting
+    again.deps.sessions.setWaiting = async (a) => { if (a.sessionId === 's9') cleared.push(a.entry); return setW(a) }
+    assert.equal(await sweep(again.deps), 1)
+    await settle()
+    assert.equal(again.posted.length, 1)
+    assert.deepEqual(cleared, [null])
+})
+
+test('the word check: the machinery is caught, the everyday senses are not', () => {
+    assert.equal(howWord('the network gives it'), 'the network')
+    assert.equal(howWord('a nationwide telecom network and 900 bank branches'), null)
+    assert.equal(howWord('lymph nodes'), null)
+})
+
+test("a trader's forecast reads: a chance said in words, a price move kept; the handlers wrapped keep their non-text answers", async () => {
+    assert.equal(plainForecast('called to WIN (70%) — a large rise 54%; price +12% and 3.5% yield'), 'called to WIN (likely) — a large rise possible; price +12% and 3.5% yield')
+    assert.equal(plainForecast('• Hikes: 40% → moves banks (N3: hike)'), '• Hikes: possible → moves banks')
+    const h = plainHandlers({ a: async () => 'WIN 80%', b: async () => ({ x: 1 }) }, plainForecast)
+    assert.equal(await h.a(), 'WIN very likely')
+    assert.deepEqual(await h.b(), { x: 1 })
 })

@@ -249,6 +249,8 @@ chain.sweep().catch(err => logger.warn('[server]', 'chain sweep failed', err.mes
 resumeMentorReads().catch(() => {})
 // The builds a restart cut off: marked failed, so their bar offers Retry (modes-and-builders.md step 10).
 builds.sweep().catch(err => logger.warn('[server]', 'builds sweep failed', err.message))
+// The analyses a restart cut off (a user's yes to Axl's offer): run again, their read still comes (axl-analysis-offer.md).
+import('./services/analysis.service.js').then(m => m.sweep()).catch(err => logger.warn('[server]', 'analysis sweep failed', err.message))
 agentContextService.ensureIndexes()   // sealed agent contexts (services/agentContext.service.js)
 ensurePortfolioBookIndexes()
 

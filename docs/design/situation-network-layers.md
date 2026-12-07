@@ -346,7 +346,7 @@ questions neither pass the limit nor add one group twice. Only a USER's proposal
 finder proposed waits for Roy); Roy gets ONE notice a theme (`noticed_on`); a dropped theme's companies under another name
 fail the checks (overlap with dropped themes). The scoring step holds the BUSY flag the scheduler respects (a weekly
 starting meanwhile would have thrown its paid run away at its save). Axl's `ask_forecast` reads the state first
-(`themes.planUserTheme`) and says "being added" only when it is; a group is TRACKED in the answer only when the read holds
+(`themes.planUserTheme` — deleted 2026-12-07: Axl's turn now OFFERS the theme, axl-analysis-offer.md) and says "being added" only when it is; a group is TRACKED in the answer only when the read holds
 its own row.
 
 **A theme is a level of its own, beside the industries:** a named group of companies that may cross industries (Grid

@@ -91,7 +91,14 @@ security").
   `ask_forecast` on a group the house does not follow OFFERS it (it no longer adds the theme in the background). Axl's
   prompt: the NEVER HOW section, both views when covered, no offer to trade, the offer when not.
 - **Labels** — the Forecast view is "Analysis" (the Floor list, the panel, its back button, Info); the book's origin chip.
-- **Not yet**: the browser drive (§4 6); `get_forecast`'s text still carries odds (Axl is told to say them in words).
+- **Bug-hunt fixes (Roy: "fix bugs", 2026-12-07)**: a restart RUNS a cut-off analysis again (its line carries the subject
+  and question; `analysis.sweep` at boot); a summary whose chat was filed meanwhile lands in the user's chat now; no cap
+  for real — `askCompany(…, { ceiling: false })` (the spend still counts toward the day); a trader's `get_forecast` /
+  `ask_forecast` reads come through `plainWords.plainForecast` (chances in words, by code — the admin's as they are); the
+  word check no longer trips on "a telecom network" or "bank branches"; Axl's background theme path
+  (`houseGroupRead` 'background', `themes.planUserTheme`) deleted — the offer replaced it. A cleared waiting line now
+  reaches a filed session too (session.setWaiting).
+- **Not yet**: the browser drive (§4 6).
 
 ## 5. Open (not decided)
 

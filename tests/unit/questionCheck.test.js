@@ -119,11 +119,11 @@ test('a group text: IN SHORT first in plain words, then the detail; a theme just
     assert.match(t, /IN SHORT:\n- Independent Power Producers: the next 6 months favourable \(called, 76%\), with a 54% chance of a large rise; 6–24 months out leaning unfavourable\.\n\nIN DETAIL:\nThe house does not read Nuclear power as a group of its own yet\. Where its companies sit, it reads:\n- Independent Power Producers: next 6 months called to win, 76%, large fall 4%, large rise 54%; 6–24 months no call — up 16%, down 31%\.\n {2}Power demand from data centres\./)
     assert.match(t, /Nuclear power is proposed as a theme but not added: the search found too little/)
     const theme = { code: 'T_nuclear_power', name: 'Nuclear power (theme)', near: { p_win: 0.6, p_lose: 0.2, call: 'win' }, far: { p_win: 0.5, p_lose: 0.2, call: null }, tail: { near: null, far: null }, flags: [] }
-    const adds = [], plans = []
+    const adds = []
     let unscored = false
     const d = { group: async (codes) => ({ as_of: 'd', rows: codes.filter(c => !(unscored && c === theme.code)).map(c => (c === theme.code ? theme : { ...ipp, code: c })) }),
         addTheme: async (o) => { adds.push(o); return { ok: true, live: true, theme: { code: theme.code, members: [{ symbol: 'CEG' }, { symbol: 'VST' }, { symbol: 'CCJ' }] }, scored: { ok: true } } },
-        planTheme: async (o) => { plans.push(o); return { will: o.name === 'Gone' ? 'dropped' : o.name === 'Busy' ? 'capped' : o.name === 'Old' ? 'live' : 'search', theme: o.name === 'Old' ? { code: theme.code } : null } } }
+    }
     const now = await houseGroupText({ group: { name: 'Nuclear power', code: null, related: ['55105010'] } }, { question: 'Q?', propose: true }, d)
     assert.deepEqual(adds, [{ name: 'Nuclear power', question: 'Q?' }])
     assert.match(now, /IN SHORT:\n- Nuclear power \(theme\): the next 6 months favourable \(called, 60%\); 6–24 months out leaning favourable\.\n- Independent Power Producers/)
@@ -131,15 +131,12 @@ test('a group text: IN SHORT first in plain words, then the detail; a theme just
     assert.match(now, /Nuclear power is now a THEME the house tracks \(3 companies: CEG, VST, CCJ\), scored just now — the read above is its own\./)
     // Live but not in the read yet: said as where its companies sit, never as its own read.
     unscored = true
-    const notYet = await houseGroupText({ group: { name: 'Old', code: null, related: ['55105010'] } }, { propose: 'background' }, d)
+    const notYet = await houseGroupText({ group: { name: 'Old', code: theme.code, related: ['55105010'] } }, {}, d)
     assert.match(notYet, /The house does not read Old as a group of its own yet\. Where its companies sit/)
     unscored = false
-    assert.match(await houseGroupText({ group: { name: 'Uranium', code: null, related: [] } }, { propose: 'background' }, d), /Uranium is being added as a theme now — ask again in a few minutes for its own read\./)
-    assert.match(await houseGroupText({ group: { name: 'Gone', code: null, related: [] } }, { propose: 'background' }, d), /Gone is proposed as a theme but not added: the house dropped it before\./)
-    assert.match(await houseGroupText({ group: { name: 'Busy', code: null, related: [] } }, { propose: 'background' }, d), /could not be added as a theme just now \(today's theme searches/)
-    assert.equal(adds.length, 2)                                                                             // only "Uranium" started work in the background
+    assert.equal(adds.length, 1)                                                                             // only the mode's own (propose: true) adds
     const own = await houseGroupText({ group: { name: 'Banks', code: '40101010', related: [] } }, { propose: true }, d)
-    assert.equal(adds.length, 2)
+    assert.equal(adds.length, 1, 'a group the house tracks is never added')
     assert.match(own, /^THE HOUSE'S READ \(as of d\)[\s\S]*IN SHORT:/)
     assert.equal(askText({ ok: true, verdict: 'group', group: { name: 'Banks' } }, null, 'TEXT'), 'TEXT')
     assert.match(askText({ ok: true, verdict: 'refused', reason: 'r' }), /It forecasts what could happen and what it would move/)

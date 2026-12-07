@@ -103,8 +103,7 @@ export function formatCompany(st, list = null) {
 }
 
 const _deps = { book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
-    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
-    planTheme: async (o) => (await import('../situation/themes.js')).planUserTheme(o) }
+    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o) }
 
 /**
  * THE HOUSE'S FORECAST ON ONE NAME, as text (formatCompany with its place on the lists) — or null when the forecast says
@@ -159,7 +158,6 @@ export function groupText({ name, tracked, read, added = null }) {
         ...r.flags.filter(f => f.line).map(f => `  ${f.line}`)].join('\n'))
     const nowLive = added?.live && !added.already
     const theme = !added ? null
-        : added.pending ? `${name} is being added as a theme now — ask again in a few minutes for its own read.`
         : nowLive ? `${name} is now a THEME the house tracks (${added.theme?.members?.length ?? 0} companies: ${(added.theme?.members ?? []).map(m => m.symbol).join(', ')})${added.scored?.ok ? ', scored just now — the read above is its own' : ' — its own read comes with the next run; until then, where its companies sit'}.`
             : added.already === 'live' ? null
                 : added.live === false && added.reasons?.length ? `${name} is proposed as a theme but not added: ${added.reasons.join('; ')}.`
@@ -171,8 +169,8 @@ export function groupText({ name, tracked, read, added = null }) {
 /**
  * The house's read of a GROUP the check named → `{ text, added }` (`added`: themes.addUserTheme's, or null — what became
  * of the theme, so the Forecast mode's summary says it). A group it does not track is ADDED as a theme first when
- * `propose` is true (made live when reasonable and scored now — the mode's lane waits for it, a few minutes);
- * `'background'` starts it and does not wait (Axl's turn). Never throws.
+ * `propose` is true (made live when reasonable and scored now — the mode's lane waits for it, a few minutes). Axl's turn
+ * never adds one: it OFFERS our analysis department (start_analysis — axl-analysis-offer.md, 2026-12-07). Never throws.
  */
 export async function houseGroupRead(check, opts = {}, deps = _deps) {
     const g = check?.group
@@ -182,16 +180,6 @@ export async function houseGroupRead(check, opts = {}, deps = _deps) {
     if (!own && propose === true) {
         added = await Promise.resolve(deps.addTheme({ name: g.name, question })).catch(err => ({ ok: false, live: false, reason: err.message }))
         if (added?.live && added.theme?.code) own = added.theme.code
-    }
-    if (!own && propose === 'background') {
-        // AXL'S TURN does not wait: what the records say comes first, and only a search or a check that will run is started
-        // and said "being added" (a dropped, waiting, capped or live one is said as it is).
-        const plan = await Promise.resolve(deps.planTheme({ name: g.name })).catch(() => ({ will: 'search' }))
-        if (plan.will === 'search' || plan.will === 'check') { Promise.resolve(deps.addTheme({ name: g.name, question })).catch(() => {}); added = { ok: true, live: false, pending: true } }
-        else if (plan.will === 'live') { added = { ok: true, live: true, already: 'live', theme: plan.theme }; own = plan.theme?.code ?? null }
-        else if (plan.will === 'dropped') added = { ok: true, live: false, already: 'dropped', reasons: ['the house dropped it before'] }
-        else if (plan.will === 'waiting') added = { ok: true, live: false, already: 'waiting', reasons: ["it is proposed already and waiting for the house's decision"] }
-        else added = { ok: false, live: false, reason: "today's theme searches from users' questions are used — ask again tomorrow" }
     }
     const read = await Promise.resolve(deps.group(own ? [own, ...g.related] : g.related)).catch(() => null)
     // TRACKED only when the read holds the group's OWN row: a theme live but not scored yet is read from where its companies

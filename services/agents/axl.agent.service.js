@@ -21,6 +21,11 @@ import { makeIndustryReadHandlers } from './strategy.agent.service.js'
 import { makeItemStatusHandlers, ITEM_STATUS_TOOL_SPEC } from '../tools/itemStatus.tools.js'
 import { makeSituationHandlers, SITUATION_TOOL_SPEC } from '../tools/situation.tools.js'
 import { makeAnalysisHandlers, ANALYSIS_TOOL_SPEC } from '../tools/analysis.tools.js'
+import { plainForecast } from '../plainWords.js'
+
+/** Handlers whose text answers are passed through `words` (a trader's copy). Exported for tests. */
+export const plainHandlers = (handlers, words) => Object.fromEntries(Object.entries(handlers).map(([k, h]) =>
+    [k, async (...a) => { const r = await h(...a); return typeof r === 'string' ? words(r) : r }]))
 import { canSeeSituation } from '../situation/access.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
@@ -262,7 +267,9 @@ ${audienceBlock}` : ''}` },
         ..._marketHoursHandlers(),
         // Unbound for the brief's reason exactly: the house's forecast is a BROADCAST, so a handler
         // that cannot see a user cannot leak one into it.
-        ..._forecastHandlers(),
+        // A trader reads the forecast's reads in the department's words (chances in words — axl-analysis-offer.md §3 NEVER HOW);
+        // the admin, as they are. The handlers stay unbound: only the wording differs, never what is read.
+        ...(isAdmin === true ? _forecastHandlers() : plainHandlers(_forecastHandlers(), plainForecast)),
         // Unbound as well, and here it is the load-bearing kind: the tool that fetches headlines about
         // a name the user very likely holds is the one that must not be able to see that they hold it.
         ..._newsHandlers(),

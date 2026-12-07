@@ -302,16 +302,6 @@ test('addUserTheme for a user\'s ANALYSIS (axl-analysis-offer.md §2 1 + 3): nev
     assert.equal(forced.already === 'waiting', false)
 })
 
-test('planUserTheme: what a question would do, from the records alone — live, dropped, waiting, check, search or capped', async () => {
-    const { planUserTheme } = await import('../../services/situation/themes.js')
-    const f = fakeDb([{ code: 'T_a', name: 'A', status: 'live' }, { code: 'T_b', name: 'B', status: 'dropped' }, { code: 'T_c', name: 'C', status: 'proposed', named_by: 'finder' }, { code: 'T_d', name: 'D', status: 'proposed', named_by: 'user' }])
-    _setDeps({ db: f.db, now: () => new Date('2026-11-30T10:00:00Z') })
-    assert.deepEqual(await Promise.all(['A', 'B', 'C', 'D', 'E'].map(async x => (await planUserTheme({ name: x })).will)), ['live', 'dropped', 'waiting', 'check', 'search'])
-    f.state.claims.set('day:2026-11-30', { _id: 'day:2026-11-30', n: 3 })
-    assert.equal((await planUserTheme({ name: 'E' })).will, 'capped')
-})
-
-
 test('toNodes: a follow-up written for a theme keeps it (grow.ownsTheme reads it next week — dropped, the theme asked for its story again every weekly)', async () => {
     const { toNodes } = await import('../../services/situation/odds.js')
     const { ownsTheme, nodesAsQuestions } = await import('../../services/situation/grow.js')

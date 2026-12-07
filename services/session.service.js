@@ -421,7 +421,8 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
         const slot = String(key).replace(/[.$]/g, '_')
         const path = `waiting.${slot}`
         // The ACTIVE session only (CR 2026-11-14): a filed one shows nothing, so it gets no line and no broadcast.
-        const filter = { sessionId: String(sessionId), userId: String(userId), status: 'active' }
+        // A CLEAR reaches a filed session too: a line left on one (its work outlived it) would never come off.
+        const filter = { sessionId: String(sessionId), userId: String(userId), ...(entry ? { status: 'active' } : {}) }
         // The line keeps the time it was FIRST asked: a turn or a run's settle re-states the count, never the wait.
         const had = entry ? (await db.collection(SESSIONS).findOne(filter, { projection: { waiting: 1 } }))?.waiting?.[slot] : null
         const value = entry && had?.since ? { ...entry, since: had.since } : entry
@@ -452,6 +453,13 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
             .find({ status: 'active', $or: ['mentor', 'portfolio'].map(a => ({ [`agentState.${a}.build.status`]: 'building' })) },
                 { projection: { _id: 0, sessionId: 1, userId: 1, agentState: 1 } })
             .toArray()
+    }
+
+    /** Every session (any status) carrying the waiting line `key` — what a boot sweep of background work reads (analysis.sweep). */
+    async function findWaiting(key) {
+        const db = await getDb()
+        const slot = String(key).replace(/[.$]/g, '_')
+        return db.collection(SESSIONS).find({ [`waiting.${slot}`]: { $exists: true } }, { projection: { _id: 0, sessionId: 1, userId: 1, status: 1, waiting: 1 } }).toArray()
     }
 
     /** Who has the floor — the agent the user's next message goes to (unified-chat.md §3.3). */
@@ -503,7 +511,7 @@ export function makeSessionService({ getDb = _defaultGetDb, events = silentEvent
         return r.matchedCount ? { ok: true } : { reason: 'not_found' }
     }
 
-    return { ensureIndexes, getActive, findActive, startNew, resume, importArchived, list, remove, get, append, messagesSince, messagesForAgent, allMessagesSince, removeMessages, setAgentState, setSealedThrough, setChain, setWaiting, findRunningChains, findBuilding, setFloor, updateRef, setSummary, addLink }
+    return { ensureIndexes, getActive, findActive, startNew, resume, importArchived, list, remove, get, append, messagesSince, messagesForAgent, allMessagesSince, removeMessages, setAgentState, setSealedThrough, setChain, setWaiting, findWaiting, findRunningChains, findBuilding, setFloor, updateRef, setSummary, addLink }
 }
 
 export const sessionService = makeSessionService({ events: sessionEvents })
