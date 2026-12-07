@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { housePicture, houseText, toNetwork, writeNetwork, resolveNode, sameKey, partKey } from '../../services/proteus/network.js'
+import { housePicture, houseText, toNetwork, writeNetwork, withdrawNetwork, resolveNode, sameKey, partKey } from '../../services/proteus/network.js'
 import { STRENGTH_SHIFT } from '../../services/situation/network.js'
 import { propagate } from '../../services/situation/propagate.js'
 
@@ -9,7 +9,7 @@ import { propagate } from '../../services/situation/propagate.js'
 
 const TODAY = '2026-12-07'
 const opt = (key, p) => ({ key, label: key, p })
-const EPS = { node_id: 'n_eps', status: 'live', part: 'pro:ACME', question: 'What EPS does ACME report?', resolve_by: '2027-01-27', earnings: { kind: 'eps', symbol: 'ACME' }, options: [opt('beats', 0.7), opt('in_line', 0.2), opt('misses', 0.1)] }
+const EPS = { node_id: 'n_eps', status: 'live', part: 'pro:ACME', question: 'What EPS does ACME report?', resolve_by: '2027-01-27', earnings: { kind: 'eps', symbol: 'ACME', report_on: '2027-01-20' }, options: [opt('beats', 0.7), opt('in_line', 0.2), opt('misses', 0.1)] }
 const STORY = { node_id: 'n_story', status: 'live', part: 'pro:ACME', about: ['ACME'], question: 'Do Q4 orders grow?', resolve_by: '2027-01-22', options: [opt('yes', 0.6), opt('no', 0.4)] }
 const AI = { node_id: 'n_ai', status: 'live', question: 'Does AI capex hold in 2027?', resolve_by: '2027-12-31', options: [opt('holds', 0.7), opt('cut', 0.3)] }
 const HIS = { node_id: 'n_his', status: 'live', by: 'proteus', part: 'pro:ACME', question: 'old', resolve_by: '2027-01-21', proteus: { kind: 'reaction', on: '2027-01-21', by: '2027-01-29' }, options: [opt('up', 0.4), opt('within', 0.4), opt('down', 0.2)], asked_on: '2026-12-01', first_p: { up: 0.4, within: 0.4, down: 0.2 } }
@@ -90,7 +90,19 @@ function fakeDb(seed = {}) {
             findOne: async (q) => structuredClone(rows(name).find(r => match(r, q)) ?? null),
             find: (q) => ({ toArray: async () => structuredClone(rows(name).filter(r => match(r, q))) }),
             replaceOne: async (q, d, o = {}) => { const i = rows(name).findIndex(r => match(r, q)); if (i >= 0) rows(name)[i] = structuredClone(d); else if (o.upsert) rows(name).push(structuredClone(d)) },
-            updateOne: async (q, u, o = {}) => { let r = rows(name).find(x => match(x, q)); if (!r && o.upsert) { r = { ...q }; rows(name).push(r) } if (r) Object.assign(r, u.$set) },
+            updateOne: async (q, u, o = {}) => {
+                let r = rows(name).find(x => match(x, q))
+                if (!r && o.upsert) { r = { ...q, ...(u.$setOnInsert ?? {}) }; rows(name).push(r) }
+                if (!r) return
+                Object.assign(r, u.$set)
+                for (const [k, v] of Object.entries(u.$push ?? {})) r[k] = [...(r[k] ?? []), ...v.$each]
+                // $pull { by, $or: [from.node_id $in, to.node_id $in] } — the shape writeNetwork sends.
+                for (const [k, c] of Object.entries(u.$pull ?? {})) {
+                    const ids = new Set(c.$or.flatMap(x => Object.values(x)[0].$in))
+                    r[k] = (r[k] ?? []).filter(l => !(l.by === c.by && (ids.has(l.from?.node_id) || ids.has(l.to?.node_id))))
+                }
+            },
+            updateMany: async (q, u) => { for (const r of rows(name).filter(x => (q.node_id?.$in ?? []).includes(x.node_id) && x.by === q.by)) Object.assign(r, u.$set) },
         }),
     }
 }
@@ -105,18 +117,40 @@ test('writeNetwork: nodes in, his old links on a re-set node replaced, others ke
     const part = db.store.get('situation_company_parts')[0]
     assert.deepEqual(part.links.map(l => l.link_id).filter(x => x.startsWith('l_')), ['l_x'], 'his stale link gone, the house\'s kept')
     assert.equal(part.links.length, 3)
-    assert.equal(part.status, 'open')
+    assert.equal(part.status, 'open', 'an open part stays as it is')
     assert.equal(db.store.get('situation_company_nodes')[0].options[0].p, 0.6)
     const bare = fakeDb()
-    await writeNetwork([Q], { symbol: 'NEW', today: TODAY, house: [EPS] }, { read: async () => bare, write: async () => bare })
+    const w = await writeNetwork([Q], { symbol: 'NEW', today: TODAY, house: [EPS] }, { read: async () => bare, write: async () => bare })
     const p = bare.store.get('situation_company_parts')[0]
     assert.equal(p.key, 'pro:NEW')
-    assert.equal(p.status, 'open')
+    assert.equal(p.status, 'closed', 'his questions alone: a closed part (the spread reads it, never scored)')
+    assert.equal(p.links.length, 2)
+    assert.equal(w.written.length, 1)
+    const gone = fakeDb({ situation_company_parts: [{ key: 'pro:OLD', status: 'gone', name: 'Old Co', links: [other] }] })
+    await writeNetwork([Q], { symbol: 'OLD', today: TODAY, house: [EPS] }, { read: async () => gone, write: async () => gone })
+    const g = gone.store.get('situation_company_parts')[0]
+    assert.equal(g.status, 'closed', 'a gone part is never reopened')
+    assert.equal(g.links.length, 3, 'its links kept, his added')
     assert.deepEqual(p.picked, [{ symbol: 'NEW', exposure: 'the company the house covers' }])
     const failed = await writeNetwork([Q], { symbol: 'ACME', today: TODAY }, { read: async () => { throw new Error('down') }, write: async () => db })
     assert.equal(failed.ok, false)
     assert.equal(failed.reason, 'down')
     assert.equal((await writeNetwork([], { symbol: 'ACME' })).ok, true, 'nothing to write')
+})
+
+test("withdrawNetwork: his unsaved questions dropped, his links on them out, the house's kept", async () => {
+    const db = fakeDb()
+    await writeNetwork([Q], { symbol: 'ACME', today: TODAY, house: [EPS] }, { read: async () => db, write: async () => db })
+    const id = db.store.get('situation_company_nodes')[0].node_id
+    db.store.get('situation_company_parts')[0].links.push({ link_id: 'l_house', from: { node_id: 'n_eps', option: 'beats' }, to: { node_id: 'n_ai', option: 'holds' } })
+    assert.equal((await withdrawNetwork([id], { symbol: 'ACME' }, { write: async () => db })).ok, true)
+    assert.equal(db.store.get('situation_company_nodes')[0].status, 'dropped')
+    assert.deepEqual(db.store.get('situation_company_parts')[0].links.map(l => l.link_id), ['l_house'])
+})
+
+test("the house's picture: last quarter's EPS question, still open, is not this report's", () => {
+    const old = { ...EPS, node_id: 'n_old', earnings: { ...EPS.earnings, report_on: '2026-10-20' } }
+    assert.deepEqual(housePicture({ questions: [] }, [old], { symbol: 'ACME', report: REPORT }).map(h => h.node_id), [])
 })
 
 test('resolveNode: by code, his answer at 1', () => {

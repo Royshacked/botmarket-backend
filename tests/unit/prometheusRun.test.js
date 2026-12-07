@@ -34,7 +34,7 @@ function deps(script, over = {}) {
         calibration: async () => null,
         commit: async (pending) => {
             committed.push(...pending)
-            const nodes = pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p })) }))
+            const nodes = pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', part: 'pro:ACME', resolve_by: q.decided_by, about: q.about, options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p })) }))
             return { ok: true, idOf: new Map(pending.map((q, i) => [q.id, `node_new${i + 1}`])), nodes, dropped: [], cost_usd: 0.02 }
         },
         save: async (t) => { saved.push(t); return { ok: true, value: t } },
@@ -179,6 +179,18 @@ test('the report (state-chain §11.2): code writes its EPS question, he prices i
     assert.equal(eps.eps.earnings.report_on, '2026-12-10')
     assert.deepEqual(eps.options.map(o => o.p), [0.6, 0.25, 0.15])
     assert.equal(eps.decided_by, '2026-12-17', 'due a week after the report')
+})
+
+test("the report asked AS WRITTEN: a story question the network wrote past the report's days is refused after the commit", async () => {
+    _resetBusy(); _setParams(null)
+    const STORY = { ...QUESTION, question: "Does Acme's December report show the lead drug's launch orders above plan?", decided_by: '2026-12-15', source: "Acme's release", options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders' }] }
+    const d = deps([], { report: async () => ({ date: '2026-12-10', estimate: null }),
+        // The network decides it on a later day (hung under a question due in March).
+        commit: async (pending) => ({ ok: true, idOf: new Map(pending.map((q, i) => [q.id, `node_new${i + 1}`])), nodes: pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', part: 'pro:ACME', resolve_by: '2027-03-31', options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p })) })), dropped: [], cost_usd: 0 }),
+        stream: async ({ toolHandlers }) => { const said = []; for (const [name, args] of d.script) said.push(await toolHandlers[name](args)); d.usage.push(said); return 'Done.' } })
+    d.script = [['write_question', QUESTION], ['write_question', STORY], ['submit_trade', { ...draft(), questions: [...draft().questions, 'pq2'] }]]
+    await runTrade('ACME', {}, d)
+    assert.match(d.usage[0][2], /^Refused: .*no story question.*decided by 2027-03-31/)
 })
 
 test('reportRefusal: a report past every horizon is still asked; no report asks nothing; a live EPS question is not his to price', () => {

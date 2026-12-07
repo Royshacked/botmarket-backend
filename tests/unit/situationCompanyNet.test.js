@@ -290,4 +290,10 @@ test('runParts: Proteus\'s questions in a part are spread like any (from above),
     assert.ok(!called.includes('links'), 'the main questions are not linked to his')
     const w = writes.find(x => x.name === 'situation_company_nodes' && x.q.node_id === 'ph')
     assert.ok(p(w.u.$set, 'up') > 0.45, `moved from above: ${p(w.u.$set, 'up')}`)
+    // Review 2026-12-07: written back only as read — a node his grades resolved meanwhile is left alone.
+    assert.equal(w.q.status, 'live')
+    assert.equal(w.q.changed_on, null)
+    // Review 2026-12-07: his questions alone never keep the part open (scored, its calls frozen) — it closes, still spread.
+    const pw = writes.find(x => x.name === 'situation_company_parts' && x.u.$set?.status === 'closed')
+    assert.equal(pw?.q.key, 'pro:IONQ')
 })

@@ -30,9 +30,8 @@ import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
 import { questionBook, commitQuestions, partKey } from './questions.js'
-import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
-import { nextReport, epsQuestion, isEps, EPS_BAND } from '../situation/companyEarnings.js'
-import { storyQuestions, STORY_DAYS } from '../situation/events.js'
+import { epsQuestion, epsFor, EPS_BAND } from '../situation/companyEarnings.js'
+import { storyQuestions, STORY_DAYS, nextReportOf, etToday } from '../situation/events.js'
 import { loadCalibration } from './calibration.js'
 import { saveTrade } from './store.js'
 import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
@@ -59,7 +58,8 @@ const _deps = {
     state: (s) => companyState(s),
     head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
     // The name's next report with its consensus (FMP's rows — the EPS question's own source).
-    report: async (s, today) => nextReport(await getEarningsRowsRaw(s, 8), today),
+    // The register's own source and rule (events.nextReportOf; review 2026-12-07: two sources woke a name every day).
+    report: (s, today) => nextReportOf(s, today),
     cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] }, ...NOT_PROTEUS }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
     base: (s, price) => valuationBase(s, price),
     calibration: () => loadCalibration(),
@@ -161,7 +161,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         if (!state) return { ok: false, reason: 'the house cannot read the company (no price)', cost_usd: 0 }
         const prev = state.past?.live?.id ?? null
         if (REVISION_TRIGGERS.includes(trigger.kind) && !prev) return { ok: false, reason: `a ${trigger.kind} revision needs a live trade — there is none`, cost_usd: 0 }
-        const today = started.toISOString().slice(0, 10)
+        // Today in New York — the register's day (review 2026-12-07: UTC's ran a day ahead in the evening).
+        const today = etToday(started)
         const [head, cnodes, base, report] = await Promise.all([
             deps.head().catch(() => null), Promise.resolve(deps.cnodes()).catch(() => []), deps.base(sym, state.price),
             Promise.resolve().then(() => deps.report?.(sym, today) ?? null).catch(() => null),
@@ -169,8 +170,10 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         const allNodes = [...(head?.nodes ?? []), ...cnodes]
         const book = questionBook(allNodes)
         // The report's EPS question: code writes it when the name has none live, he prices it (state-chain.md §11.2).
-        const liveEps = report ? cnodes.find(n => n.status === 'live' && isEps(n) && String(n.earnings.symbol).toUpperCase() === sym)?.node_id ?? null : null
-        if (report && !liveEps) book.setEps(epsQuestion({ key: partKey(sym) }, { symbol: sym, name: state.name }, report, null, today))
+        // THIS report's (its date), never last quarter's still open; without a consensus code cannot write one (the
+        // register's "source" gap — no wake).
+        const liveEps = report ? epsFor(cnodes, sym, report.date)[0] ?? null : null
+        if (report && !liveEps && typeof report.estimate === 'number') book.setEps(epsQuestion({ key: partKey(sym) }, { symbol: sym, name: state.name }, report, null, today))
         const liveNodes = () => allNodes.filter(n => n.status === 'live')
         const out = { trade: null, submits: 0, idOf: new Map(), written: [], dropped: [], fatal: null }
         // His names for the network's questions (handles.js): he never copies a node id; a refusal is said in his names
@@ -200,6 +203,14 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
                 // The dry check of the next hand-in knows them (a refused step 3, resubmitted on pq ids, was refused "no live question").
                 book.absorb(c.nodes)
                 out.dropped = c.dropped ?? []
+            }
+            // 2b. The report asked AS WRITTEN (review 2026-12-07: a question hung under a later one is decided on that one's
+            // day — passed pending, a gap in the register, a wake every day).
+            const r1 = reportRefusal({ symbol: sym, report, eps: book.eps, draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: [] })
+            if (r1) {
+                const asWritten = out.written.map(id => allNodes.find(n => n.node_id === id)).filter(Boolean).map(n => `"${n.question}" decided by ${n.resolve_by}`).join('; ')
+                logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: r1, as_written: asWritten })
+                return `Refused: ${say(r1)}. Your questions as the network wrote them: ${asWritten || 'none kept'} (a question under another is decided on that one's day).`
             }
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
             const now = questionBook(allNodes)

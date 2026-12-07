@@ -85,6 +85,18 @@ export async function neededEps(part, nodes, candidates, layer, asOf, taken = ne
     return { question: null, gap: `${part.key}: no EPS question — no picked company reports within ${EPS_WINDOW_DAYS} days with a consensus${skipped.length ? ` (${skipped.join(', ')}: asked in another part)` : ''}${fails.length ? ` (${fails.join('; ')})` : ''}` }
 }
 
+/** Days a live EPS question's report date may differ from the calendar's and still be THAT report's question. */
+export const EPS_MATCH_DAYS = 7
+/**
+ * The live EPS questions of `symbol` for the report on `reportOn` (review 2026-12-07: last quarter's, still open until
+ * code answers it, passed for the next one) → node ids. Pure.
+ */
+export function epsFor(nodes, symbol, reportOn) {
+    const sym = String(symbol).toUpperCase(), at = Date.parse(`${reportOn}T00:00:00Z`)
+    return nodes.filter(n => n && (n.status ?? 'live') === 'live' && isEps(n) && String(n.earnings.symbol).toUpperCase() === sym
+        && Math.abs(Date.parse(`${n.earnings.report_on}T00:00:00Z`) - at) <= EPS_MATCH_DAYS * DAY).map(n => n.node_id)
+}
+
 /** The companies with a live EPS question in any part (one a report: a company's score never counts it twice). Pure. */
 export const epsTaken = (nodes) => new Set(nodes.filter(n => n.status === 'live' && isEps(n)).map(n => n.earnings.symbol))
 

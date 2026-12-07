@@ -33,7 +33,7 @@ import { diffState, diffText, restsOn } from './diff.js'
 import { lightUpdate, horizonSigma, monthsTo } from './pricing.js'
 import { questionBook } from './questions.js'
 import { newTradeId } from './model.js'
-import { situationDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { CNODES, NOT_PROTEUS } from '../situation/companyNetDb.js'
 import { readEvents, prometheusWakes } from '../situation/events.js'
@@ -47,6 +47,8 @@ export const ADVERSE_SIGMA = 2
 /** Full re-models in one pass, and the house's spend on them in a day. */
 export const MAX_FULL = 12
 export const MAX_USD = 3
+/** Unasked-event wakes per name and report before it is held (review 2026-12-07); their log. */
+export const MAX_EVENT_WAKES = 2, EVENT_WAKES = 'situation_event_wakes'
 /** 8-K items that are no event of the company's own (exhibits, Reg FD furnishing, the meeting's votes). */
 export const QUIET_ITEMS = Object.freeze(['7.01', '9.01', '5.07'])
 const ORDER = ['event_unasked', 'question_resolved', 'company_event', 'analyst_action', 'call_flipped', 'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age']
@@ -156,6 +158,9 @@ const _deps = {
     run: (s, o) => runTrade(s, o),
     // The register's gaps that are his: SYMBOL → { detail }. A register that cannot read the reports wakes no one.
     wakes: async () => { const r = await readEvents(); return r.sources?.reports === 'ok' ? prometheusWakes(r) : new Map() },
+    // The unasked-event wakes run per name and report (review 2026-12-07: a gap his run cannot fill woke him every day).
+    wakeTries: async (keys) => new Map((await (await situationWriteDb()).collection(EVENT_WAKES).find({ _id: { $in: keys } }).toArray()).map(r => [r._id, r.tries ?? 0])),
+    wakeNote: async (key, ok) => (await situationWriteDb()).collection(EVENT_WAKES).updateOne({ _id: key }, { $inc: { tries: 1 }, $set: { at: new Date().toISOString(), ok } }, { upsert: true }),
     save: (t) => saveTrade(t),
     now: () => new Date(),
 }
@@ -177,6 +182,11 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
     try {
         const now = deps.now().toISOString(), today = day(now)
         const [trades, nodes, wakes] = await Promise.all([deps.trades(), deps.nodes().catch(() => []), Promise.resolve().then(() => deps.wakes?.() ?? new Map()).catch(() => new Map())])
+        // An unasked event wakes a name at most MAX_EVENT_WAKES times a report; then it is held (the register still shows it).
+        const wakeKey = (sym, w) => `${sym}|${w.report_on ?? ''}`
+        const tries = wakes.size ? await Promise.resolve(deps.wakeTries?.([...wakes].map(([s, w]) => wakeKey(s, w))) ?? new Map()).catch(() => new Map()) : new Map()
+        for (const [s, w] of [...wakes]) if ((tries.get(wakeKey(s, w)) ?? 0) >= MAX_EVENT_WAKES) { wakes.delete(s); out.held = [...(out.held ?? []), s] }
+        if (out.held?.length) logger.info(LOG, 'unasked events held', { symbols: out.held, after: MAX_EVENT_WAKES })
         const book = questionBook(nodes)
         if (_spent.day !== today) Object.assign(_spent, { day: today, usd: 0 })
         const due = []
@@ -205,6 +215,10 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
             if (capped && (out.full.filter(f => f.trigger !== 'event_unasked').length >= maxFull || _spent.usd >= maxUsd)) { out.waiting.push({ symbol: d.trade.symbol, trigger: trigger.kind }); continue }
             const r = await deps.run(d.trade.symbol, { trigger, changes: changesText(d.fired, d.diff) })
             if (capped) _spent.usd += r.cost_usd ?? 0
+            else {
+                const w = wakes.get(String(d.trade.symbol).toUpperCase())
+                if (w) await Promise.resolve(deps.wakeNote?.(wakeKey(String(d.trade.symbol).toUpperCase(), w), r.ok)).catch(err => logger.warn(LOG, 'a wake not noted', err.message))
+            }
             out.cost_usd += r.cost_usd ?? 0
             out.full.push({ symbol: d.trade.symbol, trigger: trigger.kind, ok: r.ok, ...(r.ok ? {} : { reason: r.reason }) })
         }

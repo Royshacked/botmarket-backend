@@ -193,6 +193,7 @@ test('of: the house\'s answer by name, raising or lowering his; a report reactio
     assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], answer: 'a' }] }, HOUSE).reason, /a is not one of its answers/)
     assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], strength: 'huge' }] }, HOUSE).reason, /strength small \/ medium \/ large/)
     assert.equal(checkOf({ ...Q, of: [] }, HOUSE).ok, true, 'a first question may stand alone')
+    assert.match(checkOf({ ...REACT, of: [REACT.of[0], REACT.of[0]] }, HOUSE).reason, /H1 beats → up given twice/, 'a repeated pair would double its pull')
 })
 
 test(`flat reaction odds against a confident house (${HOUSE_CONFIDENT * 100}%+) are refused without his reason`, () => {

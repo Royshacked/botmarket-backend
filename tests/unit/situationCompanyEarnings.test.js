@@ -3,7 +3,7 @@
 // 2026-12-05 with the parts' own writing — prometheus-company-layer.md §11.)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nextReport, epsBand, epsQuestion, neededEps, epsOption, reportedRow, resolveEps, surpriseLine, isEps, epsTaken, _setDeps as setEarnings } from '../../services/situation/companyEarnings.js'
+import { nextReport, epsFor, epsBand, epsQuestion, neededEps, epsOption, reportedRow, resolveEps, surpriseLine, isEps, epsTaken, _setDeps as setEarnings } from '../../services/situation/companyEarnings.js'
 import { triageHits } from '../../services/situation/scorecard.js'
 import { shapeCompanyQuestion, asksEps, ownLive, reviewPart, buildPart, runParts, closeVerdict, _setDeps as setParts } from '../../services/situation/companyParts.js'
 import { resolve } from '../../services/situation/propagate.js'
@@ -27,6 +27,11 @@ const epsNode = (id, extra = {}) => cnode(id, { question: 'What EPS does DAL rep
 const looks = [{ symbol: 'DAL', name: 'Delta Air Lines', basket: 'sub_industry:20302010', cap: 3e10, k8: [] }, { symbol: 'UAL', name: 'United', basket: 'sub_industry:20302010', cap: 2e10, k8: [] }]
 
 // ─── companyEarnings ───
+test("epsFor: the live EPS question of THIS report (its date within a week), never last quarter's still open", () => {
+    const e = (id, on, over = {}) => ({ node_id: id, status: 'live', earnings: { kind: 'eps', symbol: 'DAL', report_on: on }, ...over })
+    assert.deepEqual(epsFor([e('a', '2027-01-14'), e('b', '2026-10-10'), e('c', '2027-01-16'), e('d', '2027-01-14', { status: 'resolved' }), e('x', '2027-01-14', { earnings: { kind: 'eps', symbol: 'UAL', report_on: '2027-01-14' } })], 'dal', '2027-01-14'), ['a', 'c'])
+})
+
 test('nextReport: the soonest report after the date, inside the window, with a consensus and no actual yet', () => {
     assert.deepEqual(nextReport(rows, AS_OF), { date: '2027-01-14', estimate: 1.23 })
     assert.deepEqual(nextReport(rows, '2027-01-20'), { date: '2027-04-10', estimate: 0.5 })

@@ -179,7 +179,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
     const saved = [], wrote = []
     let opening = ''
     const nodes = [
-        { node_id: 'n_eps', status: 'live', question: 'What EPS does ACME report?', resolve_by: '2027-01-27', earnings: { kind: 'eps', symbol: 'ACME' }, part: 'pro:ACME', options: [{ key: 'beats', label: 'beats', p: 0.9 }, { key: 'in_line', label: 'in line', p: 0.06 }, { key: 'misses', label: 'misses', p: 0.04 }] },
+        { node_id: 'n_eps', status: 'live', question: 'What EPS does ACME report?', resolve_by: '2027-01-27', earnings: { kind: 'eps', symbol: 'ACME', report_on: '2027-01-20' }, part: 'pro:ACME', options: [{ key: 'beats', label: 'beats', p: 0.9 }, { key: 'in_line', label: 'in line', p: 0.06 }, { key: 'misses', label: 'misses', p: 0.04 }] },
         { node_id: 'n_old', status: 'live', by: 'proteus', part: 'pro:ACME', question: 'his old one', resolve_by: '2027-01-21', proteus: { kind: 'reaction', on: '2027-01-21', by: '2027-01-29' }, options: [{ key: 'up', p: 0.4 }, { key: 'within', p: 0.4 }, { key: 'down', p: 0.2 }] },
     ]
     const q = (odds, why) => ({ id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-01-29', report: true, ...(why ? { house_why: why } : {}),
@@ -211,4 +211,14 @@ test('a failed network write keeps the setups, unlinked, and says so on the doc'
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(saved[0].network, { ok: false, reason: 'db down' })
     assert.equal(saved[0].questions[0].node_id, null)
+})
+
+test('setups not saved: his new questions are withdrawn from the network again', async () => {
+    const withdrawn = []
+    const hand = (o) => { const g = goodHand(o); g.horizons[0].questions = undefined; return { questions: [{ id: 'q1', kind: 'calm', text: 'calm by March', by: '2027-03-01', answers: [{ id: 'yes', odds: 0.6 }, { id: 'no', odds: 0.4 }] }], ...g } }
+    const d = { ...deps({ saved: [], hands: [hand] }), nodes: async () => [], network: async () => ({ ok: true, idOf: new Map([['q1', 'n_new']]), reused: [], written: ['n_new'] }),
+        unnetwork: async (ids, o) => { withdrawn.push([ids, o.symbol]) }, save: async () => ({ ok: false, reason: 'stale' }) }
+    const r = await runSetups('ACME', {}, d)
+    assert.equal(r.ok, false)
+    assert.deepEqual(withdrawn, [[['n_new'], 'ACME']])
 })

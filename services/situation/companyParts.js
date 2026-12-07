@@ -272,7 +272,7 @@ export const ownFirst = (picked, part) => [...(picked ?? [])].sort((a, b) => Num
  * The part's own live questions against its limit: the code-written EPS one and the contract's (companyContract.js) left
  * out — they sit beside the limit. Pure.
  */
-export const ownLive = (nodes, key) => nodes.filter(n => n.part === key && n.status === 'live' && !isEps(n) && n.contract !== true).length
+export const ownLive = (nodes, key) => nodes.filter(n => n.part === key && n.status === 'live' && !isEps(n) && n.contract !== true && n.by !== PROTEUS_BY).length
 
 /**
  * The text the odds read for a part's questions: what opened it (`opening`: openerText at the build, the stored `why`
@@ -654,6 +654,9 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     // 1. The weekly.
     let cnodes = stored.length ? await db.collection(CNODES).find({ part: { $in: stored.map(p => p.key) }, status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0 } }).toArray() : []
     const before = new Map(cnodes.map(n => [n.node_id, JSON.stringify(n)]))
+    // As read: a node written back only if nobody changed it meanwhile (review 2026-12-07: a question Proteus's grades
+    // resolved during the run went back to live).
+    const asRead = new Map(cnodes.map(n => [n.node_id, { status: n.status, changed_on: n.changed_on ?? null }]))
     const weekAgo = addDays(today, -(REVIEW_DAYS - 1))
     // 0. The EPS questions whose report is out, answered by CODE from FMP's numbers (companyEarnings.resolveEps): no model.
     const eps = await resolveEps(cnodes, today, resolve)
@@ -718,10 +721,15 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
-        for (const n of changed) await db.collection(CNODES).updateOne({ node_id: n.node_id }, { $set: n }, { upsert: true })
+        for (const n of changed) {
+            const r = asRead.get(n.node_id)
+            const w = await db.collection(CNODES).updateOne(r ? { node_id: n.node_id, status: r.status, changed_on: r.changed_on } : { node_id: n.node_id }, { $set: n }, { upsert: !r })
+            if (r && w?.matchedCount === 0) logger.info(LOG, 'a question changed during the run: not written back', { node_id: n.node_id })
+        }
         for (const id of mainNew.asked) await db.collection(MAINLINKS).updateOne({ _id: id }, { $set: { on: today } }, { upsert: true })
         // The week's new main questions' links, on the parts that hold their company end.
-        for (const p of stored) if (mainNew.byPart.has(p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { links: p.links } })
+        // Added, never the list re-set (review 2026-12-07: a re-set list erased links written meanwhile).
+        for (const p of stored) if (mainNew.byPart.has(p.key)) await db.collection(PARTS).updateOne({ key: p.key }, { $push: { links: { $each: mainNew.byPart.get(p.key) } } })
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })

@@ -168,7 +168,7 @@ function fakeDb(seed = {}) {
         collection: (name) => ({
             findOne: async (q) => structuredClone(rows(name).find(r => match(r, q)) ?? null),
             find: (q) => ({ toArray: async () => structuredClone(rows(name).filter(r => match(r, q))) }),
-            updateOne: async (q, u, o = {}) => { let r = rows(name).find(x => match(x, q)); if (!r && o.upsert) { r = { ...q }; rows(name).push(r) } if (r) { Object.assign(r, u.$set); for (const k of Object.keys(u.$unset ?? {})) delete r[k] } },
+            updateOne: async (q, u, o = {}) => { let r = rows(name).find(x => match(x, q)); if (!r && o.upsert) { r = { ...q }; rows(name).push(r) } if (r) { Object.assign(r, u.$set); for (const k of Object.keys(u.$unset ?? {})) delete r[k]; for (const [k, v] of Object.entries(u.$push ?? {})) r[k] = [...(r[k] ?? []), ...(v.$each ?? [v])] } },
             insertMany: async (ds) => { rows(name).push(...structuredClone(ds)) },
         }),
     }

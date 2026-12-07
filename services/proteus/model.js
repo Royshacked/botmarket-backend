@@ -125,6 +125,8 @@ export function checkOf(q, house = [], { eps = null } = {}) {
         if (!h.options.some(x => x.key === o.option)) return { ok: false, reason: `question ${q.id}: of — ${h.handle} has no answer ${o.option} (${h.options.map(x => x.key).join(' / ')})` }
         if (!(q.answers ?? []).some(a => a.id === o.answer)) return { ok: false, reason: `question ${q.id}: of — ${o.answer} is not one of its answers` }
         if (!OF_DIRECTIONS.includes(o.direction) || !OF_STRENGTHS.includes(o.strength)) return { ok: false, reason: `question ${q.id}: of — direction ${OF_DIRECTIONS.join(' / ')}, strength ${OF_STRENGTHS.join(' / ')}` }
+        // Once each (review 2026-12-07: a repeated pair doubled its pull).
+        if (out.some(x => x.node_id === h.node_id && x.option === o.option && x.answer === o.answer)) return { ok: false, reason: `question ${q.id}: of — ${h.handle} ${o.option} → ${o.answer} given twice` }
         out.push({ node_id: h.node_id, handle: h.handle, option: o.option, answer: o.answer, direction: o.direction, strength: o.strength, why: str(o.why, 300) })
     }
     const pct = (p) => Math.round(p * 100)

@@ -229,10 +229,10 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         cost += l.cost_usd ?? 0
         const network = [...(stored?.network ?? [])]
         for (const b of m.network ?? []) if (!network.some(x => x.node_id === b.node_id && x.option === b.option)) network.push(b)
-        const record = { ...part, picked, network, status: 'open', opened_on: stored?.opened_on ?? today, reviewed_on: today, quiet_weeks: 0,
-            links: [...(stored?.links ?? []), ...(l.links ?? [])] }
+        const record = { ...part, picked, network, status: 'open', opened_on: stored?.opened_on ?? today, reviewed_on: today, quiet_weeks: 0 }
         const wdb = await deps.writeDb()
-        await wdb.collection(PARTS).updateOne({ key }, { $set: record, $unset: { closed_on: '', closed_why: '', gone_on: '' } }, { upsert: true })
+        // The links ADDED, never the list re-set (review 2026-12-07: Proteus's, written meanwhile, were erased).
+        await wdb.collection(PARTS).updateOne({ key }, { $set: record, $unset: { closed_on: '', closed_why: '', gone_on: '' }, $push: { links: { $each: l.links ?? [] } } }, { upsert: true })
         await wdb.collection(CNODES).insertMany(m.nodes.map(n => ({ ...n })))
         const idOf = new Map([...built.idOf.entries()].filter(([, id]) => m.nodes.some(n => n.node_id === id)))
         logger.info(LOG, 'his questions written', { symbol: sym, written: m.nodes.length, dropped: built.dropped.length, links: (l.links ?? []).length })

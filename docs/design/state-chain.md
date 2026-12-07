@@ -290,6 +290,22 @@ above and from the sides, and to above and to the sides, and to setup".
      nothing (§11.6 1); he redraws or keeps;
    - each wake once a doc and key (the run log), inside his usual limits (one run a name a day, the day's ceiling).
    Open: the odds move with the company layer's weekly spread, so an `odds_moved` wake comes at most weekly.
+5. **QA / CR** (2026-12-07, a review of steps 1-4; seven fixes):
+   - ONE source for the next report: the run asks events.nextReportOf (the register's calendar and rule), on New York's
+     day; a report without a consensus writes no EPS question (the source's gap, no wake);
+   - THIS report's EPS question (companyEarnings.epsFor: its `report_on` within a week) — last quarter's, still open, is
+     no answer, in the register, the run and Proteus's house picture;
+   - the hand-in's report check runs again on the questions AS WRITTEN (a question hung under a later one takes that
+     one's day); the register reads what the check reads (the trade's questions and the ones its scenarios rest on; the
+     network's latest run);
+   - an unasked-event wake runs at most MAX_EVENT_WAKES (2) times a name and report, then is held
+     (`situation_event_wakes`);
+   - the weekly company run writes a question back only as it read it (status, changed_on) — never undoes a resolution
+     made meanwhile; a part's links are added and pulled, never the list re-set (Prometheus's commit, Proteus's write,
+     the main links);
+   - Proteus's questions never keep a part open (ownLive leaves them out); his bare part is CLOSED (spread, not scored),
+     a gone one never reopened; his new questions withdrawn when the setups are not saved; an `of` pair given twice
+     refused.
 5. **QA / CR / docs**, then a pass over the covered names.
 
 ### 11.6 Decided (Roy, 2026-12-06)

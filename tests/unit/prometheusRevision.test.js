@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { diffState, diffText, restsOn, materialBar } from '../../services/prometheus/diff.js'
-import { triggersFor, changesText, lightRevision, revisePass, _setDeps, _resetSpent, MAX_AGE_DAYS } from '../../services/prometheus/revision.js'
+import { triggersFor, changesText, lightRevision, revisePass, _setDeps, _resetSpent, MAX_AGE_DAYS, MAX_EVENT_WAKES } from '../../services/prometheus/revision.js'
 import { completeTrade } from '../../services/prometheus/pricing.js'
 import { checkTrade } from '../../services/prometheus/model.js'
 
@@ -176,6 +176,7 @@ test('an unasked event (the register\'s gap) wakes him at once — first, and ou
         state: async (s) => state({ symbol: s }),
         nodes: async () => [],
         wakes: async () => new Map([['AAA', { kind: 'event_unasked', detail: 'the report on 2026-12-09: it has no story question' }], ['BBB', { kind: 'event_unasked', detail: 'the report on 2026-12-10: its EPS question is not priced' }]]),
+        wakeTries: async () => new Map(), wakeNote: async () => {},
         run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: true, cost_usd: 5 } },
         save: async (t) => ({ ok: true, value: t }),
         now: () => new Date(`${TODAY}T12:00:00Z`),
@@ -186,5 +187,26 @@ test('an unasked event (the register\'s gap) wakes him at once — first, and ou
     const t = triggersFor(a, state({ symbol: 'AAA' }), { nodes: [], today: TODAY, wake: { detail: 'x' } })
     assert.equal(t.full[0].kind, 'event_unasked')
     _setDeps({ wakes: async () => new Map() })
+    _resetSpent()
+})
+
+test('an unasked event wakes a name at most MAX_EVENT_WAKES times a report — then held; each run noted', async () => {
+    _resetSpent()
+    const a = { ...trade({ symbol: 'AAA' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
+    const b = { ...trade({ symbol: 'BBB' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
+    const runs = [], noted = []
+    _setDeps({
+        trades: async () => [a, b], state: async (s) => state({ symbol: s }), nodes: async () => [],
+        wakes: async () => new Map([['AAA', { kind: 'event_unasked', report_on: '2026-12-09', detail: 'x' }], ['BBB', { kind: 'event_unasked', report_on: '2026-12-10', detail: 'y' }]]),
+        wakeTries: async (keys) => { assert.deepEqual(keys, ['AAA|2026-12-09', 'BBB|2026-12-10']); return new Map([['AAA|2026-12-09', MAX_EVENT_WAKES]]) },
+        wakeNote: async (k, ok) => { noted.push([k, ok]) },
+        run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: false, reason: 'refused', cost_usd: 0.2 } },
+        save: async (t) => ({ ok: true, value: t }), now: () => new Date(`${TODAY}T12:00:00Z`),
+    })
+    const r = await revisePass()
+    assert.deepEqual(runs, [['BBB', 'event_unasked']])
+    assert.deepEqual(r.held, ['AAA'])
+    assert.deepEqual(noted, [['BBB|2026-12-10', false]])
+    _setDeps({ wakes: async () => new Map(), wakeTries: async () => new Map(), wakeNote: async () => {} })
     _resetSpent()
 })

@@ -26,7 +26,7 @@ import { fmpDaily } from '../stockProfile.service.js'
 import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
 import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
-import { housePicture, houseText, writeNetwork, BY as PROTEUS_BY, partKey } from './network.js'
+import { housePicture, houseText, writeNetwork, withdrawNetwork, BY as PROTEUS_BY, partKey } from './network.js'
 import { situationDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { CNODES } from '../situation/companyNetDb.js'
@@ -114,6 +114,7 @@ const _deps = {
         return [...(head?.nodes ?? []).filter(n => n.status === 'live'), ...c]
     },
     network: (qs, o) => writeNetwork(qs, o),
+    unnetwork: (ids, o) => withdrawNetwork(ids, o),
     save: (d) => saveSetups(d),
     live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
@@ -266,7 +267,11 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
             const rests_on = [...new Set(questions.flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
             const doc = { ...docOf(horizons), report, questions, rests_on, ...(net.ok ? {} : { network: { ok: false, reason: net.reason } }) }
             const saved = await deps.save(doc)
-            if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
+            if (!saved.ok) {
+                // His new questions out again: no doc would grade them (review 2026-12-07).
+                if (net.written?.length) await Promise.resolve(deps.unnetwork?.(net.written, { symbol: sym })).catch(() => null)
+                out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.`
+            }
             out.doc = saved.value
             return savedLine(saved.value)
         }

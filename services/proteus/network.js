@@ -27,7 +27,7 @@ import { newId } from '../situation/model.js'
 import { anchorFor, marginal, resolve } from '../situation/propagate.js'
 import { STRENGTH_SHIFT } from '../situation/network.js'
 import { MACRO } from '../situation/sectors.js'
-import { isEps } from '../situation/companyEarnings.js'
+import { epsFor } from '../situation/companyEarnings.js'
 import { storyQuestions } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
@@ -56,7 +56,8 @@ export function housePicture(trade, nodes = [], { symbol, report = null } = {}) 
             options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: o.label, p: r3(marginal(nodes, n.node_id, o.key, byId) ?? o.p ?? 0) })) })
     }
     if (report?.date) {
-        for (const n of nodes) if (live(n) && isEps(n) && up(n.earnings.symbol) === sym) add(n, `the report's EPS (${report.date})`)
+        // THIS report's EPS question (its date), never last quarter's still open (review 2026-12-07).
+        for (const id of epsFor(nodes.filter(n => n.by !== BY), sym, report.date)) add(byId.get(id), `the report's EPS (${report.date})`)
         for (const id of storyQuestions(sym, report.date, nodes.filter(n => n.by !== BY), trade?.questions ?? [])) add(byId.get(id), `the report's story (${report.date})`)
     }
     for (const id of trade?.questions ?? []) add(byId.get(id), 'the trade rests on it')
@@ -122,6 +123,23 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
     return { nodes: nodes.map(n => ({ ...n, anchor: anchorFor(all, links, n.node_id, today) })), links, idOf, reused }
 }
 
+/**
+ * His NEW questions written by a run whose setups were then not saved (review 2026-12-07: they stayed live with no doc to
+ * grade them, moving the house's): dropped, his links on them out. → `{ ok, reason? }`. Never throws.
+ */
+export async function withdrawNetwork(ids = [], { symbol }, deps = _deps) {
+    if (!ids.length) return { ok: true }
+    try {
+        const wdb = await deps.write()
+        await wdb.collection(CNODES).updateMany({ node_id: { $in: ids }, by: BY }, { $set: { status: 'dropped' } })
+        await wdb.collection(PARTS).updateOne({ key: partKey(symbol) }, { $pull: { links: { by: BY, $or: [{ 'from.node_id': { $in: ids } }, { 'to.node_id': { $in: ids } }] } } })
+        return { ok: true }
+    } catch (err) {
+        logger.warn(LOG, 'his unsaved questions could not be withdrawn', { symbol, error: err.message })
+        return { ok: false, reason: err.message }
+    }
+}
+
 /** A node of his resolved by code from the bars (the grader's answer). Pure. */
 export function resolveNode(node, option, { on, evidence }) {
     return resolve([node], node.node_id, option, { on, by: 'code', evidence })[0]
@@ -145,20 +163,27 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
     try {
         const rdb = await deps.read()
         const [part, mine] = await Promise.all([
-            rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, key: 1, links: 1, status: 1 } }),
+            rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, links: 0, scores: 0, scores_prev: 0 } }),
             rdb.collection(CNODES).find({ part: key, by: BY, status: 'live' }, { projection: { _id: 0, review: 0 } }).toArray(),
         ])
         const layer = house.find(n => n.part === key)?.layer ?? MACRO
         const t = toNetwork(questions, { symbol: sym, today, as_of, mine, house, layer })
         const touched = new Set(t.nodes.map(n => n.node_id))
-        const kept = (part?.links ?? []).filter(l => !(l.by === BY && (touched.has(l.from?.node_id) || touched.has(l.to?.node_id))))
         const wdb = await deps.write()
         for (const n of t.nodes) await wdb.collection(CNODES).replaceOne({ node_id: n.node_id }, n, { upsert: true })
-        // A name with no part of his (a trade with no question of its own): a bare one, so the spread reads the links.
-        const bare = part ? {} : { kind: 'co', source: 'prometheus', symbol: sym, name: sym, basket: null, picked: [{ symbol: sym, exposure: 'the company the house covers' }], network: [], opened_on: today, quiet_weeks: 0 }
-        await wdb.collection(PARTS).updateOne({ key }, { $set: { ...bare, key, links: [...kept, ...t.links], ...(part && part.status !== 'gone' ? {} : { status: 'open' }) } }, { upsert: true })
+        // A name with no part (or a gone one): a CLOSED bare part — the spread reads closed parts' links, while a closed part
+        // is never scored nor its calls frozen (review 2026-12-07: his questions alone kept a part open and scored).
+        if (!part || part.status === 'gone') {
+            await wdb.collection(PARTS).updateOne({ key }, { $set: { key, kind: 'co', source: 'prometheus', symbol: sym, name: part?.name ?? sym, basket: part?.basket ?? null,
+                picked: part?.picked ?? [{ symbol: sym, exposure: 'the company the house covers' }], network: part?.network ?? [], opened_on: part?.opened_on ?? today,
+                quiet_weeks: 0, status: 'closed', closed_on: today, closed_why: "only Proteus's questions" }, $setOnInsert: { links: [] } }, { upsert: true })
+        }
+        // His old links on a re-set node out, his new in — each its own step, never the list re-set (review 2026-12-07:
+        // a re-set list erased links Prometheus wrote meanwhile).
+        if (touched.size) await wdb.collection(PARTS).updateOne({ key }, { $pull: { links: { by: BY, $or: [{ 'from.node_id': { $in: [...touched] } }, { 'to.node_id': { $in: [...touched] } }] } } })
+        if (t.links.length) await wdb.collection(PARTS).updateOne({ key }, { $push: { links: { $each: t.links } } })
         logger.info(LOG, 'his questions in the network', { symbol: sym, written: t.nodes.length - t.reused.length, reused: t.reused.length, links: t.links.length })
-        return { ok: true, idOf: t.idOf, reused: t.reused }
+        return { ok: true, idOf: t.idOf, reused: t.reused, written: t.nodes.map(n => n.node_id).filter(id => !t.reused.includes(id)) }
     } catch (err) {
         logger.warn(LOG, 'his questions could not be written into the network', { symbol: sym, error: err.message })
         return { ok: false, idOf: new Map(), reused: [], reason: err.message }

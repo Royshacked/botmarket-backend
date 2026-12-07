@@ -12,6 +12,8 @@
 // construction — Prometheus hands each in with its question.
 
 import { situationDb } from './sourceDb.js'
+import { latestRun, readRunKept } from './store.js'
+import { epsFor } from './companyEarnings.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { fetchFedEventsRange } from '../../providers/fred.provider.js'
 import { getSplitsCalendarRaw, getEarningsCalendarRaw } from '../../providers/fmp.provider.js'
@@ -85,9 +87,12 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
     }
     for (const [sym, r] of [...nextOf].sort((a, b) => a[1].date.localeCompare(b[1].date) || a[0].localeCompare(b[0]))) {
         const t = covered.get(sym)
-        const eps = cnodes.filter(n => n.earnings?.kind === 'eps' && String(n.earnings.symbol).toUpperCase() === sym).map(n => n.node_id)
+        // THIS report's EPS question (its report date), never last quarter's still open.
+        const eps = epsFor(cnodes, sym, r.date)
         // Its story: a question of the name's (his trade's, his part's, or about it) decided on the report's days.
-        const story = storyQuestions(sym, r.date, [...byId.values()], t.questions ?? [])
+        // The ids his trade names: its questions and the ones its scenarios rest on (as the hand-in's check reads them).
+        const named = [...(t.questions ?? []), ...(t.horizons ?? []).flatMap(h => (h.scenarios ?? []).flatMap(s => (s.answers ?? []).map(a => a.node_id)))]
+        const story = storyQuestions(sym, r.date, [...byId.values()], named)
         const estimate = typeof r.epsEstimate === 'number' ? r.epsEstimate : null
         const e = { symbol: sym, kind: 'report', date: r.date, hour: r.hour || null, estimate, questions: { eps, story }, gaps: [] }
         // The EPS question is CODE's (its shape, its band) and HIS to price (Roy, 2026-12-07: "wait" — it waits for his run,
@@ -141,8 +146,26 @@ async function hoursOf(from, to) {
     return out
 }
 
+/** Today in New York (the register's, the runs' and the market's day). */
+export const etToday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
+/**
+ * THE NEXT REPORT OF ONE NAME — the register's own source and rule, so the run that fills a gap asks about the report the
+ * register sees (review 2026-12-07: the run read FMP's rows, the register FMP's calendar — a disagreement woke a name every
+ * day): FMP's calendar over REPORT_DAYS, the first AFTER today (a report today is under way) → `{ date, estimate }`
+ * (estimate null without a consensus) | null. Uses the calendar's cache (one window a day for every name).
+ */
+export async function nextReportOf(symbol, today) {
+    const sym = String(symbol).toUpperCase()
+    const rows = await getEarningsCalendarRaw(today, addDays(today, REPORT_DAYS), [sym])
+    const r = rows.map(x => ({ date: String(x.date).slice(0, 10), estimate: typeof x.epsEstimated === 'number' ? x.epsEstimated : null })).filter(x => x.date > today).sort((a, b) => a.date.localeCompare(b.date))[0]
+    return r ?? null
+}
+
 const _deps = {
     db: () => situationDb(),
+    // The network's questions: the LATEST run's (review 2026-12-07: every run's "live" ones counted old runs' questions).
+    network: async () => { const h = await latestRun(); const run = h ? await readRunKept(h.run_id) : null; return (run?.nodes ?? []).filter(n => n.status === 'live') },
     // The covered names' reports: FMP's dates and consensus, Finnhub's hour.
     reports: async (from, to, symbols) => {
         const rows = await getEarningsCalendarRaw(from, to, symbols)
@@ -161,16 +184,16 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * A source that fails is named, never taken as "no events". Never throws.
  */
 export async function readEvents(deps = _deps) {
-    const today = deps.now().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const today = etToday(deps.now())
     const sources = {}
     const read = async (name, fn, empty) => {
         try { const v = await fn(); sources[name] = 'ok'; return v ?? empty } catch (err) { sources[name] = `failed: ${err.message}`; logger.warn(LOG, `${name} not read`, err.message); return empty }
     }
     const db = await deps.db()
-    const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1 } }).toArray(), [])
+    const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1, 'horizons.scenarios.answers': 1 } }).toArray(), [])
     const [nodes, cnodes, reports, fed, splits] = await Promise.all([
-        read('network', () => db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1 } }).toArray(), []),
-        read('company', () => db.collection('situation_company_nodes').find({ status: 'live', by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
+        read('network', () => (deps.network ? deps.network() : db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, about: 1, part: 1 } }).toArray()), []),
+        read('company', () => db.collection('situation_company_nodes').find({ status: 'live', by: { $ne: 'proteus' } }, { projection: { _id: 0, node_id: 1, status: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),
@@ -188,7 +211,7 @@ export function prometheusWakes(register) {
         const mine = (e.gaps ?? []).filter(g => g.owner === 'prometheus')
         if (!mine.length) continue
         const what = mine.map(g => (g.want === 'eps' ? 'its EPS question is not priced' : 'it has no story question')).join(' and ')
-        out.set(e.symbol, { kind: 'event_unasked', detail: `the report on ${e.date}${e.hour ? ` (${e.hour})` : ''}: ${what}` })
+        out.set(e.symbol, { kind: 'event_unasked', report_on: e.date, detail: `the report on ${e.date}${e.hour ? ` (${e.hour})` : ''}: ${what}` })
     }
     return out
 }
