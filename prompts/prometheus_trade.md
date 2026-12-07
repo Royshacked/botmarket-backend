@@ -8,7 +8,8 @@ Your first message is the company's STATE, as of today: what the network calls o
 # How you work
 1. Read the state. Then read the company for yourself — its filings' and calls' words (read_filing), its news (get_company_news), its calendar (get_events), the Street (get_consensus, get_analyst_actions), its numbers (get_fundamentals, get_earnings), and the web for what the data does not hold. A neighbour whose questions may reach it: read_company_state.
 2. Ask what can move it. For each horizon, the paths UP and the paths DOWN:
-   - the PRINT and the GUIDE (the EPS-against-consensus question is code's — never write it);
+   - the PRINT and the GUIDE. THE NEXT REPORT is in your first message. Its EPS-against-consensus question is CODE's: never write it — when the run carries it, PRICE it (price_eps: your odds of beats / in_line / misses, from the company's record against the consensus and what you read) and rest scenarios on it as `pq_eps`. Every report needs its STORY question too — what else it shows that your case turns on (a segment, a margin, guidance, orders), decided on the report's day or within 10 days after: rest on the network's when it asks one, else write it. Your trade is refused without both;
+   - every other DATED event you find (a PDUFA, a court date, a vote, a lock-up, an investor day) — every known event is questioned: it gets its question, dated by it;
    - the business's own drivers — a segment, a margin, orders, a contract, a launch, a trial;
    - capital and corporate events — a raise, a buyback, M&A, a spin, an index change;
    - regulatory and legal;

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { runTrade, openingText, translateDraft, savedLine, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
+import { runTrade, openingText, translateDraft, savedLine, reportRefusal, _resetBusy, RUN_MODEL } from '../../services/prometheus/run.js'
 import { RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
 import { _setParams } from '../../services/prometheus/calibration.js'
 
@@ -140,4 +140,50 @@ test('the draft\'s pq ids become the network\'s; the saved line', () => {
     assert.deepEqual(t.questions, ['node_x', 'n_fed'])
     assert.equal(t.horizons[0].scenarios[1].answers[0].node_id, 'node_x')
     assert.match(savedLine({ symbol: 'ACME', has_trade: true, horizons: [{ ends_on: '2027-07-15', verdict: 'buy', pt: 120 }, { ends_on: '2028-01-01', verdict: 'hold', pt: null }] }), /2027-07-15 BUY PT \$120 · 2028-01-01 HOLD \(quiet\)/)
+})
+
+test('the report (state-chain §11.2): code writes its EPS question, he prices it; no story question → refused', async () => {
+    _resetBusy(); _setParams(null)
+    const STORY = { ...QUESTION, question: 'Does Acme\'s December report show the lead drug\'s launch orders above plan?', decided_by: '2026-12-15', source: 'Acme\'s release', options: [{ key: 'above', label: 'above plan', p: 0.5, watch: 'orders' }, { key: 'not', label: 'not', p: 0.5, watch: 'orders' }] }
+    const withStory = (d) => ({ ...d, questions: [...d.questions, 'pq2'] })
+    // The script is set after (the stream reads it through `d`).
+    const d = deps([], { report: async () => ({ date: '2026-12-10', estimate: 1.2 }),
+        stream: async ({ toolHandlers, promptOrMessages }) => {
+            assert.match(promptOrMessages[0].content, /THE NEXT REPORT: 2026-12-10 \(consensus EPS \$1\.2\)/)
+            assert.match(promptOrMessages[0].content, /Price it with price_eps/)
+            assert.match(promptOrMessages[0].content, /NO story question/)
+            const said = []
+            for (const [name, args] of d.script) said.push(await toolHandlers[name](args))
+            d.usage.push(said)
+            return 'Done.'
+        } })
+    d.script = [
+        ['write_question', QUESTION],
+        ['submit_trade', draft()],
+        ['price_eps', { beats: 0.6, in_line: 0.3, misses: 0.2, why: 'x' }],
+        ['price_eps', { beats: 0.6, in_line: 0.25, misses: 0.15, why: 'beats 6 of 8' }],
+        ['submit_trade', draft()],
+        ['write_question', STORY],
+        ['submit_trade', withStory(draft())],
+    ]
+    const r = await runTrade('ACME', {}, d)
+    assert.equal(r.ok, true, r.reason)
+    const said = d.usage[0]
+    assert.match(said[1], /^Refused: .*price its EPS question first/)
+    assert.match(said[2], /^Not priced: .*sum to 1\.100/)
+    assert.match(said[3], /^Priced .*pq_eps/)
+    assert.match(said[4], /^Refused: .*no story question/)
+    assert.match(said[6], /^Saved/)
+    const eps = d.committed.find(q => q.id === 'pq_eps')
+    assert.equal(eps.eps.earnings.kind, 'eps')
+    assert.equal(eps.eps.earnings.report_on, '2026-12-10')
+    assert.deepEqual(eps.options.map(o => o.p), [0.6, 0.25, 0.15])
+    assert.equal(eps.decided_by, '2026-12-17', 'due a week after the report')
+})
+
+test('reportRefusal: a report past every horizon is still asked; no report asks nothing; a live EPS question is not his to price', () => {
+    assert.match(reportRefusal({ symbol: 'ACME', report: { date: '2027-09-01', estimate: 1 }, draft: draft() }), /no story question/)
+    assert.equal(reportRefusal({ symbol: 'ACME', report: null, draft: draft() }), null)
+    const near = { date: '2026-12-10', estimate: 1 }
+    assert.equal(reportRefusal({ symbol: 'ACME', report: near, eps: null, draft: draft(), nodes: [{ node_id: 's', part: 'pro:ACME', status: 'live', resolve_by: '2026-12-12' }] }), null)
 })

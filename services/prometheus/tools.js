@@ -128,6 +128,16 @@ export const RUN_TOOL_SPECS = [
         }, required: ['question', 'decided_by', 'source', 'options', 'why'] },
     },
     {
+        name: 'price_eps',
+        description: "Price the report's EPS question — CODE writes it (the consensus, a band of 5% around it) and answers it from the reported EPS; your first message names it when this run carries one. Your odds on each answer, summing to 1, and one line why (the company's own record against the consensus is in its facts). Rest scenarios on it as pq_eps. Priced again, it is replaced.",
+        input_schema: { type: 'object', properties: {
+            beats: { type: 'number', description: 'the odds the EPS comes in above the band' },
+            in_line: { type: 'number', description: 'the odds it lands inside the band' },
+            misses: { type: 'number', description: 'the odds it comes in below the band' },
+            why: { type: 'string', description: 'one line: why these odds' },
+        }, required: ['beats', 'in_line', 'misses', 'why'] },
+    },
+    {
         name: 'submit_trade',
         description: 'Hand in THE TRADE — once, at the end. Code completes it (prices the scenarios, the PT, the band and the verdict per horizon), writes your new questions into the network, and saves it. A refusal says what to fix: fix it and submit again.',
         input_schema: DRAFT_SCHEMA,
@@ -293,6 +303,11 @@ export function makeRunHandlers(ctx, io = _io) {
             const v = added.value
             return `Written (held for the run; it goes into the network with your trade): ${v.id} — "${v.question}" decided by ${v.decided_by} (${v.source}). Answers: ${v.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(v.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(v.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${v.id}", option: "<key>" }.`
         }, 'write the question'),
+        price_eps: h('price_eps', ({ beats, in_line, misses, why }) => {
+            const r = ctx.book.priceEps({ beats, in_line, misses }, why)
+            if (!r.ok) return `Not priced: ${r.reason}`
+            return `Priced (it goes into the network with your trade): ${r.value.id} — ${r.value.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(r.value.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(r.value.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${r.value.id}", option: "<key>" }.`
+        }, 'price the EPS question'),
         submit_trade: h('submit_trade', (draft) => ctx.onSubmit(draft), 'save the trade'),
     }
 }

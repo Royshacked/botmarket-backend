@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { eventRegister, readEvents, REPORT_DAYS } from '../../services/situation/events.js'
+import { eventRegister, readEvents, storyQuestions, prometheusWakes, REPORT_DAYS } from '../../services/situation/events.js'
 
 // The event register (docs/design/state-chain.md §11.2; Roy, 2026-12-06: "every known event is questioned").
 
@@ -40,8 +40,8 @@ test('a covered name\'s next report: its EPS and story questions, or the gaps wi
     assert.equal(avgo.date, '2026-12-09', 'the NEXT report')
     assert.equal(avgo.hour, 'amc')
     assert.deepEqual(avgo.questions, { eps: [], story: ['n_story'] }, 'a question of the name decided on the report\'s days; a far one is not its story')
-    assert.deepEqual(avgo.gaps, [{ want: 'eps', owner: 'code' }])
-    assert.deepEqual(r.company.find(e => e.symbol === 'LEN').gaps.map(g => `${g.want}:${g.owner}`), ['eps:code', 'story:prometheus'])
+    assert.deepEqual(avgo.gaps, [{ want: 'eps', owner: 'prometheus' }], 'code writes it, he prices it — his gap')
+    assert.deepEqual(r.company.find(e => e.symbol === 'LEN').gaps.map(g => `${g.want}:${g.owner}`), ['eps:source', 'story:prometheus'], 'no consensus: code cannot write it — no wake')
     const qubt = r.company.find(e => e.symbol === 'QUBT')
     assert.deepEqual(qubt.questions, { eps: ['q_eps'], story: ['q_story'] })
     assert.deepEqual(qubt.gaps, [])
@@ -86,4 +86,27 @@ test('readEvents: a source that fails is named, never read as "no events"', asyn
     assert.equal(Date.parse(asked.to) - Date.parse(asked.from), REPORT_DAYS * 864e5)
     assert.equal(r.market.length, 0)
     assert.equal(r.company.length, 3)
+})
+
+test('storyQuestions: the name\'s live questions on the report\'s days — his part\'s, about it, or named; never its EPS', () => {
+    const ns = [
+        { node_id: 'a', part: 'pro:LEN', resolve_by: '2026-12-18' },
+        { node_id: 'b', about: ['len'], resolve_by: '2026-12-16' },
+        { node_id: 'c', about: ['TOL'], resolve_by: '2026-12-16' },
+        { node_id: 'd', resolve_by: '2026-12-17' },
+        { node_id: 'e', part: 'pro:LEN', resolve_by: '2026-12-30' },
+        { node_id: 'f', part: 'pro:LEN', resolve_by: '2026-12-20', earnings: { kind: 'eps', symbol: 'LEN' } },
+        { node_id: 'g', part: 'pro:LEN', resolve_by: '2026-12-17', status: 'resolved' },
+    ]
+    assert.deepEqual(storyQuestions('LEN', '2026-12-16', ns, ['d']), ['a', 'b', 'd'])
+})
+
+test('prometheusWakes: his gaps only, one wake a name, in words', () => {
+    const r = eventRegister({ trades, reports, fed, nodes, cnodes, today: TODAY })
+    const w = prometheusWakes(r)
+    assert.deepEqual([...w.keys()], ['AVGO', 'LEN'])
+    assert.equal(w.get('AVGO').detail, 'the report on 2026-12-09 (amc): its EPS question is not priced')
+    assert.equal(w.get('LEN').detail, 'the report on 2026-12-16: it has no story question', 'no consensus: the EPS gap wakes no one')
+    const today = eventRegister({ trades, reports: [{ symbol: 'AVGO', date: TODAY, hour: 'amc', epsEstimate: 1 }], nodes, cnodes, today: TODAY })
+    assert.deepEqual(today.company[0].gaps.map(g => `${g.want}:${g.owner}`), ['eps:none'], 'a report today: too late to price (its story is asked — n_story)')
 })

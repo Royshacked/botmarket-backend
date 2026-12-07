@@ -1068,10 +1068,14 @@ services/
                             (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band; the
                             modelled `input` stays the baseline, the reprice in `repriced`; the scenarios carry today's
                             joint so the next update moves on new odds only — pricing.lightUpdate),
-                            revisePass (one full re-model a name a day, MAX_FULL / MAX_USD)
+                            revisePass (one full re-model a name a day, MAX_FULL / MAX_USD); `event_unasked` first — the
+                            event register's gap of his (events.prometheusWakes) runs at once, outside both caps
   prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state, his
                             tools, the hand-in completed dry → his questions committed once → completed on the network's
                             ids → saved (stale ends it); one run a name at a time. Prompt: prompts/prometheus_trade.md.
+                            THE REPORT (state-chain.md §11.2): the next report (FMP rows, nextReport) in his opening
+                            (reportText); code's EPS question set on the book when the name has none live; the hand-in
+                            refused without it priced and a story question (reportRefusal, events.storyQuestions)
                             scripts/prometheus-sample.mjs runs names DRY (nothing written) into a report (--save-clean
                             saves a run that wrote no question; scripts/drive-prometheus-layer.mjs drives the switch)
   prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
@@ -1092,10 +1096,11 @@ services/
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
   prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
                             what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
-                            through the branch above; absorb(nodes) after a commit, pq numbers never reused), commitQuestions (into his part `pro:<SYM>`, source prometheus:
+                            through the branch above; absorb(nodes) after a commit, pq numbers never reused; setEps / priceEps — code's EPS
+                            question, his odds, id EPS_ID `pq_eps`, beside his limit), commitQuestions (into his part `pro:<SYM>`, source prometheus — the EPS one in code's shape (earnings, band, due date):
                             toNodes on his calibrated odds, `p_raw` kept, companyParts.mapPart, storyLinks, upsert + insert)
   prometheus/tools.js       HIS TOOLS (§2; step 4): RUN_TOOL_SPECS (kept, his compute_valuation, read_filing, get_company_
-                            news, get_events, read_company_state, find_question, write_question, submit_trade) and
+                            news, get_events, read_company_state, find_question, write_question, price_eps, submit_trade) and
                             makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
   prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
                             the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
@@ -1396,13 +1401,16 @@ services/
                             consensus written (neededEps) and answered (resolveEps) by CODE, beside the part's limit;
                             `story` ones (segment, margin, guidance) are the model's, answered by the review. One report,
                             one question (epsTaken, open parts only); no actual 45 days after its date → dropped.
-                            [2026-12-06: neededEps runs only when a part is READ (readPart) — no part has been read since
-                            12-05, so no EPS question is written; it moves to the coverage, state-chain.md §11.5 step 2]
+                            [2026-12-07: neededEps runs only when a part is READ (readPart), and no part is read since
+                            12-05 — the covered names' EPS question is written in Prometheus's run (epsQuestion, his odds:
+                            prometheus/run.js), state-chain.md §11.5 step 2; resolveEps still answers it (runParts)]
   situation/events.js       THE EVENT REGISTER (state-chain.md §11.2, step 1): eventRegister (pure) — every covered name's
                             next report (FMP dates + consensus, Finnhub hours) with its EPS and story questions, splits
                             (certain), the market's events (Fed + FRED, fred.provider) matched to network questions by
-                            MARKET_WORDS and date; each event without its question a GAP with its owner (code · prometheus ·
-                            network). readEvents (a failed source named, never "no events") → GET /api/situation/events (admin)
+                            MARKET_WORDS and date; each event without its question a GAP with its owner (prometheus — the EPS
+                            unpriced, no story · network · source/none — no consensus, a report today). storyQuestions (shared
+                            with his hand-in), prometheusWakes (his gaps → revision's event_unasked). readEvents (a failed
+                            source named, never "no events") → GET /api/situation/events (admin)
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.

@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkQuestion, questionBook, calibrated, commitQuestions, partKey, MAX_PER_RUN } from '../../services/prometheus/questions.js'
+import { checkQuestion, questionBook, calibrated, commitQuestions, partKey, MAX_PER_RUN, EPS_ID } from '../../services/prometheus/questions.js'
+import { epsQuestion } from '../../services/situation/companyEarnings.js'
 import { itemHeadings, passages, readText, foundText, valuationText, makeRunHandlers, RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
 import { _setParams } from '../../services/prometheus/calibration.js'
 
@@ -233,4 +234,32 @@ test('commit: nothing pending writes nothing; a failed mapping writes nothing', 
     assert.match(r.reason, /mapping/)
     assert.equal((db.store.get('situation_company_nodes') ?? []).length, 0)
     assert.equal((db.store.get('situation_company_parts') ?? []).length, 0)
+})
+
+test('code\'s EPS question: he prices it (never writes it); committed in code\'s shape — its band, its report, due a week after', async () => {
+    _setParams(null)
+    assert.match(checkQuestion(q({ question: 'Does Acme beat the EPS consensus in its Q4 report?' }), { symbol: 'ACME', today: TODAY }).reason, /price_eps/)
+    const book = questionBook(NODES)
+    assert.match(book.priceEps({ beats: 0.5, in_line: 0.3, misses: 0.2 }).reason, /no EPS question/)
+    book.setEps(epsQuestion({ key: partKey('ACME') }, { symbol: 'ACME', name: 'Acme' }, { date: '2027-01-20', estimate: 1.2 }, null, TODAY))
+    assert.equal(book.eps.priced, false)
+    assert.match(book.priceEps({ beats: 0.5, in_line: 0.3 }).reason, /each of beats, in_line, misses/)
+    assert.equal(book.priceEps({ beats: 0.5, in_line: 0.3, misses: 0.2 }, 'beats 6 of 8').ok, true)
+    assert.equal(book.priceEps({ beats: 0.4, in_line: 0.4, misses: 0.2 }).ok, true, 'priced again: replaced')
+    assert.equal(book.pending.length, 1)
+    assert.equal(book.eps.priced, true)
+    assert.equal(book.oddsOf(EPS_ID, 'beats'), 0.4)
+    const db = fakeDb({ situation_company_look: [{ symbol: 'ACME', name: 'Acme', basket: 'sub_industry:35201010', cap: 5e9 }] })
+    const r = await commitQuestions(book.pending, { symbol: 'ACME', today: TODAY }, {
+        head: async () => ({ nodes: NODES, links: [], industries: [] }), readDb: async () => db, writeDb: async () => db,
+        map: async (nodes) => ({ ok: true, nodes, network: [] }), links: async () => ({ ok: true, links: [] }) })
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(book.eps.priced, true, 'still priced once committed')
+    const n = db.store.get('situation_company_nodes')[0]
+    assert.equal(n.part, 'pro:ACME')
+    assert.deepEqual(n.earnings, { kind: 'eps', symbol: 'ACME', report_on: '2027-01-20', estimate: 1.2, lo: 1.14, hi: 1.26 })
+    assert.equal(n.resolve_by, '2027-01-27')
+    assert.deepEqual(n.options.map(o => o.key), ['beats', 'in_line', 'misses'])
+    assert.deepEqual(n.p_raw, { beats: 0.4, in_line: 0.4, misses: 0.2 })
+    assert.equal(r.idOf.get(EPS_ID), n.node_id)
 })

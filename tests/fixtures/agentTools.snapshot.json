@@ -2597,6 +2597,37 @@
             }
         },
         {
+            "name": "price_eps",
+            "description": "Price the report's EPS question — CODE writes it (the consensus, a band of 5% around it) and answers it from the reported EPS; your first message names it when this run carries one. Your odds on each answer, summing to 1, and one line why (the company's own record against the consensus is in its facts). Rest scenarios on it as pq_eps. Priced again, it is replaced.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "beats": {
+                        "type": "number",
+                        "description": "the odds the EPS comes in above the band"
+                    },
+                    "in_line": {
+                        "type": "number",
+                        "description": "the odds it lands inside the band"
+                    },
+                    "misses": {
+                        "type": "number",
+                        "description": "the odds it comes in below the band"
+                    },
+                    "why": {
+                        "type": "string",
+                        "description": "one line: why these odds"
+                    }
+                },
+                "required": [
+                    "beats",
+                    "in_line",
+                    "misses",
+                    "why"
+                ]
+            }
+        },
+        {
             "name": "submit_trade",
             "description": "Hand in THE TRADE — once, at the end. Code completes it (prices the scenarios, the PT, the band and the verdict per horizon), writes your new questions into the network, and saves it. A refusal says what to fix: fix it and submit again.",
             "input_schema": {

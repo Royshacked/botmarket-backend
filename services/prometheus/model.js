@@ -27,7 +27,8 @@ export const DIRECTIONS = Object.freeze(['up', 'down', 'flat'])
 /** What starts a run: a FIRST look (or a name named again, its trade past the guard) … */
 export const START_TRIGGERS = Object.freeze(['named', 'asked', 'switch'])
 /** … or a REVISION of a live trade (§7.2), always with `prev`. */
-export const REVISION_TRIGGERS = Object.freeze(['question_resolved', 'company_event', 'analyst_action', 'call_flipped',
+// `event_unasked` (state-chain.md §11.2): a known event of his name without its question — the register's gap wakes him.
+export const REVISION_TRIGGERS = Object.freeze(['event_unasked', 'question_resolved', 'company_event', 'analyst_action', 'call_flipped',
     'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age', 'odds_moved', 'split'])
 /** The revisions code makes alone (the light update, §7; a stock split, prometheus/split.js): no model, his horizons and story kept. */
 export const LIGHT_TRIGGERS = Object.freeze(['odds_moved', 'split'])

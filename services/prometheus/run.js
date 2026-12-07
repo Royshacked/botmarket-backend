@@ -15,6 +15,9 @@
 //   1. the draft completed DRY against the run's questions (his pending `pq` ids included) — a shape, a price, an odds error;
 //   2. his pending questions committed into the network (once; their ids are kept, so a resubmission may still say pq1);
 //   3. the draft's pq ids turned into the network's node ids, completed for real, and saved (stale → the run ends).
+// Before 1, THE REPORT (state-chain.md §11.2): the name's next report (inside the EPS window) must be asked — code's
+// EPS question priced by him (price_eps; code writes it when the name has none live) and a STORY question decided on the
+// report's days (events.storyQuestions: his, the network's, or one he writes). Else refused (reportRefusal).
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
@@ -26,7 +29,10 @@ import { latestRun, readRunKept } from '../situation/store.js'
 import { CNODES } from '../situation/companyNetDb.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
-import { questionBook, commitQuestions } from './questions.js'
+import { questionBook, commitQuestions, partKey } from './questions.js'
+import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
+import { nextReport, epsQuestion, isEps, EPS_BAND } from '../situation/companyEarnings.js'
+import { storyQuestions, STORY_DAYS } from '../situation/events.js'
 import { loadCalibration } from './calibration.js'
 import { saveTrade } from './store.js'
 import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
@@ -52,6 +58,8 @@ const _busy = new Set()
 const _deps = {
     state: (s) => companyState(s),
     head: async () => { const h = await latestRun(); return h ? readRunKept(h.run_id) : null },
+    // The name's next report with its consensus (FMP's rows — the EPS question's own source).
+    report: async (s, today) => nextReport(await getEarningsRowsRaw(s, 8), today),
     cnodes: async () => (await situationDb()).collection(CNODES).find({ status: { $in: ['live', 'resolved'] } }, { projection: { _id: 0, anchor: 0, review: 0 } }).toArray(),
     base: (s, price) => valuationBase(s, price),
     calibration: () => loadCalibration(),
@@ -68,8 +76,39 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 /** Test seam: forget the names mid-run. */
 export function _resetBusy() { _busy.clear() }
 
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
+
+/**
+ * THE REPORT in his opening (state-chain.md §11.2): its date, code's EPS question to price (or the live one), the story
+ * questions it has (in his names) or that it needs one. `report` `{ date, estimate }` | null; `eps` the book's. Pure.
+ */
+export function reportText({ report, eps = null, story = [], live = null, name = (id) => id }) {
+    if (!report) return null
+    const window = `${report.date} to ${addDays(report.date, STORY_DAYS)}`
+    return [`THE NEXT REPORT: ${report.date} (consensus EPS $${report.estimate}).`,
+        eps ? `- Its EPS question is CODE's — "${eps.q.question}" — answers: ${eps.q.options.map(o => `${o.key} (${o.label})`).join(' · ')}. Price it with price_eps (your odds; the band is ${EPS_BAND * 100}% of the consensus); code answers it from the reported EPS. Rest scenarios on it as pq_eps.`
+            : live ? `- Its EPS question is in the network: ${name(live)}.` : null,
+        story.length ? `- Its story questions (decided ${window}): ${story.map(name).join(', ')}.`
+            : `- It has NO story question: write_question one decided ${window} — what else the report shows that your case turns on (a segment, a margin, guidance, orders), or rest on a network question that asks it. Your trade is refused without one.`].filter(Boolean).join('\n')
+}
+
+/**
+ * The hand-in's report check → a refusal (text) or null: the next report — a known event, asked whatever his horizons
+ * (else the register's gap wakes him again) — needs code's EPS question priced (when the run carries one) and a story
+ * question (a live one of the name's, one he rests on, or his pending one). `draft` already in the network's ids
+ * (translateDraft); `pending` the book's. Pure.
+ */
+export function reportRefusal({ symbol, report, eps = null, draft, nodes = [], pending = [] }) {
+    if (!report) return null
+    if (eps && !eps.priced) return `the report on ${report.date} is a known event: price its EPS question first (price_eps)`
+    const ids = [...(draft.questions ?? []), ...(draft.horizons ?? []).flatMap(h => (h.scenarios ?? []).flatMap(s => (s.answers ?? []).map(a => a.node_id)))]
+    const held = pending.map(q => ({ node_id: q.id, status: 'live', resolve_by: q.decided_by, about: q.about, ...(q.eps ? { earnings: q.eps.earnings } : {}) }))
+    if (storyQuestions(symbol, report.date, [...nodes, ...held], ids).length) return null
+    return `the report on ${report.date} is a known event and has no story question: write_question one decided ${report.date} to ${addDays(report.date, STORY_DAYS)} (what else the report shows that your case turns on), or rest on a network question that asks it`
+}
+
 /** The run's first message: why he is looking, what changed, the state, today's valuation base. Pure. */
-export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null }) {
+export function openingText({ state, trigger, context = null, changes = null, base, today, handles = null, report = null }) {
     const why = {
         named: 'The network named this company — its call reached it.', asked: 'A user asked the forecast about this company.',
         switch: 'You take over this company\'s coverage: your first trade on it.',
@@ -83,7 +122,7 @@ export function openingText({ state, trigger, context = null, changes = null, ba
         context ? `WHAT THE CALLER SAYS: ${context}` : null,
         changes ? `\nWHAT CHANGED SINCE YOUR LAST TRADE:\n${say(changes)}` : null,
         `\nTODAY'S VALUATION BASE (what a scenario leaves out): the Street's ${base?.fwd_label ?? 'forward numbers'} — EPS ${fwd.pe ?? 'n/a'}, revenue ${fwd.ev_sales ?? 'n/a'}, EBITDA ${fwd.ev_ebitda ?? 'n/a'}; diluted shares ${base?.shares ?? 'n/a'}, net debt ${base?.net_debt ?? 'n/a'}.`,
-        '', st, '',
+        '', st, '', report ? `${say(report)}\n` : null,
         'Work the company, then hand in the trade with submit_trade.'].filter(x => x !== null).join('\n')
 }
 
@@ -123,11 +162,16 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         const prev = state.past?.live?.id ?? null
         if (REVISION_TRIGGERS.includes(trigger.kind) && !prev) return { ok: false, reason: `a ${trigger.kind} revision needs a live trade — there is none`, cost_usd: 0 }
         const today = started.toISOString().slice(0, 10)
-        const [head, cnodes, base] = await Promise.all([
+        const [head, cnodes, base, report] = await Promise.all([
             deps.head().catch(() => null), Promise.resolve(deps.cnodes()).catch(() => []), deps.base(sym, state.price),
+            Promise.resolve().then(() => deps.report?.(sym, today) ?? null).catch(() => null),
         ])
         const allNodes = [...(head?.nodes ?? []), ...cnodes]
         const book = questionBook(allNodes)
+        // The report's EPS question: code writes it when the name has none live, he prices it (state-chain.md §11.2).
+        const liveEps = report ? cnodes.find(n => n.status === 'live' && isEps(n) && String(n.earnings.symbol).toUpperCase() === sym)?.node_id ?? null : null
+        if (report && !liveEps) book.setEps(epsQuestion({ key: partKey(sym) }, { symbol: sym, name: state.name }, report, null, today))
+        const liveNodes = () => allNodes.filter(n => n.status === 'live')
         const out = { trade: null, submits: 0, idOf: new Map(), written: [], dropped: [], fatal: null }
         // His names for the network's questions (handles.js): he never copies a node id; a refusal is said in his names
         // (his own questions, once in the network, still by their pq ids).
@@ -139,6 +183,9 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
             const made_at = deps.now().toISOString()
             const ctx = { symbol: sym, today, made_at, model: RUN_MODEL, trigger, prev, state, base }
+            // 0. The report asked (the top of this file).
+            const r0 = reportRefusal({ symbol: sym, report, eps: book.eps, draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: book.pending })
+            if (r0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: r0 }); return `Refused: ${say(r0)}` }
             // 1. Dry, against his pending questions too.
             const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
             if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${say(dry.reason)}` }
@@ -175,7 +222,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today, handles }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ state, trigger, context, changes, base, today, handles,
+                    report: reportText({ report, eps: book.eps, live: liveEps, story: report ? storyQuestions(sym, report.date, liveNodes(), state.past?.live?.questions ?? []) : [], name: (id) => handles.of(id) }) }) }],
                 systemPrompt: deps.system(), tools: RUN_TOOL_SPECS, toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

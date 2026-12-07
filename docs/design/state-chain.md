@@ -247,6 +247,18 @@ above and from the sides, and to above and to the sides, and to setup".
    gap, not the register's).
 2. **The EPS question on the coverage**: written by the coverage and the calendar, the next one after each resolution;
    the story question required in Prometheus's check when a report is inside his horizon.
+   BUILT 2026-12-07 (Roy: "1. wait 2. at once"):
+   - code writes the EPS question in HIS run (companyEarnings.epsQuestion, his part `pro:<SYM>`) when the name has none
+     live and its next report (FMP rows) has a consensus; he prices it (price_eps) — never in the network unpriced;
+     resolveEps answers it as before (runParts, weekly);
+   - his hand-in is refused without the EPS question priced and a story question (decided on the report's day to 10 days
+     after — events.storyQuestions, the register's own rule), whatever his horizons: a known event is asked;
+   - a gap of his in the register wakes him at once: revision trigger `event_unasked`, first, outside MAX_FULL / MAX_USD
+     (its spend not counted against the day's cap). A report today and one without a consensus wake no one;
+   - his own questions refuse EPS-against-consensus (code's).
+   First count (dev, 2026-12-07): 151 names wake (every unpriced EPS; 48 also without a story) — ≈ $14 at $0.09 a run,
+   ≈ 3 hours in one pass. Open: a market gap's question (PPI, retail sales, GDP — the network's), a reader's dated event
+   refused without its question (§11.6 2), a failed wake retried daily with no backoff.
 3. **Proteus's questions into the network**: `of` links, his opening with the house's questions, once per name, the spread.
 4. **The setup's `rests_on`**: the resolution wake; the EV recomputed on the spread.
 5. **QA / CR / docs**, then a pass over the covered names.

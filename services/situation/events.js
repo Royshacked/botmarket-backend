@@ -49,6 +49,18 @@ const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '')
 const within = (d, from, to) => isDay(d) && d >= from && d <= to
 
 /**
+ * A report's STORY questions (shared with Prometheus's hand-in check, run.js): the live questions of the name's — the
+ * ids it names (`ids`: the trade's questions), its part's (`pro:SYM`), or any about it — decided on the report's day or
+ * within STORY_DAYS after it; never its EPS question. `nodes` live questions `{ node_id, resolve_by, part, about,
+ * earnings }`. → node ids. Pure.
+ */
+export function storyQuestions(symbol, reportOn, nodes = [], ids = []) {
+    const sym = String(symbol).toUpperCase(), to = addDays(reportOn, STORY_DAYS), named = new Set(ids)
+    const mine = (n) => named.has(n.node_id) || n.part === `pro:${sym}` || (n.about ?? []).map(s => String(s).toUpperCase()).includes(sym) || String(n.earnings?.symbol ?? '').toUpperCase() === sym
+    return [...new Set(nodes.filter(n => n && (n.status ?? 'live') === 'live' && n.earnings?.kind !== 'eps' && mine(n) && within(String(n.resolve_by ?? '').slice(0, 10), reportOn, to)).map(n => n.node_id))]
+}
+
+/**
  * The register → `{ today, company: [...], market: [...], gaps: [...], counts }`. Pure.
  * @param {object} p
  * @param {Array} p.trades   live trades `{ symbol, id, questions: [node_id] }`
@@ -74,13 +86,14 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
     for (const [sym, r] of [...nextOf].sort((a, b) => a[1].date.localeCompare(b[1].date) || a[0].localeCompare(b[0]))) {
         const t = covered.get(sym)
         const eps = cnodes.filter(n => n.earnings?.kind === 'eps' && String(n.earnings.symbol).toUpperCase() === sym).map(n => n.node_id)
-        // Its story: a question of the name's (his trade's, or a story question of its part) decided on the report's days.
-        const storyTo = addDays(r.date, STORY_DAYS)
-        const mine = [...(t.questions ?? []).map(id => byId.get(id)).filter(Boolean),
-            ...cnodes.filter(n => n.earnings?.kind === 'story' && String(n.earnings.symbol).toUpperCase() === sym)]
-        const story = [...new Set(mine.filter(n => n.earnings?.kind !== 'eps' && within(String(n.resolve_by ?? '').slice(0, 10), r.date, storyTo)).map(n => n.node_id))]
-        const e = { symbol: sym, kind: 'report', date: r.date, hour: r.hour || null, estimate: r.epsEstimate ?? null, questions: { eps, story }, gaps: [] }
-        if (!eps.length) e.gaps.push({ want: 'eps', owner: 'code' })
+        // Its story: a question of the name's (his trade's, his part's, or about it) decided on the report's days.
+        const story = storyQuestions(sym, r.date, [...byId.values()], t.questions ?? [])
+        const estimate = typeof r.epsEstimate === 'number' ? r.epsEstimate : null
+        const e = { symbol: sym, kind: 'report', date: r.date, hour: r.hour || null, estimate, questions: { eps, story }, gaps: [] }
+        // The EPS question is CODE's (its shape, its band) and HIS to price (Roy, 2026-12-07: "wait" — it waits for his run,
+        // never written unpriced): a gap of his. Without a consensus code cannot write it — the source's gap, no wake.
+        // A report today is under way: too late to price (companyEarnings.nextReport writes none) — listed, no wake.
+        if (!eps.length) e.gaps.push(estimate == null ? { want: 'eps', owner: 'source', note: 'no consensus EPS' } : r.date <= today ? { want: 'eps', owner: 'none', note: 'reports today' } : { want: 'eps', owner: 'prometheus' })
         if (!story.length) e.gaps.push({ want: 'story', owner: 'prometheus' })
         for (const g of e.gaps) gaps.push({ symbol: sym, kind: 'report', date: r.date, ...g })
         company.push(e)
@@ -157,10 +170,25 @@ export async function readEvents(deps = _deps) {
     const trades = await read('trades', () => db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1, id: 1, questions: 1 } }).toArray(), [])
     const [nodes, cnodes, reports, fed, splits] = await Promise.all([
         read('network', () => db.collection('situation_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1 } }).toArray(), []),
-        read('company', () => db.collection('situation_company_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, earnings: 1 } }).toArray(), []),
+        read('company', () => db.collection('situation_company_nodes').find({ status: 'live' }, { projection: { _id: 0, node_id: 1, question: 1, resolve_by: 1, earnings: 1, part: 1, about: 1 } }).toArray(), []),
         read('reports', () => deps.reports(today, addDays(today, REPORT_DAYS), trades.map(t => t.symbol)), []),
         read('fed', () => deps.fed(today, addDays(today, MARKET_DAYS)), []),
         read('splits', () => deps.splits(today, addDays(today, REPORT_DAYS)), []),
     ])
     return { ...eventRegister({ trades, reports, fed, splits, nodes, cnodes, today }), sources }
+}
+
+/**
+ * The register's gaps that are HIS (owner prometheus) → Map SYMBOL → `{ kind: 'event_unasked', detail }` — what wakes
+ * his run (revision.js; Roy, 2026-12-07: "at once"). Pure.
+ */
+export function prometheusWakes(register) {
+    const out = new Map()
+    for (const e of register?.company ?? []) {
+        const mine = (e.gaps ?? []).filter(g => g.owner === 'prometheus')
+        if (!mine.length) continue
+        const what = mine.map(g => (g.want === 'eps' ? 'its EPS question is not priced' : 'it has no story question')).join(' and ')
+        out.set(e.symbol, { kind: 'event_unasked', detail: `the report on ${e.date}${e.hour ? ` (${e.hour})` : ''}: ${what}` })
+    }
+    return out
 }

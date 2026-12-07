@@ -21,7 +21,8 @@
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { PARTS, CNODES } from '../situation/companyNetDb.js'
-import { shapeCompanyQuestion, withWritten, mapPart, partBranches, partLayer, linkCandidates, factLine, PROMETHEUS } from '../situation/companyParts.js'
+import { shapeCompanyQuestion, withWritten, mapPart, partBranches, partLayer, linkCandidates, factLine, asksEps, PROMETHEUS } from '../situation/companyParts.js'
+import { EPS_KEYS, epsDue } from '../situation/companyEarnings.js'
 import { toNodes, storyLinks } from '../situation/odds.js'
 import { marginal } from '../situation/propagate.js'
 import { LOOK } from '../situation/companyLook.js'
@@ -76,6 +77,8 @@ export function checkQuestion(q = {}, { symbol, today }) {
     const sum = options.reduce((t, o) => t + o.p, 0)
     if (Math.abs(sum - 1) > SUM_TOLERANCE) return bad(`options: your odds sum to ${sum.toFixed(3)}, not 1`)
     if (/\bprice\b.{0,30}\b(above|below|over|under|reach(es)?|exceeds?)\b|\b(close|trade)s? (above|below|at) \$/i.test(question)) return bad('an EVENT, never a price — ask what would move it (a print, a ruling, a launch, a contract)')
+    // The EPS against the consensus is CODE's question (state-chain.md §11.2): he prices it (price_eps), never writes it.
+    if (asksEps(question)) return bad("EPS against the consensus is code's question — price it with price_eps, never write it")
     const under = q.under?.node_id ? { node_id: clean(q.under.node_id, 80), option: String(q.under.option ?? '') } : null
     if (under && !KEY.test(under.option)) return bad('under: { node_id, option } of a network answer')
     return ok({ question, decided_by: q.decided_by, source, about, options, why: clean(q.why, 300), impact: IMPACTS.includes(q.impact) ? q.impact : 'medium', under })
@@ -90,8 +93,30 @@ export function questionBook(nodes = []) {
     const pending = []
     // His pq numbers run on across a commit (pq1 stays the committed one's in the run's idOf — CR 2026-12-04).
     let written = 0
+    // The report's EPS question, written by CODE (companyEarnings.epsQuestion — the writer's shape), priced by him
+    // (state-chain.md §11.2; Roy, 2026-12-07: it waits for his odds, never in the network unpriced). Beside his limit.
+    let eps = null, epsPriced = false
     return {
         pending,
+        /** Code's EPS question for this run (the writer's shape), or none. */
+        setEps(q) { eps = q ? { q, id: EPS_ID } : null; epsPriced = false },
+        /** The EPS question this run carries → `{ q, id, priced }` | null. */
+        get eps() { return eps ? { ...eps, priced: epsPriced } : null },
+        /** His odds on code's EPS question → `{ ok, value }` (the pending question) or `{ ok: false, reason }`. Priced again, it is replaced. */
+        priceEps(p = {}, why = '') {
+            if (!eps) return bad('there is no EPS question to price this run')
+            if (!EPS_KEYS.every(k => isProb(p[k]))) return bad(`give each of ${EPS_KEYS.join(', ')} your odds, 0–1`)
+            const sum = EPS_KEYS.reduce((t, k) => t + p[k], 0)
+            if (Math.abs(sum - 1) > SUM_TOLERANCE) return bad(`your odds sum to ${sum.toFixed(3)}, not 1`)
+            const e = eps.q.earnings
+            const value = { id: EPS_ID, question: eps.q.question, decided_by: epsDue(e.report_on), source: "the company's release, as FMP reports its EPS (code answers it)",
+                about: [e.symbol], why: clean(why, 300) || eps.q.why, impact: 'medium', under: null, eps: eps.q,
+                options: eps.q.options.map(o => ({ key: o.key, label: o.label, p: p[o.key], watch: `the reported EPS ${o.key === 'beats' ? `above $${e.hi}` : o.key === 'misses' ? `below $${e.lo}` : `from $${e.lo} to $${e.hi}`}` })) }
+            const i = pending.findIndex(x => x.id === EPS_ID)
+            if (i >= 0) pending[i] = value; else pending.push(value)
+            epsPriced = true
+            return ok(value)
+        },
         /** His questions as the network took them (a commit): known by their node ids from now on. */
         absorb(list = []) {
             for (const n of list) { byId.set(n.node_id, n); if (!nodes.includes(n)) nodes.push(n) }
@@ -123,6 +148,9 @@ export function questionBook(nodes = []) {
         },
     }
 }
+
+/** The run's id for code's EPS question (beside his pq numbers). */
+export const EPS_ID = 'pq_eps'
 
 /** The calibrated chance of one answer among its options (calibration.calibrate, renormalised). Pure. */
 export function calibrated(options, key, cal = calibrate) {
@@ -175,7 +203,9 @@ export async function commitQuestions(pending, { symbol, today, onUsage = () => 
         const layer = partLayer(part, me ? [me] : [])
         const questions = [], odds = new Map()
         for (const q of pending) {
-            const s = shapeCompanyQuestion({ question: q.question, about: q.about, options: q.options, why: q.why, impact: q.impact }, q.id, part, { branches: [], pickedSet, layer })
+            // Code's EPS question goes in in code's shape (its earnings, its band, its due date — withWritten), at his odds.
+            const s = q.eps ? { ...q.eps, id: q.id, tree: part.key.replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase().slice(0, 40), layer, why: q.why || q.eps.why }
+                : shapeCompanyQuestion({ question: q.question, about: q.about, options: q.options, why: q.why, impact: q.impact }, q.id, part, { branches: [], pickedSet, layer })
             if (!s) return { ok: false, reason: `${q.id}: not a usable company question` }
             if (q.under) s.given = { q: q.under.node_id, option: q.under.option }
             questions.push(s)

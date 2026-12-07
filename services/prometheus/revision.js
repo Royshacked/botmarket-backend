@@ -3,6 +3,9 @@
 // calendar refresh are NOT built yet — §9.6) — that decides, per name, one of:
 //
 //   FULL   a re-model (a run of his, run.runTrade) on the FIRST trigger that fired, in the design's order:
+//            event_unasked       a known event of the name has no question of his (the event register's gap,
+//                                situation/events.js — state-chain.md §11.2): the report's EPS unpriced or no story
+//                                question. Roy, 2026-12-07: "at once" — outside the pass's caps (MAX_FULL, MAX_USD)
 //            question_resolved   a question his trade rests on is answered
 //            company_event       an earnings print, a material 8-K, a guidance release since he last modelled it
 //            analyst_action      an upgrade or a downgrade since then (Roy: "event also include analyst rates")
@@ -33,6 +36,7 @@ import { newTradeId } from './model.js'
 import { situationDb } from '../situation/sourceDb.js'
 import { latestRun, readRunKept } from '../situation/store.js'
 import { CNODES } from '../situation/companyNetDb.js'
+import { readEvents, prometheusWakes } from '../situation/events.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusRevision]'
@@ -45,7 +49,7 @@ export const MAX_FULL = 12
 export const MAX_USD = 3
 /** 8-K items that are no event of the company's own (exhibits, Reg FD furnishing, the meeting's votes). */
 export const QUIET_ITEMS = Object.freeze(['7.01', '9.01', '5.07'])
-const ORDER = ['question_resolved', 'company_event', 'analyst_action', 'call_flipped', 'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age']
+const ORDER = ['event_unasked', 'question_resolved', 'company_event', 'analyst_action', 'call_flipped', 'paths_changed', 'calendar_changed', 'target_reached', 'adverse_move', 'horizon_ended', 'max_age']
 const DAY_MS = 86_400_000
 
 const day = (iso) => String(iso ?? '').slice(0, 10)
@@ -56,10 +60,12 @@ const sideOf = (c) => (c?.call === 'win' || c?.call === 'lose' ? c.call : null)
  * Every trigger that fired on ONE trade → `{ full: [{ kind, detail }] (the design's order), diff, light }`. `state` its
  * company's state now; `nodes` the network's questions now (head + parts, live and resolved); `today`. Pure.
  */
-export function triggersFor(trade, state, { nodes = [], today }) {
+export function triggersFor(trade, state, { nodes = [], today, wake = null }) {
     const since = day(trade.modeled_at ?? trade.made_at)
     const fired = []
     const add = (kind, detail) => fired.push({ kind, detail })
+    // 0. A known event of the name without its question (the register's gap, `wake`).
+    if (wake) add('event_unasked', wake.detail)
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const labels = new Map(nodes.map(n => [n.node_id, n.question]))
     // 1. A question his trade rests on is answered.
@@ -148,6 +154,8 @@ const _deps = {
         return [...(head?.nodes ?? []), ...c]
     },
     run: (s, o) => runTrade(s, o),
+    // The register's gaps that are his: SYMBOL → { detail }. A register that cannot read the reports wakes no one.
+    wakes: async () => { const r = await readEvents(); return r.sources?.reports === 'ok' ? prometheusWakes(r) : new Map() },
     save: (t) => saveTrade(t),
     now: () => new Date(),
 }
@@ -168,7 +176,7 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
     const out = { ok: true, looked: 0, full: [], light: [], waiting: [], cost_usd: 0 }
     try {
         const now = deps.now().toISOString(), today = day(now)
-        const [trades, nodes] = await Promise.all([deps.trades(), deps.nodes().catch(() => [])])
+        const [trades, nodes, wakes] = await Promise.all([deps.trades(), deps.nodes().catch(() => []), Promise.resolve().then(() => deps.wakes?.() ?? new Map()).catch(() => new Map())])
         const book = questionBook(nodes)
         if (_spent.day !== today) Object.assign(_spent, { day: today, usd: 0 })
         const due = []
@@ -176,7 +184,7 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
             const state = await deps.state(t.symbol).catch(() => null)
             if (!state) continue
             out.looked++
-            const r = triggersFor(t, state, { nodes, today })
+            const r = triggersFor(t, state, { nodes, today, wake: wakes.get(String(t.symbol).toUpperCase()) ?? null })
             // One full re-model a company a day: a trade he made today waits for tomorrow.
             const fullToday = day(t.modeled_at ?? t.made_at) === today
             if (r.full.length && !fullToday) { due.push({ trade: t, fired: r.full, diff: r.diff }); continue }
@@ -192,9 +200,11 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
         due.sort((a, b) => ORDER.indexOf(a.fired[0].kind) - ORDER.indexOf(b.fired[0].kind))
         for (const d of due) {
             const trigger = { kind: d.fired[0].kind, detail: d.fired[0].detail }
-            if (out.full.length >= maxFull || _spent.usd >= maxUsd) { out.waiting.push({ symbol: d.trade.symbol, trigger: trigger.kind }); continue }
+            // An unasked event runs at once (Roy, 2026-12-07); the rest inside the caps, counted after it.
+            const capped = trigger.kind !== 'event_unasked'
+            if (capped && (out.full.filter(f => f.trigger !== 'event_unasked').length >= maxFull || _spent.usd >= maxUsd)) { out.waiting.push({ symbol: d.trade.symbol, trigger: trigger.kind }); continue }
             const r = await deps.run(d.trade.symbol, { trigger, changes: changesText(d.fired, d.diff) })
-            _spent.usd += r.cost_usd ?? 0
+            if (capped) _spent.usd += r.cost_usd ?? 0
             out.cost_usd += r.cost_usd ?? 0
             out.full.push({ symbol: d.trade.symbol, trigger: trigger.kind, ok: r.ok, ...(r.ok ? {} : { reason: r.reason }) })
         }
