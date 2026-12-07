@@ -8,14 +8,16 @@
 //                         horizon's day, in the verdict's way (a BUY is right when it beats SPY, a SELL when it lags; a
 //                         HOLD has no way — its move is kept); its PT reached AT THE END, or TOUCHED on the way
 //
-// A horizon is graded once, in `prometheus_trade_grades` (one row a trade state and horizon). The code's repricings (the
-// light update, model `code`) are not graded: they are his trade moved by the odds, not a new call. The pass (gradePass)
-// also refits his calibration (calibration.refitCalibration) — once a day, from the revision tick.
+// A horizon is graded once (one row a trade state and horizon). The code's repricings (the light update, model `code`)
+// are not graded: they are his trade moved by the odds, not a new call. The pass (gradePass) also refits his calibration
+// (calibration.refitCalibration) — once a day, from the revision tick.
+// ONE GRADING SYSTEM since one-source step 1 (one-source.md §2.8): his horizons are rows of the one call table
+// (situation/grades.CALLS, writer `prometheus`, benchmark SPY — the PT columns his helper's); his questions are graded
+// with every layer's (situation_forecasts, writer `prometheus`, when the company side answers them — companyParts).
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as TRADES } from './store.js'
-import { CNODES } from '../situation/companyNetDb.js'
-import { nodeScores } from '../situation/scorecard.js'
+import { nodeScores, CALLS, FORECASTS, callRow, callSummary } from '../situation/grades.js'
 import { refitCalibration } from './calibration.js'
 import { closeOn } from '../houseBook.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
@@ -23,7 +25,8 @@ import { splitFactor } from './split.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusGrades]'
-export const GRADES = 'situation_prometheus_trade_grades'
+/** His horizons' grades: the one call table (rows `prometheus|…`). The old name, kept for the rename script. */
+export const GRADES = CALLS
 /** A horizon still unpriced this many days after its end is closed `unpriced`. */
 export const GIVE_UP_DAYS = 10
 const DAY_MS = 86_400_000
@@ -47,7 +50,10 @@ export function entryDay(madeAt) {
  */
 export function gradeHorizon(trade, h, bars, spyBars, today) {
     if (!(h.ends_on < today)) return null
-    const base = { _id: `${trade.id}|${h.ends_on}`, trade: trade.id, symbol: trade.symbol, made_at: trade.made_at, ends_on: h.ends_on, verdict: h.verdict,
+    const side = h.verdict === 'buy' ? 'long' : h.verdict === 'sell' ? 'short' : null
+    const common = (status, extra = {}) => callRow({ id: `${trade.id}|${h.ends_on}`, writer: 'prometheus', kind: 'trade_horizon', symbol: trade.symbol, made_on: String(trade.made_at ?? '').slice(0, 10) || null,
+        side, horizon: h.ends_on, ends_on: h.ends_on, unit: 'return', status, graded_on: today, ...extra })
+    const base = { ...common('unpriced'), trade: trade.id, symbol: trade.symbol, made_at: trade.made_at, ends_on: h.ends_on, verdict: h.verdict,
         conviction: h.conviction ?? null, pt: h.pt ?? null, graded_on: today }
     const late = Date.parse(`${today}T12:00:00Z`) - Date.parse(`${h.ends_on}T12:00:00Z`) > GIVE_UP_DAYS * DAY_MS
     const from = entryDay(trade.made_at)
@@ -74,27 +80,16 @@ export function gradeHorizon(trade, h, bars, spyBars, today) {
         }
     }
     return {
-        ...base, basis: 'priced', entry: { day: entry.day, price: r2(entry.price), spy: r2(entry.spy) }, end: { price: r2(px), spy: r2(spy) },
+        ...base, ...common('graded', { ret: ret / 100, benchmark: { name: 'SPY', ret: spyRet / 100 }, edge: way ? (vs * way) / 100 : null }), basis: 'priced', entry: { day: entry.day, price: r2(entry.price), spy: r2(entry.spy) }, end: { price: r2(px), spy: r2(spy) },
         return_pct: r2(ret), spy_return_pct: r2(spyRet), vs_spy: r2(vs), signed: way ? r2(vs * way) : null, right: way ? vs * way > 0 : null,
         pt_at_end: up === null ? null : up ? px >= pt : px <= pt, pt_touched: touched,
         ...(f !== 1 ? { split_factor: f, pt_split_adjusted: r2(pt) } : {}),
     }
 }
 
-/** His resolved questions → the scorer's rows, on the odds published (`first_p`) and on his raw (`p_raw`). Pure. */
-export function questionRows(nodes) {
-    const said = [], raw = []
-    for (const n of nodes) {
-        if (n.status !== 'resolved' || !n.resolved?.option) continue
-        for (const o of n.options ?? []) {
-            const outcome = o.key === n.resolved.option ? 1 : 0
-            const p = n.first_p?.[o.key]
-            if (typeof p === 'number') said.push({ run_id: 'prometheus', node_id: n.node_id, option: o.key, p, set_by: 'llm', outcome })
-            const q = n.p_raw?.[o.key]
-            if (typeof q === 'number') raw.push({ run_id: 'prometheus', node_id: n.node_id, option: o.key, p: q, set_by: 'llm', outcome })
-        }
-    }
-    return { said, raw }
+/** His graded question rows (the one table) → the scorer's two inputs: the odds published (`p`) and his raw (`p_raw`). Pure. */
+export function questionRows(rows) {
+    return { said: rows.filter(r => typeof r.p === 'number'), raw: rows.filter(r => typeof r.p_raw === 'number').map(r => ({ ...r, p: r.p_raw })) }
 }
 
 /** The horizons' grades in numbers → `{ n, right, hit_rate, mean_signed, pt_at_end, pt_touched, holds }`. Pure. */
@@ -129,7 +124,7 @@ export async function gradePass(deps = _deps) {
     try {
         const today = etDay(deps.now())
         const db = await deps.read(), wdb = await deps.write()
-        const done = new Set((await wdb.collection(GRADES).find({}, { projection: { _id: 1 } }).toArray()).map(r => String(r._id)))
+        const done = new Set((await wdb.collection(GRADES).find({ writer: 'prometheus' }, { projection: { _id: 1 } }).toArray()).map(r => String(r._id).replace(/^prometheus\|/, '')))
         const trades = await db.collection(TRADES).find({ model: { $ne: 'code' }, 'horizons.ends_on': { $lt: today } }, { projection: { _id: 0 } }).toArray()
         const spyCache = new Map()
         for (const t of trades) {
@@ -163,14 +158,15 @@ export async function gradePass(deps = _deps) {
 export async function gradesCard(deps = _deps) {
     try {
         const db = await deps.read()
-        const [nodes, rows, cal] = await Promise.all([
-            db.collection(CNODES).find({ by: 'prometheus', status: 'resolved' }, { projection: { _id: 0, node_id: 1, status: 1, resolved: 1, options: 1, first_p: 1, p_raw: 1 } }).toArray(),
-            (await deps.write()).collection(GRADES).find({}, { projection: { _id: 0 } }).toArray(),
+        const [qrows, rows, cal] = await Promise.all([
+            db.collection(FORECASTS).find({ writer: 'prometheus', outcome: { $in: [0, 1] } }, { projection: { _id: 0 } }).toArray(),
+            (await deps.write()).collection(GRADES).find({ writer: 'prometheus' }, { projection: { _id: 0 } }).toArray(),
             (await import('./calibration.js')).loadCalibration().catch(() => null),
         ])
-        const q = questionRows(nodes)
+        const q = questionRows(qrows)
         return {
             questions: { said: nodeScores(q.said).all, raw: nodeScores(q.raw).all },
+            calls: callSummary(rows).prometheus ?? null,
             horizons: horizonSummary(rows),
             by_verdict: Object.fromEntries(['buy', 'hold', 'sell'].map(v => [v, horizonSummary(rows.filter(r => r.verdict === v))])),
             calibration: cal,

@@ -15,6 +15,9 @@
 // (5) 12 months since the start at least. The control is reported beside it.
 
 import { situationDb } from './sourceDb.js'
+// THE ONE SCORER and the one call summary (grades.js, one-source.md §2.8): re-exported, the network's readers unchanged.
+import { nodeScores, BUCKET_EDGES, mean, tstat, questionCard, callSummary, CALLS } from './grades.js'
+export { nodeScores, BUCKET_EDGES }
 import { getEngineDb } from '../engineDb.js'
 import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
@@ -28,11 +31,10 @@ export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 export const FAR_HORIZONS = Object.freeze({ m12: { from: 126, to: 252 }, m24: { from: 126, to: 504 } })
 /** How far out a question was when its numbers were set, in days to its resolve-by date. */
 export const DISTANCES = Object.freeze([['under_6m', 0, 183], ['6_to_12m', 184, 366], ['over_12m', 367, Infinity]])
-export const BUCKET_EDGES = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1.0001])
 export const PASS = Object.freeze({ minQuestions: 100, calibrationPts: 0.10, minPerBucket: 15, tMin: 2, minMonths: 12 })
 export const CONTROL = 'situation_control'
-/** The company calls, frozen weekly and graded against their own basket (companyGrades.js; layers §8.6 7). */
-export const COMPANY_CALLS = 'situation_company_calls'
+// The company calls, frozen weekly and graded against their own basket (companyGrades.js; layers §8.6 7), are rows of the
+// one call table (grades.CALLS, writer `company`) since one-source step 1.
 /** The triage's hit (layers §8.6 7): a part it opened with a question that moved this much, or was answered. */
 export const TRIAGE_HIT_MOVE = 0.15
 
@@ -69,40 +71,6 @@ async function _indexLines(edb) {
 }
 
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10)
-const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
-const tstat = (xs) => {
-    if (xs.length < 3) return null
-    const m = mean(xs), sd = Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1))
-    return sd > 0 ? m / (sd / Math.sqrt(xs.length)) : null
-}
-
-/**
- * Graded forecast rows → Brier vs equal odds, calibration and the question count, per group. A row: `{ run_id, node_id,
- * option, p, set_by, llm_p, outcome }`. Pure.
- */
-export function nodeScores(rows) {
-    const graded = rows.filter(r => r.outcome === 0 || r.outcome === 1)
-    const k = new Map()
-    for (const r of graded) { const key = `${r.run_id}|${r.node_id}`; k.set(key, (k.get(key) ?? 0) + 1) }
-    const groups = {
-        accepted: graded.filter(r => r.set_by === 'llm').map(r => ({ ...r, use: r.p })),
-        overridden: graded.filter(r => r.set_by === 'roy' && typeof r.llm_p === 'number').map(r => ({ ...r, use: r.llm_p })),
-        roy: graded.filter(r => r.set_by === 'roy').map(r => ({ ...r, use: r.p })),
-    }
-    const score = (xs) => {
-        if (!xs.length) return { questions: 0, rows: 0, brier: null, equal_odds: null, calibration: [] }
-        const brier = mean(xs.map(r => (r.use - r.outcome) ** 2))
-        const eq = mean(xs.map(r => (1 / (k.get(`${r.run_id}|${r.node_id}`) ?? 2) - r.outcome) ** 2))
-        const calibration = []
-        for (let i = 0; i < BUCKET_EDGES.length - 1; i++) {
-            const lo = BUCKET_EDGES[i], hi = BUCKET_EDGES[i + 1]
-            const b = xs.filter(r => r.use >= lo && r.use < hi)
-            calibration.push({ from: lo, to: Math.min(1, hi), n: b.length, said: mean(b.map(r => r.use)), happened: mean(b.map(r => r.outcome)) })
-        }
-        return { questions: new Set(xs.map(r => r.node_id)).size, rows: xs.length, brier, equal_odds: eq, calibration }
-    }
-    return { accepted: score(groups.accepted), overridden: score(groups.overridden), roy: score(groups.roy), all: score(graded.map(r => ({ ...r, use: r.p }))) }
-}
 
 /**
  * Starting questions apart from FOLLOW-UPS (trees §7): a follow-up's odds were conditional on its branch, and it is graded
@@ -256,28 +224,25 @@ export function unforeseenCount(rows) {
 /**
  * THE COMPANIES' series (layers §8.6 7): graded company calls → per horizon, each WEEK's mean edge over its own basket
  * (a WIN call's excess, a LOSE call's minus it), summarised like the industries' spread (one number a week, so a week of
- * many calls does not inflate t); `win` and `lose` apart; `calls` and `lost` counted. Beside the verdict, never in it. Pure.
+ * many calls does not inflate t); `win` and `lose` apart; `calls` and `lost` counted. Beside the verdict, never in it.
+ * `rows` the company's rows of the one call table (grades.CALLS: one a call and horizon, `horizon` m3 / m6). Pure.
  */
-export function companySeries(calls) {
+export function companySeries(rows) {
     const out = {}
     for (const k of Object.keys(HORIZONS)) {
-        const graded = calls.filter(c => c[k] && !c[k].lost)
-        const weekly = (xs) => {
+        const at = rows.filter(r => r.horizon === k)
+        const graded = at.filter(r => r.status === 'graded' && r.edge != null)
+        const weekly = (xs, v = (r) => r.edge) => {
             const m = new Map()
-            for (const c of xs) { if (!m.has(c.week)) m.set(c.week, []); m.get(c.week).push(c[k].edge) }
+            for (const r of xs) { if (!m.has(r.week)) m.set(r.week, []); m.get(r.week).push(v(r)) }
             return [...m.keys()].sort().map(w => ({ spread: mean(m.get(w)) }))
         }
-        // CASH (Roy, 2026-11-28): the company's own return on the call's side, nothing subtracted.
-        const cashWeekly = () => {
-            const m = new Map()
-            for (const c of graded) { if (!m.has(c.week)) m.set(c.week, []); m.get(c.week).push(c.call === 'lose' ? -c[k].company : c[k].company) }
-            return [...m.keys()].sort().map(w => ({ spread: mean(m.get(w)) }))
-        }
-        out[k] = { ...spreadSummary(weekly(graded)), calls: graded.length, lost: calls.filter(c => c[k]?.lost).length,
-            win: spreadSummary(weekly(graded.filter(c => c.call === 'win'))), lose: spreadSummary(weekly(graded.filter(c => c.call === 'lose'))),
-            cash: spreadSummary(cashWeekly()) }
+        out[k] = { ...spreadSummary(weekly(graded)), calls: graded.length, lost: at.filter(r => r.status === 'lost').length,
+            win: spreadSummary(weekly(graded.filter(r => r.side === 'long'))), lose: spreadSummary(weekly(graded.filter(r => r.side === 'short'))),
+            // CASH (Roy, 2026-11-28): the company's own return on the call's side, nothing subtracted.
+            cash: spreadSummary(weekly(graded, r => (r.side === 'short' ? -r.ret : r.ret))) }
     }
-    return { ...out, frozen: calls.length }
+    return { ...out, frozen: new Set(rows.map(r => r.call_id)).size }
 }
 
 /**
@@ -394,7 +359,12 @@ export async function buildScorecard() {
         sectors: { m3: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m3)), m6: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m6)) },
     }
     const companies = await companiesCard(db, startedOn)
-    return { as_of: today, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, sectors, cash, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    // EVERY WRITER (one-source.md §2.8): every layer's answered questions on the one scorer, and every writer's calls on
+    // the one summary — beside the network's verdict, never in it (the verdict is the network's declared test).
+    const writers = questionCard(forecasts)
+    let allCalls
+    try { allCalls = callSummary(await db.collection(CALLS).find({}, P).toArray()) } catch (err) { allCalls = { error: err.message } }
+    return { as_of: today, writers, calls: allCalls, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, sectors, cash, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
 }
 
 /**
@@ -407,7 +377,7 @@ export async function companiesCard(db, startedOn) {
         const [{ PARTS, CNODES }, { FLAGS }] = await Promise.all([import('./companyParts.js'), import('./companyFlags.js')])
         const P = { projection: { _id: 0 } }
         const [calls, parts, cnodes, flags] = await Promise.all([
-            db.collection(COMPANY_CALLS).find(startedOn ? { as_of: { $gte: startedOn } } : {}, P).toArray(),
+            db.collection(CALLS).find({ writer: 'company', ...(startedOn ? { as_of: { $gte: startedOn } } : {}) }, P).toArray(),
             db.collection(PARTS).find({ kind: 'co' }, { projection: { _id: 0, key: 1, kind: 1, source: 1 } }).toArray(),
             db.collection(CNODES).find({ part: /^co:/ }, { projection: { _id: 0, part: 1, status: 1, options: 1, first_p: 1, earnings: 1 } }).toArray(),
             db.collection(FLAGS).find({ triage: { $exists: true } }, { projection: { 'triage.verdicts.pass': 1 } }).toArray(),

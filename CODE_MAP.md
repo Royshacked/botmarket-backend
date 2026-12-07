@@ -1047,9 +1047,10 @@ services/
                             find_question and write_question's `under` name questions by it; run.translateDraft maps
                             back; a refusal is said in it. He never copies a node id (PWR, ASTS garbled one)
   prometheus/grading.js     HIS GRADES (§8; step 8): gradeHorizon (at its end vs SPY in the verdict's way, PT at the end /
-                            touched), questionRows (his resolved questions on `first_p` and `p_raw` → scorecard.nodeScores),
+                            touched), questionRows (his graded rows of the one question table, on `p` and `p_raw` → grades.nodeScores),
                             horizonSummary, entryDay, GIVE_UP_DAYS; gradePass (daily from layer's
-                            tick: `situation_prometheus_trade_grades`, code repricings not graded, then refitCalibration);
+                            tick: rows `prometheus|…` of the one call table grades.CALLS, code repricings not graded, then
+                            refitCalibration — fitted from his rows of situation_forecasts);
                             gradesCard → GET /api/situation/prometheus/grades (admin)
   prometheus/layer.js       THE COMPANY LAYER (§9.6; step 6; NO FLAG since 2026-12-05 — on wherever SITUATION_NETWORK + SITUATION_COMPANY run, not a reader; his tick's settle settles Mentor's reads then Atlas's sleeves), on a process that runs the company layer
                             (SITUATION_NETWORK + SITUATION_COMPANY, not a reader): queueFeed (every name the network calls,
@@ -1161,10 +1162,12 @@ services/
                             stop_first; under MIN_EV → a wake; code withdraws nothing); once a doc and key (`resolved:<node>`,
                             `ev:<h>:<s>` in the log's `due`); restsOnIds; the doc's `rests_on` written by run.js
   proteus/grading.js        HIS GRADES (§6 7, step 6): resolveQuestion on the bars, baseRate (the same question replayed on the
-                            stock's past — the blind base rate), brier, gradeHorizon (his R — alternatives: first fill, together:
-                            mean — vs the blind setup; a superseded doc's unfilled cancelled, trackCut), summary (sides, scales,
-                            kinds apart); `situation_proteus_grades`; gradesCard → GET /api/situation/proteus/grades (admin).
-                            The doc's questions (once a name) graded horizon-less (`<doc>|q|<q>`), their network node resolved
+                            stock's past — the blind base rate), gradeHorizon (his R — alternatives: first fill, together:
+                            mean — vs the blind setup; a superseded doc's unfilled cancelled, trackCut; a row `proteus|…` of the
+                            one call table, edge = added), gradeQuestion (`rows` of the one question table, `base` beside;
+                            questionKey), summary (sides, scales, kinds apart; questions on the one scorer); gradesCard → GET
+                            /api/situation/proteus/grades (admin).
+                            The doc's questions (once a name) graded horizon-less, keyed by their node, their network node resolved
                             by code first (a failed write: the question waits)
   proteus/view.js           HIS SETUPS AS USERS SEE THEM: setupsView (only on the live trade; no ids / questions / EV) —
                             forecast.companyStory's `setups`, the company page's "How we would trade it" (FE HouseSetup)
@@ -1470,7 +1473,14 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
-  situation/companyGrades.js the company calls FROZEN weekly (callRecords → situation_company_calls, one a company a week)
+  situation/grades.js       ONE GRADING SYSTEM (one-source.md §2.8, step 1): QUESTIONS — every layer's answered question as rows
+                            of situation_forecasts (questionRows; nodeRows for the company side: writer company / prometheus /
+                            proteus, first odds as published, p_raw and a base rate beside), gradeNodes (runParts, once a row),
+                            THE ONE SCORER nodeScores (Brier vs equal odds, calibration, vs a base rate), questionCard (per writer,
+                            per layer); CALLS — every writer's graded call as one row shape in situation_call_grades (callRow:
+                            side, benchmark, edge, right; unit return or R), callSummary (per writer); gradesCard → GET
+                            /api/situation/grades (admin). Migration: scripts/migrate-one-grades.mjs
+  situation/companyGrades.js the company calls FROZEN weekly (callRecords → callRowsOf: two open rows of grades.CALLS, m3 / m6)
                             and graded against the company's own basket at 63 / 126 bars on the company tick, stored
                             (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).
   situation/networkView.js  HOW THE HOUSE SEES A NAME (forecast-view.md §5) — the ONE read replacing Pythia's for every

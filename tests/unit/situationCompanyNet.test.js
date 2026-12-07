@@ -259,7 +259,7 @@ test('runParts: the company side spreads — a main branch that moved pushes a p
     })
     setParts({ head: async () => HEAD, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }], basketNames: async () => new Map(),
         earningsRows: async () => [], stories: async () => ({ ok: true, stories: {} }), grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
-        db: async () => ({ collection: coll }), payer: async () => null, news: async () => [], grade: async () => ({ graded: 0, lost: 0 }) })
+        db: async () => ({ collection: coll }), payer: async () => null, news: async () => [], grade: async () => ({ graded: 0, lost: 0 }), gradeQuestions: async () => 0 })
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)
     assert.ok(r.spread.changes >= 1)
@@ -282,7 +282,7 @@ test('runParts: Proteus\'s questions in a part are spread like any (from above),
     setParts({ head: async () => HEAD, flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [], basketNames: async () => new Map(),
         earningsRows: async () => [], stories: async () => ({ ok: true, stories: {} }), mainLinks: async (...a) => { called.push('links'); return { ok: true, links: [], cost_usd: 0 } },
         call: async () => { called.push('review'); return { data: { events: [], due: [] } } },
-        db: async () => ({ collection: coll }), payer: async () => null, news: async () => [{ title: 'IONQ news', publishedDate: AS_OF }], grade: async () => ({ graded: 0, lost: 0 }) })
+        db: async () => ({ collection: coll }), payer: async () => null, news: async () => [{ title: 'IONQ news', publishedDate: AS_OF }], grade: async () => ({ graded: 0, lost: 0 }), gradeQuestions: async () => 0 })
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(r.reviewed, [], 'his question is code\'s to answer')

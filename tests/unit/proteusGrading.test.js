@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, brier, summary, gradePass, MIN_REPLAYS } from '../../services/proteus/grading.js'
+import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, summary, gradePass, MIN_REPLAYS } from '../../services/proteus/grading.js'
+import { nodeScores } from '../../services/situation/grades.js'
 import { blindSetups } from '../../services/proteus/run.js'
 
 // His grades (docs/design/proteus-setup-layer.md §6 7; build step 6).
@@ -62,8 +63,6 @@ test('the blind base rate replays the same question, the same % levels and lengt
     const near = { ...q, answers: [{ id: 'a', chart: 'day', dir: 'over', level: close * 1.001, odds: 0.5 }, { id: 'b', chart: 'day', dir: 'under', level: close * 0.999, odds: 0.5 }, { id: 'c', none: true, odds: 0 }] }
     assert.equal(baseRate(near, r, as_of).p.c, 0, 'levels a hair away are always crossed')
     assert.equal(baseRate(q, r.slice(0, 30), r[29].date), null, 'too little past')
-    assert.equal(brier({ a: 1, b: 0 }, 'a'), 0)
-    assert.equal(brier({ a: 0.5, b: 0.5 }, 'a'), 0.5)
 })
 
 const sc = (over = {}) => ({ id: 'A', entry: { kind: 'limit', price: 95 }, stop: { price: 90, chart: 'day' }, targets: [{ price: 110 }], when: { kind: 'now' }, valid_until: '2027-03-31', odds: { fill: 0.5, target_first: 0.5, stop_first: 0.5 }, ev: 1, ...over })
@@ -106,13 +105,20 @@ test('a question\'s row carries his odds, the blind base rate and both Briers; t
     const as_of = r[1499].date
     const g = gradeQuestion(DOC(H(), { as_of }), H(), q, r, '2027-02-01', [])
     assert.ok(g.answer)
-    assert.equal(g.brier, brier(g.his, g.answer))
-    assert.ok(g.base && g.brier_base != null)
-    const s = summary([g, { type: 'horizon', side: 'long', scale: 'swing', setup: true, his_r: 1, blind_r: 0.5, added: 0.5, scenarios: {} }, { type: 'horizon', side: 'short', scale: 'long', setup: false, his_r: 0, blind_r: -1, added: 1, scenarios: {} }])
+    assert.ok(g.base)
+    // One row an answer, his odds and the base rate beside — the one question table's (one-source step 1).
+    assert.deepEqual(g.rows.map(x => [x.option, x.p, x.outcome, x.writer]), q.answers.map(a => [a.id, a.odds, a.id === g.answer ? 1 : 0, 'proteus']))
+    assert.ok(g.rows.every(x => typeof x.base === 'number'))
+    const sc1 = nodeScores(g.rows).all
+    const want = q.answers.reduce((t, a) => t + (a.odds - (a.id === g.answer ? 1 : 0)) ** 2, 0) / q.answers.length
+    assert.ok(Math.abs(sc1.brier - want) < 1e-9)
+    assert.ok(sc1.base && sc1.base.brier_base != null)
+    const s = summary([{ type: 'horizon', side: 'long', scale: 'swing', setup: true, his_r: 1, blind_r: 0.5, added: 0.5, scenarios: {} }, { type: 'horizon', side: 'short', scale: 'long', setup: false, his_r: 0, blind_r: -1, added: 1, scenarios: {} }], g.rows)
     assert.equal(s.horizons.long.added, 0.5)
     assert.equal(s.horizons.short.added, 1)
     assert.equal(s.horizons.by_scale.long.n, 1)
-    assert.equal(s.questions.by_kind.first.n, 1)
+    assert.equal(s.questions.by_kind.first.questions, 1)
+    assert.equal(s.questions.questions, 1)
 })
 
 test('the pass grades once and leaves the open ones waiting', async () => {
@@ -207,11 +213,11 @@ test('a fill still open when the trade\'s revision ended its horizon exits at th
 })
 
 test('the doc\'s questions (once a name): graded once, horizon-less, after their node is resolved in the network', async () => {
-    const store = new Map(), resolved = []
+    const store = new Map(), resolved = [], qrows = []
     const q = { ...FIRST, node_id: 'n_his', by: '2026-12-31' }
     const docs = [DOC(H({ scenarios: [] , setup: false }), { questions: [q] })]
     const coll = (name) => ({
-        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : [...store.keys()].map(k => ({ _id: k }))) }),
+        find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : name === 'situation_forecasts' ? qrows.map(r => ({ run_id: r.run_id })) : [...store.keys()].map(k => ({ _id: k }))) }),
         replaceOne: async (x, doc) => { store.set(x._id, doc) },
     })
     let fail = true
@@ -220,16 +226,17 @@ test('the doc\'s questions (once a name): graded once, horizon-less, after their
         bars: async () => rows([...flat(100, 3), [100, 112, 99, 111]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
         reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
         resolveNode: async (id, option, on) => { if (fail) { fail = false; throw new Error('db down') } resolved.push([id, option, on]) },
+        putRows: async (rs) => { qrows.push(...rs) },
     }
     const first = await gradePass(deps)
-    assert.equal(store.has('d1|q|q1'), false, 'the node not resolved: the question waits')
+    assert.equal(qrows.length, 0, 'the node not resolved: the question waits')
     assert.equal(first.waiting >= 1, true)
     await gradePass(deps)
     assert.deepEqual(resolved, [['n_his', 'a', '2026-12-11']])
-    const row = store.get('d1|q|q1')
-    assert.equal(row.answer, 'a')
-    assert.equal(row.key, null)
-    assert.equal(row.node_id, 'n_his')
+    // Its rows in the one question table, keyed by its node.
+    assert.ok(qrows.length >= 2)
+    assert.ok(qrows.every(r => r.node_id === 'n_his' && r.run_id === 'q|n_his' && r.writer === 'proteus'))
+    assert.equal(qrows.find(r => r.outcome === 1).option, 'a')
     await gradePass(deps)
     assert.equal(resolved.length, 1, 'once')
 })

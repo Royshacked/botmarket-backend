@@ -136,10 +136,14 @@ test('buildPart writes the EPS question beside the reading\'s; runParts answers 
         updateOne: async (q, u, o) => { writes.push({ name, q, u, o }) }, insertMany: async () => {}, replaceOne: async () => {},
     })
     setParts({ head: async () => ({ run: { run_id: 'r1', as_of: AS_OF }, nodes: [], links: [], industries: [] }), flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [],
-        db: async () => ({ collection: coll }), grade: async () => ({ graded: 0, lost: 0 }) })
+        db: async () => ({ collection: coll }), grade: async () => ({ graded: 0, lost: 0 }), gradeQuestions: async (ns) => { graded.push(...ns); return ns.length * 3 } })
+    const graded = []
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(r.eps_resolved.map(x => `${x.node_id} ${x.option}`), ['e1 misses'])
+    // Answered and saved → graded in the one question table (one-source step 1), once.
+    assert.deepEqual(graded.map(n => [n.node_id, n.status, n.resolved.option]), [['e1', 'resolved', 'misses']])
+    assert.equal(r.grades.questions, 3)
     assert.equal(r.grown, undefined, 'no follow-ups since 2026-12-05')
     assert.deepEqual(r.closed.concat(r.gone), [], 'c1 keeps the company open')
     assert.ok(writes.some(w => w.name === 'situation_company_nodes' && w.q.node_id === 'e1' && w.u.$set.resolved.by === 'code'))

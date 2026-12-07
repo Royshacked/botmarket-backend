@@ -1,7 +1,7 @@
 import express from 'express'
 import { log } from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, getPrometheusGrades, getProteusGrades, getEvents, postOverride, postReopen, getRunStatus, postRun, getThemes, postTheme, postThemeConfirm, postThemeDrop, getCompanies, getFlags, postScenario } from './situation.controller.js'
+import { gate, getAccess, getLatest, getRun, getNodeHistory, getScorecard, getGrades, getPrometheusGrades, getProteusGrades, getEvents, postOverride, postReopen, getRunStatus, postRun, getThemes, postTheme, postThemeConfirm, postThemeDrop, getCompanies, getFlags, postScenario } from './situation.controller.js'
 
 // The situation network's board (docs/design/situation-network.md §11.6): allow-listed users only (gate → 404 off it).
 const router = express.Router()
@@ -14,6 +14,7 @@ router.get('/',                   log, getLatest)        // the latest run, whol
 router.get('/runs/:id',           log, getRun)
 router.get('/nodes/:id/history',  log, getNodeHistory)
 router.get('/scorecard',          log, getScorecard)
+router.get('/grades',             log, getGrades)           // every writer's grades, one system (admin only)
 router.get('/prometheus/grades',  log, getPrometheusGrades) // his grades (admin only)
 router.get('/proteus/grades',     log, getProteusGrades)    // the setup analyst's grades (admin only)
 router.get('/events',             log, getEvents)           // the event register: events ahead, their questions, the gaps (admin only)

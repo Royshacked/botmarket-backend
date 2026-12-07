@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { gradeHorizon, questionRows, horizonSummary, gradePass, entryDay, GRADES } from '../../services/prometheus/grading.js'
+import { nodeRows } from '../../services/situation/grades.js'
 
 // His grades (prometheus-company-layer.md §8; step 8).
 
@@ -25,7 +26,10 @@ test('a BUY that beat SPY is right; its PT touched on the way and missed at the 
     assert.equal(g.right, true)
     assert.equal(g.pt_touched, '2027-01-06')
     assert.equal(g.pt_at_end, false)
-    assert.equal(g._id, 'trd_a|2027-01-10')
+    assert.equal(g._id, 'prometheus|trd_a|2027-01-10')
+    // The one call table's common shape (one-source step 1): returns as fractions, the edge against SPY on its side.
+    assert.deepEqual([g.writer, g.kind, g.side, g.unit, g.status, g.benchmark.name, g.right], ['prometheus', 'trade_horizon', 'long', 'return', 'graded', 'SPY', true])
+    assert.ok(Math.abs(g.edge - 0.06) < 1e-9 && Math.abs(g.ret - 0.07) < 1e-9 && Math.abs(g.benchmark.ret - 0.01) < 1e-9)
 })
 
 test('a SELL is right when it lags; a HOLD has no way, its move kept; not yet, or unpriced when late', () => {
@@ -38,6 +42,7 @@ test('a SELL is right when it lags; a HOLD has no way, its move kept; not yet, o
     const hold = gradeHorizon(TRADE, H({ verdict: 'hold', pt: 101 }), stock, spy, '2027-01-12')
     assert.equal(hold.right, null)
     assert.equal(hold.signed, null)
+    assert.deepEqual([sell.side, hold.side, hold.edge], ['short', null, null])
     assert.equal(gradeHorizon(TRADE, H(), stock, spy, '2027-01-10'), null, 'its day has not passed')
     assert.equal(gradeHorizon(TRADE, H(), stock.slice(0, 3), spy, '2027-01-12'), null, 'the bars do not reach it yet')
     assert.equal(gradeHorizon(TRADE, H(), stock.slice(0, 3), spy, '2027-01-30').basis, 'unpriced')
@@ -45,10 +50,11 @@ test('a SELL is right when it lags; a HOLD has no way, its move kept; not yet, o
 
 test('his questions: on the odds published and on his raw; only resolved ones', () => {
     const nodes = [
-        { node_id: 'n1', status: 'resolved', resolved: { option: 'yes' }, options: [{ key: 'yes' }, { key: 'no' }], first_p: { yes: 0.7, no: 0.3 }, p_raw: { yes: 0.8, no: 0.2 } },
-        { node_id: 'n2', status: 'live', options: [{ key: 'a' }], first_p: { a: 1 } },
+        { node_id: 'n1', by: 'prometheus', status: 'resolved', resolved: { option: 'yes', on: '2027-01-05' }, options: [{ key: 'yes' }, { key: 'no' }], first_p: { yes: 0.7, no: 0.3 }, p_raw: { yes: 0.8, no: 0.2 } },
+        { node_id: 'n2', by: 'prometheus', status: 'live', options: [{ key: 'a' }], first_p: { a: 1 } },
     ]
-    const q = questionRows(nodes)
+    // His graded rows of the one question table (one-source step 1).
+    const q = questionRows(nodes.flatMap(nodeRows))
     assert.deepEqual(q.said.map(r => [r.option, r.p, r.outcome]), [['yes', 0.7, 1], ['no', 0.3, 0]])
     assert.deepEqual(q.raw.map(r => r.p), [0.8, 0.2])
 })
@@ -81,7 +87,7 @@ test('the pass: grades what is due once, skips the code\'s repricings, refits th
     const r = await gradePass(deps)
     assert.equal(r.ok, true, r.reason)
     assert.equal(r.graded, 1)
-    assert.deepEqual([...stored.keys()], ['trd_a|2027-01-10'])
+    assert.deepEqual([...stored.keys()], ['prometheus|trd_a|2027-01-10'])
     assert.equal(refits, 1)
     assert.equal((await gradePass(deps)).graded, 0, 'graded once')
 })

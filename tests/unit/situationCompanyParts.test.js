@@ -263,7 +263,7 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     _setDeps({ head: async () => ({ ...head, industries: [] }), flags: async () => ({ _id: 'w', big: [], surprising: [], from_below: [] }), themes: async () => [{ code: 'T_q', name: 'Q', members: [] }],
         earningsRows: async () => [], grow: async () => ({ ok: true, nodes: [], added: [], links: [], ended: 0, eps: null, gaps: [], cost_usd: 0 }),
         stories: async () => ({ ok: true, stories: {} }), contract: async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] }), mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }),
-        db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }), grade: async () => ({ graded: 3, lost: 0 }),
+        db: async () => ({ collection: coll }), payer: async () => null, updateSystem: () => 'U', news: async () => [], check: async () => ({ ok: true, checks: [], cost_usd: 0 }), grade: async () => ({ graded: 3, lost: 0 }), gradeQuestions: async () => 0,
         call: async (a) => { reviewed.push(a.user); return { data: { events: [], signposts_fired: [], due: [] } } } })
     const r = await runParts({ asOf: AS_OF, save: true })
     assert.equal(r.ok, true, r.reason)
@@ -275,5 +275,5 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     assert.ok(writes.some(w => w.q.key === 'ind:quiet' && w.u.$set.status === 'closed' && w.u.$set.reviewed_on === AS_OF))
     assert.ok(writes.some(w => w.q.key === 'co:DONE' && w.u.$set.status === 'gone'))
     assert.equal(reviewed.length, 0, 'no news and nothing due: no call')
-    assert.deepEqual(r.grades, { frozen: r.scores.get('theme:T_q').filter(x => x.call).length, graded: 3, lost: 0 }, 'the week\'s calls frozen, then the old ones graded')
+    assert.deepEqual(r.grades, { frozen: r.scores.get('theme:T_q').filter(x => x.call).length, questions: 0, graded: 3, lost: 0 }, 'the week\'s calls frozen, then the old ones graded')
 })

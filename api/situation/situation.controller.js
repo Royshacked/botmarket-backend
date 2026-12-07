@@ -95,6 +95,14 @@ export const getProteusGrades = handle('getProteusGrades', async (req, res) => {
     res.json(await gradesCard())
 })
 
+// EVERY WRITER'S GRADES (one-source.md §2.8, step 1): every layer's questions on the one scorer, every writer's calls on
+// the one summary — the admin's read.
+export const getGrades = handle('getGrades', async (req, res) => {
+    if (req.user?.role !== 'admin') throw httpError(403, "the grades are the admin's")
+    const { gradesCard } = await import('../../services/situation/grades.js')
+    res.json(await gradesCard())
+})
+
 // THE EVENT REGISTER (state-chain.md §11.2): every dated event ahead, its questions, the gaps and their owners — the admin's read.
 export const getEvents = handle('getEvents', async (req, res) => {
     if (req.user?.role !== 'admin') throw httpError(403, "the event register is the admin's")

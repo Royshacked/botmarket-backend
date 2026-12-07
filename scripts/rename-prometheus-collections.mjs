@@ -17,7 +17,8 @@
 import dns from 'node:dns'
 import { getDb, getDbName, closeDb } from '../providers/mongodb.provider.js'
 import { QUEUE } from '../services/prometheus/layer.js'
-import { GRADES } from '../services/prometheus/grading.js'
+// The name it had then (prometheus/grading.GRADES is the one call table since one-source step 1).
+const GRADES = 'situation_prometheus_trade_grades'
 import { COLLECTION as CALIBRATION } from '../services/prometheus/calibration.js'
 import { PARTS } from '../services/situation/companyNetDb.js'
 

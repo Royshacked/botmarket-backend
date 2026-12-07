@@ -10,7 +10,10 @@
 //                   BLIND SETUP stored on the doc (code's levels, in at once): `added` = his − the blind's. A superseded
 //                   doc's scenarios unfilled by then are cancelled; a filled one runs to its exits;
 //   apart           longs and shorts, each scale, and apart from Prometheus's grades.
-// One row a question and one a horizon, in `situation_proteus_grades`, written once. Daily, from his tick. Never throws.
+// ONE GRADING SYSTEM since one-source step 1 (one-source.md §2.8): a horizon is a row of the one call table
+// (situation/grades.CALLS, writer `proteus`, unit R, benchmark his blind setup — `edge` = added); a question is rows of
+// the one question table (situation_forecasts, writer `proteus`, his odds, the blind base rate the helper column `base`),
+// scored by the one scorer. Each written once. Daily, from his tick. Never throws.
 // His questions since state-chain.md §11.3 are the DOC's (once a name, `doc.questions`; a horizon's own on older docs):
 // a question's answer also RESOLVES its node in the network (by code, from the bars — network.resolveNode), first.
 
@@ -22,11 +25,13 @@ import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { CNODES } from '../situation/companyNetDb.js'
+import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
 import { resolveNode } from './network.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusGrades]'
-export const GRADES = 'situation_proteus_grades'
+/** His horizons' grades: the one call table (rows `proteus|…`). */
+export const GRADES = CALLS
 export const REPLAY_YEARS = 5, REPLAY_STEP = 5, MIN_REPLAYS = 20
 /** The ATR ratio a `calm` question counts as calm. */
 export const CALM_X = 1.1
@@ -130,8 +135,6 @@ export function baseRate(q, rows, as_of, { reports = [] } = {}) {
 }
 const shares = (c, n) => ({ p: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, r3(v / n)])) })
 function sessions(a, b) { let n = 0; for (let t = Date.parse(`${a}T12:00:00Z`) + DAY_MS; t <= Date.parse(`${b}T12:00:00Z`); t += DAY_MS) if (![0, 6].includes(new Date(t).getUTCDay())) n++; return n }
-/** Brier over a question's answers. Pure. */
-export const brier = (p, got) => r3(Object.entries(p).reduce((a, [k, v]) => a + ((v ?? 0) - (k === got ? 1 : 0)) ** 2, 0))
 
 /**
  * A scenario tracked, cut at the doc's supersession: unfilled by then → cancelled. `close` — the day the trade's
@@ -174,8 +177,11 @@ export function gradeHorizon(doc, h, rows, today) {
         else his = filled.sort(([, a], [, b]) => a.filled.date.localeCompare(b.filled.date))[0][1].r
     }
     const blindR = blind?.state === 'closed' ? blind.r : null
+    const common = callRow({ id: `${doc.id}|${h.key}`, writer: 'proteus', kind: 'setup', symbol: doc.symbol, made_on: String(doc.made_at ?? doc.as_of ?? '').slice(0, 10) || null,
+        side: h.setup ? h.side : null, horizon: h.key, ends_on: h.time_exit ?? h.ends_on ?? null, unit: 'R', status: 'graded', ret: r2(his),
+        benchmark: { name: 'blind', ret: r2(blindR) }, edge: blindR == null ? null : r2(his - blindR), graded_on: today })
     return {
-        _id: `${doc.id}|${h.key}`, type: 'horizon', setup_id: doc.id, symbol: doc.symbol, made_at: doc.made_at, key: h.key, side: h.side,
+        ...common, type: 'horizon', setup_id: doc.id, symbol: doc.symbol, made_at: doc.made_at, key: h.key, side: h.side,
         scale: h.scale ?? null, setup: h.setup, relation: h.relation ?? null, graded_on: today,
         his_r: r2(his), blind_r: r2(blindR), added: blindR == null ? null : r2(his - blindR),
         scenarios: Object.fromEntries(Object.entries(tracks).map(([id, t]) => {
@@ -189,7 +195,13 @@ export function gradeHorizon(doc, h, rows, today) {
 /** The doc's own questions (once a name) graded as a horizon-less one: no key, side or scale. */
 export const DOC_LEVEL = Object.freeze({ key: null, side: null, scale: null })
 
-/** A question's row, or null while open. `h` its horizon (an old doc's), or DOC_LEVEL. Pure. */
+/** A doc question's key in the one question table: its node, or (an old one without) the doc's. Pure. */
+export const questionKey = (doc, h, q) => q.node_id ?? `${doc.id}|${h.key ?? 'q'}|${q.id}`
+
+/**
+ * A question's grade, or null while open. `h` its horizon (an old doc's), or DOC_LEVEL. `rows` (on the result) are its
+ * rows of the one question table — his odds, the blind base rate beside (`base`). Pure.
+ */
 export function gradeQuestion(doc, h, q, rows, today, reports) {
     const got = resolveQuestion(q, rows, h.as_of ?? doc.as_of, today)
     if (got == null) return null
@@ -198,13 +210,18 @@ export function gradeQuestion(doc, h, q, rows, today, reports) {
     return {
         _id: `${doc.id}|${h.key ?? 'q'}|${q.id}`, type: 'question', setup_id: doc.id, node_id: q.node_id ?? null, symbol: doc.symbol, key: h.key, side: h.side, scale: h.scale ?? null,
         kind: q.kind, text: q.text, by: q.by, answer: got, his, base: base?.p ?? null, base_n: base?.n ?? null, base_on: base?.on ?? null,
-        brier: brier(his, got), brier_base: base ? brier(base.p, got) : null, graded_on: today,
+        graded_on: today,
+        rows: questionRows({ key: questionKey(doc, h, q), node_id: q.node_id ?? null, writer: 'proteus', layer: 'company', kind: q.kind, odds: his, base: base?.p ?? null,
+            option: got, on: today, set_by: 'llm', resolve_by: q.by ?? null, symbol: doc.symbol }),
     }
 }
 
-/** The grades in numbers. Pure. */
-export function summary(rows) {
-    const hz = rows.filter(r => r.type === 'horizon'), qs = rows.filter(r => r.type === 'question')
+/**
+ * The grades in numbers: `rows` his horizon rows (the call table), `qrows` his question rows (the question table) on the
+ * one scorer — his odds, and against the blind base rate where it was computed. Pure.
+ */
+export function summary(rows, qrows = []) {
+    const hz = rows.filter(r => r.type === 'horizon')
     const sum = (xs) => {
         const withBlind = xs.filter(r => r.added != null)
         const sc = xs.flatMap(r => Object.values(r.scenarios ?? {}))
@@ -217,12 +234,11 @@ export function summary(rows) {
                 said_target_first: r2(mean(filled.map(s => s.odds?.target_first).filter(Number.isFinite))), mean_r: r2(mean(filled.map(s => s.r))) },
         }
     }
-    const qBase = qs.filter(r => r.brier_base != null)
+    const kinds = [...new Set(qrows.map(r => r.kind).filter(Boolean))]
     return {
         horizons: { all: sum(hz), long: sum(hz.filter(r => r.side === 'long')), short: sum(hz.filter(r => r.side === 'short')),
             by_scale: Object.fromEntries(['short', 'swing', 'long', 'year'].map(s => [s, sum(hz.filter(r => r.scale === s))])) },
-        questions: { n: qs.length, brier: r3(mean(qs.map(r => r.brier))), with_base: qBase.length, brier_his: r3(mean(qBase.map(r => r.brier))), brier_base: r3(mean(qBase.map(r => r.brier_base))),
-            by_kind: Object.fromEntries(['first', 'reaction', 'calm'].map(k => { const x = qBase.filter(r => r.kind === k); return [k, { n: x.length, his: r3(mean(x.map(r => r.brier))), base: r3(mean(x.map(r => r.brier_base))) }] })) },
+        questions: { ...nodeScores(qrows).all, by_kind: Object.fromEntries(kinds.map(k => [k, nodeScores(qrows.filter(r => r.kind === k)).all])) },
     }
 }
 
@@ -244,6 +260,8 @@ const _deps = {
         const n = await db.collection(CNODES).findOne({ node_id: id, status: 'live' }, { projection: { _id: 0 } })
         if (n) await db.collection(CNODES).replaceOne({ node_id: id }, resolveNode(n, option, { on, evidence }))
     },
+    // His questions' rows, into the one question table (each once).
+    putRows: (rows) => putQuestionRows(rows),
     now: () => new Date(),
 }
 /** Test seam. */
@@ -255,13 +273,14 @@ export async function gradePass(deps = _deps) {
     try {
         const now = deps.now(), today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
         const db = await deps.read(), wdb = await deps.write()
-        const done = new Set((await wdb.collection(GRADES).find({}, { projection: { _id: 1 } }).toArray()).map(r => String(r._id)))
+        const done = new Set((await wdb.collection(GRADES).find({ writer: 'proteus' }, { projection: { _id: 1 } }).toArray()).map(r => String(r._id).replace(/^proteus\|/, '')))
+        const asked = new Set((await wdb.collection(FORECASTS).find({ writer: 'proteus' }, { projection: { _id: 0, run_id: 1 } }).toArray()).map(r => String(r.run_id).replace(/^q\|/, '')))
         const docs = await db.collection(SETUPS).find({ as_of: { $lt: today } }, { projection: { _id: 0 } }).toArray()
         const cache = new Map()
         for (const d of docs) {
             // A horizon carried into a later doc (held — a fill open) is graded once, on the doc that made it.
-            const pending = (d.horizons ?? []).filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !done.has(`${d.id}|${h.key}|${q.id}`)))
-            const docQs = (d.questions ?? []).filter(q => !done.has(`${d.id}|q|${q.id}`))
+            const pending = (d.horizons ?? []).filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !asked.has(questionKey(d, h, q))))
+            const docQs = (d.questions ?? []).filter(q => !asked.has(questionKey(d, DOC_LEVEL, q)))
             if (!pending.length && !docQs.length) continue
             if (!cache.has(d.symbol)) {
                 const from = Date.parse(`${d.as_of}T00:00:00Z`) - (REPLAY_YEARS + 1.5) * 365 * DAY_MS
@@ -276,9 +295,9 @@ export async function gradePass(deps = _deps) {
                 const g = done.has(`${d.id}|${h.key}`) ? null : gradeHorizon(d, h, rows, today)
                 if (g) { await wdb.collection(GRADES).replaceOne({ _id: g._id }, g, { upsert: true }); out.graded++ } else if (!done.has(`${d.id}|${h.key}`)) out.waiting++
                 for (const q of h.questions ?? []) {
-                    if (done.has(`${d.id}|${h.key}|${q.id}`)) continue
+                    if (asked.has(questionKey(d, h, q))) continue
                     const gq = gradeQuestion(d, h, q, rows, today, reports)
-                    if (gq) { await wdb.collection(GRADES).replaceOne({ _id: gq._id }, gq, { upsert: true }); out.graded++ } else out.waiting++
+                    if (gq) { await deps.putRows(gq.rows); asked.add(questionKey(d, h, q)); out.graded++ } else out.waiting++
                 }
             }
             for (const q of docQs) {
@@ -288,7 +307,8 @@ export async function gradePass(deps = _deps) {
                 if (q.node_id) {
                     try { await deps.resolveNode(q.node_id, gq.answer, today, `${d.symbol}: ${q.text} — answered ${gq.answer} on the closes (code).`) } catch (err) { logger.warn(LOG, 'a node not resolved', { node_id: q.node_id, error: err.message }); out.waiting++; continue }
                 }
-                await wdb.collection(GRADES).replaceOne({ _id: gq._id }, gq, { upsert: true })
+                await deps.putRows(gq.rows)
+                asked.add(questionKey(d, DOC_LEVEL, q))
                 out.graded++
             }
         }
@@ -303,8 +323,12 @@ export async function gradePass(deps = _deps) {
 /** THE ADMIN'S READ → summary(rows) + the latest rows. Never throws. */
 export async function gradesCard(deps = _deps) {
     try {
-        const rows = await (await deps.write()).collection(GRADES).find({}, { projection: { _id: 0 } }).toArray()
-        return { ...summary(rows), latest: rows.sort((a, b) => String(b.graded_on).localeCompare(String(a.graded_on))).slice(0, 30) }
+        const wdb = await deps.write()
+        const [rows, qrows] = await Promise.all([
+            wdb.collection(GRADES).find({ writer: 'proteus' }, { projection: { _id: 0 } }).toArray(),
+            wdb.collection(FORECASTS).find({ writer: 'proteus', outcome: { $in: [0, 1] } }, { projection: { _id: 0 } }).toArray(),
+        ])
+        return { ...summary(rows, qrows), latest: rows.sort((a, b) => String(b.graded_on).localeCompare(String(a.graded_on))).slice(0, 30) }
     } catch (err) {
         return { error: err.message }
     }

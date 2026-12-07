@@ -1,8 +1,8 @@
 // HIS ODDS, CALIBRATED (docs/design/prometheus-company-layer.md §3, §10; state-chain.md §8.1). Code, arithmetic on his
 // graded record — "his 70% came true 55%":
 //
-//   the record   every answer of his RESOLVED questions (the network's company records, `by: prometheus`): the RAW odds he
-//                wrote (`p_raw`) and whether it happened (1 / 0);
+//   the record   every answer of his RESOLVED questions — his rows of the ONE grading table (situation_forecasts, writer
+//                `prometheus`; one-source.md §2.8): the RAW odds he wrote (`p_raw`) and whether it happened (1 / 0);
 //   the fit      PLATT SCALING — logit(true) = a · logit(his) + b — by weighted logistic regression, recent cases weighing
 //                more (a half-life of HALF_LIFE_DAYS);
 //   the shrink   toward no correction while the record is small: a, b pulled to 1, 0 by n / (n + SHRINK_N);
@@ -14,7 +14,7 @@
 
 import { getDb } from '../../providers/mongodb.provider.js'
 import { situationDb } from '../situation/sourceDb.js'
-import { CNODES } from '../situation/companyNetDb.js'
+import { FORECASTS } from '../situation/grades.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusCalibration]'
@@ -44,19 +44,18 @@ export function calibrate(p, params = _params) {
     return Math.round(clamp(sigmoid(params.a * logit(clamp(p)) + params.b)) * 10000) / 10000
 }
 
+/** His graded rows that carry his raw odds. Pure. */
+const withRaw = (rows) => rows.filter(r => typeof r.p_raw === 'number' && (r.outcome === 0 || r.outcome === 1) && !r.absent)
+
 /**
- * His record → `[{ p, hit, w }]`, one row an answer of each resolved question of his: `p` his raw odds, `hit` 1 when it
- * happened, `w` the recency weight on `today`. Pure.
+ * His record → `[{ p, hit, w }]`, one row an answer of each resolved question of his (graded rows, grades.questionRows):
+ * `p` his raw odds, `hit` 1 when it happened, `w` the recency weight on `today`. Pure.
  */
-export function recordRows(nodes, today) {
-    const rows = []
-    for (const n of nodes) {
-        if (n.status !== 'resolved' || !n.resolved?.option || !n.p_raw) continue
-        const age = Math.max(0, (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${n.resolved.on}T00:00:00Z`)) / DAY_MS)
-        const w = 0.5 ** (age / HALF_LIFE_DAYS)
-        for (const [key, p] of Object.entries(n.p_raw)) if (typeof p === 'number') rows.push({ p: clamp(p), hit: key === n.resolved.option ? 1 : 0, w })
-    }
-    return rows
+export function recordRows(rows, today) {
+    return withRaw(rows).map(r => {
+        const age = Math.max(0, (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${r.resolved_on}T00:00:00Z`)) / DAY_MS)
+        return { p: clamp(r.p_raw), hit: r.outcome, w: Number.isFinite(age) ? 0.5 ** (age / HALF_LIFE_DAYS) : 1 }
+    })
 }
 
 /**
@@ -87,11 +86,10 @@ export function plattFit(rows, { steps = 50 } = {}) {
  * The correction from his record → `{ a, b, n, questions, applies, raw }`: the fit SHRUNK toward none by
  * questions / (questions + SHRINK_N); `applies` once MIN_QUESTIONS questions are resolved. Pure.
  */
-export function fitCalibration(nodes, today) {
-    const resolved = nodes.filter(n => n.status === 'resolved' && n.resolved?.option && n.p_raw)
-    const rows = recordRows(resolved, today)
+export function fitCalibration(graded, today) {
+    const rows = recordRows(graded, today)
     const raw = plattFit(rows)
-    const questions = resolved.length
+    const questions = new Set(withRaw(graded).map(r => r.node_id)).size
     const k = questions / (questions + SHRINK_N)
     const a = raw ? 1 + (raw.a - 1) * k : 1, b = raw ? raw.b * k : 0
     return { a: Math.round(a * 1e4) / 1e4, b: Math.round(b * 1e4) / 1e4, n: rows.length, questions, applies: Boolean(raw) && questions >= MIN_QUESTIONS, raw }
@@ -120,8 +118,8 @@ export async function loadCalibration(deps = _deps) {
 export async function refitCalibration(deps = _deps) {
     try {
         const today = deps.today()
-        const nodes = await (await deps.net()).collection(CNODES).find({ by: 'prometheus', status: 'resolved' }, { projection: { _id: 0, status: 1, resolved: 1, p_raw: 1 } }).toArray()
-        const fit = fitCalibration(nodes, today)
+        const graded = await (await deps.net()).collection(FORECASTS).find({ writer: 'prometheus', outcome: { $in: [0, 1] } }, { projection: { _id: 0, node_id: 1, p_raw: 1, outcome: 1, resolved_on: 1, absent: 1 } }).toArray()
+        const fit = fitCalibration(graded, today)
         const coll = (await deps.own()).collection(COLLECTION)
         const prev = await coll.findOne({ _id: DOC_ID }, { projection: { _id: 0, prev: 0 } })
         const doc = { a: fit.a, b: fit.b, n: fit.n, questions: fit.questions, applies: fit.applies, fitted_on: today, raw: fit.raw }

@@ -132,7 +132,16 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
 
 ## 5. Build order
 
-1. Grading: one table, one Brier, every layer (2.8) — the measure the rest is checked by.
+1. Grading: one table, one Brier, every layer (2.8) — the measure the rest is checked by. BUILT 2026-12-07
+   (services/situation/grades.js): questions — every layer's in `situation_forecasts` (the main network's per-run rows
+   as before; the company side's on answer, from runParts and Proteus's grading: first odds published, `p_raw`, Proteus's
+   base rate beside), one scorer (`nodeScores`, with the base-rate column), Prometheus's calibration fitted from his rows
+   there; calls — every writer's in `situation_call_grades`, one shape (side, benchmark, edge, right; return or R), one
+   summary (`callSummary`); the scorecard adds `writers` and `calls` beside the verdict; GET /api/situation/grades.
+   Proteus's own Brier and the per-layer tables went (`scripts/migrate-one-grades.mjs` moves their rows). Not yet: the
+   network's industry / theme / market / sector calls are still computed by the scorecard from the runs (its declared
+   test), not rows of the call table; the main network's rows carry no writer (read as `network`; a user's question not
+   apart); odds at fixed distances before the answer — the company side keeps its first odds only.
 2. Write and resolve: one path each (2.1, 2.7); Proteus through toNodes.
 3. Links: one writer (2.3).
 4. Proteus every event (§3).

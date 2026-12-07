@@ -42,7 +42,8 @@ import { toArticle, isNoise, mergeArticles, PER_NAME } from './news.js'
 import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSystemPrompt } from './update.js'
 import { checkResolutions } from './outcomes.js'
 import { dropOrphans } from './propagate.js'
-import { callRecords, gradeCalls, COMPANY_CALLS } from './companyGrades.js'
+import { callRecords, callRowsOf, gradeCalls } from './companyGrades.js'
+import { CALLS, gradeNodes } from './grades.js'
 import { neededEps, resolveEps, isEps, epsDue, surpriseLine, _setDeps as _setEarningsDeps } from './companyEarnings.js'
 import { resolve } from './propagate.js'
 import { PARTS, CNODES, spreadSide } from './companyNet.js'
@@ -81,6 +82,8 @@ const _deps = {
     updateSystem: () => updateSystemPrompt(),
     check: (items, asOf, names) => checkResolutions(items, asOf, names),
     grade: (today) => gradeCalls(today),
+    // The questions answered this run, graded (one-source.md §2.8: every layer's, one table).
+    gradeQuestions: (nodes) => gradeNodes(nodes),
     // The company contract (companyContract.js imports this file too).
     contract: async (part, nodes, o) => (await import('./companyContract.js')).fillCompanyContract(part, nodes, o),
     // The week's NEW main questions linked to the company questions (layers §8.9).
@@ -721,11 +724,16 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))
+        const answered = []
         for (const n of changed) {
             const r = asRead.get(n.node_id)
             const w = await db.collection(CNODES).updateOne(r ? { node_id: n.node_id, status: r.status, changed_on: r.changed_on } : { node_id: n.node_id }, { $set: n }, { upsert: !r })
-            if (r && w?.matchedCount === 0) logger.info(LOG, 'a question changed during the run: not written back', { node_id: n.node_id })
+            if (r && w?.matchedCount === 0) { logger.info(LOG, 'a question changed during the run: not written back', { node_id: n.node_id }); continue }
+            if (n.status === 'resolved' && r?.status !== 'resolved') answered.push(n)
         }
+        // The questions answered this run (the EPS by code, the review on the news), graded — written first, so a grade
+        // never stands for an answer that was not saved.
+        const questionsGraded = answered.length ? await _deps.gradeQuestions(answered) : 0
         for (const id of mainNew.asked) await db.collection(MAINLINKS).updateOne({ _id: id }, { $set: { on: today } }, { upsert: true })
         // The week's new main questions' links, on the parts that hold their company end.
         // Added, never the list re-set (review 2026-12-07: a re-set list erased links written meanwhile).
@@ -737,8 +745,8 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
         // 5e: the week's company calls frozen (one a company a week), then every old enough call graded.
         const frozen = callRecords(scores, new Map(looks.map(d => [d.symbol, d.basket])), today, head.run?.run_id ?? null)
-        for (const c of frozen) await db.collection(COMPANY_CALLS).replaceOne({ _id: c._id }, c, { upsert: true })
-        grades = { frozen: frozen.length, ...(await _deps.grade(today)) }
+        for (const c of frozen) for (const row of callRowsOf(c)) await db.collection(CALLS).replaceOne({ _id: row._id }, row, { upsert: true })
+        grades = { frozen: frozen.length, questions: questionsGraded, ...(await _deps.grade(today)) }
     }
     return { ok: true, as_of: today, head: head.run?.run_id ?? null, candidates: candidates.length, main_links: mainNew.count, spread: { changes: spread.changes.length, rounds: spread.rounds, settled: spread.settled }, eps_resolved: eps.resolved, eps_dropped: eps.dropped, reviewed, dropped: fallen.dropped, unhung: fallen.unhung, closed: closed.map(p => p.key), gone: gone.map(p => p.key), kept: keep.map(p => p.key), failed, scores, grades, cost_usd: cost }
 }

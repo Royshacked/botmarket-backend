@@ -55,7 +55,8 @@ test('marketIndex: a line per index from the bars, oldest first; a symbol withou
 })
 
 test('companySeries: a cash grade beside the relative one — the company\'s own return on the call\'s side', () => {
-    const c = (week, call, company, basket) => ({ week, call, m3: { company, basket, excess: company - basket, edge: call === 'lose' ? basket - company : company - basket }, m6: null })
+    // Rows of the one call table (one-source step 1): `ret` the company's, the edge on the call's side.
+    const c = (week, call, company, basket) => ({ call_id: week, week, horizon: 'm3', side: call === 'win' ? 'long' : 'short', status: 'graded', ret: company, benchmark: { ret: basket }, edge: call === 'lose' ? basket - company : company - basket })
     const s = companySeries([c('w1', 'win', 0.05, 0.08), c('w2', 'lose', -0.10, -0.12)])
     near(s.m3.mean, (-0.03 - 0.02) / 2)   // relative: the win trailed its basket, the lose fell less than its basket
     near(s.m3.cash.mean, (0.05 + 0.10) / 2)   // cash: both made money
