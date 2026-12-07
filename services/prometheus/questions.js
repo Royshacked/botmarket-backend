@@ -38,10 +38,12 @@ import { openBranches, depthOf, MAX_DEPTH } from '../situation/followups.js'
 import { calibrate, paramsOf } from '../situation/calibration.js'
 import { TICKER } from './model.js'
 import { logger } from '../logger.service.js'
+import { STOCK } from '../assets/index.js'
 
 const LOG = '[prometheusQuestions]'
 export const SOURCE = PROMETHEUS
-export const partKey = (symbol) => `pro:${String(symbol).toUpperCase()}`
+// A covered name's part: the STOCK's (assets/stock.js — one-source.md §4).
+export const partKey = (symbol) => STOCK.partKey(symbol)
 export const isHisPart = (p) => p?.source === SOURCE
 /** His questions in one run, at most. */
 export const MAX_PER_RUN = 8

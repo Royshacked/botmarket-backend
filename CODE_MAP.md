@@ -1026,6 +1026,13 @@ services/
                             stock's own σ over the horizon (strong at 0.5σ; stockProfile.horizonSigma, the flat 8% a year
                             without one) and LOW conviction caps a strong rating. (Its old callers — coverage.service's save,
                             the monitor's daily re-rate, coverage.assess — were deleted 2026-12-05, §11.)
+  assets/stock.js           THE STOCK, the first ASSET DESCRIPTOR (one-source.md §4, step 9), pure, no imports: CLASS, idOf,
+                            keyOf (`stock:AVGO`), partKey (`pro:AVGO`) / idOfPart, EVENTS (the report's answers, the event
+                            kinds), PLACE (GICS basket), BENCHMARK (SPY), RUNS (network, prometheus, proteus, trading).
+                            prometheus/questions + proteus/network partKey, prometheus/model EVENT_KINDS, companyEarnings
+                            EPS_KEYS, prometheus/grading's benchmark and events.js's parts read it
+  assets/index.js           THE ASSET REGISTRY: assetOf(cls = 'stock'), assetClasses, instrumentOfPart(part) → { cls, id };
+                            a new class is a descriptor registered here (future-projects.md §6)
   prometheus/asCoverage.js  HIS TRADE WHERE COVERAGE WAS READ (§9.6, §11), pure: the Book (houseBook, bookSeed), bookTiming,
                             Mentor's reads and the readers of "covered" read his live trades through it — bookOfHorizon (ends within
                             SWING_MONTHS 6.5 → swing, else long term), horizonOn (a book's first non-HOLD), coverageOfHorizon /

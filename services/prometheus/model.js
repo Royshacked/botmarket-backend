@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { realDate, KEY } from '../situation/model.js'
 import { VALUATION_METHODS } from '../valuation.engine.js'
+import { STOCK } from '../assets/index.js'
 
 /** The verdict on a horizon (Roy: "like the analysts' verdict today — buy/hold/sell"; a SELL is a short). */
 export const VERDICTS = Object.freeze(['buy', 'hold', 'sell'])
@@ -53,7 +54,8 @@ export const MAX_CALENDAR = 60
 export const MAX_QUESTIONS = 40
 /** THE COMPANY'S KNOWN EVENTS (one-source.md §3.1; Roy, 2026-12-07: "any known event of the company — reports, merge, FDA
  *  approval, contract etc."): the kinds his hand-in names them by. The report is code's own (reportRefusal), never listed. */
-export const EVENT_KINDS = Object.freeze(['fda', 'trial', 'deal', 'vote', 'court', 'contract', 'capital', 'index', 'product', 'management', 'other'])
+// The kinds are the STOCK's (assets/stock.js — one-source.md §4: another class names its own).
+export const EVENT_KINDS = STOCK.EVENTS.kinds
 export const MAX_EVENTS = 12
 
 /** A ticker: upper case, 1–12, letters first (themes.js's rule). */

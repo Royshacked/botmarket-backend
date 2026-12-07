@@ -254,7 +254,15 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
    register's fallback that read EVERY run's "live" questions is gone. Atlas went M0 → Flex the same day (5 GB, Roy), so
    space is no reason for MOVE 2 (one collection, runs as slim snapshots) — it is decided on design grounds, apart.
 9. The asset descriptor (§4): the stock descriptor first, carrying everything stock-shaped, with no behaviour change —
-   built alongside steps 2-4, since those touch the same places; a second class then plugs in.
+   built alongside steps 2-4, since those touch the same places; a second class then plugs in. **BUILT 2026-12-07:**
+   services/assets/stock.js (pure, no imports: identity `stock:<SYM>`, the part `pro:<SYM>` — kept, no migration — the
+   events (the report's answers, the event kinds), the place (GICS basket), the benchmark (SPY), what runs on it) and
+   services/assets/index.js (the registry: assetOf, instrumentOfPart). The copies read it now: both partKeys (Prometheus,
+   Proteus), EVENT_KINDS, EPS_KEYS, Prometheus's grading benchmark, the register's part parsing. The report's EPS
+   question, the next report's date, the company look and the Street stay in their services and are NAMED by the
+   descriptor; a second class supplies its own (and its data adapters) — the mechanisms do not change. The `symbol` field
+   stays a stock's id; another class's instruments get `pro:<class>:<id>` parts. **THE ONE-SOURCE BUILD IS DONE (1-9; 7
+   withdrawn; 8's move 2 decided apart). Next: the question caps (§5b).**
 
 ## 5b. Next, after step 9: QUESTION CAPS (Roy, 2026-12-07: "Do we really need questions cap — it's cutting the reality
 maybe in meaningful places" · "finish the previous build and then we will do that")

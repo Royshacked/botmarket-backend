@@ -27,6 +27,7 @@ import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js
 import { fetchFedEventsRange } from '../../providers/fred.provider.js'
 import { getSplitsCalendarRaw, getEarningsCalendarRaw } from '../../providers/fmp.provider.js'
 import { logger } from '../logger.service.js'
+import { STOCK, instrumentOfPart } from '../assets/index.js'
 
 const LOG = '[situationEvents]'
 /** How far ahead a report is registered (the EPS question's own window, companyEarnings.EPS_WINDOW_DAYS). */
@@ -67,7 +68,7 @@ const within = (d, from, to) => isDay(d) && d >= from && d <= to
  */
 export function storyQuestions(symbol, reportOn, nodes = [], ids = []) {
     const sym = String(symbol).toUpperCase(), to = addDays(reportOn, STORY_DAYS), named = new Set(ids)
-    const mine = (n) => named.has(n.node_id) || n.part === `pro:${sym}` || (n.about ?? []).map(s => String(s).toUpperCase()).includes(sym) || String(n.earnings?.symbol ?? '').toUpperCase() === sym
+    const mine = (n) => named.has(n.node_id) || n.part === STOCK.partKey(sym) || (n.about ?? []).map(s => String(s).toUpperCase()).includes(sym) || String(n.earnings?.symbol ?? '').toUpperCase() === sym
     return [...new Set(nodes.filter(n => n && (n.status ?? 'live') === 'live' && n.earnings?.kind !== 'eps' && mine(n) && within(String(n.resolve_by ?? '').slice(0, 10), reportOn, to)).map(n => n.node_id))]
 }
 
@@ -152,10 +153,10 @@ export function eventRegister({ trades = [], reports = [], fed = [], splits = []
     const follow = []
     const children = [...cnodes, ...mine]
     for (const owner of ['prometheus', 'proteus']) {
-        const theirs = (owner === 'proteus' ? mine : cnodes).filter(n => n.by === owner && n.status === 'live' && /^pro:/i.test(String(n.part ?? '')))
+        const theirs = (owner === 'proteus' ? mine : cnodes).filter(n => n.by === owner && n.status === 'live' && instrumentOfPart(n.part))
         for (const b of openBranches(theirs, { all: children, by: owner })) {
             const n = theirs.find(x => x.node_id === b.node_id)
-            const symbol = String(n.part).slice(4).toUpperCase()
+            const symbol = instrumentOfPart(n.part).id
             if (!covered.has(symbol)) continue
             follow.push({ symbol, owner, node_id: b.node_id, option: b.option, label: b.label, question: n.question ?? null })
             gaps.push({ symbol, kind: 'follow_up', want: 'follow_up', owner, node_id: b.node_id, option: b.option })

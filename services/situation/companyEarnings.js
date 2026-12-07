@@ -9,6 +9,7 @@
 
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
 import { realDate } from './model.js'
+import { STOCK } from '../assets/index.js'
 
 /** A report this many days ahead at most gets an EPS question (about one quarter and a margin). */
 export const EPS_WINDOW_DAYS = 120
@@ -16,7 +17,8 @@ export const EPS_WINDOW_DAYS = 120
 export const EPS_BAND = 0.05, EPS_MIN_BAND = 0.02
 /** Days after the report date the question is due by; the actual is looked for until this many days after it. */
 export const EPS_DUE_DAYS = 7, EPS_LOOK_DAYS = 45
-export const EPS_KEYS = Object.freeze(['beats', 'in_line', 'misses'])
+// The report's answers are the STOCK's (assets/stock.js — one-source.md §4).
+export const EPS_KEYS = STOCK.EVENTS.report.answers
 
 const _deps = { rows: (symbol) => getEarningsRowsRaw(symbol, 8) }
 export function _setDeps(d) { Object.assign(_deps, d) }

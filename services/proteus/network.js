@@ -33,10 +33,12 @@ import { toNodes } from '../situation/odds.js'
 import { calibrateAnswers, paramsOf } from '../situation/calibration.js'
 import { storyQuestions } from '../situation/events.js'
 import { logger } from '../logger.service.js'
+import { STOCK } from '../assets/index.js'
 
 const LOG = '[proteusNetwork]'
 export const BY = PROTEUS_BY
-export const partKey = (symbol) => `pro:${String(symbol).toUpperCase()}`
+// A covered name's part: the STOCK's (assets/stock.js — one-source.md §4).
+export const partKey = (symbol) => STOCK.partKey(symbol)
 
 const r3 = (x) => Math.round(x * 1000) / 1000
 const up = (s) => String(s ?? '').toUpperCase()

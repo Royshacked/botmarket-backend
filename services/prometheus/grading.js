@@ -23,6 +23,7 @@ import { closeOn } from '../houseBook.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { splitFactor } from './split.js'
 import { logger } from '../logger.service.js'
+import { STOCK } from '../assets/index.js'
 
 const LOG = '[prometheusGrades]'
 /** His horizons' grades: the one call table (rows `prometheus|…`). The old name, kept for the rename script. */
@@ -80,7 +81,7 @@ export function gradeHorizon(trade, h, bars, spyBars, today) {
         }
     }
     return {
-        ...base, ...common('graded', { ret: ret / 100, benchmark: { name: 'SPY', ret: spyRet / 100 }, edge: way ? (vs * way) / 100 : null }), basis: 'priced', entry: { day: entry.day, price: r2(entry.price), spy: r2(entry.spy) }, end: { price: r2(px), spy: r2(spy) },
+        ...base, ...common('graded', { ret: ret / 100, benchmark: { name: STOCK.BENCHMARK.name, ret: spyRet / 100 }, edge: way ? (vs * way) / 100 : null }), basis: 'priced', entry: { day: entry.day, price: r2(entry.price), spy: r2(entry.spy) }, end: { price: r2(px), spy: r2(spy) },
         return_pct: r2(ret), spy_return_pct: r2(spyRet), vs_spy: r2(vs), signed: way ? r2(vs * way) : null, right: way ? vs * way > 0 : null,
         pt_at_end: up === null ? null : up ? px >= pt : px <= pt, pt_touched: touched,
         ...(f !== 1 ? { split_factor: f, pt_split_adjusted: r2(pt) } : {}),
@@ -134,7 +135,7 @@ export async function gradePass(deps = _deps) {
             const end = new Date(Date.parse(`${to}T00:00:00Z`) + 5 * DAY_MS).toISOString().slice(0, 10)
             const bars = await deps.bars(t.symbol, from, end)
             const key = `${from}|${end}`
-            if (!spyCache.has(key)) spyCache.set(key, await deps.bars('SPY', from, end))
+            if (!spyCache.has(key)) spyCache.set(key, await deps.bars(STOCK.BENCHMARK.symbol, from, end))
             for (const h of due) {
                 const g = gradeHorizon(t, h, bars, spyCache.get(key), today)
                 if (!g) { out.waiting++; continue }
