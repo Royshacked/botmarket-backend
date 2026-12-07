@@ -1,6 +1,6 @@
 # One source of truth for the network's mechanisms
 
-Status: PROPOSAL, 2026-12-07 — Roy's answers to §6 in; 2.6 follow-ups redrawn, its question (§7) open; nothing built.
+Status: AGREED 2026-12-07 (Roy's answers in §6 and §7); nothing built.
 
 Roy, 2026-12-07: "I want one source of truth and if needed helpers for special layers." And: "About Proteus - not
 only eps, every event." Models stay as they are (no test).
@@ -64,8 +64,8 @@ The design:
 - ONE rule, in code: every live answer at ≥ FOLLOW_UP_MIN_P, under the depth limit, has follow-ups or `ends` (with
   why). An answer with neither is its OWNER's gap — the same register as the events' gaps;
 - the OWNER writes (helper): the network's Grow for its own questions; Prometheus for his (the gap wakes him, inside
-  his wake caps — a new revision trigger after `event_unasked`); Proteus none — his reactions end by their kind
-  (a price path's follow-up is his next setup);
+  his wake caps — a new revision trigger after `event_unasked`); Proteus for his, the same way (Roy, §7: "Proteus has
+  follow ups as the rest") — the gap wakes him inside his own limits, his follow-ups on the bars like his questions;
 - written through the one write path (2.1), `given` checked there;
 - ONE rule when a parent resolves (2.7): the answer's follow-ups lose `given` (now plain questions, their odds no
   longer conditional); the other answers' are dropped, never graded — on every layer;
@@ -174,7 +174,12 @@ The questions as asked:
 6. Proteus on the new classes: decided "no" on 2026-12-06 — kept as an off flag in the descriptor, so it is a switch
    later?
 
-## 7. Open: follow-ups (2.6)
+## 7. Follow-ups (2.6) — answered 2026-12-07
+
+Roy: "1. Ok 2. Main network rule 3. Proteus has follow ups as the rest" — the grow rule for every owner (Prometheus and
+Proteus too, each woken by his gap); a parent leaving → the main rule everywhere.
+
+The questions as asked:
 
 1. Prometheus's company questions held to the same grow rule (an answer without follow-ups or `ends` wakes him), or
    follow-ups stay his choice when he runs? Proposed: the same rule.
