@@ -109,3 +109,13 @@ test('closedRows reads s or ms timestamps; trackDoc tracks each horizon with a s
     assert.deepEqual(rows.map(r => r.date), ['2026-12-04'])
     assert.deepEqual(Object.keys(trackDoc(DOC, ROWS)), ['h1'])
 })
+
+test('"since yesterday" is since the last list: a Monday reads back to Friday\'s', async () => {
+    const monday = () => new Date('2026-12-14T10:00:00Z')
+    const base = { trades: async () => [{ ...TRADE, made_at: '2026-12-12T08:00:00Z' }], setups: async () => [DOC], view: async () => VIEW, history: async () => [TRADE, PREV],
+        bars: async () => ROWS.map(r => ({ ...r, timestamp: Date.parse(`${r.date}T21:00:00Z`) / 1000, date: undefined })), now: monday }
+    const fromFriday = await gatherToday({ ...base, lastList: async () => ({ date: '2026-12-11', made_at: '2026-12-11T10:30:00Z' }) })
+    assert.equal(fromFriday.blocks[0].trade_changed, 'revised', 'revised on Saturday, after Friday\'s list')
+    const dayOnly = await gatherToday({ ...base, lastList: async () => null })
+    assert.equal(dayOnly.blocks[0].trade_changed, null, 'no list before: the last 24 hours')
+})

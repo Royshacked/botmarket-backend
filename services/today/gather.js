@@ -117,6 +117,8 @@ const _deps = {
     setups: () => allLiveSetups(),
     view: () => forecastView(),
     bars: (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
+    // "Since yesterday" is since the last list (a Monday's reads back to Friday's); the first list, the last 24 hours.
+    lastList: async () => (await import('./store.js')).latestList(),
     now: () => new Date(),
 }
 
@@ -127,7 +129,9 @@ const _deps = {
 export async function gatherToday(deps = _deps) {
     const now = deps.now()
     const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-    const since = new Date(now.getTime() - 24 * 3600_000).toISOString()
+    const last = await Promise.resolve(deps.lastList?.()).catch(() => null)
+    const dayAgo = new Date(now.getTime() - 24 * 3600_000).toISOString()
+    const since = last?.made_at && last.date !== today && last.made_at < dayAgo ? last.made_at : dayAgo
     const [trades, setups, view] = await Promise.all([deps.trades(), deps.setups(), Promise.resolve(deps.view()).catch(err => { logger.warn(LOG, 'the house view not read', err.message); return null })])
     const docOf = new Map(setups.map(d => [d.symbol, d]))
     const blocks = [], skipped = []

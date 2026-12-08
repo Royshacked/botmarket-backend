@@ -4,7 +4,7 @@
 
 /** Words that name HOW the house works or its jargon — never in a user's line (UI principle 1). */
 // Narrow on purpose: "EV" is also electric vehicles, "network" a company's business, "worth" plain English.
-export const MACHINERY = /(\bthe (?:house's |situation )?network\b|\bprometheus\b|\bproteus\b|\bpythia\b|σ|\bsigma\b|\bR:R\b|\bATR\b|\bexpected value\b|\barmed\b)/i
+export const MACHINERY = /(\bthe (?:house's |situation )?network\b|\bprometheus\b|\bproteus\b|\bpythia\b|σ|\bsigma\b|\bR:R\b|\bATR\b|\bexpected value\b)/i
 /** A price or a percentage in the line (the row writes the numbers). */
 export const NUMBERS = /\$\s?\d|\d\s?%|\d+\.\d+/
 

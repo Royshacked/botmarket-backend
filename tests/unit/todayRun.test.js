@@ -33,8 +33,7 @@ test('the line: no prices, no percentages, no house machinery; ordinary words pa
     assert.match(check([pick({ line: 'It is near $95 now.' })]).reason, /no prices or percentages/)
     assert.match(check([pick({ line: 'A 30% gain is in reach.' })]).reason, /no prices or percentages/)
     assert.match(check([pick({ line: 'The network sees a rate shock.' })]).reason, /"The network" is not for users/)
-    assert.match(check([pick({ line: 'Its plan is armed into the report.' })]).reason, /"armed" is not for users/)
-    for (const ok of ['EV demand is turning, and the report is near.', 'Its network equipment orders lead the AI build-out.', 'Worth watching into the Fed decision.', 'The odds of a beat are high.']) {
+    for (const ok of ['EV demand is turning, and the report is near.', 'Its network equipment orders lead the AI build-out.', 'Worth watching into the Fed decision.', 'The odds of a beat are high.', 'Armed drone orders are rising.']) {
         assert.equal(MACHINERY.test(ok), false, ok)
     }
 })

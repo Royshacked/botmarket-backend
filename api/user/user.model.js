@@ -80,6 +80,16 @@ export async function listAllUserIds() {
 }
 
 /**
+ * Every user id whose preference `key` is not switched OFF (missing counts as on; the client syncs strings, so 'false' too) — a broadcast with an off switch
+ * (the Today list, today-list.md §8 4).
+ */
+export async function listUserIdsWithout(key) {
+    const db   = await getDb()
+    const rows = await db.collection(COLLECTION).find({ [`preferences.${key}`]: { $nin: [false, 'false'] } }, { projection: { id: 1 } }).toArray()
+    return rows.map(r => r?.id).filter(Boolean).map(String)
+}
+
+/**
  * Every ADMIN user id. The narrowed fan-out, for a feed traders cannot see at all: the strategy
  * desk's conversation is dropped client-side for non-admins (`ADMIN_BOT_IDS`), so a card posted to
  * a trader is a row nobody will ever read.
