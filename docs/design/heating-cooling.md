@@ -1,6 +1,6 @@
 # Heating up · Cooling down
 
-Status: PROPOSAL 2026-12-08 — for Roy's review. Nothing built.
+Status: AGREED 2026-12-08 (§7) — not built.
 
 ## 1. What Roy asked
 
@@ -65,13 +65,12 @@ nothing behind it may not.
 - Grading: does a heating call keep heating (odds a week on), does it lead price? Logged from day one, graded later.
 - Push: a contract that starts heating on a user's own names (their trades, portfolio) as an alert — not now.
 
-## 7. Open — Roy's call
+## 7. Decided (Roy, 2026-12-08)
 
-1. **Cadence**: daily (companies + setups) and per network run (groups) — as above — or all weekly?
-2. **One list or by kind**: one mixed list per direction, or grouped (groups · companies · setups)?
-3. **How far back**: the judge sees the whole history of a contract, or the last N reads (proposal: since it went live,
-   capped to the last 8 reads)?
-4. **The name** of the lists: "Heating up" / "Cooling down"?
+1. **Cadence**: as §4 — companies and setups daily, groups per new network run.
+2. **One list** per direction, mixed kinds, for now.
+3. **How far back**: since the contract went live, capped to its last 8 reads.
+4. **The names**: "Heating up" / "Cooling down".
 
 ## 8. Build steps (after Roy reviews this)
 
