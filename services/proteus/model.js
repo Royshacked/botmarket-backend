@@ -79,6 +79,8 @@ export const HOUR_WORDS = Object.freeze({ bmo: 'before the open', dmh: 'during t
 
 const inVocab = (vocab, x) => fin(x) && vocab.some(v => Math.abs(v - x) <= LEVEL_TOLERANCE * v)
 
+/** A plan's WORTH: its expected value × the chance it fills (a plan that never fills earns nothing). */
+export function worthOf(ev, fill) { return fin(ev) && fin(fill) ? Math.round(ev * fill * 100) / 100 : null }
 /** Expected value in R from his odds. Pure. */
 export const evOf = (pTarget, rr, pStop) => (fin(pTarget) && fin(rr) && fin(pStop) ? Math.round((pTarget * rr - pStop) * 100) / 100 : null)
 
@@ -361,7 +363,9 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             stop: { id: S.id, price: S.price, chart: S.chart, assumed: S.assumed === true },
             targets: T.map((t, j) => ({ id: t.id, price: t.price, rr: rr[j] })),
             when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: px(w.level) }), why: str(w.why, 600) },
-            valid_until: s.valid_until, odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, rests_on: rests,
+            // WORTH: the expected value with the fill counted — a wait's cost (2026-12-08: 76 of 108 plans were breaks, worth
+            // +0.22R typical against a dip's +0.35R; the check never saw the fill). A fact shown back, never a gate.
+            valid_until: s.valid_until, odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, worth: worthOf(ev, o.fill), rests_on: rests,
             ...(str(s.stop_why) ? { stop_why: str(s.stop_why, 600) } : {}), ...(str(s.fill_why) ? { fill_why: str(s.fill_why, 600) } : {}), ...(str(s.target_why) ? { target_why: str(s.target_why, 600) } : {}),
         })
     }

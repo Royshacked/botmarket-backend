@@ -155,7 +155,7 @@ export function lastSetupText(prev, tracks = {}) {
             const how = !t ? '' : t.state === 'closed' ? ` — filled ${t.filled.date} at ${t.filled.price}, closed ${t.exit.date} at ${t.exit.price} (${t.exit.why}, ${t.r}R)`
                 : t.state === 'open' ? ` — filled ${t.filled.date} at ${t.filled.price}, open`
                 : t.died ? ` — ${t.died.why} ${t.died.date}` : t.armed_on ? ` — active since ${t.armed_on}` : ''
-            L.push(`  · ${s.id} "${s.label}": ${s.entry.how ?? `${s.entry.kind} ${s.entry.price}`}, stop ${s.stop.price}, target ${(s.targets ?? []).map(x => x.price).join(' / ')}${s.when && s.when.kind !== 'now' ? `, when ${s.when.kind === 'date' ? s.when.on : `a ${s.when.chart} close ${s.when.dir} ${s.when.level}`}` : ''}; ${t ? STATE_WORDS[t.state] ?? t.state : 'not tracked'}${how}`)
+            L.push(`  · ${s.id} "${s.label}": ${s.entry.how ?? `${s.entry.kind} ${s.entry.price}`}, stop ${s.stop.price}, target ${(s.targets ?? []).map(x => x.price).join(' / ')}${s.when && s.when.kind !== 'now' ? `, when ${s.when.kind === 'date' ? s.when.on : `a ${s.when.chart} close ${s.when.dir} ${s.when.level}`}` : ''}${s.odds && s.ev != null ? `; your fill ${s.odds.fill}, value ${s.ev}R, worth ${s.worth ?? Math.round(s.ev * s.odds.fill * 100) / 100}R` : ''}; ${t ? STATE_WORDS[t.state] ?? t.state : 'not tracked'}${how}`)
         }
     }
     return L.join('\n')

@@ -231,3 +231,9 @@ test('the blind yardstick: the structure stop base; a price already under it fal
     const both = blindSetups({ close: 0.1382, horizons: [h([{ id: 'week_base_deep', stop: 'S2', targets: ['T1'] }, { id: 'week_base', stop: 'S1', targets: ['T1'] }])] })
     assert.equal(both.h2.stop.id, 'S1', 'the structure stop first')
 })
+
+test('his last setup shows each plan with its fill, value and worth (the value × the fill)', () => {
+    const prev = { made_at: '2026-12-01T00:00:00Z', as_of: '2026-11-30', horizons: [{ key: 'h1', ends_on: '2027-06-30', setup: true, side: 'long', scale: 'long', why: 'w',
+        scenarios: [{ id: 'A', label: 'the break', entry: { kind: 'break', how: 'a daily close over 50' }, stop: { price: 45 }, targets: [{ price: 60 }], odds: { fill: 0.5, target_first: 0.5, stop_first: 0.3 }, ev: 0.7, worth: 0.35 }] }] }
+    assert.match(lastSetupText(prev), /· A "the break": a daily close over 50, stop 45, target 60; your fill 0\.5, value 0\.7R, worth 0\.35R; not tracked/)
+})

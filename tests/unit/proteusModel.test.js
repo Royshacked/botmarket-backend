@@ -35,6 +35,7 @@ test('a valid setup is completed: ids into prices, reward : risk, the EV, the tr
     assert.equal(s.stop.price, 273.77)
     assert.equal(s.targets[0].rr, 3)
     assert.equal(s.ev, evOf(0.5, 3, 0.5))
+    assert.equal(s.worth, Math.round(s.ev * s.odds.fill * 100) / 100, 'the worth: the value with the fill counted')
     assert.deepEqual(s.rests_on, { question: 'q1', answer: 'c' })
     assert.deepEqual(s.when, { kind: 'now' })
     assert.equal(h.event_exit, 'cloud buyers cut 2027 spend')

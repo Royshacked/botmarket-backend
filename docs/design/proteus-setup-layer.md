@@ -198,3 +198,12 @@ Live check (2026-12-08, Luna): VKTX, COHR, TCRX first hand-in; ORC, SPGI on the 
 target_why given); CVX — failed twice before — on the third. VKTX's 95% fill (+35%) and COHR's 33% stop stand: on their own
 σ (VKTX 105% a year, COHR 57% a quarter) they are 0.27σ away and inside the scale's normal stop. Open: sub-$1 names stay
 covered (Roy's call — no price floor).
+
+**The way in (Roy, 2026-12-08: "why Proteus tended for breakouts").** 76 of 108 live plans were breaks, though a break's
+typical value was +0.36R against a limit's +0.80R (×fill: +0.22R vs +0.35R) — not the numbers. The prompt's only `why`
+example was a break ("…buy a confirmed recovery"), 39 setups' falls were flagged heavy, and waiting cost nothing (the fill
+was not in the value). Fixed: each plan's WORTH (value × fill, model.worthOf) saved and shown back in his last setup; the
+prompt weighs plans by worth, says neither way in is the safe one (a break gives up the move to the line and may never
+trigger; a dip gives up certainty the fall is over); two neutral `why` examples, one each. Rerun on the six names: breaks
+6 of 9 plans → 3 of 5 (the short breaks dropped for "no setup"; the long breaks kept, their reasons now naming the cost).
+The next full pass, from scratch on names without a last setup, is the real read.

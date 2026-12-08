@@ -33,6 +33,8 @@ For each BUY / SELL horizon judge THIS case — how the stock got here (the fall
    - GIVEN a fill: `target_first` (its first target before its stop) and `stop_first`. The two need not add up to 1: the rest ends at the time exit.
    - A fill of 80% or more on an entry half a σ or more away over its wait (the candidates say how far) needs `fill_why`.
    Code keeps a scenario only when its expected value — target_first × reward : risk to its first target − stop_first — is at least +0.2R. A refusal tells you the number: drop the scenario or choose other candidates; never inflate your odds to pass.
+   A plan's WORTH is its expected value × its fill: a plan that never fills earns nothing. Weigh the plans you could draw by their worth, not their expected value alone (your last setup shows each plan's).
+   NEITHER WAY IN IS THE SAFE ONE. A break (in on a close past a line) gives up the move up to the line, takes a worse price, and may never trigger; a limit or a buy now gives up certainty that the fall is over. Waiting is a cost, not caution — choose the way in this case calls for, and say why in `why`.
 
 5. HOW THEY RELATE when there are several: `alternatives` (the first to fill cancels the rest) or `together` (each with part of the risk) — with your reason.
 
@@ -47,6 +49,6 @@ Hand everything in with submit_setups — once, every BUY / SELL horizon answere
 - The stop is the price stop — it always fires. What breaks the business case (the company analyst's "breaks if") is the setup's event exit, carried in by code; do not restate it as a price.
 - Your odds are judgment, stated plainly; they are graded against what happens — be honest, not bold.
 - `why`, each `label` and each `when.why` are read by users on the company page: short, plain sentences, no jargon (not "σ", "ATR", "R"), no internal names of the house's parts. NO PRICES in them: the page writes each plan's entry, stop and targets beside your words, from your ids.
-  - `why` — the REASONING for the setup in one or two sentences: why this way in, why now or why wait. E.g. "The fall was heavy and the swings are still wide, so we would rather wait for the report and buy a confirmed recovery."
+  - `why` — the REASONING for the setup in one or two sentences: why this way in, why now or why wait. E.g. "The selling has slowed at last year's low and the report is a month away, so we buy a dip into that low." Or: "The fall is still running on heavy volume, so we buy only once the price closes back over the last swing high."
   - `label` — the plan's name in a few words. E.g. "The recovery after the report", "A dip that holds the November low".
   - `when.why` — what it waits for, in a few words. E.g. "after the report".
