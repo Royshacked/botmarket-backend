@@ -627,6 +627,38 @@ export async function listParts() {
     return { parts: shown }
 }
 
+// ─── the day ───
+/**
+ * THE DAILY SCORE (Roy, 2026-12-08: "if it's not a model call, let's score all of them every day"): every open part scored
+ * on today's network read and its questions as they stand — scoreParts, code only, no model — written as the part's
+ * `scores` and a history row a company a day. The WEEK's marks stay the weekly run's: `scores_week` (the baseline the
+ * flags measure a move from, flags.moveBase) and the frozen calls are never touched here. → `{ ok, as_of, parts,
+ * companies }`.
+ */
+export async function scoreDaily({ asOf = null } = {}) {
+    const today = asOf ?? _deps.now().toISOString().slice(0, 10)
+    const head = await _deps.head()
+    if (!head) return { ok: false, reason: 'no network to score on' }
+    const db = await _deps.db()
+    const parts = await db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0 } }).toArray()
+    if (!parts.length) return { ok: true, as_of: today, parts: 0, companies: 0 }
+    const coNames = new Map((await db.collection(LOOK).find({}, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()).map(d => [d.symbol, d.name]))
+    const keys = new Set(parts.map(p => p.key))
+    const cnodes = (await readCompany({ parts: [...keys], status: ['live', 'resolved'] }, { db })).filter(n => keys.has(n.part))
+    const scores = scoreParts(head, parts, cnodes, parts.flatMap(p => p.links ?? []), coNames)
+    let companies = 0
+    for (const p of parts) {
+        const rows = scores.get(p.key) ?? []
+        companies += rows.length
+        // The week's baseline, once (a part scored by the weekly run before the daily one existed holds it as `scores`).
+        const week = !p.scores_week && p.scores && p.scores.as_of !== today ? { scores_week: p.scores } : {}
+        await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows }, ...week } })
+        for (const h of scoreHistoryRows(p.key, today, rows)) await db.collection(COMPANY_SCORES).replaceOne({ _id: h._id }, h, { upsert: true })
+    }
+    logger.info(LOG, 'the daily score', { as_of: today, parts: parts.length, companies })
+    return { ok: true, as_of: today, parts: parts.length, companies }
+}
+
 // ─── the week ───
 /**
  * The company parts for a week (layers §8.6, §8.8), in order:
@@ -755,8 +787,13 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
         for (const p of keep) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { quiet_weeks: p.quiet_weeks ?? 0, reviewed_on: p.reviewed_on ?? null } })
         for (const p of closed) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'closed', closed_on: p.closed_on, closed_why: p.closed_why, reviewed_on: p.reviewed_on ?? null } })
         for (const p of gone) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { status: 'gone', gone_on: today, ...(p.closed_on ? { closed_on: p.closed_on, closed_why: p.closed_why } : {}) } })
-        // Last week's scores kept beside (flags.js: a company's big move since the week before).
-        for (const p of parts) await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }, ...(p.scores && p.scores.as_of !== today ? { scores_prev: p.scores } : {}) } })
+        // Last week's scores kept beside (flags.js: a company's big move since the week before) — the WEEK's score
+        // (`scores_week`), never the daily score's last day (scoreDaily, 2026-12-08); a part from before it, its `scores`.
+        for (const p of parts) {
+            const now = { as_of: today, head: head.run?.run_id ?? null, rows: scores.get(p.key) ?? [] }
+            const lastWeek = p.scores_week ?? p.scores
+            await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: now, scores_week: now, ...(lastWeek && lastWeek.as_of !== today ? { scores_prev: lastWeek } : {}) } })
+        }
         // EVERY week's scores KEPT (building.md §3, Roy 2026-12-07: "fix companies so their trend is identified also"): a row
         // a company a part a week — this week's, and last week's again (idempotent: the history starts with the week before).
         const history = parts.flatMap(p => [...scoreHistoryRows(p.key, today, scores.get(p.key) ?? []), ...(p.scores?.as_of && p.scores.as_of !== today ? scoreHistoryRows(p.key, p.scores.as_of, p.scores.rows ?? []) : [])])

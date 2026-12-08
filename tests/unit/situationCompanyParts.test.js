@@ -2,7 +2,7 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, partLayer, companyCode, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
+import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, scoreDaily, partLayer, companyCode, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
 
 // The parts' own openings, follow-ups and stories were deleted on 2026-12-05 (prometheus-company-layer.md §11): buildPart
 // stays (a user's Forecast question opens its part with it); runParts reviews, closes, spreads and scores.
@@ -280,4 +280,35 @@ test('runParts saved: reviews the parts with live questions, closes a quiet indu
     assert.ok(writes.some(w => w.q.key === 'co:DONE' && w.u.$set.status === 'gone'))
     assert.equal(reviewed.length, 0, 'no news and nothing due: no call')
     assert.deepEqual(r.grades, { frozen: r.scores.get('theme:T_q').filter(x => x.call).length, questions: 0, graded: 3, lost: 0 }, 'the week\'s calls frozen, then the old ones graded')
+})
+
+test('THE DAILY SCORE (Roy, 2026-12-08): code only, every open part on today\'s read — scores + a history row; the week\'s baseline kept once, never moved', async () => {
+    const cq = { node_id: 'c1', part: 'ind:x', question: 'Does AGNC cut its dividend?', tree: 'ind_x', layer: '40', status: 'live', given: { node_id: 'n2', option: 'yes' }, resolve_by: '2027-03-31',
+        options: [{ key: 'yes', label: 'Yes', p: 0.9, effects: [{ code: 'C_AGNC', direction: 'down', bucket: 'large' }] }, { key: 'no', label: 'No', p: 0.1, effects: [] }] }
+    const weekly = { as_of: '2026-12-07', head: 'run_0', rows: [{ code: 'C_AGNC', p_win: 0.2, p_lose: 0.3 }] }
+    const parts = [{ key: 'ind:x', status: 'open', picked: [{ symbol: 'AGNC' }], links: [], scores: weekly }]
+    const sets = [], history = []
+    const db = { collection: (n) => ({
+        find: () => ({ toArray: async () => (n === 'situation_company_parts' ? parts : n === 'situation_company_nodes' ? [cq] : [{ symbol: 'AGNC', name: 'AGNC Investment' }]) }),
+        updateOne: async (q, u) => sets.push([q.key, u.$set]),
+        replaceOne: async (q, d) => history.push([n, d]),
+    }) }
+    let modelCalls = 0
+    _setDeps({ head: async () => head, db: async () => db, call: async () => { modelCalls++; return {} } })
+    const r = await scoreDaily({ asOf: '2026-12-09' })
+    assert.deepEqual([r.ok, r.parts, r.companies, modelCalls], [true, 1, 1, 0])
+    const [key, set] = sets[0]
+    assert.equal(key, 'ind:x')
+    assert.equal(set.scores.as_of, '2026-12-09')
+    assert.ok(set.scores.rows[0].p_lose > 0.12, 'scored on today\'s read')
+    assert.deepEqual(set.scores_week, weekly, 'the weekly score becomes the week\'s baseline, once')
+    assert.equal('scores_prev' in set, false, 'last week\'s baseline is the weekly run\'s, never moved daily')
+    assert.deepEqual(history.map(([n, d]) => [n, d._id]), [['situation_company_scores', 'ind:x|C_AGNC|2026-12-09']])
+    // A part that already holds its week's baseline keeps it.
+    parts[0].scores_week = weekly
+    sets.length = 0
+    await scoreDaily({ asOf: '2026-12-10' })
+    assert.equal('scores_week' in sets[0][1], false)
+    _setDeps({ head: async () => null })
+    assert.equal((await scoreDaily({ asOf: '2026-12-10' })).ok, false, 'no network read: nothing scored')
 })

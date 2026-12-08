@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fixBranch, movedTargets, chainOf, scenarioNumbers, scenarioPrompt, scenarioRead, _setDeps as setScenario } from '../../services/situation/scenario.js'
-import { weekBefore, moveFlags, jumpFlags, wokenFlags, belowFlags, heatFlags, flagsPrompt, weeklyFlags, _setDeps as setFlags, MOVE_AT } from '../../services/situation/flags.js'
+import { weekBefore, moveFlags, jumpFlags, wokenFlags, belowFlags, heatFlags, flagsPrompt, weeklyFlags, moveBase, _setDeps as setFlags, MOVE_AT } from '../../services/situation/flags.js'
 
 const opt = (key, p, effects = []) => ({ key, label: key[0].toUpperCase() + key.slice(1), p, effects })
 const head = {
@@ -108,4 +108,12 @@ test('weeklyFlags: compares with the week before, adds company moves from the pa
     assert.equal(r.cost_usd, 0.1)
     assert.match(r.gap, /the setups could not be read/)
     assert.deepEqual([saved[0]._id, saved[0].compared_with, saved[0].counts.move, saved[0].counts.below, saved[0].counts.building], ['run_1', 'run_0', 2, 1, 1])
+})
+
+test('moveBase: a company\'s big move is measured from the week\'s weekly score while the daily score moves on; last week\'s on the weekly day', () => {
+    const W1 = { as_of: '2026-12-07', rows: [{ code: 'C_X' }] }, W0 = { as_of: '2026-11-30', rows: [{ code: 'C_X' }] }
+    assert.equal(moveBase({ scores: { as_of: '2026-12-10', rows: [] }, scores_week: W1, scores_prev: W0 }), W1)
+    assert.equal(moveBase({ scores: W1, scores_week: W1, scores_prev: W0 }), W0, 'the weekly run\'s day')
+    assert.equal(moveBase({ scores: W1, scores_prev: W0 }), W0, 'a part from before the daily score')
+    assert.equal(moveBase({ scores: W1 }), null)
 })

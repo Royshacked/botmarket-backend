@@ -54,7 +54,7 @@ const _deps = {
     companyFlags: async (asOf) => { const { readFlags } = await import('./companyFlags.js'); const { weekStart } = await import('./companyLook.js'); return readFlags(weekStart(asOf)) },
     basketNames: async () => (await import('./companyLook.js')).readBasketNames(),
     signalName: async () => (await import('./companyFlags.js')).signalName,
-    parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray() },
+    parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1, scores_week: 1 } }).toArray() },
     call: (args) => callStructured(args), system: () => _prompt(),
     building: async (ctx) => (await import('./building.js')).buildingFlags(ctx),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
@@ -191,6 +191,15 @@ export function flagsPrompt(flags, asOf) {
 }
 
 /**
+ * What a company part's scores are measured against for a big move → the week's weekly score while the daily score has
+ * moved on from it (companyParts.scoreDaily, 2026-12-08), else last week's (`scores_prev`); null with neither. Pure.
+ */
+export function moveBase(p) {
+    if (p?.scores_week?.rows?.length && p.scores_week.as_of !== p.scores?.as_of) return p.scores_week
+    return p?.scores_prev ?? null
+}
+
+/**
  * The week's flags for run `run_id` → `{ ok, flags, cost_usd }`, saved under the run (a rerun replaces them). Code
  * finds them; one call writes a line for each (failing: the flags without lines, said). Never throws.
  */
@@ -212,10 +221,12 @@ export async function weeklyFlags(run_id, { write = true } = {}) {
         flags.push(...wokenFlags(head.nodes ?? [], prev?.run?.as_of ?? asOf))
         const cf = await _deps.companyFlags(asOf).catch(() => null), sn = await _deps.signalName().catch(() => (s) => s)
         flags.push(...heatFlags(cf, sn), ...belowFlags(cf, names, sn))
-        // The companies in the open parts: their scores against last week's (kept as scores_prev by companyParts.runParts).
+        // The companies in the open parts: their scores against the week's start — this week's weekly score while the daily
+        // score moves on from it (companyParts.scoreDaily, 2026-12-08), last week's (scores_prev) on the weekly run's day.
         for (const p of await _deps.parts().catch(() => [])) {
-            if (!p.scores_prev?.rows?.length) continue
-            flags.push(...moveFlags(p.scores_prev.rows.map(r => ({ ...r, name: r.symbol })), (p.scores?.rows ?? []).map(r => ({ ...r, name: r.symbol })), { kind: 'company' }).map(f => ({ ...f, part: p.key })))
+            const base = moveBase(p)
+            if (!base?.rows?.length) continue
+            flags.push(...moveFlags(base.rows.map(r => ({ ...r, name: r.symbol })), (p.scores?.rows ?? []).map(r => ({ ...r, name: r.symbol })), { kind: 'company' }).map(f => ({ ...f, part: p.key })))
         }
         let cost = 0, gap = null
         // WHAT IS BUILDING, on every contract (building.js): judged and checked there, each with its own line.

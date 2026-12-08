@@ -232,7 +232,7 @@ export async function writeNetwork(questions = [], { symbol, today, as_of, house
     try {
         const rdb = await deps.read()
         const [part, mine] = await Promise.all([
-            rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, links: 0, scores: 0, scores_prev: 0 } }),
+            rdb.collection(PARTS).findOne({ key }, { projection: { _id: 0, links: 0, scores: 0, scores_prev: 0, scores_week: 0 } }),
             readCompany({ parts: [key], by: BY }, { db: rdb, projection: { review: 0 } }),
         ])
         const layer = house.find(n => n.part === key)?.layer ?? MACRO

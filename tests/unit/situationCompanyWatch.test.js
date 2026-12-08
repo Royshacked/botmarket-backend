@@ -16,7 +16,7 @@ test('companyDue: waits until Monday 06:00 UTC, then look → flag → triage �
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true }, { _id: W }), 'triage')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'parts')
     assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'feed')
-    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
+    assert.equal(companyDue(at('2026-12-01T01:00:00Z'), { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-01', scored_day: '2026-12-01' }, { _id: W, triage: {} }), 'nothing')
     assert.equal(companyDue(at('2026-12-02T01:00:00Z'), { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-01' }, { _id: W, triage: {} }), 'retry')
 })
 
@@ -123,4 +123,20 @@ test('a record already moved to this week with last week\'s marks: the parts run
     assert.deepEqual([s.look_done, s.parts_done, s.feed_done], [true, undefined, undefined])
     assert.equal(companyDue(at('2026-12-08T12:00:00Z'), s, { _id: '2026-12-07', triage: {} }), 'parts')
     assert.equal(thisWeeks({ week: W, parts_done: true }, W).parts_done, true, 'a mark with no time is kept')
+})
+
+test('THE DAILY SCORE: once a day after the week\'s steps, not on the day the weekly parts scored; marked done either way', async () => {
+    const done = { week: W, look_done: true, parts_done: true, feed_done: true, retry_day: '2026-12-02' }
+    assert.equal(companyDue(at('2026-12-02T10:00:00Z'), done, { _id: W, triage: {} }), 'score')
+    assert.equal(companyDue(at('2026-12-02T10:00:00Z'), { ...done, scored_day: '2026-12-02' }, { _id: W, triage: {} }), 'nothing')
+    assert.equal(companyDue(at('2026-12-02T10:00:00Z'), { ...done, parts_at: '2026-12-02T07:00:00Z' }, { _id: W, triage: {} }), 'nothing', 'the weekly scored today')
+    // The harness's day is 2026-12-01: its retry first, then the score.
+    const h = harness({ state: { ...done, retry_day: '2026-12-01' }, flags: { _id: W, triage: {} } })
+    _setIO({ score: async () => ({ ok: true, parts: 3, companies: 40 }) })
+    let r = await companyTick()
+    assert.deepEqual([r.did, r.parts, r.companies, h.saved[0].scored_day], ['score', 3, 40, '2026-12-01'])
+    const h2 = harness({ state: { ...done, retry_day: '2026-12-01' }, flags: { _id: W, triage: {} } })
+    _setIO({ score: async () => ({ ok: false, reason: 'no network to score on' }) })
+    r = await companyTick()
+    assert.deepEqual([r.did, r.ok, h2.saved[0].scored_day], ['score', false, '2026-12-01'], 'nothing to score on: tomorrow')
 })
