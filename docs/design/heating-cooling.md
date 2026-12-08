@@ -1,6 +1,6 @@
 # Heating up · Cooling down
 
-Status: AGREED 2026-12-08 (§7) — not built.
+Status: BUILT 2026-12-08 (§8 steps 1-5; BE 5c5d2104, FE 7a686d0) — the live drive (step 6) after a dev restart. Code: services/heat/, services/houseJudge.js.
 
 ## 1. What Roy asked
 
@@ -80,3 +80,12 @@ nothing behind it may not.
 4. The Analysis department lists + rows; Axl's view.
 5. For today reads it.
 6. A live run on dev, driven in the browser; QA / CR / docs.
+
+### As built (2026-12-08)
+- The heat runs inside For today's tick, before the list (one gate, the order sure); a failed heat retries next tick and,
+  after the guard, the list runs without it.
+- Code refuses a direction against the measured move (more than 2 points the other way): the first live run listed a group
+  whose odds to lose went 65% → 97% as cooling, and a setup whose chance fell as heating.
+- "then" is the first of the last 8 reads where the contract had that case (a BUY that was a SELL before starts at its
+  first BUY); a setup's odds are its best plan's fill × target first.
+- The first live runs on dev: ~150 s, ~$0.03 a day; 10-15 groups and 15-23 companies listed.

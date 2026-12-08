@@ -1225,7 +1225,19 @@ services/
                             `today_list` in the social chat + its push (postCard), skipping `preferences.todayList` false
                             (user.model listUserIdsWithout). GET /api/forecast/today (+ `seen` for this user) · POST /today/seen
                             (user.model todaySeenOf / markTodaySeen: `users.today_seen`, the last list date opened — on
-                            the account, so every device stops pulsing)
+                            the account, so every device stops pulsing). The tick runs the HEAT first (heat/, retried up
+                            to MAX_FAILS_DAY, never the list's gate) and gatherToday reads it per block (heatOn).
+  heat/                     HEATING UP · COOLING DOWN (docs/design/heating-cooling.md, 2026-12-08): whose CASE is getting
+                            stronger or weaker, judged per contract over its odds history. gather.js — the GROUPS (sectors,
+                            industries, themes) from the last READS (8) network runs' rows, and the COMPANIES from their
+                            trade versions (tradeHistory) with their setup's best plan riding; model.js checkGroups /
+                            checkCompanies (only gathered contracts, once each; the direction must agree with the measured
+                            move — againstMove; For today's line rules; the numbers then → now filled by code); run.js
+                            runHeat — two Luna calls (prompts/heat.md) on the shared judge, the groups only on a new
+                            network run (else carried); store.js `situation_heat` one doc a day; view.js heatView (one
+                            mixed list per direction) / heatText (Axl's get_forecast view "heat"). GET /api/forecast/heat
+  houseJudge.js             THE HOUSE'S HEADLESS JUDGE (2026-12-08): runJudge — one call, one submit tool, code checks each
+                            hand-in, a refusal names the fix, a guard on refused hand-ins. Shared by For today and the heat.
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit
