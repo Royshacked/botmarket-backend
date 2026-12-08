@@ -7,7 +7,7 @@ Roy, 2026-12-08 — UI principles 4 and the answers after them:
 - "Interesting for today — from judgement of company context (Macro → setup)." Not code rules.
 - Who judges: "A" — a new HEADLESS step at the end of the chain, like Proteus (no desk, no chat).
 
-Status: PROPOSAL — nothing built. Open points in §8.
+Status: AGREED 2026-12-08 (§8) — building. Its name still open (code calls it `today`).
 
 ## 1. Where it sits
 
@@ -84,14 +84,16 @@ Today's claim is "these are worth attention now". Proposal: a pick is graded on 
 sessions — its setup filled or armed, its trade revised, its event resolved — against the covered names NOT picked.
 A list that picks names where nothing happens more often than the rest is wrong. (Open, §8 5.)
 
-## 8. Open — Roy's call
+## 8. Decided (Roy, 2026-12-08)
 
-1. **Its name.** The house's steps have names (Prometheus, Proteus…). Headless, so users never see it.
-2. **The hour.** 10:00 UTC proposed.
-3. **A pick needs a live setup?** Proposed yes ("trade verdict AND setup are interesting"). A trade without a setup today
-   (no plan worth drawing) is then never on the list.
-4. **The notification:** every user, or users who turn it on? Proposed every user, with an off switch in settings.
-5. **Grading** as §7, or another measure.
+1. **Its name** — open; the code calls it `today` until Roy names it.
+2. **The hour** — 10:00 UTC.
+3. **A pick needs a live setup** — yes.
+4. **Every user gets it**, with an off switch in settings. Delivered three ways:
+   - a message in the SOCIAL chat (the house's, like a DM);
+   - an entry in the NOTIFICATIONS list;
+   - the Today list's button in the CHAT BOX HEADER, PULSING while the day's list is unseen.
+5. **Grading** as §7.
 
 ## 9. Build steps (after Roy reviews this)
 
@@ -99,6 +101,7 @@ A list that picks names where nothing happens more often than the rest is wrong.
 2. The judge: the prompt, the submit tool, the checks, the run; tests with a fake model.
 3. The daily loop (the lease's loops) + the run log + `today_lists`.
 4. The API (`/api/forecast/today`) + the Floor's Today list + the rows.
-5. The notification card.
+5. The delivery: the social-chat message, the notifications entry, the pulsing list button in the chat box header; the
+   off switch.
 6. Grading.
 7. A live run on dev, driven in the browser; QA / CR / docs.

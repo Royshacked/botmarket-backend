@@ -1,0 +1,150 @@
+// TODAY — THE GATHERER (docs/design/today-list.md §3): every covered company's chain, top down, in one compact block —
+// the network's call it rides on, its trade (verdict, target, THE ODDS), its live setup (each plan's way in, distance,
+// odds, worth, state) and its days ahead — with what changed since yesterday. The DATA only: which of them matter today
+// is the judge's (judge.js). Nothing new is fetched but the daily bars the setup tracker reads.
+
+import { liveTrades, tradeHistory } from '../prometheus/store.js'
+import { allLiveSetups } from '../proteus/store.js'
+import { forecastView } from '../situation/forecast.js'
+import { fmpDaily } from '../stockProfile.service.js'
+import { closedRows, trackDoc } from '../proteus/track.js'
+import { tradeOdds } from '../prometheus/view.js'
+import { sessionsBetween } from '../proteus/levels.js'
+import { logger } from '../logger.service.js'
+
+const LOG = '[today:gather]'
+
+/** The days ahead a block shows its events for (§3: the next 10 sessions). */
+export const AHEAD_SESSIONS = 10
+/** A plan still in play: the setup is live while one of its plans is. */
+const LIVE = new Set(['waiting', 'armed', 'open'])
+
+const fin = (x) => Number.isFinite(x)
+const r1 = (x) => (fin(x) ? Math.round(x * 10) / 10 : null)
+const pctOf = (from, to) => (fin(from) && fin(to) && from > 0 ? r1((to / from - 1) * 100) : null)
+const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
+
+/** The network's call the trade rides on (`network_call.near|far` → `{ on, name }`), read as it stands TODAY in the house
+ *  view → `{ on, name, near, far }` with each `{ p_win, p_lose, call }`, or null. Pure. */
+export function callNow(view, nc) {
+    const ref = nc?.near ?? nc?.far
+    if (!ref?.name || !view) return null
+    const lists = { industry: view.industries, theme: view.themes, sector: view.sector_rows }
+    const pool = lists[ref.on] ?? [...(view.industries ?? []), ...(view.themes ?? []), ...(view.sector_rows ?? [])]
+    const row = (pool ?? []).find(x => x.name === ref.name)
+    const side = (s) => (s ? { p_win: s.p_win ?? null, p_lose: s.p_lose ?? null, call: s.call ?? null } : null)
+    const sector = row?.sector ? (view.sector_rows ?? []).find(s => s.gics === row.sector) : null
+    return { on: ref.on, name: ref.name, near: side(row?.near), far: side(row?.far), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
+        sector: sector ? { name: sector.name, near: side(sector.near), far: side(sector.far) } : null }
+}
+
+/**
+ * One company's block, or null when it has no live setup on a BUY / SELL horizon of its LIVE trade (a pick needs one —
+ * Roy, 2026-12-08). `prev` the trade it superseded (for the odds then), `doc` its live setup doc, `rows` closed daily rows,
+ * `since` the ISO instant "yesterday" starts. Pure.
+ */
+export function blockOf({ trade, prev = null, doc, rows, view, today, since }) {
+    if (!trade || !doc || doc.trade_id !== trade.id) return null
+    const price = rows?.at(-1)?.close ?? null
+    const tracks = trackDoc(doc, rows ?? [])
+    const lastDay = rows?.at(-1)?.date ?? null
+    const horizons = []
+    for (const th of trade.horizons ?? []) {
+        if (!['buy', 'sell'].includes(th.verdict)) continue
+        const sh = (doc.horizons ?? []).find(h => h.key === th.key && h.ends_on === th.ends_on)
+        if (!sh?.setup) continue
+        const tr = tracks[sh.key]?.scenarios ?? {}
+        const plans = (sh.scenarios ?? []).map(s => {
+            const t = tr[s.id] ?? { state: 'waiting' }
+            const when = t.filled?.date ?? t.armed_on ?? t.died?.date ?? null
+            return { id: s.id, label: s.label, way: s.entry.kind, entry: s.entry.price, stop: s.stop.price, target: s.targets?.[0]?.price ?? null,
+                from_price_pct: pctOf(price, s.entry.price), fill: s.odds?.fill ?? null, target_first: s.odds?.target_first ?? null, worth: s.worth ?? null,
+                state: t.state, state_since: when, changed_last_session: !!when && when === lastDay }
+        }).filter(p => LIVE.has(p.state))
+        if (!plans.length) continue
+        const was = prev?.horizons?.find(h => h.ends_on === th.ends_on && h.verdict === th.verdict) ?? null
+        horizons.push({ key: th.key, verdict: th.verdict, ends_on: th.ends_on, pt: th.pt ?? null, gain_pct: pctOf(price, th.pt),
+            odds: tradeOdds(th), odds_was: was ? tradeOdds(was) : null, conviction: th.conviction ?? null, decided_by: th.decided_by ?? null, breaks: th.breaks ?? null,
+            setup: { why: sh.why ?? null, redrawn: String(doc.made_at) >= since, plans } })
+    }
+    if (!horizons.length) return null
+    const changed = String(trade.made_at) >= since ? (prev ? 'revised' : 'new') : null
+    const events = [...(trade.input?.calendar ?? []).filter(e => e.kind !== 'question'), ...(doc.report?.date ? [{ date: doc.report.date, kind: 'report', what: 'the quarterly report' }] : [])]
+        .filter(e => e.date >= today && sessionsBetween(today, e.date) <= AHEAD_SESSIONS)
+        .filter((e, i, a) => a.findIndex(x => x.date === e.date && x.what === e.what) === i)
+        .sort((a, b) => a.date.localeCompare(b.date))
+    const questions = (trade.input?.calendar ?? []).filter(e => e.kind === 'question' && e.date >= today && sessionsBetween(today, e.date) <= AHEAD_SESSIONS)
+    return { symbol: trade.symbol, price, as_of: lastDay, trade_changed: changed, why: trade.why ?? null,
+        call: callNow(view, trade.input?.network_call), horizons, events, questions: questions.map(q => ({ date: q.date, what: q.what })) }
+}
+
+/** The market at the top of the judge's page: the week's headline, the market line and the index calls. Pure. */
+export function marketText(view) {
+    if (!view?.run) return 'THE MARKET: no network run could be read.'
+    const L = [`THE MARKET (the house view of ${view.run.as_of}):`]
+    if (view.note?.headline) L.push(view.note.headline)
+    if (view.note?.market) L.push(view.note.market)
+    for (const m of view.market ?? []) L.push(`- ${m.name}: near term up ${pc(m.near?.up)} / down ${pc(m.near?.down)} · longer term up ${pc(m.far?.up)} / down ${pc(m.far?.down)}`)
+    for (const s of view.note?.storylines ?? []) L.push(`- ${s.title}${s.watch ? ` — watch: ${s.watch}` : ''}`)
+    return L.join('\n')
+}
+
+const callWords = (c) => (c ? `win ${pc(c.p_win)} / lose ${pc(c.p_lose)}${c.call ? ` (called ${c.call})` : ''}` : 'not scored')
+
+/** A block in words for the judge. Pure. */
+export function blockText(b) {
+    const L = [`## ${b.symbol} — $${b.price} (close ${b.as_of})${b.trade_changed ? ` · TRADE ${b.trade_changed.toUpperCase()} since yesterday` : ''}`]
+    if (b.call) {
+        L.push(`Rides on the ${b.call.on} "${b.call.name}": near ${callWords(b.call.near)}; far ${callWords(b.call.far)}`)
+        if (b.call.sector) L.push(`Its sector ${b.call.sector.name}: near ${callWords(b.call.sector.near)}; far ${callWords(b.call.sector.far)}`)
+    }
+    if (b.why) L.push(`The case: ${b.why}`)
+    for (const h of b.horizons) {
+        L.push(`- ${h.key}: ${h.verdict.toUpperCase()} to ${h.ends_on} · target $${h.pt} (${h.gain_pct >= 0 ? '+' : ''}${h.gain_pct}%) · odds ${pc(h.odds)}${h.odds_was != null && h.odds_was !== h.odds ? ` (was ${pc(h.odds_was)})` : ''}${h.conviction ? ` · ${h.conviction} conviction` : ''}`)
+        if (h.decided_by) L.push(`  decided by: ${h.decided_by}`)
+        if (h.breaks) L.push(`  breaks if: ${h.breaks}`)
+        L.push(`  the setup${h.setup.redrawn ? ' (REDRAWN since yesterday)' : ''}: ${h.setup.why ?? ''}`)
+        for (const p of h.setup.plans) L.push(`  · ${p.id} "${p.label}": ${p.way} at $${p.entry} (${p.from_price_pct >= 0 ? '+' : ''}${p.from_price_pct}% from the price), stop $${p.stop}, target $${p.target} · fill ${pc(p.fill)}, target first ${pc(p.target_first)}, worth ${p.worth ?? '—'}R · ${p.state.toUpperCase()}${p.state_since ? ` since ${p.state_since}` : ''}${p.changed_last_session ? ' (in the last session)' : ''}`)
+    }
+    if (b.events.length) L.push(`Days ahead: ${b.events.map(e => `${e.date} ${e.what}`).join(' · ')}`)
+    if (b.questions.length) L.push(`Decided in the days ahead: ${b.questions.map(q => `${q.date} ${q.what}`).join(' · ')}`)
+    return L.join('\n')
+}
+
+const _deps = {
+    trades: () => liveTrades(),
+    history: (s) => tradeHistory(s, { limit: 2 }),
+    setups: () => allLiveSetups(),
+    view: () => forecastView(),
+    bars: (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
+    now: () => new Date(),
+}
+
+/**
+ * Every covered company with a live setup → `{ today, view, blocks, skipped }`. A name whose bars cannot be read is skipped
+ * and said (`skipped`), never guessed.
+ */
+export async function gatherToday(deps = _deps) {
+    const now = deps.now()
+    const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const since = new Date(now.getTime() - 24 * 3600_000).toISOString()
+    const [trades, setups, view] = await Promise.all([deps.trades(), deps.setups(), Promise.resolve(deps.view()).catch(err => { logger.warn(LOG, 'the house view not read', err.message); return null })])
+    const docOf = new Map(setups.map(d => [d.symbol, d]))
+    const blocks = [], skipped = []
+    for (const trade of trades) {
+        const doc = docOf.get(trade.symbol)
+        if (!doc || doc.trade_id !== trade.id) continue
+        try {
+            const from = [doc.as_of, ...(doc.horizons ?? []).map(h => h.as_of)].filter(Boolean).sort()[0]
+            const rows = closedRows(await deps.bars(trade.symbol, Date.parse(`${from}T00:00:00Z`) - 5 * 86_400_000, now.getTime()), now.getTime())
+            if (!rows.length) { skipped.push({ symbol: trade.symbol, why: 'no bars' }); continue }
+            const prev = String(trade.made_at) >= since ? ((await deps.history(trade.symbol)) ?? []).find(t => t.id === trade.prev) ?? null : null
+            const b = blockOf({ trade, prev, doc, rows, view, today, since })
+            if (b) blocks.push(b)
+        } catch (err) {
+            skipped.push({ symbol: trade.symbol, why: err.message })
+            logger.warn(LOG, 'a name not gathered', { symbol: trade.symbol, error: err.message })
+        }
+    }
+    return { today, view, blocks, skipped }
+}

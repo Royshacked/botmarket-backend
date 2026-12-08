@@ -1210,6 +1210,14 @@ services/
                             by code first (a failed write: the question waits)
   proteus/view.js           HIS SETUPS AS USERS SEE THEM: setupsView (only on the live trade; no ids / questions / EV) —
                             forecast.companyStory's `setups`, the company page's "How we would trade it" (FE HouseSetup)
+  today/                    TODAY'S LIST (docs/design/today-list.md, 2026-12-08): the companies worth a user's attention
+                            today, judged at the end of the chain. gather.js — every covered name with a live setup in one
+                            block, top down (callNow, blockOf, blockText, marketText; gatherToday reads trades, setups, the
+                            house view, daily bars). run.js — one Luna call (prompts/today.md), submit_today; model.js
+                            checkPicks (only gathered names, once each, a real horizon, a plain line: no prices / % /
+                            machinery); store.js `today_lists` one doc a day; view.js todayView (readers: no how);
+                            layer.js todayTick — once a trading day from 10:00 UTC once proteusPending() is 0 (by 13:00
+                            anyway), on the setup layer's gate; deliver.js — step 5, not built. GET /api/forecast/today
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit

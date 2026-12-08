@@ -20,6 +20,14 @@ export function tradeView(t) {
     }
 }
 
+/** THE TRADE'S ODDS on a horizon — the one number users see beside a verdict (UI principles, Roy 2026-12-08): the summed
+ *  chance of its scenarios that go the verdict's way (up for a BUY, down for a SELL); null for a HOLD or no scenarios. Pure. */
+export function tradeOdds(h) {
+    const dir = h?.verdict === 'buy' ? 'up' : h?.verdict === 'sell' ? 'down' : null
+    const ps = (h?.scenarios ?? []).filter(s => s.direction === dir && Number.isFinite(s.p)).map(s => s.p)
+    return dir && ps.length ? Math.round(ps.reduce((a, b) => a + b, 0) * 1000) / 1000 : null
+}
+
 /** The trade in words (Axl, the Forecast mode). `price` today's, optional; `story: false` leaves the story out (a reader that
  * shows it already). Pure. */
 export function tradeText(t, { price = null, story = true } = {}) {

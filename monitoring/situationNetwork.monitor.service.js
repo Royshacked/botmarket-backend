@@ -13,6 +13,7 @@ import { tick } from '../services/situation/watch.js'
 import { companyTick } from '../services/situation/companyWatch.js'
 import { prometheusTick } from '../services/prometheus/layer.js'
 import { proteusTick } from '../services/proteus/layer.js'
+import { todayTick } from '../services/today/layer.js'
 
 const LOG = '[situationNetwork]'
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000
@@ -24,9 +25,11 @@ const _companyLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () =>
 const _prometheusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => prometheusTick(), eager: false, log: LOG, name: 'prometheus company layer' })
 // THE SETUP ANALYST (proteus-setup-layer.md §7 step 5): his wakes and runs, on the same gate as the company layer's.
 const _proteusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => proteusTick(), eager: false, log: LOG, name: 'proteus setup layer' })
+// TODAY'S LIST (today-list.md §2): once a trading day from 10:00 UTC, after the setup layer settles; the same gate.
+const _todayLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => todayTick(), eager: false, log: LOG, name: 'today list' })
 // The coverage sync loop (coverageSync.dailySync, 2026-11-29) stopped 2026-12-05 with the old coverage (§11).
 
 export const situationNetworkMonitorService = {
-    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start(); _proteusLoop.start() },
-    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop(), _proteusLoop.stop()]) },
+    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start(); _proteusLoop.start(); _todayLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop(), _proteusLoop.stop(), _todayLoop.stop()]) },
 }

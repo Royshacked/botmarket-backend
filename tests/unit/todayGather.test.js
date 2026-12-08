@@ -1,0 +1,111 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { blockOf, blockText, callNow, marketText, gatherToday } from '../../services/today/gather.js'
+import { tradeOdds } from '../../services/prometheus/view.js'
+import { closedRows, trackDoc } from '../../services/proteus/track.js'
+
+// Today's gatherer (docs/design/today-list.md §3).
+
+const TODAY = '2026-12-08'
+const SINCE = '2026-12-07T10:00:00.000Z'
+const row = (date, close, low = close * 0.99, high = close * 1.01) => ({ date, open: close, high, low, close })
+const ROWS = [row('2026-12-03', 100), row('2026-12-04', 101), row('2026-12-07', 102)]
+
+const H1 = { key: 'h1', verdict: 'buy', ends_on: '2027-02-10', pt: 130, conviction: 'medium', decided_by: 'the report', breaks: 'a miss',
+    scenarios: [{ key: 'a', direction: 'up', p: 0.3 }, { key: 'b', direction: 'up', p: 0.4 }, { key: 'c', direction: 'down', p: 0.3 }] }
+const TRADE = { id: 't2', prev: 't1', symbol: 'ACME', made_at: '2026-12-08T07:30:00Z', why: 'the case',
+    input: { network_call: { near: { on: 'industry', name: 'Widgets', call: 'win', p: 0.6 }, far: null },
+        calendar: [{ date: '2026-12-10', kind: 'report', what: 'the Q4 report' }, { date: '2027-03-01', kind: 'event', what: 'too far' }, { date: '2026-12-09', kind: 'question', what: 'the Fed decision?' }] },
+    horizons: [H1, { key: 'h2', verdict: 'hold', ends_on: '2027-12-31', scenarios: [] }] }
+const PREV = { id: 't1', horizons: [{ ...H1, scenarios: [{ key: 'a', direction: 'up', p: 0.2 }, { key: 'c', direction: 'down', p: 0.8 }] }] }
+const plan = (o = {}) => ({ id: 'A', label: 'a dip', entry: { kind: 'limit', price: 95 }, stop: { price: 85 }, targets: [{ price: 130, rr: 3.5 }],
+    when: { kind: 'now' }, valid_until: '2027-02-01', odds: { fill: 0.6, target_first: 0.5, stop_first: 0.3 }, ev: 1.45, worth: 0.87, ...o })
+const DOC = { symbol: 'ACME', trade_id: 't2', made_at: '2026-12-08T08:00:00Z', as_of: '2026-12-02',
+    horizons: [{ key: 'h1', ends_on: '2027-02-10', side: 'long', setup: true, why: 'buy a dip', scenarios: [plan()] }] }
+const VIEW = { run: { as_of: '2026-12-07' }, note: { headline: 'Rates bite.', market: 'Leaning down.', storylines: [{ title: 'The Fed hikes', watch: 'Dec 9' }] },
+    market: [{ name: 'S&P 500 (SPY)', near: { up: 0.3, down: 0.45 }, far: { up: 0.2, down: 0.3 } }],
+    industries: [{ name: 'Widgets', sector: '45', near: { p_win: 0.7, p_lose: 0.2, call: 'win' }, far: { p_win: 0.4, p_lose: 0.3, call: null } }],
+    sector_rows: [{ name: 'Information Technology', gics: '45', near: { p_win: 0.5, p_lose: 0.4, call: null }, far: null }], themes: [] }
+const block = (o = {}) => blockOf({ trade: TRADE, prev: PREV, doc: DOC, rows: ROWS, view: VIEW, today: TODAY, since: SINCE, ...o })
+
+test('tradeOdds: the chance of the scenarios going the verdict\'s way; none for a HOLD', () => {
+    assert.equal(tradeOdds(H1), 0.7)
+    assert.equal(tradeOdds({ verdict: 'sell', scenarios: H1.scenarios }), 0.3)
+    assert.equal(tradeOdds({ verdict: 'hold', scenarios: H1.scenarios }), null)
+    assert.equal(tradeOdds({ verdict: 'buy', scenarios: [] }), null)
+})
+
+test('callNow: the call the trade rides on, as it stands today, with its sector', () => {
+    const c = callNow(VIEW, TRADE.input.network_call)
+    assert.deepEqual(c.near, { p_win: 0.7, p_lose: 0.2, call: 'win' })
+    assert.equal(c.sector.name, 'Information Technology')
+    assert.equal(c.at_trade.near.p, 0.6, 'the call when the trade was made, kept beside')
+    assert.equal(callNow(VIEW, null), null)
+})
+
+test('a block: the trade with its odds and what they were, the live plan with its distance, the days ahead', () => {
+    const b = block()
+    assert.equal(b.symbol, 'ACME')
+    assert.equal(b.price, 102)
+    assert.equal(b.trade_changed, 'revised')
+    assert.equal(b.horizons.length, 1, 'the HOLD horizon is no pick')
+    const h = b.horizons[0]
+    assert.deepEqual([h.odds, h.odds_was, h.gain_pct], [0.7, 0.2, 27.5])
+    assert.equal(h.setup.redrawn, true)
+    assert.deepEqual([h.setup.plans[0].state, h.setup.plans[0].from_price_pct, h.setup.plans[0].worth], ['armed', -6.9, 0.87])
+    assert.deepEqual(b.events.map(e => e.what), ['the Q4 report'], 'within 10 sessions; the questions apart')
+    assert.deepEqual(b.questions.map(q => q.what), ['the Fed decision?'])
+})
+
+test('no block: a setup on another trade, a trade with no setup, every plan over', () => {
+    assert.equal(block({ doc: { ...DOC, trade_id: 'old' } }), null)
+    assert.equal(block({ doc: { ...DOC, horizons: [{ ...DOC.horizons[0], setup: false }] } }), null)
+    const expired = { ...DOC, horizons: [{ ...DOC.horizons[0], scenarios: [plan({ valid_until: '2026-12-03' })] }] }
+    assert.equal(block({ doc: expired }), null, 'an expired plan is no live setup')
+})
+
+test('a plan that filled in the last session is open and marked so', () => {
+    const rows = [...ROWS.slice(0, 2), row('2026-12-07', 96, 94.5, 97)]
+    const h = block({ rows }).horizons[0]
+    assert.equal(h.setup.plans[0].state, 'open')
+    assert.equal(h.setup.plans[0].changed_last_session, true)
+})
+
+test('a trade made before yesterday: not changed; its odds then not looked for', () => {
+    const b = block({ trade: { ...TRADE, made_at: '2026-12-01T07:00:00Z' }, prev: null })
+    assert.equal(b.trade_changed, null)
+    assert.equal(b.horizons[0].odds_was, null)
+})
+
+test('the words: the market on top, each block with its call, trade, plan and days ahead', () => {
+    const m = marketText(VIEW)
+    assert.match(m, /THE MARKET \(the house view of 2026-12-07\):\nRates bite\.\nLeaning down\./)
+    assert.match(m, /- S&P 500 \(SPY\): near term up 30% \/ down 45%/)
+    assert.equal(marketText(null), 'THE MARKET: no network run could be read.')
+    const t = blockText(block())
+    assert.match(t, /^## ACME — \$102 \(close 2026-12-07\) · TRADE REVISED since yesterday/)
+    assert.match(t, /Rides on the industry "Widgets": near win 70% \/ lose 20% \(called win\)/)
+    assert.match(t, /- h1: BUY to 2027-02-10 · target \$130 \(\+27\.5%\) · odds 70% \(was 20%\) · medium conviction/)
+    assert.match(t, /· A "a dip": limit at \$95 \(-6\.9% from the price\), stop \$85, target \$130 · fill 60%, target first 50%, worth 0\.87R · ARMED since/)
+    assert.match(t, /Days ahead: 2026-12-10 the Q4 report/)
+})
+
+test('gatherToday: covered names with a live setup; one whose bars fail is skipped and said', async () => {
+    const other = { ...TRADE, id: 'x2', symbol: 'BETA' }
+    const g = await gatherToday({
+        trades: async () => [TRADE, other], setups: async () => [DOC, { ...DOC, symbol: 'BETA', trade_id: 'x2' }],
+        view: async () => VIEW, history: async () => [TRADE, PREV], now: () => new Date('2026-12-08T10:00:00Z'),
+        bars: async (s) => { if (s === 'BETA') throw new Error('provider down'); return ROWS.map(r => ({ ...r, timestamp: Date.parse(`${r.date}T21:00:00Z`) / 1000, date: undefined })) },
+    })
+    assert.equal(g.today, '2026-12-08')
+    assert.deepEqual(g.blocks.map(b => b.symbol), ['ACME'])
+    assert.equal(g.blocks[0].horizons[0].odds_was, 0.2, 'the superseded trade read for its odds')
+    assert.deepEqual(g.skipped, [{ symbol: 'BETA', why: 'provider down' }])
+})
+
+test('closedRows reads s or ms timestamps; trackDoc tracks each horizon with a setup', () => {
+    const rows = closedRows([{ timestamp: Date.parse('2026-12-04T21:00:00Z'), open: 1, high: 1, low: 1, close: 1 }], Date.parse('2026-12-08T10:00:00Z'))
+    assert.deepEqual(rows.map(r => r.date), ['2026-12-04'])
+    assert.deepEqual(Object.keys(trackDoc(DOC, ROWS)), ['h1'])
+})

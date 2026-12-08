@@ -49,6 +49,13 @@ export function closedOnly(bars, now = Date.now()) {
     return d === day && min < CLOSED_AFTER_MIN ? bars.slice(0, -1) : bars
 }
 
+/** Provider daily bars (timestamp in s or ms) → closed rows, oldest first — the one way a setup's bars are read (the
+ *  layer's wakes, the Today list). Pure. */
+export function closedRows(bars, now = Date.now()) {
+    const sec = (bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp }))
+    return rowsOf(closedOnly(sec, now))
+}
+
 /** Is row `i` a finished week's last close: the next row starts another week, or it is a Friday. Pure. */
 export function weekClosed(rows, i) {
     if (i + 1 < rows.length) return monday(rows[i + 1].date) !== monday(rows[i].date)
@@ -149,6 +156,13 @@ export function cancelAlternatives(tracks, relation, order = Object.keys(tracks)
         if (overBefore) continue
         out[id] = { ...t, state: 'cancelled', filled: null, exit: null, r: null, died: { date: day, why: 'alternative filled' } }
     }
+    return out
+}
+
+/** Every horizon of a setup doc with a setup, tracked on `rows` from its own close → `{ [key]: trackHorizon }`. Pure. */
+export function trackDoc(doc, rows) {
+    const out = {}
+    for (const h of doc?.horizons ?? []) if (h.setup) out[h.key] = trackHorizon(h, rows, h.as_of ?? doc.as_of)
     return out
 }
 

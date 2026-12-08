@@ -23,7 +23,7 @@ import { liveTrades } from '../prometheus/store.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { allLiveSetups, retireSetups } from './store.js'
 import { runSetups } from './run.js'
-import { trackHorizon, rowsOf, closedOnly } from './track.js'
+import { trackHorizon, closedRows } from './track.js'
 import { gradePass } from './grading.js'
 import { evOf, MIN_EV } from './model.js'
 import { readHead, readCompany } from '../situation/questionStore.js'
@@ -177,10 +177,14 @@ const _deps = {
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
+/** The setup layer's gate (this process runs the house's chain) — the Today list runs on the same one. */
+export const setupLayerOn = () => _deps.on()
 
-let _wakeDay = null, _pending = []
+let _wakeDay = null, _pending = [], _lastPending = null
 /** Test seam. */
-export function _reset() { _wakeDay = null; _pending = [] }
+export function _reset() { _wakeDay = null; _pending = []; _lastPending = null }
+/** The runs his last tick left queued (null before his first tick) — Today waits for 0: the chain settled (today-list.md §2). */
+export const proteusPending = () => _lastPending
 
 /** THE TICK (the company loop's interval). → `{ off?, retired, ran: [{ symbol, kind, ok, reason? }], waiting_on, pending }`. */
 export async function proteusTick(deps = _deps) {
@@ -210,7 +214,7 @@ export async function proteusTick(deps = _deps) {
                     const from = [d.as_of, ...(d.horizons ?? []).map(h => h.as_of)].filter(Boolean).sort()[0]
                     const bars = await deps.bars(d.symbol, Date.parse(`${from}T00:00:00Z`) - 5 * 86_400_000, now.getTime())
                     const dueSeen = new Set(seenRows.filter(r => r.doc_id === d.id).map(r => r.due))
-                    const rows = rowsOf(closedOnly((bars ?? []).map(b => ({ ...b, timestamp: b.timestamp > 1e12 ? Math.floor(b.timestamp / 1000) : b.timestamp })), now.getTime()))
+                    const rows = closedRows(bars, now.getTime())
                     const w = barWake(d, rows, dueSeen) ?? questionWake(d, rows, nodes, dueSeen)
                     if (w) _pending.push(w)
                 } catch (err) { logger.warn(LOG, 'bars not read', { symbol: d.symbol, error: err.message }) }
@@ -258,6 +262,7 @@ export async function proteusTick(deps = _deps) {
         }
         out.pending = queue.filter(w => !ranToday.has(keyOf(w)) && !out.held.includes(w.symbol)).length
         if (out.ran.length || out.retired.length || out.waiting_on) logger.info(LOG, 'tick', out)
+        _lastPending = out.waiting_on ? Math.max(1, out.pending) : out.pending
         return out
     } catch (err) {
         logger.warn(LOG, 'the tick failed', err.message)

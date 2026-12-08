@@ -3,6 +3,8 @@ import { latestRun } from '../../services/situation/store.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 import { plainLines } from '../../services/plainWords.js'
+import { latestList } from '../../services/today/store.js'
+import { todayView } from '../../services/today/view.js'
 
 /** A trader reads the view's written lines in plain words (axl-analysis-offer.md — never how); the admin, as they are. */
 const forReader = (req, out) => (req.user?.role === 'admin' ? out : plainLines(out))
@@ -56,6 +58,11 @@ export const postNote = handle('postNote', async (req, res) => {
     const r = await writeNote(head.run_id)
     if (!r.ok) throw httpError(502, r.reason)
     res.json({ ok: true, note: r.note })
+})
+
+/** GET /api/forecast/today — the day's list (today-list.md §5): the latest, yesterday's until today's is out. */
+export const getToday = handle('getToday', async (req, res) => {
+    res.json(todayView(await latestList(), { admin: req.user?.role === 'admin' }))
 })
 
 // ─── moved from the Hotlist (deleted 2026-11-29; Roy: "all we need from there now is coverages, and event driven") ───
