@@ -16,8 +16,16 @@ export function tradeView(t) {
             ends_on: h.ends_on, verdict: h.verdict, conviction: h.conviction ?? null, decided_by: h.decided_by ?? null, breaks: h.breaks ?? null, quiet: h.quiet ?? null,
             pt: h.pt ?? null, pt_low: h.pt_low ?? null, pt_high: h.pt_high ?? null, implied_pct: h.implied_pct ?? null,
             scenarios: (h.scenarios ?? []).map(s => ({ key: s.key, label: s.label, direction: s.direction, p: s.p, price: s.price ?? null })),
+            // His chance to rise / to fall on the horizon — the company page's opening lines (Roy, 2026-12-08).
+            ...(h.scenarios?.length ? chances(h.scenarios) : { rise: null, fall: null }),
         })),
     }
+}
+
+/** A horizon's chance to rise and to fall: the odds of its paths up and of its paths down (flat in neither). Pure. */
+export function chances(scenarios) {
+    const sum = (d) => Math.round((scenarios ?? []).filter(s => s.direction === d).reduce((t, s) => t + (s.p ?? 0), 0) * 10000) / 10000
+    return { rise: sum('up'), fall: sum('down') }
 }
 
 /** THE TRADE'S ODDS on a horizon — the one number users see beside a verdict (UI principles, Roy 2026-12-08): the summed
@@ -32,7 +40,7 @@ export function tradeOdds(h) {
  * shows it already). Pure. */
 export function tradeText(t, { price = null, story = true } = {}) {
     if (!t) return null
-    const L = [`THE HOUSE'S TRADE ON ${t.symbol} (${String(t.modeled_at ?? t.made_at).slice(0, 10)}${t.model === 'code' ? (t.trigger?.kind === 'split' ? `, restated ${String(t.made_at).slice(0, 10)} for a stock split` : `, repriced ${String(t.made_at).slice(0, 10)} as the odds moved`) : ''}): ${t.has_trade ? 'A TRADE' : 'NO TRADE'} — ${t.why}${t.illiquid ? ' (illiquid: under the liquidity floor)' : ''}`]
+    const L = [`THE HOUSE'S TRADE ON ${t.symbol} (${String(t.modeled_at ?? t.made_at).slice(0, 10)}${t.model === 'code' ? (t.trigger?.kind === 'split' ? `, restated ${String(t.made_at).slice(0, 10)} for a stock split` : t.trigger?.kind === 'rule_changed' ? `, re-rated ${String(t.made_at).slice(0, 10)}: a BUY needs its paths up likelier than down, a SELL its paths down` : `, repriced ${String(t.made_at).slice(0, 10)} as the odds moved`) : ''}): ${t.has_trade ? 'A TRADE' : 'NO TRADE'} — ${t.why}${t.illiquid ? ' (illiquid: under the liquidity floor)' : ''}`]
     if (price) L.push(`Price now $${price}.`)
     for (const h of t.horizons ?? []) {
         L.push(`- to ${h.ends_on}: ${String(h.verdict).toUpperCase()}${h.pt ? ` · price target $${h.pt} (${sgn(h.implied_pct)}%, range $${h.pt_low}–$${h.pt_high})` : ' · nothing decides it in the window'}${h.conviction ? ` · ${h.conviction} conviction` : ''}`)

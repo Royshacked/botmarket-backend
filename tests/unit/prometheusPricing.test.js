@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { monthsTo, horizonSigma, marketMultiple, priceScenario, jointOdds, movedOdds, horizonNumbers, completeTrade, lightUpdate, valuationBase, evLeverage, LEVER_MAX, againstDirection } from '../../services/prometheus/pricing.js'
+import { monthsTo, horizonSigma, marketMultiple, priceScenario, jointOdds, movedOdds, horizonNumbers, completeTrade, lightUpdate, valuationBase, evLeverage, LEVER_MAX, againstDirection, ruleRevision, chances } from '../../services/prometheus/pricing.js'
 import { ratingBand } from '../../services/ratingBands.js'
 
 // The price target from the valuation, moved by the odds (prometheus-company-layer.md §5; step 3) — fixed numbers.
@@ -81,16 +81,16 @@ test('the horizon: PT = Σ odds × price, its σ band, the verdict against SPY i
     assert.equal(n.pt_high, Math.round(105.2 * (1 + 0.1 * Math.sqrt(6)) * 100) / 100)
     // +5.2% against SPY's +4% over 6 months: an excess of 1.2 under a 6.1 margin → hold.
     assert.equal(n.verdict, 'hold')
-    const up = horizonNumbers([{ p: 1, price: 125 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'low' })
+    const up = horizonNumbers([{ p: 1, price: 125, direction: 'up' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'low' })
     assert.equal(up.band, 'buy', 'a strong buy on low conviction is capped')
-    const down = horizonNumbers([{ p: 1, price: 85 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' })
+    const down = horizonNumbers([{ p: 1, price: 85, direction: 'down' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' })
     assert.equal(down.verdict, 'sell')
     // Against the stock's own price too (Roy, 2026-12-04, the sample's COST): +1% lags SPY's +6.7% enough for the SELL
     // band, but a SELL needs the stock to fall — a HOLD. Below today's price it stays a SELL.
     const lagging = { price: 100, months: 10, sigma: { swing: 0.174 / Math.sqrt(10) }, conviction: 'low' }
     assert.equal(ratingBand({ target: 101, price: 100, sigma_pct: 17.4, conviction: 'low', months: 10 }).rating, 'sell')
-    assert.deepEqual([horizonNumbers([{ p: 1, price: 101 }], lagging).band, horizonNumbers([{ p: 1, price: 101 }], lagging).verdict], ['hold', 'hold'])
-    assert.equal(horizonNumbers([{ p: 1, price: 99 }], lagging).verdict, 'sell')
+    assert.deepEqual([horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).band, horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).verdict], ['hold', 'hold'])
+    assert.equal(horizonNumbers([{ p: 1, price: 99, direction: 'down' }], lagging).verdict, 'sell')
     const flat = horizonNumbers([{ p: 1, price: 100 }], { price: 100, months: 6, sigma: null, conviction: 'high' })
     assert.equal(flat.sigma_pct, null)
     assert.equal(flat.pt_low, 100)
@@ -251,4 +251,31 @@ test('a path up prices above today, a path down below — else refused, to fix',
     const r = completeTrade(d, ctx())
     assert.equal(r.ok, false)
     assert.match(r.reason, /scenario "miss": a path DOWN prices at \$108/)
+})
+
+test('THE ODDS RULE (Roy, 2026-12-08, QUBT): a BUY needs its paths up likelier than down, a SELL the reverse — else HOLD', () => {
+    // QUBT's June horizon: up 25% to $12, down 40% to $5, flat 35% at $5.63 — the average +23% carried by one long shot.
+    const qubt = [{ direction: 'up', p: 0.25, price: 12 }, { direction: 'down', p: 0.4, price: 5 }, { direction: 'flat', p: 0.35, price: 5.63 }]
+    const n = horizonNumbers(qubt, { price: 5.63, months: 6.7, sigma: SIGMA, conviction: 'low' })
+    assert.ok(n.pt > 5.63 * 1.2)
+    assert.deepEqual([n.verdict, n.rise, n.fall], ['hold', 0.25, 0.4])
+    // Up likelier: the BUY stands.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.6, price: 130 }, { direction: 'down', p: 0.4, price: 95 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' }).verdict, 'buy')
+    // A SELL whose paths rise likelier: HOLD.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.55, price: 102 }, { direction: 'down', p: 0.45, price: 60 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' }).verdict, 'hold')
+    assert.deepEqual(chances([{ direction: 'up', p: 0.2 }, { direction: 'up', p: 0.1 }, { direction: 'flat', p: 0.7 }]), { rise: 0.3, fall: 0 })
+})
+
+test('the odds rule on a STORED trade: only the horizons it changes, a new code version, nothing re-priced', () => {
+    const h = (key, ends_on, verdict, sc) => ({ key, ends_on, verdict, band: verdict, pt: 10, scenarios: sc })
+    const trade = { id: 'trd_old', symbol: 'QUBT', made_at: '2026-12-07T10:00:00Z', model: 'gpt-6-luna', status: 'live', input: { price: 5.63 },
+        horizons: [h('h1', '2027-03-08', 'hold', []), h('h2', '2027-06-30', 'buy', [{ direction: 'up', p: 0.25 }, { direction: 'down', p: 0.4 }, { direction: 'flat', p: 0.35 }]),
+            h('h3', '2027-09-30', 'buy', [{ direction: 'up', p: 0.6 }, { direction: 'down', p: 0.4 }]), h('h0', '2026-12-01', 'buy', [{ direction: 'down', p: 1 }])],
+        has_trade: true }
+    const r = ruleRevision(trade, '2026-12-08T12:00:00.000Z')
+    assert.deepEqual(r.horizons.map(x => x.verdict), ['hold', 'hold', 'buy', 'buy'], 'h2 held; h3 stands; an ended horizon is left')
+    assert.equal(r.horizons[1].pt, 10, 'nothing re-priced')
+    assert.deepEqual([r.prev, r.model, r.trigger.kind, r.modeled_at, r.has_trade], ['trd_old', 'code', 'rule_changed', '2026-12-07T10:00:00Z', true])
+    assert.match(r.trigger.detail, /2027-06-30: buy → hold \(up 25%, down 40%\)/)
+    assert.equal(ruleRevision({ ...trade, horizons: [trade.horizons[2]] }, '2026-12-08T12:00:00.000Z'), null, 'nothing to change')
 })

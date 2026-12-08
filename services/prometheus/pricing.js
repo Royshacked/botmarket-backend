@@ -23,6 +23,7 @@ import { computeValuation } from '../valuation.engine.js'
 import { ratingBand, stickyBand, SIGMA_MARGIN } from '../ratingBands.js'
 import { getAnalystEstimates, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
+import { chances } from './view.js'
 
 /** The forward-metric field per method (on a next-twelve-months row). */
 export const FWD_FIELD = Object.freeze({ pe: 'eps', ev_sales: 'revenue', ev_ebitda: 'ebitda' })
@@ -160,10 +161,36 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
     const b = stickyBand(ratingBand({ target: pt, price, sigma_pct, conviction, months }), prevBand, { conviction })
     // AGAINST THE COMPANY'S OWN PRICE TOO (Roy, 2026-12-04, on the sample's COST: a SELL on a +1.3% target): the band is
     // judged against SPY, and a BUY must also see the stock RISE (PT above today's price), a SELL see it FALL — else HOLD.
+    // AND ON ITS OWN ODDS (Roy, 2026-12-08, on QUBT: a BUY whose paths fall 40% and rise 25% — the average was carried by one
+    // large up path): a BUY needs the paths up likelier than the paths down, a SELL the paths down likelier — else HOLD.
+    const { rise, fall } = chances(scenarios)
     const side = VERDICT_OF[b?.rating ?? 'hold']
-    const band = (side === 'buy' && !(pt > price)) || (side === 'sell' && !(pt < price)) ? 'hold' : b?.rating ?? 'hold'
-    return { pt, pt_low, pt_high, sigma_pct, implied_pct: b?.implied_pct ?? 0, band, verdict: VERDICT_OF[band] }
+    const band = (side === 'buy' && !(pt > price && rise > fall)) || (side === 'sell' && !(pt < price && fall > rise)) ? 'hold' : b?.rating ?? 'hold'
+    return { pt, pt_low, pt_high, sigma_pct, implied_pct: b?.implied_pct ?? 0, band, verdict: VERDICT_OF[band], rise, fall }
 }
+
+/**
+ * THE ODDS RULE on a stored trade (Roy, 2026-12-08) → the new trade state to save, or null when no verdict changes: each
+ * open BUY / SELL horizon whose paths do not lean its way becomes a HOLD; nothing else is re-priced. `now` ISO. Pure.
+ */
+export function ruleRevision(trade, now) {
+    const today = String(now).slice(0, 10), changed = []
+    const horizons = (trade.horizons ?? []).map(h => {
+        if (h.quiet || h.ends_on <= today || h.verdict === 'hold' || !h.scenarios?.length) return h
+        const { rise, fall } = chances(h.scenarios)
+        if (h.verdict === 'buy' ? rise > fall : fall > rise) return h
+        changed.push(`${h.ends_on}: ${h.verdict} → hold (up ${Math.round(rise * 100)}%, down ${Math.round(fall * 100)}%)`)
+        return { ...h, band: 'hold', verdict: 'hold' }
+    })
+    if (!changed.length) return null
+    return {
+        ...trade, id: newTradeId(), made_at: now, modeled_at: trade.modeled_at ?? trade.made_at, model: 'code', prev: trade.id, status: 'live', superseded_at: null,
+        trigger: { kind: 'rule_changed', detail: `a BUY needs its paths up likelier than down, a SELL its paths down — ${changed.join('; ')}` },
+        horizons, has_trade: horizons.some(h => h.verdict !== 'hold'),
+    }
+}
+
+export { chances }
 
 /** A scenario's price against its direction → the reason, else null. Pure. */
 export function againstDirection(direction, scenarioPrice, price) {
