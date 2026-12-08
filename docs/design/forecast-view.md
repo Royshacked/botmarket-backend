@@ -224,6 +224,26 @@ a near-white mark on a dark tile and a mark under 4:1 against black (Intel, Bath
 WCAG luminance, so every logo reads on every theme. Where (Roy): the company page's title, the Forecast view's lists, the
 Menu's lists, and Axl's chat (the chart / ticket / setup / heat-map buttons and the ticker chips).
 
+## 8f. The company page: one result (Roy, 2026-12-08; BUILT)
+
+Roy on QUBT ("hard to understand if to buy or not and when"; "there should be one result that prometheus judge from its
+company and the network's verdict"). The page, top to bottom:
+1. **The bottom line** (frontend houseTrade.utils.bottomLine, from the trade and its setup alone): "Don't buy now." /
+   "Don't buy now — wait." + when and what decides it + the later call with its price and odds / "Buy now." + the entry
+   from the setup, or "— but wait for an entry" when the chart has none. The header says WAIT when the call comes after a hold.
+2. **His odds per horizon** — "Until Mar 8, 2027: rise 30%, fall 45%" (the trade's paths up / down). The network's
+   "Near term: win …, lose …" lines show only on a company with no trade: they are what he worked from, not a second answer.
+3. The story · **the odds day by day** (two small charts, near and long term, win − lose a day; groups have them too) ·
+   the trade · the setup · what could lift / sink it. No questions.
+
+**The odds rule** (prometheus/pricing.horizonNumbers): a BUY needs his paths up likelier than his paths down, a SELL the
+reverse — else HOLD (QUBT's June BUY: 25% up to $12, 40% down; the average was carried by one long shot). Applied to the
+live trades the same day (scripts/apply-odds-rule.mjs, a code version `rule_changed`): 18 horizons, 15 trades.
+
+**Every company scored every day** (companyParts.scoreDaily — code only): the chart gains a point a day. The weekly run
+still reviews, links and spreads the company questions, freezes the week's calls and keeps the week's score
+(`scores_week`) the flags measure a move from.
+
 ## 9. Open, for Roy
 
 None (2026-11-28): the write-up is the model's (§2.1), list names come in the code's order (§4.2), Atlas's Pythia

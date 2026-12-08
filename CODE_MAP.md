@@ -1106,6 +1106,7 @@ services/
                             saves a run that wrote no question; scripts/drive-prometheus-layer.mjs drives the switch)
   prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
                             get_company_view, the Forecast mode) — no question ids
+                            chances(scenarios) → { rise, fall } (the page's opening lines; pricing's odds rule); tradeOdds
   prometheus/model.js       THE TRADE's record (prometheus-company-layer.md §4, §6; 2026-12-04), pure. One-source step 4:
                             checkEvents — the company's known events in his hand-in (`events`: what, kind EVENT_KINDS, on |
                             by, question; none only with `searched`), kept on the trade; run.eventRefusal refuses an event
@@ -1120,6 +1121,10 @@ services/
                             PT = Σ odds × price, σ band, verdict by ratingBand on the horizon's own `months`),
                             movedOdds + lightUpdate (§7: scenario odds × joint now / then, flat takes the rest, stickyBand),
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
+                            GUARDS (2026-12-08): evLeverage / LEVER_MAX — no EV method on a name whose debt dwarfs its equity (ABR);
+                            againstDirection — a path up above today, down below; THE ODDS RULE in horizonNumbers — a BUY needs its paths
+                            up likelier than down, a SELL the reverse, else HOLD (`rise` / `fall` per horizon); ruleRevision = the rule on a
+                            stored trade (trigger `rule_changed`, a code version; scripts/apply-odds-rule.mjs [--apply] for the live ones)
   prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
                             what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
                             through the branch above; absorb(nodes) after a commit, pq numbers never reused; setEps / priceEps — code's EPS
@@ -1465,6 +1470,8 @@ services/
   situation/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
                             code only — price vs its basket (z), EPS surprise (dated), guidance from the release, 5 years of
                             8-K items, insiders (FMP feed) → situation_company_look; in pieces (lookPiece), FMP paced 450 ms.
+                            dollarVolume(px, asOf): how much it trades from its OWN bars (2026-12-08: a new listing past its basket line read
+                            illiquid — ANT) — `illiquid` is from it, never from the basket comparison.
                             Item 3.01 READ (2026-12-03; listingRead → transfer / notice / delisted / unclear, with the
                             exchanges) once per filing of the last 2 years; itemLabel says it truthfully in factLine.
   situation/companyFlags.js THE FLAGS (step 3): from below (top 5% of the basket's own history +1 company, 3+ showing), big
@@ -1482,6 +1489,9 @@ services/
                             to the company questions (linkNewMain: ≤40 a week, asked once — situation_company_mainlinks),
                             the company side's spread (companyNet.spreadSide), scores). listParts = the
                             board's Companies tab (GET /api/situation/companies, allow-listed).
+                            scoreDaily (2026-12-08, Roy: "score all of them every day" — code only): every open part on today's network
+                            read → `scores` + a COMPANY_SCORES row a company a day; the week's score is `scores_week` (runParts writes it,
+                            scores_prev = last week's from it). The stored company questions move along their links only weekly (spreadSide).
   situation/companyContract.js THE COMPANY CONTRACT (layers §8.10): every picked company's win / lose × near / far,
                             fillCompanyContract — one Sonnet call (prompts/situation_company_contract.md) on the empty
                             places, odds, mapPart; quiet held 28 days, mapped-smaller held; `contract: true` beside the limit.
@@ -1510,6 +1520,8 @@ services/
   situation/companyWatch.js the company layer's own tick (SITUATION_COMPANY=true): Monday 06:00 UTC look → flags → triage
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.
+                            A new week starts clean (WEEK_SLOT unset; thisWeeks drops a done mark older than the week, 2026-12-08), and
+                            once a day after the week's steps THE DAILY SCORE ('score': companyParts.scoreDaily).
   situation/review.js       cardLines / postReviewCard (to Roy only, botId axl, type situation_review; the first build
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).
@@ -1544,6 +1556,7 @@ services/
                             jump, woken, heat, below, crisis / upside (a market or sector row's chance of a LARGE move,
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
+                            moveBase(part): a company's move measured from the week's weekly score (scores_week) while the daily score moves on.
   situation/calibration.js  A WRITER'S OWN ODDS CALIBRATED — ONE STEP (one-source.md §2.2, step 6; moved from prometheus/):
                             Platt scaling on the writer's resolved questions' raw odds (`p_raw`, situation_forecasts by
                             `writer`), recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; WRITERS
@@ -1601,6 +1614,8 @@ services/
                             market + sectors, the calls to win / lose with their drivers, stories shared by 2+ calls,
                             the kept sensitivities — Atlas's get_forecast view 'book' (tools/forecast.tools formatBook).
                             companyStory's `story` (forecast-view.md §2b): companyStory.js's paths + the part's stored text.
+                            THE ODDS DAY BY DAY (2026-12-08): oddsSeries (one point a day, win / lose), oddsPath (companyStory `odds_path`,
+                            the company's scores — COMPANY_SCORES + the parts' — or its group's), groupOddsPath (industryStory `odds_path`).
   situation/companyStory.js A COMPANY'S STORY (forecast-view.md §2b): companyPaths (pure — what could lift / sink it, each
                             answer's chance, size, timing, date, why, watch; the open questions) and writeStories (one
                             Sonnet call a part, prompts/situation_company_story.md → part.stories; runParts weekly and
