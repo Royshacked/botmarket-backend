@@ -237,3 +237,13 @@ test('his last setup shows each plan with its fill, value and worth (the value �
         scenarios: [{ id: 'A', label: 'the break', entry: { kind: 'break', how: 'a daily close over 50' }, stop: { price: 45 }, targets: [{ price: 60 }], odds: { fill: 0.5, target_first: 0.5, stop_first: 0.3 }, ev: 0.7, worth: 0.35 }] }] }
     assert.match(lastSetupText(prev), /· A "the break": a daily close over 50, stop 45, target 60; your fill 0\.5, value 0\.7R, worth 0\.35R; not tracked/)
 })
+
+test('fresh: his last setup is not shown to him (its tracks and holds are worked out as before)', async () => {
+    let opening = ''
+    const prev = PREV({ entry: { kind: 'limit', price: 60 }, valid_until: dayOf(BARS.at(-5)) })
+    const d = { ...deps({ hands: [(o) => { opening = o; return goodHand(o) }] }), live: async () => prev }
+    const r = await runSetups('ACME', { trigger: { kind: 'asked', detail: 'fresh' }, fresh: true }, d)
+    assert.equal(r.ok, true, r.reason)
+    assert.match(opening, /YOUR LAST SETUP: none — your first on this company/)
+    assert.doesNotMatch(opening, /the old one/)
+})

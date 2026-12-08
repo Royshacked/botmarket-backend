@@ -207,3 +207,6 @@ prompt weighs plans by worth, says neither way in is the safe one (a break gives
 trigger; a dip gives up certainty the fall is over); two neutral `why` examples, one each. Rerun on the six names: breaks
 6 of 9 plans → 3 of 5 (the short breaks dropped for "no setup"; the long breaks kept, their reasons now naming the cost).
 The next full pass, from scratch on names without a last setup, is the real read.
+Then FRESH (runSetups `fresh`: his last setup tracked and held as ever, not shown to him), the same six: breaks 2 of 6
+plans (ORC's and CVX's shorts — ORC's the best worth on its horizon); VKTX and COHR became dip limits; TCRX no setup (its
+confirmed entry sat over the analyst's target). His last setup anchors him — a prompt change reads true only fresh.

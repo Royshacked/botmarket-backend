@@ -200,7 +200,9 @@ export function blindSetups(cands) {
 export const savedLine = (d) => `Saved: ${d.symbol} — ${d.horizons.map(h => `${h.key} ${h.setup ? h.scenarios.map(s => `${s.id} (${s.ev >= 0 ? '+' : ''}${s.ev}R)`).join(' + ') : 'no setup'}`).join(' · ')}. Your work is done — end with one line.`
 
 /** ONE RUN on `symbol` (the top of this file). */
-export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, deps = _deps) {
+// `fresh`: a read from scratch — his last setup still tracked and its open fills held, but not shown to him (2026-12-08:
+// shown it, he keeps it, so a prompt change is not read on the names it touches).
+export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = false } = {}, deps = _deps) {
     const sym = String(symbol ?? '').toUpperCase().trim()
     if (!sym) return { ok: false, reason: 'no symbol', cost_usd: 0 }
     if (!TRIGGERS.includes(trigger?.kind)) return { ok: false, reason: `unknown trigger ${trigger?.kind}`, cost_usd: 0 }
@@ -295,7 +297,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev, tracks, held: held.map(h => h.key), house: houseText(house, mine) }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev: fresh ? null : prev, tracks, held: held.map(h => h.key), house: houseText(house, mine) }) }],
                 systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {
