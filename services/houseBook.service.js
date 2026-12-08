@@ -94,7 +94,7 @@ export function bookRow(cov, { close = null, name = null, closeDay = null, mark 
             : targetDay && targetDay < today ? 'expired' : 'live'
     return {
         symbol: cov.symbol, name, sector: cov.sector ?? null, industry: cov.industry ?? null,
-        rating: cov.rating ?? null, status: cov.status ?? null, conviction: cov.conviction ?? null,
+        rating: cov.rating ?? null, status: cov.status ?? null, conviction: cov.conviction ?? null, odds: cov.odds ?? null,
         price: _ok(close) ? _r2(close) : null, price_day: closeDay,
         target: _ok(target) ? _r2(target) : null,
         upside_pct: _ok(target) && _ok(close) ? _r2((target / close - 1) * 100) : null,

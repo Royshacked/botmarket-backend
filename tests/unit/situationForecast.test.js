@@ -141,6 +141,16 @@ test('industryStory: its calls, the branches with why, its flags, the companies 
     assert.equal(await industryStory('40101010', deps({ read: async () => { throw new Error('x') } }).d), null)
 })
 
+// Its story, the same as a company's (Roy, 2026-12-08): the last weekly paragraph + what could lift / sink it from the run.
+test('industryStory: its story — the written paragraph and the lift / sink lines; none of either → null', async () => {
+    const { d } = deps()
+    const st = await industryStory('40101010', { ...d, groupStory: async (c) => (c === '40101010' ? { text: 'Banks lean to win.', on: '2026-11-27' } : null) })
+    assert.deepEqual([st.story.text, st.story.written_on], ['Banks lean to win.', '2026-11-27'])
+    assert.ok(Array.isArray(st.story.up) && Array.isArray(st.story.down))
+    const none = await industryStory('40101010', { ...d, groupStory: async () => { throw new Error('down') } })
+    assert.equal(none.story === null || none.story.text === null, true, 'a failed read is no paragraph, never a failed page')
+})
+
 test('companyStory: the network\'s line and leads, the branches behind its own call (else its industry\'s), the measured read', async () => {
     const { d } = deps()
     const co = await companyStory('jpm', d)

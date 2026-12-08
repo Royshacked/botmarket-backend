@@ -15,6 +15,7 @@ import { prometheusTick } from '../services/prometheus/layer.js'
 import { proteusTick } from '../services/proteus/layer.js'
 import { todayTick } from '../services/today/layer.js'
 import { deliverTick } from '../services/today/deliver.js'
+import { groupStoryTick } from '../services/situation/groupStory.js'
 
 const LOG = '[situationNetwork]'
 export const CHECK_INTERVAL_MS = 10 * 60 * 1000
@@ -30,9 +31,11 @@ const _proteusLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () =>
 const _todayLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => todayTick(), eager: false, log: LOG, name: 'today list' })
 // Its delivery runs on EVERY instance (prod reads dev's list; each instance's users are its own): one card a user a day.
 const _todayDeliverLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => deliverTick(), eager: true, log: LOG, name: 'today delivery' })
+// THE GROUPS' STORIES (groupStory.js, Roy 2026-12-08): written once a weekly / build run is in; on the network's gate.
+const _groupStoryLoop = createPollLoop({ intervalMs: CHECK_INTERVAL_MS, tick: () => groupStoryTick(), eager: false, log: LOG, name: 'group stories' })
 // The coverage sync loop (coverageSync.dailySync, 2026-11-29) stopped 2026-12-05 with the old coverage (§11).
 
 export const situationNetworkMonitorService = {
-    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start(); _proteusLoop.start(); _todayLoop.start(); _todayDeliverLoop.start() },
-    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop(), _proteusLoop.stop(), _todayLoop.stop(), _todayDeliverLoop.stop()]) },
+    start: () => { _loop.start(); _companyLoop.start(); _prometheusLoop.start(); _proteusLoop.start(); _todayLoop.start(); _todayDeliverLoop.start(); _groupStoryLoop.start() },
+    stop: async () => { await Promise.all([_loop.stop(), _companyLoop.stop(), _prometheusLoop.stop(), _proteusLoop.stop(), _todayLoop.stop(), _todayDeliverLoop.stop(), _groupStoryLoop.stop()]) },
 }

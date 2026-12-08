@@ -47,6 +47,41 @@ export function companyPaths(symbol, { parts = [], cnodes = [], headNodes = [], 
     const mine = parts.filter(p => (p.picked ?? []).some(c => c.symbol === sym))
     const keys = new Set(mine.map(p => p.key))
     const all = [...headNodes, ...cnodes]
+    const L = pathLines(all, asOf)
+    for (const n of cnodes) {
+        if (n.status !== 'live' || !keys.has(n.part)) continue
+        for (const o of n.options) L.add(n, o, (o.effects ?? []).find(e => String(e.code) === code), 'company')
+    }
+    // The main branches mapped onto the company (mapPart's `network`), live ones only.
+    for (const p of mine) for (const b of p.network ?? []) {
+        const n = L.byId.get(b.node_id), o = n?.options.find(x => x.key === b.option)
+        if (n?.status === 'live' && o) L.add(n, o, (b.effects ?? []).find(e => String(e.code) === code), 'network')
+    }
+    // A company's own part first: what the reading said about it there.
+    const about = [...mine].sort((a, b) => Number(b.key === `co:${sym}`) - Number(a.key === `co:${sym}`))
+        .map(p => ({ part: p.key, name: p.name ?? null, exposure: clean(p.picked.find(c => c.symbol === sym)?.exposure, 400) || null, opened: p.why ? clean(p.why, 400) : null }))
+    return { symbol: sym, about, up: L.side('up'), down: L.side('down'), questions: L.questions() }
+}
+
+/**
+ * A GROUP's paths (an industry, a theme, a sector as a whole — Roy 2026-12-08: "the same as with companies"): every live
+ * question of the main network whose answer moves its code, as companyPaths' lines → `{ code, up, down, questions }`. Pure.
+ */
+export function groupPaths(code, { headNodes = [], asOf = null } = {}) {
+    const c = String(code ?? ''), L = pathLines(headNodes, asOf)
+    for (const n of headNodes) {
+        if (n.status !== 'live') continue
+        for (const o of n.options) if (!o.dormant) L.add(n, o, (o.effects ?? []).find(e => String(e.code) === c), 'network')
+    }
+    return { code: c, up: L.side('up'), down: L.side('down'), questions: L.questions() }
+}
+
+/**
+ * THE LINES OF A STORY (one mechanism, companies and groups): `add(node, option, effect, source)` an answer that moves the
+ * subject, `side('up' | 'down')` the lines on that side (the likeliest and largest first, SIDE_SHOWN at most),
+ * `questions()` the questions asked. `all` every node a branch may hang under. Pure.
+ */
+function pathLines(all, asOf) {
     const byId = new Map(all.map(n => [n.node_id, n]))
     const underText = (n) => {
         const parent = n?.given ? byId.get(n.given.node_id) : null
@@ -63,21 +98,9 @@ export function companyPaths(symbol, { parts = [], cnodes = [], headNodes = [], 
         if (!asked.has(n.node_id)) asked.set(n.node_id, { node_id: n.node_id, question: clean(n.question, 300), decided_by: n.resolve_by ?? null, source,
             options: n.options.filter(x => !x.dormant).map(x => ({ label: x.label, p: r3(marginal(all, n.node_id, x.key, byId)) })) })
     }
-    for (const n of cnodes) {
-        if (n.status !== 'live' || !keys.has(n.part)) continue
-        for (const o of n.options) add(n, o, (o.effects ?? []).find(e => String(e.code) === code), 'company')
-    }
-    // The main branches mapped onto the company (mapPart's `network`), live ones only.
-    for (const p of mine) for (const b of p.network ?? []) {
-        const n = byId.get(b.node_id), o = n?.options.find(x => x.key === b.option)
-        if (n?.status === 'live' && o) add(n, o, (b.effects ?? []).find(e => String(e.code) === code), 'network')
-    }
     const rank = (l) => (l.p ?? 0) * (SIZE[l.size] ?? 1)
     const side = (d) => lines.filter(l => l.direction === d).sort((a, b) => rank(b) - rank(a)).slice(0, SIDE_SHOWN).map(({ direction, ...l }) => l)
-    // A company's own part first: what the reading said about it there.
-    const about = [...mine].sort((a, b) => Number(b.key === `co:${sym}`) - Number(a.key === `co:${sym}`))
-        .map(p => ({ part: p.key, name: p.name ?? null, exposure: clean(p.picked.find(c => c.symbol === sym)?.exposure, 400) || null, opened: p.why ? clean(p.why, 400) : null }))
-    return { symbol: sym, about, up: side('up'), down: side('down'), questions: [...asked.values()] }
+    return { byId, add, side, questions: () => [...asked.values()] }
 }
 
 /** The story call's user turn for one part: each picked company's paths in plain lines. Pure. */

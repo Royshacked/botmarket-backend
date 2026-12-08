@@ -123,3 +123,12 @@ test("a book name's seed section is headed as the house's book, not as a plain h
     // The plain hand-off header named Argus until he was deleted (2026-11-28, forecast-view.md §7).
     assert.match(_buildSeedSection({ ticker: 'SPCX' }), /A NAME HANDED OVER: SPCX/)
 })
+
+// The company tables' trade cell (Roy, 2026-12-08): the trade's odds ride on its book row.
+test('a book row carries its trade\'s odds on that horizon', async () => {
+    const { coverageOfHorizon } = await import('../../services/prometheus/asCoverage.js')
+    const t = { id: 't', symbol: 'AAA', made_at: '2026-12-01T00:00:00Z', horizons: [{ key: 'h1', verdict: 'sell', band: 'sell', pt: 80, ends_on: '2027-03-31', scenarios: [{ direction: 'down', p: 0.45 }, { direction: 'down', p: 0.2 }, { direction: 'up', p: 0.35 }] }] }
+    const cov = coverageOfHorizon(t, t.horizons[0], 'swing')
+    assert.equal(cov.odds, 0.65)
+    assert.equal(bookRow(cov, { close: 100, today: TODAY }).odds, 0.65)
+})

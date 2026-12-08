@@ -31,7 +31,7 @@ import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
 import { PARTS } from './companyParts.js'
 import { readCompany, HEAVY } from './questionStore.js'
-import { companyPaths } from './companyStory.js'
+import { companyPaths, groupPaths } from './companyStory.js'
 import { tradeView } from '../prometheus/view.js'
 import { setupsView } from '../proteus/view.js'
 
@@ -70,6 +70,7 @@ const _deps = {
     covered: async () => (await import('../../api/strategy/industryData.service.js')).coveredSymbols(),
     // The house analyst's live trade — the company read (prometheus-company-layer.md §9.6, §11) — and his story in the parts'.
     trade: async (s) => (await import('../prometheus/store.js')).liveTrade(s),
+    groupStory: async (code) => (await import('./groupStory.js')).groupStoryOf(code),
     setups: async (s) => (await import('../proteus/store.js')).liveSetups(s),
     exposures: async () => (await import('./exposure.js')).readExposures(),
     call: (args) => callStructured(args), system: () => _prompt(),
@@ -183,7 +184,7 @@ export function tailView(r) {
 export const tailFlagsOf = (flags, code) => flags.filter(f => (f.kind === 'crisis' || f.kind === 'upside') && String(f.code) === String(code)).map(f => ({ kind: f.kind, window: f.window ?? null, p: f.p ?? null, line: f.line ?? null }))
 
 /** A list row as the view shows it. Pure. */
-const listRow = (r) => ({ symbol: r.symbol, forecast: r.forecast ?? null, name: r.name ?? null, industry: r.industry ?? null, rating: r.rating ?? null, price: r.price ?? null, target: r.target ?? null,
+const listRow = (r) => ({ symbol: r.symbol, forecast: r.forecast ?? null, name: r.name ?? null, industry: r.industry ?? null, rating: r.rating ?? null, odds: r.odds ?? null, price: r.price ?? null, target: r.target ?? null,
     upside_pct: r.upside_pct ?? null, target_date: r.target_date ?? null, timing: r.timing ?? null, origin: r.origin ? { source: r.origin.source, subject: r.origin.subject ?? null, kind: r.origin.kind ?? null } : null })
 
 /**
@@ -325,10 +326,26 @@ export async function industryStory(code, deps = _deps) {
             row: { code: String(r.code), level: r.level, name, near: windowView(r), far: windowView(r.far) },
             paths: { near: pathsOf(r.paths, run.nodes, r.code), far: pathsOf(r.far?.paths, run.nodes, r.code) },
             flags: flagLines(flags).filter(f => String(f.code) === String(r.code) || (r.level && String(f.code) === `${r.level}:${r.code}`)),
+            // ITS STORY, as a company's (Roy, 2026-12-08: "the same as with companies"): the last weekly paragraph
+            // (groupStory.js) and what could lift / sink it, read live from this run.
+            story: await groupStoryRead(r.code, run, deps),
             companies,
         }
     } catch (err) {
         logger.warn(LOG, 'the industry was not read', { code, error: err.message })
+        return null
+    }
+}
+
+/** A group's story → `{ text, written_on, up, down, questions }`, or null with neither. Never throws. */
+async function groupStoryRead(code, run, deps) {
+    try {
+        const paths = groupPaths(code, { headNodes: run?.nodes ?? [], asOf: run?.run?.as_of ?? null })
+        const own = await Promise.resolve(deps.groupStory?.(code)).catch(() => null)
+        if (!own && !paths.up.length && !paths.down.length) return null
+        return { text: own?.text ?? null, written_on: own?.on ?? null, up: paths.up, down: paths.down, questions: paths.questions }
+    } catch (err) {
+        logger.warn(LOG, "the group's story was not read", { code, error: err.message })
         return null
     }
 }

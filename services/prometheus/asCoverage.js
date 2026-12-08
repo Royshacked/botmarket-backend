@@ -10,6 +10,7 @@
 
 import { monthsTo } from './pricing.js'
 import { VERDICT_OF } from './model.js'
+import { tradeOdds } from './view.js'
 
 /** A horizon ending within this many months of the day he set it is a swing. */
 export const SWING_MONTHS = 6.5
@@ -41,6 +42,8 @@ export function coverageOfHorizon(trade, h, book = bookOfHorizon(trade, h)) {
     return {
         symbol: trade.symbol, book, sector: null, industry: null,
         rating: h.band ?? 'hold', status: 'active', conviction: h.conviction ? { level: h.conviction } : null,
+        // The trade's odds on this horizon (its scenarios on its side) — the company tables' trade cell (Roy, 2026-12-08).
+        odds: tradeOdds(h),
         price_target: { value: h.pt ?? null, horizon: horizonLabel(trade, h, book), set_at: setOf(trade), target_date: h.ends_on },
         thesis: trade.story ?? trade.why ?? null, kill_criteria: h.breaks ? [h.breaks] : [],
         created_at: setOf(trade), source: 'prometheus', trade_id: trade.id, illiquid: trade.illiquid === true, why: trade.why ?? null,
