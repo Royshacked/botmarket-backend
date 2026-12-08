@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -271,4 +271,32 @@ test('forecastView: the market and the sectors carry their chance of a LARGE mov
     const re = v.sector_rows.find(x => x.code === 'S_60')
     assert.deepEqual([re.tail.far.down, re.flags.map(f => f.window)], [0.53, ['far']])
     assert.equal(v.flags.find(f => f.kind === 'crisis').window, 'near')
+})
+
+test('the odds day by day (the company page chart): one point a day, the later run and the speaking part win, empty days out', () => {
+    const rows = [
+        { as_of: '2026-12-05', at: '2026-12-05T10:00Z', p_win: 0.5, p_lose: 0.3, far: { p_win: 0.4, p_lose: 0.2 } },
+        { as_of: '2026-12-05', at: '2026-12-05T18:00Z', p_win: 0.6, p_lose: 0.2, far: null },
+        { as_of: '2026-12-01', at: '2026-12-01T10:00Z', p_win: 0, p_lose: 0, far: { p_win: 0.3, p_lose: 0.3 } },
+        { as_of: '2026-11-30', p_win: 0.55, p_lose: 0.25 },
+    ]
+    assert.deepEqual(oddsSeries(rows, 'near'), [{ on: '2026-11-30', p_win: 0.55, p_lose: 0.25 }, { on: '2026-12-05', p_win: 0.6, p_lose: 0.2 }])
+    assert.deepEqual(oddsSeries(rows, 'far'), [{ on: '2026-12-01', p_win: 0.3, p_lose: 0.3 }, { on: '2026-12-05', p_win: 0.4, p_lose: 0.2 }])
+    const parts = [{ part: 'a', as_of: '2026-12-07', p_win: 0.2, p_lose: 0.7 }, { part: 'b', as_of: '2026-12-07', p_win: 0.6, p_lose: 0.1 }]
+    assert.equal(oddsSeries(parts, 'near', { part: 'a' })[0].p_win, 0.2)
+    assert.deepEqual(oddsSeries(null, 'near'), [])
+})
+
+test('the odds path reads where each line reads: the company\'s own scores, else the group that speaks for it', async () => {
+    const view = { symbol: 'ACME', company: { part: 'p1', near: { p_win: 0.6, p_lose: 0.2, call: 'win' }, far: null },
+        industries: [{ level: 'sub_industry', code: '45103010', name: 'Systems Software', near: { p_win: 0.5, p_lose: 0.3, call: null }, far: { p_win: 0.4, p_lose: 0.3, call: null } }], themes: [] }
+    const asked = []
+    const d = { companyScores: async (s) => { asked.push(`co:${s}`); return [{ part: 'p1', as_of: '2026-12-07', p_win: 0.6, p_lose: 0.2 }] },
+        groupScores: async (c) => { asked.push(`g:${c}`); return [{ as_of: '2026-12-07', p_win: 0.5, p_lose: 0.3, far: { p_win: 0.4, p_lose: 0.3 } }] } }
+    const p = await oddsPath(view, d)
+    assert.deepEqual(p.near, [{ on: '2026-12-07', p_win: 0.6, p_lose: 0.2 }])
+    assert.deepEqual(p.far, [{ on: '2026-12-07', p_win: 0.4, p_lose: 0.3 }])
+    assert.deepEqual(asked.sort(), ['co:ACME', 'g:45103010'])
+    const failed = await oddsPath(view, { companyScores: async () => { throw new Error('down') }, groupScores: d.groupScores })
+    assert.deepEqual(failed.near, [])
 })

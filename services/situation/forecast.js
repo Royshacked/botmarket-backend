@@ -23,13 +23,13 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { testModel } from './testModel.js'
-import { latestRun, readRunKept } from './store.js'
+import { latestRun, readRunKept, COLLECTIONS } from './store.js'
 import { callSide } from './industries.js'
 import { MARKET_LEVEL, MARKET, SECTOR_LEVEL, SECTOR_ROWS } from './market.js'
 import { THEME_LEVEL, listThemes } from './themes.js'
 import { readNetworkFlags } from './flags.js'
 import { readHead, networkView, viewLine, leadCall, forecastOf, BOOK_WINDOW } from './networkView.js'
-import { PARTS } from './companyParts.js'
+import { PARTS, COMPANY_SCORES } from './companyParts.js'
 import { readCompany, HEAVY } from './questionStore.js'
 import { companyPaths, groupPaths } from './companyStory.js'
 import { tradeView } from '../prometheus/view.js'
@@ -71,6 +71,26 @@ const _deps = {
     // The house analyst's live trade — the company read (prometheus-company-layer.md §9.6, §11) — and his story in the parts'.
     trade: async (s) => (await import('../prometheus/store.js')).liveTrade(s),
     groupStory: async (code) => (await import('./groupStory.js')).groupStoryOf(code),
+    // THE ODDS DAY BY DAY (Roy, 2026-12-08: the company page's chart). A company's own: its weekly scores kept
+    // (COMPANY_SCORES) and the scores its parts still hold (this week's and the week before — the history began 2026-12-07);
+    // a group's: its row in every complete run.
+    companyScores: async (sym) => {
+        const db = await situationDb()
+        const [kept, parts] = await Promise.all([
+            db.collection(COMPANY_SCORES).find({ symbol: sym }, { projection: { _id: 0, part: 1, as_of: 1, p_win: 1, p_lose: 1, 'far.p_win': 1, 'far.p_lose': 1 } }).toArray(),
+            db.collection(PARTS).find({ 'scores.rows.code': `C_${sym}` }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1 } }).toArray(),
+        ])
+        const held = parts.flatMap(p => [p.scores, p.scores_prev].filter(s => s?.as_of).flatMap(s => (s.rows ?? []).filter(r => r.code === `C_${sym}`)
+            .map(r => ({ part: p.key, as_of: s.as_of, p_win: r.p_win, p_lose: r.p_lose, far: r.far ? { p_win: r.far.p_win, p_lose: r.far.p_lose } : null }))))
+        return [...kept, ...held]
+    },
+    groupScores: async (code) => {
+        const db = await situationDb()
+        const rows = await db.collection(COLLECTIONS.industries).find({ code: String(code) }, { projection: { _id: 0, run_id: 1, p_win: 1, p_lose: 1, 'far.p_win': 1, 'far.p_lose': 1 } }).toArray()
+        const runs = await db.collection(COLLECTIONS.runs).find({ run_id: { $in: rows.map(r => r.run_id) }, complete: true }, { projection: { _id: 0, run_id: 1, as_of: 1, finished_at: 1 } }).toArray()
+        const at = new Map(runs.map(r => [r.run_id, r]))
+        return rows.filter(r => at.has(r.run_id)).map(r => ({ as_of: at.get(r.run_id).as_of, at: at.get(r.run_id).finished_at ?? null, p_win: r.p_win, p_lose: r.p_lose, far: r.far ?? null }))
+    },
     setups: async (s) => (await import('../proteus/store.js')).liveSetups(s),
     exposures: async () => (await import('./exposure.js')).readExposures(),
     call: (args) => callStructured(args), system: () => _prompt(),
@@ -351,9 +371,50 @@ async function groupStoryRead(code, run, deps) {
 }
 
 /**
- * One company → `{ symbol, run, view, line, lead: { near, far }, paths, measured, coverage }`. `paths`: the branches behind its own
- * call (a company part's), else behind its industry's. `measured`: Proteus's bottom lines on the swing and long term
- * scales (stored only — no fetch on a read). Never throws (null without a run).
+ * Scores over time → one point a day, oldest first: `[{ on, p_win, p_lose }]` for `window` (near | far). On a day with two
+ * reads the later run wins, and for a company the part that speaks for it now (`part`); a day with no read is left out. Pure.
+ */
+export function oddsSeries(rows, window, { part = null } = {}) {
+    const by = new Map()
+    const rank = (r) => [part && r.part === part ? 1 : 0, String(r.at ?? '')]
+    for (const r of rows ?? []) {
+        const w = window === 'far' ? r.far : r
+        // 0% and 0%: no question reached it that day (the network's early build) — no read, not odds of nothing.
+        if (!r?.as_of || typeof w?.p_win !== 'number' || w.p_win + (w.p_lose ?? 0) === 0) continue
+        const had = by.get(r.as_of)
+        const [a, b] = [rank(r), had ? rank(had.r) : null]
+        if (!had || a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1])) by.set(r.as_of, { r, on: r.as_of, p_win: w.p_win, p_lose: w.p_lose ?? null })
+    }
+    return [...by.values()].sort((x, y) => x.on.localeCompare(y.on)).map(({ on, p_win, p_lose }) => ({ on, p_win, p_lose }))
+}
+
+/**
+ * The company page's chart (Roy, 2026-12-08: "odds on the y axis, days on the x axis"): each window's odds day by day, read
+ * from the SAME place as its opening line (forecastOf — the company's own scores, else the group that speaks for it) →
+ * `{ near: [{ on, p_win, p_lose }], far: [...] }`. A failed read is an empty series. Never throws.
+ */
+export async function oddsPath(view, deps = _deps) {
+    const one = async (window) => {
+        const f = forecastOf(view, window)
+        if (!f) return []
+        try {
+            if (f.on === 'company') return oddsSeries(await deps.companyScores(view.symbol), window, { part: view.company?.part ?? null })
+            const g = [...(view.industries ?? []), ...(view.themes ?? [])].find(r => r.name === f.name)
+            return g ? oddsSeries(await deps.groupScores(g.code), window) : []
+        } catch (err) {
+            logger.warn(LOG, 'the odds path was not read', { symbol: view.symbol, window, error: err.message })
+            return []
+        }
+    }
+    const [near, far] = await Promise.all([one('near'), one('far')])
+    return { near, far }
+}
+
+/**
+ * One company → `{ symbol, run, view, line, lead: { near, far }, odds, odds_path, paths, measured, trade, setups, story }`.
+ * `paths`: the branches behind its own call (a company part's), else behind its industry's. `odds_path`: oddsPath's.
+ * `measured`: Proteus's bottom lines on the swing and long term scales (stored only — no fetch on a read). Never throws
+ * (null without a run).
  */
 export async function companyStory(symbol, deps = _deps) {
     const sym = String(symbol ?? '').toUpperCase().trim()
@@ -368,7 +429,7 @@ export async function companyStory(symbol, deps = _deps) {
             : ind ? { on: 'industry', name: ind.name, near: pathsOf(ind.paths, run?.nodes, ind.code), far: pathsOf(ind.far?.paths, run?.nodes, ind.code) } : null
         const [entry, rowLines, trade] = await Promise.all([Promise.resolve(deps.profile(sym)).catch(() => null), Promise.resolve(deps.rowLines()).catch(() => null),
             Promise.resolve().then(() => deps.trade(sym)).catch(err => { logger.warn(LOG, 'his trade could not be read', { symbol: sym, error: err.message }); return UNREAD })])
-        const story = await storyOf(sym, run, view.as_of, deps)
+        const [story, odds_path] = await Promise.all([storyOf(sym, run, view.as_of, deps), oddsPath(view, deps)])
         // The house's setups on his trade (proteus-setup-layer.md §6 6): only those on the live trade; a failed read is none.
         const setups = trade && trade !== UNREAD ? await Promise.resolve().then(() => deps.setups?.(sym)).then(d => setupsView(d, trade)).catch(err => { logger.warn(LOG, 'the setups could not be read', { symbol: sym, error: err.message }); return null }) : null
         const measured = entry && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(entry, s)?.bottom?.text ?? null])) : null
@@ -377,7 +438,7 @@ export async function companyStory(symbol, deps = _deps) {
             lead: { near: leadCall(view, BOOK_WINDOW.swing), far: leadCall(view, BOOK_WINDOW.long_term) },
             // The ODDS even with no call (Roy, 2026-11-29: "even if it doesn't reach the 60 percent — am I supposed to see the
             // odds?"): the lead call's, else the company's own scores, else its basket's — the rows' forecastOf.
-            odds: { near: forecastOf(view, 'near'), far: forecastOf(view, 'far') },
+            odds: { near: forecastOf(view, 'near'), far: forecastOf(view, 'far') }, odds_path,
             paths: behind, measured,
             // His trade: the horizons, their targets and odds, the story. A failed read is said as one (trade_unread), never
             // as "he has not looked" (CR 2026-12-04).
