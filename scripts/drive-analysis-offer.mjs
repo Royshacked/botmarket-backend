@@ -11,7 +11,7 @@ import 'dotenv/config'
 import { chromium } from 'playwright'
 import { getDb, closeDb } from '../providers/mongodb.provider.js'
 import { COLLECTION as USERS } from '../api/user/user.model.js'
-import { SESSIONS } from '../services/session.service.js'
+import { SESSIONS, MESSAGES } from '../services/session.service.js'
 
 const BASE = process.argv[2] ?? 'http://localhost:5173'
 const OUT = process.argv[3] ?? '.'
@@ -115,9 +115,11 @@ try {
     const u = await db.collection(USERS).findOne({ username: USER.username })
     if (u) {
         const id = String(u.id ?? u._id)
-        const s = await db.collection(SESSIONS).deleteMany({ userId: { $in: [id, String(u._id)] } })
+        const ses = (await db.collection(SESSIONS).find({ userId: { $in: [id, String(u._id)] } }, { projection: { sessionId: 1 } }).toArray()).map(x => x.sessionId)
+        await db.collection(MESSAGES).deleteMany({ sessionId: { $in: ses } })
+        const s = await db.collection(SESSIONS).deleteMany({ sessionId: { $in: ses } })
         await db.collection(USERS).deleteOne({ _id: u._id })
-        console.log(`  cleaned: the user and ${s.deletedCount} session(s)`)
+        console.log(`  cleaned: the user, ${s.deletedCount} session(s) and their messages`)
     }
     await closeDb()
     console.log(failed ? 'FAILED' : 'PASSED')
