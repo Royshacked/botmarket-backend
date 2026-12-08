@@ -114,6 +114,13 @@ test('compute_valuation (his): each scenario priced, the PT, the band and the ve
     assert.match(t, /beat \(up, 80%\): 22× on 6 \(pe\) → \$132/)
     assert.match(t, /PT \(Σ odds × price\): \$123.6/)
     assert.match(t, /Verdict by the house bands: BUY/)
+    assert.doesNotMatch(t, /REFUSED/)
+    // A down path priced over today is flagged here, before he submits (ABR, 2026-12-08).
+    const wrong = valuationText({ ends_on: '2027-06-04', scenarios: [
+        { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
+        { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 6, multiple: 21 },
+    ] }, { base: BASE, today: TODAY, sigma: SIGMA })
+    assert.match(wrong, /miss \(down, 20%\).*\n  REFUSED at submit: a path DOWN prices at \$126/)
     assert.match(valuationText({ ends_on: '2027-06-04', scenarios: [{ key: 'x', label: 'x', direction: 'up', p: 1, answers: [] }] }, { base: BASE, today: TODAY, sigma: SIGMA }), /rests on at least one answer/)
     assert.match(valuationText({ ends_on: '2027-06-04', scenarios: [{ key: 'x', label: 'x', direction: 'flat', p: 0.5, answers: [] }] }, { base: BASE, today: TODAY, sigma: SIGMA }), /sum to 0.500/)
 })

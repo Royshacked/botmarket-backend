@@ -67,6 +67,20 @@ export function marketMultiple(method, base) {
 }
 
 /**
+ * An ENTERPRISE multiple's leverage on the share price: EV ÷ equity at today's price — a 10% change in the multiple moves the
+ * share price by this × 10%. Over LEVER_MAX an EV method is refused (ABR, 2026-12-08: a mortgage REIT whose net debt is
+ * dozens of times its market value priced at $0.58 on 33.9× sales and $19.24 on 40×; its "down" path landed at 5× today's
+ * price). → the leverage, or null when it cannot be read. Pure.
+ */
+export const LEVER_MAX = 4
+export function evLeverage(base) {
+    const cap = base?.price > 0 && base?.shares > 0 ? base.price * base.shares : null
+    if (!cap || typeof base.net_debt !== 'number') return null
+    return (cap + base.net_debt) / cap
+}
+const leveredWords = (lev) => `its net debt is so large against its market value that an enterprise multiple moves the share price about ${Math.round(lev)}× as much (a lender, a mortgage REIT, a heavily indebted firm) — value it on pe with the EPS you expect on this path`
+
+/**
  * Price ONE scenario → `{ ok, value: { price, valued: { multiple, forward_metric } | null } }` or `{ ok: false, reason }`
  * (said to him, to fix). His multiple and forward metric, today's for what he leaves out (above); a `flat` scenario that
  * names neither is today's price. The arithmetic is valuation.engine's (one source of "our number"). Pure.
@@ -77,9 +91,13 @@ export function priceScenario(s, base, where = `scenario "${s?.key}"`) {
         if (!(base?.price > 0)) return bad(`${where}: no price today to hold it at`)
         return ok({ price: r2(base.price), valued: null })
     }
+    const lev = evLeverage(base)
+    const levered = lev != null && lev > LEVER_MAX
+    if (method !== 'pe' && levered) return bad(`${where}: not on ${method} — ${leveredWords(lev)}`)
     const fwd = s.forward_metric ?? base?.fwd?.[method] ?? null
     if (!(fwd > 0)) {
-        return bad(`${where}: ${s.forward_metric != null ? 'a forward metric of zero or less' : `no forward ${FWD_FIELD[method]} from the Street`} cannot be multiplied on ${method} — give a positive forward_metric, or value it on ev_sales`)
+        // Never "value it on ev_sales" for a levered name: that advice is what sent ABR there.
+        return bad(`${where}: ${s.forward_metric != null ? 'a forward metric of zero or less' : `no forward ${FWD_FIELD[method]} from the Street`} cannot be multiplied on ${method} — give a positive forward_metric${levered || method !== 'pe' ? ' (the EPS you expect on this path)' : ', or value it on ev_sales'}`)
     }
     // Today's multiple is read on the STREET's metric only: on his own it would price back at today's price, whatever he wrote.
     const multiple = s.multiple ?? marketMultiple(method, base)
@@ -147,6 +165,14 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
     return { pt, pt_low, pt_high, sigma_pct, implied_pct: b?.implied_pct ?? 0, band, verdict: VERDICT_OF[band] }
 }
 
+/** A scenario's price against its direction → the reason, else null. Pure. */
+export function againstDirection(direction, scenarioPrice, price) {
+    const say = (x) => `$${x >= 10 ? Math.round(x * 100) / 100 : Math.round(x * 10000) / 10000}`
+    if (direction === 'up' && !(scenarioPrice > price)) return `a path UP prices at ${say(scenarioPrice)}, not above today's ${say(price)} — check its multiple and metric, or it is not a path up`
+    if (direction === 'down' && !(scenarioPrice < price)) return `a path DOWN prices at ${say(scenarioPrice)}, not below today's ${say(price)} — check its multiple and metric, or it is not a path down`
+    return null
+}
+
 /**
  * HIS DRAFT completed by code → `{ ok: true, value: trade }` (checked by model.checkTrade) or `{ ok: false, reason }`
  * said back to him. Every scenario priced; every answer's odds read (`oddsOf(node_id, option)` → the network's
@@ -184,6 +210,10 @@ export function completeTrade(draft, ctx) {
             }
             const priced = priceScenario(s, ctx.base, `${at}, scenario "${s.key}"`)
             if (!priced.ok) return priced
+            // A path UP ends above today's price, a path DOWN below (the flat "rest of the world" is today's): a down path
+            // priced over today is a multiple or a metric gone wrong (13 of 154 live trades on 2026-12-08, ABR's +440%).
+            const against = againstDirection(s.direction, priced.value.price, price)
+            if (against) return bad(`${at}, scenario "${s.key}": ${against}`)
             const joint = answers.length ? r4(answers.reduce((t, a) => t * a.p, 1)) : null
             scenarios.push({ ...s, answers, price: priced.value.price, valued: priced.value.valued, joint, p_his: s.p })
         }

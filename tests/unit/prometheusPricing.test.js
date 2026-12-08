@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { monthsTo, horizonSigma, marketMultiple, priceScenario, jointOdds, movedOdds, horizonNumbers, completeTrade, lightUpdate, valuationBase } from '../../services/prometheus/pricing.js'
+import { monthsTo, horizonSigma, marketMultiple, priceScenario, jointOdds, movedOdds, horizonNumbers, completeTrade, lightUpdate, valuationBase, evLeverage, LEVER_MAX, againstDirection } from '../../services/prometheus/pricing.js'
 import { ratingBand } from '../../services/ratingBands.js'
 
 // The price target from the valuation, moved by the odds (prometheus-company-layer.md §5; step 3) — fixed numbers.
@@ -220,4 +220,35 @@ test('the valuation base: the next twelve months and the equity bridge; a failed
     const none = await valuationBase('ACME', 100, { estimates: async () => { throw new Error('down') }, snapshot: async () => null })
     assert.deepEqual(none.fwd, { pe: null, ev_sales: null, ev_ebitda: null })
     assert.equal(none.shares, null)
+})
+
+test('ABR (2026-12-08): an EV method on a name whose debt dwarfs its equity is refused, with pe as the way', () => {
+    // $1 a share, 100M shares ($100M cap), $7.3B net debt → EV is 74× the equity.
+    const levered = { price: 1, fwd: { pe: 0.1, ev_sales: 330e6 }, shares: 100e6, net_debt: 7.3e9 }
+    assert.equal(Math.round(evLeverage(levered)), 74)
+    assert.equal(evLeverage(BASE), 1.02)
+    assert.equal(evLeverage({ ...BASE, net_debt: null }), null)
+    const r = priceScenario(sc('a', 'down', 1, { method: 'ev_sales', multiple: 35 }), levered)
+    assert.match(r.reason, /not on ev_sales.*74×.*value it on pe/)
+    assert.equal(priceScenario(sc('a', 'down', 1, { forward_metric: 0.05, multiple: 8 }), levered).value.price, 0.4)
+    // The "or value it on ev_sales" advice is not given to a levered name with no EPS.
+    assert.doesNotMatch(priceScenario(sc('a', 'up', 1), { ...levered, fwd: { pe: null } }).reason, /ev_sales/)
+    assert.ok(LEVER_MAX >= 3, 'ordinary debt (IREN 2.2× on 2026-12-08) is not refused')
+    assert.equal(priceScenario(sc('a', 'up', 1, { method: 'ev_sales', multiple: 3 }), { ...BASE, net_debt: 2e9 }).ok, true)
+})
+
+test('a path up prices above today, a path down below — else refused, to fix', () => {
+    assert.equal(againstDirection('up', 101, 100), null)
+    assert.equal(againstDirection('down', 99, 100), null)
+    assert.equal(againstDirection('flat', 140, 100), null)
+    assert.match(againstDirection('down', 4.74, 0.8718), /path DOWN prices at \$4\.74, not below today's \$0\.8718/)
+    assert.match(againstDirection('up', 100, 100), /path UP/)
+    const d = draft({ horizons: [horizon({ scenarios: [
+        sc('beat', 'up', 0.5, { answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 }),
+        sc('miss', 'down', 0.3, { answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 6, multiple: 18 }),
+        sc('rest', 'flat', 0.2),
+    ] })] })
+    const r = completeTrade(d, ctx())
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /scenario "miss": a path DOWN prices at \$108/)
 })

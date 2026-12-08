@@ -24,7 +24,7 @@ import { fetchFedEvents } from '../../providers/fred.provider.js'
 import { liveQuestions, rankCandidates } from '../situation/questionCheck.js'
 import { isNoise } from '../situation/news.js'
 import { companyState, stateText } from './state.js'
-import { priceScenario, horizonNumbers, monthsTo, marginPct } from './pricing.js'
+import { priceScenario, horizonNumbers, monthsTo, marginPct, againstDirection } from './pricing.js'
 import { checkScenario, EVENT_KINDS } from './model.js'
 import { checkQuestion } from './questions.js'
 
@@ -243,6 +243,8 @@ export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }
         if (!p.ok) return `Not priced: ${p.reason}`
         priced.push({ ...c.value, price: p.value.price })
         out.push(`- ${c.value.key} (${c.value.direction}, ${pct(c.value.p)}): ${p.value.valued ? `${p.value.valued.multiple}× on ${p.value.valued.forward_metric} (${c.value.method})` : 'today\'s price'} → $${p.value.price}`)
+        const against = againstDirection(c.value.direction, p.value.price, base.price)
+        if (against) out.push(`  REFUSED at submit: ${against}`)
     }
     const sum = priced.reduce((t, s) => t + s.p, 0)
     if (!priced.length) return 'No scenarios to price.'
