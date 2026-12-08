@@ -5,7 +5,8 @@
 import { randomUUID } from 'crypto'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { makePromptLoader, makeToolHandler } from '../agentUtils.js'
+import { makePromptLoader } from '../agentUtils.js'
+import { runJudge } from '../houseJudge.js'
 import { resolveStreamFn } from '../llmModels.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { gatherToday, marketText, blockText } from './gather.js'
@@ -82,28 +83,21 @@ export async function runToday(deps = _deps) {
         let payer = null
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
-        const out = { list: null, submits: 0, fatal: null }
-        const onSubmit = async (draft) => {
-            if (out.list) return 'Already saved — your work is done.'
-            if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; logger.error(LOG, 'the hand-in guard fired', { submits: out.submits }); return 'Stopped: too many refused hand-ins. End now.' }
-            const c = checkPicks(draft, { blocks: g.blocks })
-            // What he sent, in short (2026-12-08: two empty hand-ins before a good one — the shape tells why).
-            if (!c.ok) { logger.info(LOG, 'a hand-in refused', { n: out.submits, reason: c.reason, sent: JSON.stringify(draft ?? null).slice(0, 300) }); return `Refused: ${c.reason}` }
-            const names = c.value.picks.length ? await Promise.resolve(deps.names?.(c.value.picks.map(p => p.symbol)) ?? new Map()).catch(() => new Map()) : new Map()
-            const picks = c.value.picks.map(p => ({ ...p, name: names.get(p.symbol) ?? null }))
-            const saved = await deps.save({ ...base, ...c.value, picks, cost_usd: cost })
-            out.list = saved.value
-            return `Saved: ${c.value.picks.length ? c.value.picks.map(p => p.symbol).join(', ') : 'nothing for today'}. Your work is done.`
-        }
-        const handlers = { submit_today: makeToolHandler('submit_today', (d) => onSubmit(d), (e) => `Could not save the list: ${e.message}`, LOG) }
-        try {
-            await deps.stream({ promptOrMessages: [{ role: 'user', content: openingText({ today: g.today, view: g.view, blocks: g.blocks }) }],
-                systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage })
-        } catch (err) {
-            logger.warn(LOG, 'the run broke off', { error: err.message, saved: Boolean(out.list) })
-            if (!out.list) return { ok: false, reason: `the run broke off: ${err.message}`, cost_usd: cost }
-        }
-        if (!out.list) return { ok: false, reason: out.fatal ?? (out.submits ? 'every hand-in was refused' : 'he handed in nothing'), cost_usd: cost }
+        // The shared judge (houseJudge.js): he hands in, the check refuses or the list is saved.
+        const j = await runJudge({
+            stream: deps.stream, system: deps.system(), spec: SUBMIT_SPEC, opening: openingText({ today: g.today, view: g.view, blocks: g.blocks }),
+            check: (draft) => checkPicks(draft, { blocks: g.blocks }),
+            accept: async (value) => {
+                const names = value.picks.length ? await Promise.resolve(deps.names?.(value.picks.map(p => p.symbol)) ?? new Map()).catch(() => new Map()) : new Map()
+                const picks = value.picks.map(p => ({ ...p, name: names.get(p.symbol) ?? null }))
+                return (await deps.save({ ...base, ...value, picks, cost_usd: cost })).value
+            },
+            saidOf: (list) => `Saved: ${list.picks.length ? list.picks.map(p => p.symbol).join(', ') : 'nothing for today'}.`,
+            maxSubmits: MAX_SUBMITS, maxRounds: MAX_ROUNDS, onUsage, log: LOG,
+        })
+        const out = { list: j.value }
+        if (j.error) return { ok: false, reason: `the run broke off: ${j.error}`, cost_usd: cost }
+        if (!out.list) return { ok: false, reason: j.fatal ?? (j.submits ? 'every hand-in was refused' : 'he handed in nothing'), cost_usd: cost }
         // The cost as it ended (the save ran mid-call); a failed restamp keeps the list.
         out.list = { ...out.list, cost_usd: cost }
         await Promise.resolve(deps.save(out.list)).catch(err => logger.warn(LOG, 'the final cost not stamped', err.message))

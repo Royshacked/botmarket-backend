@@ -50,3 +50,21 @@ test('no list on a market holiday', async () => {
     assert.match((await todayTick(x.d)).not_yet, /market holiday \(Thanksgiving Day\)/)
     assert.equal(x.runs, 0)
 })
+
+// Heating up · Cooling down (heating-cooling.md §4): run first, the list reads it; a failure never blocks the list for good.
+test('the heat runs before the list, once a day', async () => {
+    const order = [], heats = new Set()
+    const x = deps({ heatOf: async (d) => (heats.has(d) ? { date: d } : null), heat: async () => { order.push('heat'); heats.add('2026-12-08'); return { ok: true } } })
+    const run = x.d.run
+    x.d.run = async () => { order.push('list'); return run() }
+    assert.equal((await todayTick(x.d)).ok, true)
+    assert.deepEqual(order, ['heat', 'list'])
+})
+
+test('a failed heat retries next tick without the list; after MAX_FAILS_DAY the list runs without it', async () => {
+    let heats = 0
+    const x = deps({ heatOf: async () => null, heat: async () => { heats++; return { ok: false, reason: 'down' } } })
+    for (let i = 0; i < MAX_FAILS_DAY - 1; i++) assert.deepEqual(await todayTick(x.d), { ran: 'heat', ok: false, reason: 'down' })
+    assert.equal((await todayTick(x.d)).ok, true, 'the last failure lets the list run')
+    assert.deepEqual([heats, x.runs], [MAX_FAILS_DAY, 1])
+})

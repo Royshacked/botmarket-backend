@@ -98,6 +98,8 @@ export function blockText(b) {
         L.push(`Rides on the ${b.call.on} "${b.call.name}": near ${callWords(b.call.near)}; far ${callWords(b.call.far)}`)
         if (b.call.sector) L.push(`Its sector ${b.call.sector.name}: near ${callWords(b.call.sector.near)}; far ${callWords(b.call.sector.far)}`)
     }
+    // HEATING UP · COOLING DOWN read as one input (heating-cooling.md §6): the company's own, and its group's.
+    for (const x of b.heat ?? []) L.push(`${x.dir === 'heating' ? 'HEATING UP' : 'COOLING DOWN'}${x.kind === 'company' ? ` (its ${x.what === 'both' ? 'trade and setup' : x.what}, ${x.horizon})` : ` — its ${x.kind} ${x.name}`}: ${x.line}`)
     if (b.why) L.push(`The case: ${b.why}`)
     for (const h of b.horizons) {
         L.push(`- ${h.key}: ${h.verdict.toUpperCase()} to ${h.ends_on} · target $${h.pt} (${h.gain_pct >= 0 ? '+' : ''}${h.gain_pct}%) · odds ${pc(h.odds)}${h.odds_was != null && h.odds_was !== h.odds ? ` (was ${pc(h.odds_was)})` : ''}${h.conviction ? ` · ${h.conviction} conviction` : ''}`)
@@ -119,7 +121,15 @@ const _deps = {
     bars: (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     // "Since yesterday" is since the last list (a Monday's reads back to Friday's); the first list, the last 24 hours.
     lastList: async () => (await import('./store.js')).latestList(),
+    heat: async (day) => (await import('../heat/store.js')).heatOf(day),
     now: () => new Date(),
+}
+
+const squashName = (s) => String(s ?? '').toLowerCase().replace(/ \((theme|sector)\)$/, '').replace(/[^a-z0-9]/g, '')
+/** The day's heat on a block: its company's item, its call's and its sector's group items. Pure. */
+export function heatOn(b, heat) {
+    const groups = heat?.groups?.items ?? [], names = [b.call?.name, b.call?.sector?.name].filter(Boolean).map(squashName)
+    return [...(heat?.companies?.items ?? []).filter(x => x.symbol === b.symbol), ...groups.filter(x => names.includes(squashName(x.name)))]
 }
 
 /**
@@ -134,7 +144,8 @@ export async function gatherToday(deps = _deps) {
     // Since the last list made on an earlier day (review 2026-12-08: a list that came out late yesterday showed the
     // morning's revisions, and a 24h window flagged them again); 24h with none.
     const since = last?.made_at && last.date !== today ? last.made_at : dayAgo
-    const [trades, setups, view] = await Promise.all([deps.trades(), deps.setups(), Promise.resolve(deps.view()).catch(err => { logger.warn(LOG, 'the house view not read', err.message); return null })])
+    const [trades, setups, view, heat] = await Promise.all([deps.trades(), deps.setups(), Promise.resolve(deps.view()).catch(err => { logger.warn(LOG, 'the house view not read', err.message); return null }),
+        Promise.resolve(deps.heat?.(today) ?? null).catch(err => { logger.warn(LOG, 'the heat not read', err.message); return null })])
     const docOf = new Map(setups.map(d => [d.symbol, d]))
     const blocks = [], skipped = []
     for (const trade of trades) {
@@ -146,7 +157,7 @@ export async function gatherToday(deps = _deps) {
             if (!rows.length) { skipped.push({ symbol: trade.symbol, why: 'no bars' }); continue }
             const prev = String(trade.made_at) >= since ? ((await deps.history(trade.symbol)) ?? []).find(t => t.id === trade.prev) ?? null : null
             const b = blockOf({ trade, prev, doc, rows, view, today, since })
-            if (b) blocks.push(b)
+            if (b) blocks.push({ ...b, heat: heatOn(b, heat) })
         } catch (err) {
             skipped.push({ symbol: trade.symbol, why: err.message })
             logger.warn(LOG, 'a name not gathered', { symbol: trade.symbol, error: err.message })

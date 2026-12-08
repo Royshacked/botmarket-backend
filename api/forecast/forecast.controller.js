@@ -6,6 +6,8 @@ import { plainLines } from '../../services/plainWords.js'
 import { latestList } from '../../services/today/store.js'
 import { todayView, withSeen } from '../../services/today/view.js'
 import { todaySeenOf, markTodaySeen } from '../user/user.model.js'
+import { latestHeat } from '../../services/heat/store.js'
+import { heatView } from '../../services/heat/view.js'
 
 /** A trader reads the view's written lines in plain words (axl-analysis-offer.md — never how); the admin, as they are. */
 const forReader = (req, out) => (req.user?.role === 'admin' ? out : plainLines(out))
@@ -65,6 +67,11 @@ export const postNote = handle('postNote', async (req, res) => {
 export const getToday = handle('getToday', async (req, res) => {
     const [list, seen] = await Promise.all([latestList(), todaySeenOf(req.user?._id)])
     res.json(withSeen(todayView(list, { admin: req.user?.role === 'admin' }), seen))
+})
+
+/** GET /api/forecast/heat — Heating up · Cooling down (heating-cooling.md §5): the latest day's two lists. */
+export const getHeat = handle('getHeat', async (req, res) => {
+    res.json(heatView(await latestHeat(), { admin: req.user?.role === 'admin' }))
 })
 
 /** POST /api/forecast/today/seen { date } — the user opened the day's list: the header button stops pulsing everywhere. */

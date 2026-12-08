@@ -782,7 +782,7 @@ export const TOOL_SCHEMAS = {
     get_forecast: {
         "type": "object",
         "properties": {
-            "view":   { "type": "string", "enum": ["summary", "industry", "company", "book"], "description": "summary (default), one industry or theme, one company, or book (a portfolio's read: one window)" },
+            "view":   { "type": "string", "enum": ["summary", "industry", "company", "book", "heat"], "description": "summary (default), one industry or theme, one company, book (a portfolio's read: one window), or heat (what is heating up / cooling down)" },
             "name":   { "type": "string", "description": "the industry's or theme's name (view industry)" },
             "symbol": { "type": "string", "description": "one ticker (view company)" },
             // Atlas's book view (atlas-on-network.md §10 step 1).

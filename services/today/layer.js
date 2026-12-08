@@ -4,6 +4,8 @@
 // dev's network — runs nothing: it reads dev's list). The delivery is its own loop on every instance (deliver.js).
 
 import { runToday } from './run.js'
+import { runHeat } from '../heat/run.js'
+import { heatOf } from '../heat/store.js'
 import { listOf } from './store.js'
 import { proteusPending, setupLayerOn } from '../proteus/layer.js'
 import { logger } from '../logger.service.js'
@@ -25,14 +27,18 @@ const _deps = {
     listOf: (d) => listOf(d),
     pending: () => proteusPending(),
     run: () => runToday(),
+    // HEATING UP · COOLING DOWN runs first, the list reads it (heating-cooling.md §4).
+    heatOf: (d) => heatOf(d),
+    heat: () => runHeat(),
     now: () => new Date(),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 let _fails = { day: null, n: 0 }
+let _heatFails = { day: null, n: 0 }
 /** Test seam. */
-export function _reset() { _fails = { day: null, n: 0 } }
+export function _reset() { _fails = { day: null, n: 0 }; _heatFails = { day: null, n: 0 } }
 
 /** One tick → `{ off } | { not_yet } | { done } | { waiting } | { ran, ok, picks }`. Never throws. */
 export async function todayTick(deps = _deps) {
@@ -48,6 +54,17 @@ export async function todayTick(deps = _deps) {
         if (_fails.day === day && _fails.n >= MAX_FAILS_DAY) return { stopped: `${MAX_FAILS_DAY} failed runs today` }
         const pending = deps.pending()
         if (pending !== 0 && hour < LATEST_HOUR_UTC) return { waiting: `the setup layer has ${pending ?? 'unknown'} run(s) queued` }
+        // THE HEAT FIRST, the list then reads it. A failed heat is tried again next tick; after MAX_FAILS_DAY the list runs
+        // without it (one input of the list's, never its gate).
+        if (deps.heat && !(await deps.heatOf(day)) && !(_heatFails.day === day && _heatFails.n >= MAX_FAILS_DAY)) {
+            const h = await deps.heat()
+            if (!h.ok) {
+                _heatFails = { day, n: _heatFails.day === day ? _heatFails.n + 1 : 1 }
+                const log = _heatFails.n >= MAX_FAILS_DAY ? logger.error : logger.warn
+                log(LOG, 'the day\'s heat failed', { day, reason: h.reason, fails: _heatFails.n })
+                if (_heatFails.n < MAX_FAILS_DAY) return { ran: 'heat', ok: false, reason: h.reason }
+            }
+        }
         const r = await deps.run()
         if (!r.ok) {
             _fails = { day, n: _fails.day === day ? _fails.n + 1 : 1 }

@@ -6,6 +6,7 @@ Your one question: **which of them are worth a user's attention today — and wh
 - THE MARKET — the house's view: the week's headline, which way the indexes lean, the storylines and what to watch.
 - One block per company, top down:
   - the call it rides on (its industry or theme, its sector) and those odds today;
+  - HEATING UP / COOLING DOWN, when the house judged its case (or its group's) getting stronger or weaker over its last reads — one input among the rest, not a pick by itself;
   - the case for the trade;
   - per horizon: BUY / SELL, to when, the target and the gain to it, THE ODDS (and what they were if the trade was revised since yesterday), what decides it and what breaks it;
   - its setup: why, and each plan — the way in (a limit to buy a dip, a break to buy strength, or now), how far the entry is from today's price, the stop and target, the chances it fills and then reaches its target first, its WORTH (its value with the fill counted), and its state (WAITING for its condition, ARMED — the order is working, OPEN — filled and running) and since when;

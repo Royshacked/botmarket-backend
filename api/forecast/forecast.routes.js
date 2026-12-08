@@ -1,7 +1,7 @@
 import express from 'express'
 import { log } from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import { getForecast, getLists, getIndustry, getCompany, postNote, getBook, getToday, postTodaySeen } from './forecast.controller.js'
+import { getForecast, getLists, getIndustry, getCompany, postNote, getBook, getToday, postTodaySeen, getHeat } from './forecast.controller.js'
 
 // The Forecast view (docs/design/forecast-view.md §2): every signed-in user, read-only; the note's rewrite is the admin's.
 const router = express.Router()
@@ -14,6 +14,7 @@ router.get('/companies/:symbol',   log, getCompany)    // one company's story
 router.get('/book',                log, getBook)       // the whole book: the Covered tab
 router.get('/today',               log, getToday)      // the day's list: the companies for today (+ seen by this user)
 router.post('/today/seen',         log, postTodaySeen) // this user opened the day's list (on any device)
+router.get('/heat',                log, getHeat)       // Heating up · Cooling down: the latest day's two lists
 router.post('/note',               log, postNote)      // the week's note, written now (admin only)
 
 export const forecastRoutes = router

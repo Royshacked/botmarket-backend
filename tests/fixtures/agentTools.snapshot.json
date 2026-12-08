@@ -629,9 +629,10 @@
                             "summary",
                             "industry",
                             "company",
-                            "book"
+                            "book",
+                            "heat"
                         ],
-                        "description": "summary (default), one industry or theme, one company, or book (a portfolio's read: one window)"
+                        "description": "summary (default), one industry or theme, one company, book (a portfolio's read: one window), or heat (what is heating up / cooling down)"
                     },
                     "name": {
                         "type": "string",
@@ -1847,7 +1848,7 @@
         },
         {
             "name": "get_forecast",
-            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
+            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"heat\" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -1857,9 +1858,10 @@
                             "summary",
                             "industry",
                             "company",
-                            "book"
+                            "book",
+                            "heat"
                         ],
-                        "description": "summary (default), one industry or theme, one company, or book (a portfolio's read: one window)"
+                        "description": "summary (default), one industry or theme, one company, book (a portfolio's read: one window), or heat (what is heating up / cooling down)"
                     },
                     "name": {
                         "type": "string",

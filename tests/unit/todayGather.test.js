@@ -128,3 +128,16 @@ test('"since yesterday" is since yesterday\'s list even when it is under 24 hour
     const late = await gatherToday({ ...base, lastList: async () => ({ date: '2026-12-14', made_at: '2026-12-14T12:50:00Z' }) })
     assert.equal(late.blocks[0].trade_changed, null, 'revised at 11:00, already in yesterday\'s 12:50 list')
 })
+
+// Heating up · Cooling down read as one input (heating-cooling.md §6).
+test('heatOn: the company\'s item and its call\'s / sector\'s group items, by name', async () => {
+    const { heatOn, blockText: bt } = await import('../../services/today/gather.js')
+    const heat = { groups: { items: [{ dir: 'heating', kind: 'industry', name: 'Oil & Gas Drilling', line: 'Rigs return.' }, { dir: 'cooling', kind: 'sector', name: 'Utilities', line: 'x' }] },
+        companies: { items: [{ dir: 'cooling', kind: 'company', symbol: 'ACME', what: 'setup', horizon: 'h1', line: 'The entry ran away.' }, { symbol: 'ZZZ' }] } }
+    const b = { symbol: 'ACME', call: { on: 'industry', name: 'Oil & gas drilling', sector: { name: 'Energy' } } }
+    const on = heatOn(b, heat)
+    assert.deepEqual(on.map(x => x.line), ['The entry ran away.', 'Rigs return.'])
+    assert.deepEqual(heatOn(b, null), [])
+    const text = bt({ symbol: 'ACME', price: 1, as_of: 'd', call: null, why: null, horizons: [], events: [], questions: [], heat: on })
+    assert.match(text, /COOLING DOWN \(its setup, h1\): The entry ran away\.\nHEATING UP — its industry Oil & Gas Drilling: Rigs return\./)
+})

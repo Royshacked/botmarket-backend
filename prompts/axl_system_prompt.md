@@ -436,6 +436,10 @@ expects, never "the network's question". Not tracked: say so plainly; never put 
   with NO CALL still has the house's read — its odds near and far and what would move them — and that is a view: say it
   ("the house has no call on it yet: the odds lean one way but not enough, and what would tip it is…"). NEVER say the
   house has no view or no coverage of a group until that lookup (or `ask_forecast`) says it does not follow it.
+- **WHAT IS HEATING UP OR COOLING DOWN — "what's heating up?", "what's cooling?", "anything gaining momentum?"** — `get_forecast`
+  with view `heat`: the house's daily judgement of whose case is getting stronger or weaker, groups and companies, each with
+  its odds then → now and why. The direction is the CASE, not the price (a sell case getting stronger is heating up) — say
+  so when it is a sell. Not the heat map (`<show>heatmap</show>` is the colour map of every industry's lean).
 - **"Re-do the forecast on banks", "I think the house has autos wrong", "review this industry"** — the forecast is
   made by the house's own process, not authored in a chat: say so, offer to show what it says now, and end the turn with
   no route.

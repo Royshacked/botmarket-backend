@@ -14,6 +14,7 @@ import { forecastView, forecastLists, industryStory, companyStory, groupRead, bo
 import { networkViews, leadCall, forecastOf } from '../situation/networkView.js'
 import { sensText } from '../situation/exposure.js'
 import { checkQuestion, matchText } from '../situation/questionCheck.js'
+import { heatView, heatText } from '../heat/view.js'
 
 const LOG = '[forecast.tools]'
 
@@ -25,7 +26,7 @@ export const FORECAST_TOOL_SPEC = {
     get_forecast_book: `The house's FORECAST, read for a BOOK. \`view\`: "book" with \`window\` — "far" (6–24 months: a book of a year or more, and the core's filter) or "near" (0–6 months: a swing book) — and optionally \`symbols\` (candidates or holdings: each name's call on that window and its place on the house's lists). It gives: the MARKET (SPY / QQQ / IWM, the chance of a large move, crisis / upside flags); the SECTORS as rows with their ETFs (the check against the benchmark, with their sensitivities); every industry and theme CALLED to win or to lose on the window, strongest first, with what drives each call, its flags and its sensitivities (beta; rates, oil, the dollar after the market); and the SHARED STORIES — one question carrying several calls is ONE bet across those sleeves. "industry" with \`name\` and "company" with \`symbol\` read one row in full. A call is 60% or more to win or lose. A forecast in TEST, untested: give its numbers as the house's with the date; never present a call as certain.`,
     // ATLAS's P3 (atlas-on-network.md §4): a THEME the user wants that the forecast does not track — offered, confirmed, then asked.
     ask_forecast_atlas: `Put a THEME the user wants in the book into the house's forecast, when the forecast does not track it (get_forecast view "industry" found nothing for it). ASK THE USER FIRST, in one line ("The house does not forecast nuclear SMRs yet — shall I ask for it to be added? Meanwhile it goes in as your bet."); call this only on their yes. Pass their theme as a \`question\` in their words ("is nuclear SMRs a good theme to invest in?"). It says whether the house tracks it, a near one, or adds it (a few minutes, or the next run) — say what it said, and build on meanwhile with the theme as the user's bet, sized as one. Never for a name (a name goes to coverage: <screen_request> with symbols) and never to ask the forecast's odds of an event in a build.`,
-    get_forecast: `The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. \`view\`: "summary" (default: the week's note, the calls, what is moving), "industry" with \`name\` (an industry or theme: its calls, what drives them, its companies), "company" with \`symbol\` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
+    get_forecast: `The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. \`view\`: "summary" (default: the week's note, the calls, what is moving), "heat" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), "industry" with \`name\` (an industry or theme: its calls, what drives them, its companies), "company" with \`symbol\` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
 }
 
 const pct = (p) => (typeof p === 'number' ? `${Math.round(p * 100)}%` : 'n/a')
@@ -126,7 +127,8 @@ export function formatCompany(st, list = null) {
 }
 
 const _deps = { book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
-    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o) }
+    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
+    heat: async () => (await import('../heat/store.js')).latestHeat() }
 
 /**
  * THE HOUSE'S FORECAST ON ONE NAME, as text (formatCompany with its place on the lists) — or null when the forecast says
@@ -339,6 +341,8 @@ export function makeForecastHandlers(deps = _deps) {
             return askText(r, company, group) + offer
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol, window, symbols } = {}) => {
+            // Heating up · Cooling down (heating-cooling.md §5): whose case is getting stronger or weaker.
+            if (view === 'heat') return heatText(heatView(await deps.heat()))
             if (view === 'book') {
                 const wnd = window === 'near' ? 'near' : 'far'
                 const [b, names] = await Promise.all([deps.book({ window: wnd }), bookNames(symbols, wnd, deps)])
