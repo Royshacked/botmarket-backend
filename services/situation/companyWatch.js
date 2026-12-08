@@ -65,6 +65,19 @@ export function companyDue(now, state, flags) {
     return 'nothing'
 }
 
+/**
+ * The record's marks that are THIS week's: a done mark whose time is before the week's start is last week's and dropped
+ * (the record dev carried on 2026-12-08: week moved on, parts_done from Nov 28 kept — the parts skipped two weeks). Pure.
+ */
+export function thisWeeks(rec, week) {
+    const before = (at) => Boolean(at) && String(at).slice(0, 10) < week
+    const out = { ...rec }
+    if (out.parts_done && before(out.parts_at)) delete out.parts_done
+    if (out.feed_done && before(out.feed_at)) delete out.feed_done
+    if (out.look_done && before(out.looked_at)) delete out.look_done
+    return out
+}
+
 /** One company tick. Never throws. → what it did. */
 export async function companyTick() {
     if (!_io.on()) return { off: true }
@@ -72,7 +85,7 @@ export async function companyTick() {
     try {
         const db = await _io.db(), coll = db.collection(WATCH)
         const rec = await coll.findOne({ _id: COMPANY_STATE_ID })
-        const state = rec?.week === week ? rec : { week }
+        const state = rec?.week === week ? thisWeeks(rec, week) : { week }
         const flags = await _io.flags(week)
         // A new week starts CLEAN: the first save of a week clears last week's marks. ($set alone kept them: the week's
         // look moved `week` on, and last week's parts_done / feed_done then read as this week's — the parts never ran

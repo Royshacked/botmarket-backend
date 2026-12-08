@@ -2,7 +2,7 @@
 // the flags, then the triage inside the builds' ceiling, then a daily piece for the gaps. Off unless SITUATION_COMPANY.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { companyDue, companyTick, _setIO, COMPANY_STATE_ID } from '../../services/situation/companyWatch.js'
+import { companyDue, companyTick, thisWeeks, _setIO, COMPANY_STATE_ID } from '../../services/situation/companyWatch.js'
 
 const at = (iso) => new Date(iso)
 const W = '2026-11-30' // a Monday
@@ -114,4 +114,13 @@ test('companyTick: the triage waits when the builds\' ceiling is spent; off unle
     _setIO({ look: async () => { throw new Error('engine down') } })
     r = await companyTick()
     assert.deepEqual([r.did, r.reason], ['error', 'engine down'])
+})
+
+test('a record already moved to this week with last week\'s marks: the parts run (dev\'s record, 2026-12-08)', async () => {
+    const rec = { _id: COMPANY_STATE_ID, week: '2026-12-07', look_done: true, looked_at: '2026-12-07T08:13:34Z', retry_day: '2026-12-08',
+        parts_done: true, parts_at: '2026-11-28T06:19:10Z', feed_done: true, feed_at: '2026-11-28T17:22:31Z' }
+    const s = thisWeeks(rec, '2026-12-07')
+    assert.deepEqual([s.look_done, s.parts_done, s.feed_done], [true, undefined, undefined])
+    assert.equal(companyDue(at('2026-12-08T12:00:00Z'), s, { _id: '2026-12-07', triage: {} }), 'parts')
+    assert.equal(thisWeeks({ week: W, parts_done: true }, W).parts_done, true, 'a mark with no time is kept')
 })
