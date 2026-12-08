@@ -40,8 +40,10 @@ const _prompt = makePromptLoader(join(__dirname, '../../prompts/proteus_setup.md
 
 /** The house's research model (§6 5: Prometheus's — Luna). */
 export const RUN_MODEL = 'gpt-6-luna'
-export const MAX_ROUNDS = 8
-export const MAX_SUBMITS = 4
+// GUARDS on a runaway, not limits (Roy, 2026-12-07: no limits while developing): every refusal names one fix, and the
+// checks of 2026-12-08 add fixes a run can need (CVX: five refusals, each a different real fix, stopped at the old 4).
+export const MAX_ROUNDS = 14
+export const MAX_SUBMITS = 10
 export const AGENT = 'proteus'
 export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved', 'event_unasked', 'follow_up_gap'])
 /** Years of daily bars read: the weekly chart's six and the yearly scale's σ history before them. */
@@ -50,23 +52,26 @@ export const BAR_YEARS = 8
 export const REPORT_DAYS = 140
 
 const ODDS = { type: 'number', minimum: 0, maximum: 1 }
-const QUESTION_SPEC = { type: 'object', required: ['id', 'kind', 'text', 'by', 'answers'], properties: {
-    id: { type: 'string', description: 'q1, q2, …' }, kind: { type: 'string', enum: ['first', 'reaction', 'calm'] },
+const QUESTION_SPEC = { type: 'object', required: ['id', 'kind', 'text', 'by', 'answers'],
+    description: 'One of YOUR QUESTIONS, resolved by code on the bars. FOLLOW-UPS: every answer of yours at 20% or more has a follow-up question under it (`under`, its odds GIVEN that answer) or its `ends` (why nothing follows worth asking); at most 4 levels.',
+    properties: {
+    id: { type: 'string', description: 'q1, q2, …' },
+    kind: { type: 'string', enum: ['first', 'reaction', 'calm'], description: '`first` — which comes first by a date: closes past levels (each answer: chart day / week, dir over / under, a level the candidates name) and exactly one answer `none: true` (neither by the date). `reaction` — the close on a day against the close before; answers EXACTLY up (over 1 ATR) / within / down (over 1 ATR). `calm` — the daily range back within 1.1× its normal by the date; answers yes / no.' },
     text: { type: 'string' }, by: { type: 'string', description: 'YYYY-MM-DD' }, on: { type: 'string', description: 'reaction: the day whose close is read' },
     report: { type: 'boolean', description: 'reaction to THE NEXT REPORT: code sets `on` to the first close that holds it' },
-    event: { type: 'string', description: "reaction to one of the company's EVENTS — its house question's name (H…): code sets the day (its first close; an event with no day set is read on the day its question is answered)" },
+    event: { type: 'string', description: "reaction to one of the company's EVENTS — its name (EV1, EV2, …; never an H…, which is a question): code sets the day (its first close; an event with no day set is read on the day its question is answered)" },
     under: { type: 'string', description: 'a FOLLOW-UP: the answer of yours it hangs under, e.g. "q1.up" — written after q1; its odds then given that answer' },
     answers: { type: 'array', items: { type: 'object', required: ['id', 'odds'], properties: { id: { type: 'string' }, odds: ODDS, none: { type: 'boolean' }, chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' },
         ends: { type: 'string', description: 'why this answer has no follow-up — every answer at 20%+ has one under it or this' } } } },
-    of: { type: 'array', description: 'the house\'s answers it hangs off: an answer of the house\'s (H1, H2, …) raises or lowers one of yours', items: { type: 'object', required: ['node', 'option', 'answer', 'direction', 'strength'], properties: {
-        node: { type: 'string', description: 'H1, H2, …' }, option: { type: 'string', description: 'the house question\'s answer key' }, answer: { type: 'string', description: 'your answer id' },
+    of: { type: 'array', description: 'the house\'s answers it hangs off: an answer of the house\'s (H1, EV1, …) raises or lowers one of yours', items: { type: 'object', required: ['node', 'option', 'answer', 'direction', 'strength'], properties: {
+        node: { type: 'string', description: 'H1, H2, … or EV1, EV2, …' }, option: { type: 'string', description: 'the house question\'s answer key' }, answer: { type: 'string', description: 'your answer id' },
         direction: { type: 'string', enum: ['raises', 'lowers'] }, strength: { type: 'string', enum: ['small', 'medium', 'large'] }, why: { type: 'string' } } } },
     house_why: { type: 'string', description: 'a reaction whose odds stay flat against a confident house: why' },
 } }
 const LEVEL_CLOSE = { chart: { type: 'string', enum: ['day', 'week'] }, dir: { type: 'string', enum: ['over', 'under'] }, level: { type: 'number' } }
 export const SUBMIT_SPEC = {
     name: 'submit_setups',
-    description: 'Hand in THE SETUPS: every BUY / SELL horizon of the trade answered once — a setup, or setup: false with why. Every price BY ID from the candidate levels. Code checks it (candidates only, each scenario\'s expected value ≥ +0.2R on your odds, a short with its reason) and saves it; a refusal says what to fix.',
+    description: 'Hand in THE SETUPS: every BUY / SELL horizon of the trade answered once — a setup, or setup: false with why. Every price BY ID from the candidate levels. Code checks it (candidates only, each scenario\'s expected value ≥ +0.2R on your odds, a short with its reason; your reason for a stop wider than the scale normally gives, a fill of 80%+ on a far entry, a first target past the trade\'s; never two scenarios on the same levels) and saves it; a refusal says what to fix.',
     input_schema: {
         type: 'object', required: ['horizons'],
         properties: { questions: { type: 'array', description: 'YOUR QUESTIONS — once for the name, never per horizon; a scenario on any horizon rests on one', items: QUESTION_SPEC },
@@ -87,6 +92,9 @@ export const SUBMIT_SPEC = {
                 valid_until: { type: 'string', description: 'YYYY-MM-DD' },
                 answer: { type: 'string', description: 'the answer of yours it rests on, e.g. q1.up' },
                 odds: { type: 'object', required: ['fill', 'target_first', 'stop_first'], properties: { fill: ODDS, target_first: ODDS, stop_first: ODDS } },
+                stop_why: { type: 'string', description: 'a stop wider than the scale normally gives (the candidates say each stop\'s width against it): why this case needs it' },
+                fill_why: { type: 'string', description: 'a fill of 80% or more on an entry half a σ or more from the close over its wait: why it is that sure' },
+                target_why: { type: 'string', description: 'a first target past the trade\'s price target: why' },
             } } },
         } } } },
     },
@@ -177,7 +185,9 @@ export function blindSetups(cands) {
     const out = {}
     for (const h of cands.horizons) {
         const want = ['long', 'year'].includes(h.default_scale) ? ['week', 'day'] : ['day', 'week']
-        const base = want.map(c => h.scenarios.find(s => s.id === `${c}_base`)).find(Boolean)
+        // The structure stop's base; where the price already sits under it (TCRX 2026-12-08: no `_base` on either chart),
+        // the deep stop's — a yardstick on every horizon.
+        const base = want.map(c => h.scenarios.find(s => s.id === `${c}_base`)).find(Boolean) ?? want.map(c => h.scenarios.find(s => s.id === `${c}_base_deep`)).find(Boolean)
         if (!base) continue
         const S = h.stops.find(x => x.id === base.stop), T = h.targets.find(x => x.id === base.targets[0])
         if (!S || !T) continue
@@ -256,7 +266,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' } } = {}, de
         const out = { doc: null, submits: 0, fatal: null }
         const onSubmit = async (draft) => {
             if (out.doc) return 'Already saved — your work is done.'
-            if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
+            if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; logger.error(LOG, 'the hand-in guard fired', { symbol: sym, submits: out.submits }); return 'Stopped: too many refused hand-ins. End now.' }
             const c = checkSetups(draft, { cands, trade, today, report, house })
             if (!c.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
             // His questions into the network (once a name; a failed write keeps the setups, unlinked, and says so).

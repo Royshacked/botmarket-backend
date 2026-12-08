@@ -43,12 +43,13 @@ test('toNetwork: a follow-up of his hangs under his own answer (`given`); each a
 
 test('the house\'s picture: the report\'s EPS and story first, then the trade\'s; live only, once, never his own', () => {
     const p = housePicture(TRADE, [EPS, STORY, AI, HIS], { symbol: 'acme', report: REPORT })
-    assert.deepEqual(p.map(h => `${h.handle}:${h.node_id}`), ['H1:n_eps', 'H2:n_story', 'H3:n_ai'])
+    assert.deepEqual(p.map(h => `${h.handle}:${h.node_id}`), ['EV1:n_eps', 'H1:n_story', 'H2:n_ai'], 'the report an EVENT (EV1); questions H…')
     assert.deepEqual(p[0].options.map(o => o.p), [0.7, 0.2, 0.1])
     assert.match(p[0].what, /EPS/)
     assert.equal(housePicture(TRADE, [AI], { symbol: 'ACME' }).length, 1, 'no report: the trade\'s only')
     const t = houseText(p, [HIS])
-    assert.match(t, /- H1 \(the report's EPS \(2027-01-20\); decided by 2027-01-27\): "What EPS does ACME report\?" — beats 70%/)
+    assert.match(t, /EV… are the EVENTS .* H… are questions, never an event/)
+    assert.match(t, /- EV1 \(the report's EPS \(2027-01-20\); decided by 2027-01-27\): "What EPS does ACME report\?" — beats 70%/)
     assert.match(t, /YOUR QUESTIONS LIVE IN THE NETWORK/)
     assert.match(houseText([], []), /none live: your questions stand alone/)
 })
@@ -231,9 +232,9 @@ test("housePicture: the company's events, each by its question, marked as an eve
     const FDA = { node_id: 'n_fda', status: 'live', part: 'pro:ACME', question: 'Does the FDA approve it?', resolve_by: '2027-01-15', options: [opt('approved', 0.7), opt('rejected', 0.3)] }
     const trade = { ...TRADE, events: [{ what: 'the FDA decision', kind: 'fda', on: '2027-01-15', by: null, question: 'n_fda' }, { what: 'gone', kind: 'deal', by: '2027-05-01', question: 'n_nope' }] }
     const p = housePicture(trade, [EPS, STORY, AI, FDA], { symbol: 'ACME', report: REPORT })
-    assert.deepEqual(p.map(h => [h.handle, h.node_id, h.event?.kind ?? null]), [['H1', 'n_eps', 'report'], ['H2', 'n_story', null], ['H3', 'n_fda', 'fda'], ['H4', 'n_ai', null]])
+    assert.deepEqual(p.map(h => [h.handle, h.node_id, h.event?.kind ?? null]), [['EV1', 'n_eps', 'report'], ['H1', 'n_story', null], ['EV2', 'n_fda', 'fda'], ['H2', 'n_ai', null]])
     assert.match(p[2].what, /the event: the FDA decision — on 2027-01-15/)
-    assert.match(houseText(p), /H3 \(the event: the FDA decision/)
+    assert.match(houseText(p), /EV2 \(the event: the FDA decision/)
 })
 
 test('a reaction to an event: its event and day kept on the node; one with no day is the same question by its event', () => {

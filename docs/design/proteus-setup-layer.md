@@ -168,3 +168,33 @@ from the session scratchpad (not kept in the repo).
    rates and blind setups; the grades; the admin's read.
 7. **The company page** — the setup cards under the trade (API + frontend), in the "analysis" wording.
 8. **Tests, the QA / CR cycle, a browser drive**, then the first pass over the live book (~250 horizons, ~$5).
+
+## 8. The first-pass review (Roy, 2026-12-08)
+
+The first pass on dev (219 runs, 12-06 → 12-08, $0.81; 67 names, 96 live setups) reviewed with Roy, then the prompt. Built
+the same day (Roy: "do both together"):
+
+- **His events named apart.** The house's events are EV1, EV2, … (the report's EPS question EV1 when live); every other
+  house question H1, H2, … (network.housePicture). One numbering for both was the top refusal: 49 of 156 hand-ins named a
+  plain question as the event a reaction reacts to. A refusal naming an H… now says it is a question.
+- **Distances in the stock's own σ** (levels.stopRoom / awaySigma — descriptions, never base rates): each horizon says how
+  wide a stop its scale normally gives (the profile's stop × σ, stockProfile.engine SCALES), each stop its width against
+  that, each waiting entry its distance in σ over the horizon.
+- **His reason, or a refusal** (model.checkHorizon — checks, not caps): `stop_why` for a stop wider than his scale gives
+  (from the entry); `fill_why` for a fill of FILL_SURE (0.8)+ on an entry FAR_SIGMA (0.5σ)+ away over its wait;
+  `target_why` for a first target past the trade's price target (the message says so when the entry itself is already past
+  it); and one plan, one scenario — two scenarios on the same entry, stop and first target are refused (GEVO's twins).
+- **Prices under $1** keep four decimals (levels.px): TCRX at 0.1382 had every level collapsed onto 0.12–0.15.
+- **The blind yardstick** falls back to the deep stop's base when the price already sits under the structure stop on both
+  charts (TCRX had none — the cause, not rounding as first guessed).
+- **"Too few daily bars"** holds the trade after one run (layer PERMANENT) — it ran 3–4 times for QNT, SPCX, FPS.
+- **The hand-in guard** MAX_SUBMITS 4 → 10 (MAX_ROUNDS 14), logged when it fires: CVX's five refusals were five real fixes.
+- **The prompt** (prompts/proteus_setup.md): EV / H named; a CHOOSING THE LEVELS part (the stop fits the scale, the first
+  target inside the trade's, one plan one scenario); the odds defined (fill includes the arming; target_first + stop_first
+  may be under 1 — the rest the time exit); scale_why always; what hurts a short weighed in short_why; under-$1 names judged
+  in percent and σ; the question kinds and the follow-up rule moved to the tool's description.
+
+Live check (2026-12-08, Luna): VKTX, COHR, TCRX first hand-in; ORC, SPGI on the third (a stop_why, a scale_why and a
+target_why given); CVX — failed twice before — on the third. VKTX's 95% fill (+35%) and COHR's 33% stop stand: on their own
+σ (VKTX 105% a year, COHR 57% a quarter) they are 0.27σ away and inside the scale's normal stop. Open: sub-$1 names stay
+covered (Roy's call — no price floor).

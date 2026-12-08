@@ -59,7 +59,10 @@ export function housePicture(trade, nodes = [], { symbol, report = null } = {}) 
     const add = (n, what, event = null) => {
         if (!live(n) || seen.has(n.node_id)) return
         seen.add(n.node_id)
-        out.push({ handle: `H${out.length + 1}`, node_id: n.node_id, question: n.question, resolve_by: n.resolve_by ?? null, what,
+        // An EVENT's question is named EV1, EV2, …; every other H1, H2, … (2026-12-08: one numbering for both, and he
+        // named a plain question as the event he reacts to — 49 of 156 refused hand-ins).
+        const handle = event ? `EV${out.filter(x => x.event).length + 1}` : `H${out.filter(x => !x.event).length + 1}`
+        out.push({ handle, node_id: n.node_id, question: n.question, resolve_by: n.resolve_by ?? null, what,
             options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: o.label, p: r3(marginal(nodes, n.node_id, o.key, byId) ?? o.p ?? 0) })),
             ...(event ? { event } : {}) })
     }
@@ -76,7 +79,7 @@ export function housePicture(trade, nodes = [], { symbol, report = null } = {}) 
 
 /** The house's questions in his first message. Pure. */
 export function houseText(picture = [], mine = []) {
-    const L = ['THE HOUSE\'S QUESTIONS ON IT — what your questions hang off (`of`), by name:']
+    const L = ['THE HOUSE\'S QUESTIONS ON IT — what your questions hang off (`of`), by name. EV… are the EVENTS (a reaction names one in `event`; the report is EV1 when its EPS question is live, or `report: true`); H… are questions, never an event:']
     if (!picture.length) L.push('- none live: your questions stand alone (no `of`).')
     for (const h of picture) L.push(`- ${h.handle} (${h.what}; decided by ${h.resolve_by ?? '—'}): "${h.question}" — ${h.options.map(o => `${o.key} ${Math.round(o.p * 100)}%`).join(' · ')}`)
     if (mine.length) {

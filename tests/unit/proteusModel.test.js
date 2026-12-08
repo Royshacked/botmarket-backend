@@ -73,7 +73,7 @@ test('the expected value: under +0.2R on his own odds is refused, with the numbe
 
 test('the sides: a stop over the entry, a target under it; the break\'s assumed stop under its line', () => {
     assert.match(check(setup({ scenarios: [{ ...A, entry: 'E1', stop: 'S2' }] })).reason, /stop S2 \(310\.06\) is not under entry E1/)
-    const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], when: { kind: 'close', chart: 'day', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
+    const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], target_why: 'the break runs past the analyst', when: { kind: 'close', chart: 'day', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
     const r = check(setup({ scenarios: [brk] }))
     assert.equal(r.ok, true, r.reason)
     assert.equal(r.value.horizons[0].scenarios[0].stop.assumed, true)
@@ -81,7 +81,7 @@ test('the sides: a stop over the entry, a target under it; the break\'s assumed 
 })
 
 test('several scenarios say how they relate; ids are their own', () => {
-    const B = { ...A, id: 'B' }
+    const B = { ...A, id: 'B', entry: 'now', odds: { fill: 1, target_first: 0.7, stop_first: 0.3 } }
     assert.match(check(setup({ scenarios: [A, B] })).reason, /say how they relate/)
     assert.equal(check(setup({ scenarios: [A, B], relation: 'alternatives', relation_why: 'one or the other' })).ok, true)
     assert.match(check(setup({ scenarios: [A, A], relation: 'together', relation_why: 'x' })).reason, /its own id/)
@@ -150,7 +150,7 @@ test('a wait already true at today\'s close is refused; a break entry carries it
     const r = check(setup({ scenarios: [{ ...A, when: { kind: 'close', chart: 'day', dir: 'under', level: 346.06, why: 'x' } }] }))
     assert.match(r.reason, /a close under 346\.06 is already true at today's close \(317\.18\)/)
     const H2 = { ...H1, entries: H1.entries.map(e => (e.kind === 'break' ? { ...e, chart: 'week' } : e)) }
-    const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], when: { kind: 'close', chart: 'week', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
+    const brk = { ...A, id: 'B', entry: 'E2', stop: 'S2', targets: ['T2'], target_why: 'the break runs past the analyst', when: { kind: 'close', chart: 'week', dir: 'over', level: 346.06, why: 'the break' }, answer: 'q1.a', odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }
     const ok = checkSetups(lift({ horizons: [setup({ scenarios: [brk] })] }), { cands: { ...CANDS, horizons: [H2] }, trade: TRADE, today: TODAY })
     assert.equal(ok.value.horizons[0].scenarios[0].entry.chart, 'week')
 })
@@ -237,6 +237,9 @@ test('bindEvent: a dated event read on its first close (by at least that day); o
     assert.equal(legacy.event_node, 'n_eps', 'report: true is the report event')
     assert.match(bindEvent(react('q5', { event: 'H9' }), EV_HOUSE), /H9 is not one of the events \(H1 the report, H2 the FDA decision/)
     assert.match(bindEvent({ id: 'q6', kind: 'calm', event: 'H2' }, EV_HOUSE), /only a reaction question reacts to an event/)
+    // A plain question named as the event (49 of 156 refused hand-ins before 2026-12-08): told what it is.
+    const withPlain = [...EV_HOUSE, { handle: 'H7', node_id: 'n_ai', what: 'the trade rests on it', options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] }]
+    assert.match(bindEvent(react('q7', { event: 'H7' }), withPlain), /H7 is a question, not an event — hang off it with `of`, and react to an EV… or the report \(report: true\)/)
     assert.equal(eventDay({ kind: 'report', on: '2026-12-10' }, REPORT), '2026-12-11', 'the report by its hour (after the close)')
 })
 
@@ -274,4 +277,40 @@ test('follow-ups (one-source.md §2.6): under his own answer written before it, 
     assert.deepEqual(ok.value[1].under, { q: 'q1', option: 'yes' })
     assert.equal(ok.value[1].answers[0].ends, 'e')
     assert.match(checkQuestions([calm('q2', 'q1.yes'), calm('q1')], { cands: CANDS, today: TODAY }).reason, /a follow-up comes after its question/)
+})
+
+// 2026-12-08 (Roy): his reason for a wide stop, a near-sure far fill, a target past the trade's; one plan, one scenario.
+const SIG = { ...CANDS, sigma: { long: 0.1, year: 0.3 } }
+const checkS = (h) => checkSetups(lift({ horizons: [h] }), { cands: SIG, trade: TRADE, today: TODAY })
+
+test('a stop wider than the scale normally gives (the profile stop × σ) needs stop_why; within it, none', () => {
+    // long: 0.94 × 10% = 9.4% of the price; A: E1 296.39 → S1 273.77 = 7.6% — within.
+    assert.equal(checkS(setup()).ok, true, checkS(setup()).reason)
+    // On a σ of 5% the long scale gives 4.7% — 7.6% is wider: refused with both numbers, kept with his reason.
+    const tight = (h) => checkSetups(lift({ horizons: [h] }), { cands: { ...CANDS, sigma: { long: 0.05 } }, trade: TRADE, today: TODAY })
+    assert.match(tight(setup()).reason, /stop S1 is 7\.63% from the entry — wider than the long scale normally gives \(4\.7%\)\. Say why/)
+    const r = tight(setup({ scenarios: [{ ...A, stop_why: 'the report can gap it; the November low is the line' }] }))
+    assert.equal(r.ok, true, r.reason)
+    assert.equal(r.value.horizons[0].scenarios[0].stop_why, 'the report can gap it; the November low is the line')
+})
+
+test('a near-sure fill on an entry far over its wait needs fill_why; a modest chance, or a near entry, does not', () => {
+    const far = { ...A, entry: 'E2', stop: 'S2', targets: ['T2'], target_why: 'past it', stop_why: 'the break needs room', when: { kind: 'close', chart: 'day', dir: 'over', level: 346.06, why: 'the break' }, valid_until: '2027-01-15', odds: { fill: 0.95, target_first: 0.6, stop_first: 0.4 } }
+    // 317.18 → 346.06 is ln 1.091 = 8.7%; on a 10% σ over ~28 of 63 sessions that is ~1.3σ.
+    assert.match(checkS(setup({ scenarios: [far] })).reason, /fill 0\.95 on entry E2 \(346\.06\), [\d.]+σ from the close over its wait on the long scale — say why it is that sure \(fill_why\)/)
+    assert.equal(checkS(setup({ scenarios: [{ ...far, fill_why: 'it closed over it twice this month' }] })).ok, true)
+    assert.equal(checkS(setup({ scenarios: [{ ...far, odds: { ...far.odds, fill: 0.5 } }] })).ok, true, 'a modest chance needs no reason')
+    assert.equal(checkSetups(lift({ horizons: [setup({ scenarios: [far] })] }), { cands: CANDS, trade: TRADE, today: TODAY }).ok, true, 'no σ: nothing to measure against')
+})
+
+test('a first target past the trade price target needs target_why; two scenarios on the same levels are refused', () => {
+    const past = { ...A, targets: ['T2'], odds: { fill: 0.4, target_first: 0.5, stop_first: 0.5 } }
+    assert.match(check(setup({ scenarios: [past] })).reason, /first target T2 \(386\.48\) is past the trade's price target \(364\.25\) — say why \(target_why\)/)
+    assert.equal(check(setup({ scenarios: [{ ...past, target_why: 'the measured move runs past it' }] })).ok, true)
+    // An entry already past the price target (the break at 346.06 over a target of 340): the whole plan runs beyond it.
+    const beyond = checkSetups(lift({ horizons: [setup({ scenarios: [{ ...A, entry: 'E2', stop: 'S2', targets: ['T2'], stop_why: 'room', when: { kind: 'close', chart: 'day', dir: 'over', level: 346.06, why: 'the break' }, odds: { fill: 0.5, target_first: 0.6, stop_first: 0.4 } }] })] }),
+        { cands: { ...CANDS, horizons: [{ ...H1, pt: 340 }] }, trade: TRADE, today: TODAY })
+    assert.match(beyond.reason, /its entry E2 \(346\.06\) is already past the trade's price target \(340\) — the whole plan runs beyond the analyst's view/)
+    const twin = { ...A, id: 'B', answer: 'q1.a' }
+    assert.match(check(setup({ scenarios: [A, twin], relation: 'alternatives', relation_why: 'x' })).reason, /scenario B: the same entry, stop and first target as scenario A — one plan is one scenario/)
 })

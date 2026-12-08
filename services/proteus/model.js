@@ -10,11 +10,16 @@
 //   - a horizon missing, unknown, or a HOLD;
 //   - an id not among the candidates, a stop or target on the wrong side of the entry;
 //   - a scenario whose EV — p(target first) × R:R to its first target − p(stop first) — is under +MIN_EV R (§6 1);
-//   - a short without its reason (§6 4); dates outside today … the horizon's end; odds that do not add up.
+//   - a short without its reason (§6 4); dates outside today … the horizon's end; odds that do not add up;
+//   - (2026-12-08, Roy) without his reason: a stop wider than the scale's normal one (stop_why — the profile's stop × σ),
+//     a near-sure fill (FILL_SURE) on an entry FAR_SIGMA or more away over its wait (fill_why), a first target past the
+//     trade's price target (target_why); and two scenarios on the same entry, stop and first target (one plan, one
+//     scenario — never one per answer).
 // The event exit is Prometheus's "breaks if" (§2), the time exit the horizon's end — both from the trade, not from him.
 
 import { KEY } from '../situation/model.js'
 import { openBranches, MAX_DEPTH } from '../situation/followups.js'
+import { stopRoom, awaySigma, sessionsBetween, px } from './levels.js'
 
 export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
 /** The least expected value a scenario keeps, in R (§6 1: +0.2R). */
@@ -36,6 +41,8 @@ export const QUESTION_KINDS = Object.freeze(['first', 'reaction', 'calm'])
  *  within / over 1 ATR down; `calm` — the ATR(14) back within 1.1× its normal by the date. */
 export const FIXED_ANSWERS = Object.freeze({ reaction: ['up', 'within', 'down'], calm: ['yes', 'no'] })
 export const SUM_TOLERANCE = 0.011
+/** A fill chance this high on an entry this far (σ over its wait) is a claim to explain (fill_why) — a check, not a cap. */
+export const FILL_SURE = 0.8, FAR_SIGMA = 0.5
 /** How near a question's level must be to a candidate's price (a fraction of it). */
 export const LEVEL_TOLERANCE = 0.001
 
@@ -241,7 +248,11 @@ export function bindEvent(q, house = [], { report = null, eps = null } = {}) {
     if (q.kind !== 'reaction') return `question ${q.id}: only a reaction question reacts to an event (event)`
     const evs = house.filter(h => h.event)
     const h = evs.find(x => x.handle === q.event)
-    if (!h) return `question ${q.id}: event — ${q.event} is not one of the events (${evs.map(x => `${x.handle} ${x.event.kind === 'report' ? 'the report' : x.event.what}`).join(', ') || 'none'})`
+    if (!h) {
+        const known = evs.map(x => `${x.handle} ${x.event.kind === 'report' ? 'the report' : x.event.what}`).join(', ') || 'none'
+        const plain = house.some(x => x.handle === q.event && !x.event)
+        return `question ${q.id}: event — ${q.event} is not one of the events (${known})${plain ? `; ${q.event} is a question, not an event — hang off it with \`of\`, and react to an EV… or the report (report: true)` : ''}`
+    }
     q.event_node = h.node_id
     delete q.event
     if (h.event.kind === 'report') { q.report = true; return null }
@@ -276,7 +287,7 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
     const sc = Array.isArray(d.scenarios) ? d.scenarios : []
     if (!sc.length || sc.length > MAX_SCENARIOS) return { ok: false, reason: `${k}: a setup has 1 to ${MAX_SCENARIOS} scenarios (none at all → setup: false)` }
     if (sc.length > 1 && (!RELATIONS.includes(d.relation) || !str(d.relation_why))) return { ok: false, reason: `${k}: with several scenarios say how they relate — relation (${RELATIONS.join(' / ')}) and relation_why` }
-    const out = [], seen = new Set()
+    const out = [], seen = new Set(), plans = new Map()
     for (const s of sc) {
         const id = str(s?.id, 12)
         if (!id || seen.has(id)) return { ok: false, reason: `${k}: every scenario needs its own id` }
@@ -297,6 +308,21 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             T.push(x)
         }
         T.sort((a, b) => sg * (a.price - b.price))
+        // One plan, one scenario: two on the same levels are the same order (GEVO 2026-12-08: one per answer of his).
+        const plan = `${E.id}|${S.id}|${T[0].id}`
+        if (plans.has(plan)) return { ok: false, reason: `${at}: the same entry, stop and first target as scenario ${plans.get(plan)} — one plan is one scenario; keep one and rest it on the answer you think likelier` }
+        plans.set(plan, id)
+        // A stop wider than the scale normally gives (the profile's stop × the stock's σ there), from the entry.
+        const room = stopRoom(cands.sigma, d.scale, h.side), width = Math.abs(1 - S.price / E.price)
+        if (room != null && width > room && !str(s.stop_why)) return { ok: false, reason: `${at}: stop ${S.id} is ${r2(width * 100)}% from the entry — wider than the ${d.scale} scale normally gives (${r2(room * 100)}%). Say why this case needs it (stop_why), or choose a nearer stop or another scale` }
+        // A first target past the trade's price target.
+        if (fin(h.pt) && sg * (T[0].price - h.pt) > 0.005 * h.pt && !str(s.target_why)) {
+            // An entry already past the price target (a short's break under it — SPGI 2026-12-08): the whole plan runs beyond.
+            const behind = sg * (h.pt - E.price) <= 0
+            return { ok: false, reason: behind
+                ? `${at}: its entry ${E.id} (${E.price}) is already past the trade's price target (${h.pt}) — the whole plan runs beyond the analyst's view; say why (target_why), or choose an entry short of it`
+                : `${at}: its first target ${T[0].id} (${T[0].price}) is past the trade's price target (${h.pt}) — say why (target_why), or aim at or inside it` }
+        }
         // When it arms.
         const w = s.when ?? { kind: 'now' }
         if (!WHEN_KINDS.includes(w.kind)) return { ok: false, reason: `${at}: when.kind must be one of ${WHEN_KINDS.join(' / ')}` }
@@ -324,6 +350,9 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             const risk = sg * (E.price - S.price), reward = sg * (t.price - E.price)
             return r2(reward / risk)
         })
+        // A near-sure fill on an entry far away over its wait.
+        const away = E.kind === 'now' ? null : awaySigma(cands.sigma, d.scale, { close: cands.close, price: E.price, sessions: sessionsBetween(today, s.valid_until) })
+        if (o.fill >= FILL_SURE && away != null && away >= FAR_SIGMA && !str(s.fill_why)) return { ok: false, reason: `${at}: fill ${o.fill} on entry ${E.id} (${E.price}), ${away}σ from the close over its wait on the ${d.scale} scale — say why it is that sure (fill_why), or give the chance you hold` }
         const ev = evOf(o.target_first, rr[0], o.stop_first)
         if (!(ev >= MIN_EV)) return { ok: false, reason: `${at}: its expected value is ${ev}R (${o.target_first} × ${rr[0]} : 1 to ${T[0].id} − ${o.stop_first}) — under +${MIN_EV}R. Drop it, or choose other candidates` }
         out.push({
@@ -331,8 +360,9 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             entry: { id: E.id, kind: E.kind, price: E.price, how: E.how, ...(E.chart ? { chart: E.chart } : {}) },
             stop: { id: S.id, price: S.price, chart: S.chart, assumed: S.assumed === true },
             targets: T.map((t, j) => ({ id: t.id, price: t.price, rr: rr[j] })),
-            when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: r2(w.level) }), why: str(w.why, 600) },
+            when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: px(w.level) }), why: str(w.why, 600) },
             valid_until: s.valid_until, odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, rests_on: rests,
+            ...(str(s.stop_why) ? { stop_why: str(s.stop_why, 600) } : {}), ...(str(s.fill_why) ? { fill_why: str(s.fill_why, 600) } : {}), ...(str(s.target_why) ? { target_why: str(s.target_why, 600) } : {}),
         })
     }
     return {

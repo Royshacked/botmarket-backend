@@ -1143,7 +1143,11 @@ services/
                             structureOfRows, the right way up), stops checked vs each scale's noise from the start (from the
                             rebound's high, flagged, when exceeded — §6 9), targets (chart, break, his PT, the scale's natural),
                             entries (now · a 1/1.5/2/3 limit ladder · the break), base / break scenarios with R:R; levelsText (ids)
-  proteus/model.js          One-source step 4: bindEvent (a reaction names its event — `event: H…` / report: true; code sets
+                            · 2026-12-08: px (four decimals under $1), stopRoom (the profile's stop × σ) and awaySigma (σ over a
+                            span) — the distances levelsText shows and model's checks read (proteus-setup-layer.md §8)
+  proteus/model.js          2026-12-08 (§8): his reason or a refusal — stop_why (wider than the scale gives), fill_why
+                            (FILL_SURE on an entry FAR_SIGMA+ away), target_why (past the trade's PT); one plan, one scenario.
+                            One-source step 4: bindEvent (a reaction names its event — `event: EV…` / report: true; code sets
                             the day: a dated one's first close, one with no day `upon` its question's answer), eventDay /
                             eventDue (within his horizons — the register uses the same), every event due needs his reaction
                             (checkQuestions), its link the rule's (`required`); MAX_QUESTIONS 7. grading.uponDay grades an

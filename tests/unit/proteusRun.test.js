@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { runSetups, openingText, lastSetupText, _resetBusy } from '../../services/proteus/run.js'
+import { runSetups, openingText, lastSetupText, _resetBusy, MAX_SUBMITS } from '../../services/proteus/run.js'
 
 // One Proteus run, with the model and the stores faked (docs/design/proteus-setup-layer.md §7 step 4).
 
@@ -85,7 +85,7 @@ test('a refused hand-in is said back; the fixed one is saved', async () => {
 test('too many refusals stop the run; nothing saved', async () => {
     const saved = []
     const bad = () => ({ horizons: [] })
-    const r = await runSetups('ACME', {}, deps({ saved, hands: [bad, bad, bad, bad, bad] }))
+    const r = await runSetups('ACME', {}, deps({ saved, hands: Array(MAX_SUBMITS + 1).fill(bad) }))
     assert.equal(r.ok, false)
     assert.equal(r.reason, 'too many refused hand-ins')
     assert.equal(saved.length, 0)
@@ -183,7 +183,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
         { node_id: 'n_old', status: 'live', by: 'proteus', part: 'pro:ACME', question: 'his old one', resolve_by: '2027-01-21', proteus: { kind: 'reaction', on: '2027-01-21', by: '2027-01-29' }, options: [{ key: 'up', p: 0.4 }, { key: 'within', p: 0.4 }, { key: 'down', p: 0.2 }] },
     ]
     const q = (odds, why) => ({ id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-01-29', report: true, ...(why ? { house_why: why } : {}),
-        answers: [{ id: 'up', odds: odds[0], ends: 'e' }, { id: 'within', odds: odds[1], ends: 'e' }, { id: 'down', odds: odds[2], ends: 'e' }], of: [{ node: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
+        answers: [{ id: 'up', odds: odds[0], ends: 'e' }, { id: 'within', odds: odds[1], ends: 'e' }, { id: 'down', odds: odds[2], ends: 'e' }], of: [{ node: 'EV1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
     const hand = (odds) => (o) => { opening = o; const g = goodHand(o); g.horizons[0].questions = undefined; g.horizons[0].scenarios[0].answer = 'q1.up'; return { questions: [q(odds)], ...g } }
     const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, {
         ...deps({ saved, hands: [hand([0.35, 0.35, 0.3]), hand([0.6, 0.3, 0.1])] }),
@@ -192,7 +192,7 @@ test('the house\'s questions in his opening; his, once a name, written into the 
     })
     assert.equal(r.ok, true, r.reason)
     assert.match(opening, /THE HOUSE'S QUESTIONS ON IT/)
-    assert.match(opening, /- H1 \(the report's EPS \(2027-01-20\); decided by 2027-01-27\): "What EPS does ACME report\?" — beats 90% · in_line 6% · misses 4%/)
+    assert.match(opening, /- EV1 \(the report's EPS \(2027-01-20\); decided by 2027-01-27\): "What EPS does ACME report\?" — beats 90% · in_line 6% · misses 4%/)
     assert.match(opening, /YOUR QUESTIONS LIVE IN THE NETWORK[^\n]*\n- "his old one" \(reaction on 2027-01-21/)
     assert.match(r.reply, /Refused: question q1: your reaction odds are flat \(35 \/ 35 \/ 30\) while the house is 90% on beats/)
     assert.equal(wrote.length, 1, 'written once, after the refusal was fixed')
@@ -221,4 +221,13 @@ test('setups not saved: his new questions are withdrawn from the network again',
     const r = await runSetups('ACME', {}, d)
     assert.equal(r.ok, false)
     assert.deepEqual(withdrawn, [[['n_new'], 'ACME']])
+})
+
+test('the blind yardstick: the structure stop base; a price already under it falls back to the deep stop base (TCRX)', async () => {
+    const { blindSetups } = await import('../../services/proteus/run.js')
+    const h = (scenarios) => ({ key: 'h2', ends_on: '2027-09-30', default_scale: 'year', stops: [{ id: 'S1', price: 0.12, chart: 'week' }, { id: 'S2', price: 0.1, chart: 'week' }], targets: [{ id: 'T1', price: 0.19 }], scenarios })
+    const deepOnly = blindSetups({ close: 0.1382, horizons: [h([{ id: 'week_base_deep', stop: 'S2', targets: ['T1'] }])] })
+    assert.deepEqual([deepOnly.h2.entry.price, deepOnly.h2.stop.price, deepOnly.h2.targets[0].price], [0.1382, 0.1, 0.19])
+    const both = blindSetups({ close: 0.1382, horizons: [h([{ id: 'week_base_deep', stop: 'S2', targets: ['T1'] }, { id: 'week_base', stop: 'S1', targets: ['T1'] }])] })
+    assert.equal(both.h2.stop.id, 'S1', 'the structure stop first')
 })

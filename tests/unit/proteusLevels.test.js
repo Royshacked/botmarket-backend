@@ -114,7 +114,7 @@ test('levelsText: ids, prices and their sources; told never to use another numbe
     const t = levelsText(c)
     assert.match(t, /^CANDIDATE LEVELS \(code's — pick from these; never another number\)/)
     assert.match(t, /HORIZON h1 — BUY \(long\) to 2027-06-30, \d+ sessions; default scale (long|year); Prometheus's target 135/)
-    assert.match(t, /- S1 [\d.]+ \([\d.]+% from the close\)/)
+    assert.match(t, /- S1 [\d.]+ \([\d.]+% from the close( — [\d.]+× the scale's normal stop)?\)/)
     assert.match(t, /- T\d 135 /)
     assert.match(t, /day_base: in now or lower, stop S\d/)
     assert.doesNotMatch(t, /should|recommend|likely/i)
@@ -130,4 +130,23 @@ test('a horizon already ended gets no candidates; a break entry names its chart'
     const c = candidateLevels({ trade: trade([H('h1', 'buy', 135, TODAY), H('h2', 'buy', 135)]), bars: BARS, facts: behaviourFacts(BARS), today: TODAY })
     assert.deepEqual(c.horizons.map(h => h.key), ['h2'])
     for (const e of c.horizons[0].entries.filter(x => x.kind === 'break')) assert.ok(['day', 'week'].includes(e.chart))
+})
+
+test('the distances in σ (2026-12-08): the scale normal stop, each stop against it, each waiting entry in σ over the horizon', async () => {
+    const { stopRoom, awaySigma, px } = await import('../../services/proteus/levels.js')
+    const c = candidateLevels({ trade: trade([H('h1', 'buy', 135)]), bars: BARS, facts: behaviourFacts(BARS), today: TODAY })
+    assert.ok(Object.keys(c.sigma).length > 0, 'each scale σ carried on the candidates')
+    const t = levelsText(c)
+    assert.match(t, /a stop is normally given [\d.]+% of the price/)
+    assert.match(t, /× the scale's normal stop/)
+    // The profile's own constants (stockProfile.engine SCALES): swing 1.73σ, a short's 2.10σ.
+    assert.equal(Math.round(stopRoom({ swing: 0.1 }, 'swing', 'long') * 1000) / 1000, 0.173)
+    assert.equal(Math.round(stopRoom({ swing: 0.1 }, 'swing', 'short') * 1000) / 1000, 0.21)
+    assert.equal(stopRoom({}, 'swing'), null)
+    // +35% over a year on a 60% yearly σ: ln(1.35) / 0.6 ≈ 0.5σ.
+    assert.equal(awaySigma({ year: 0.6 }, 'year', { close: 32, price: 43.2, sessions: 252 }), 0.5)
+    assert.equal(awaySigma({ year: 0.6 }, 'year', { close: 32, price: 43.2, sessions: 63 }), 1, 'a quarter: √(63/252) of the σ — twice as far')
+    assert.equal(awaySigma({}, 'year', { close: 32, price: 43.2, sessions: 252 }), null)
+    // A price under $1 keeps four decimals (TCRX at 0.1382 collapsed onto cents).
+    assert.deepEqual([px(0.13824), px(12.3456), px(null)], [0.1382, 12.35, null])
 })

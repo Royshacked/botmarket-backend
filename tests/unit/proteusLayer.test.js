@@ -136,6 +136,16 @@ test('backoff: a trade whose runs failed MAX_FAILS times in a week is left', asy
     assert.deepEqual(r.held, ['A'])
 })
 
+test('a failure no retry cures (too few daily bars) holds the trade after ONE run; a new trade id runs again', async () => {
+    const x = deps({ trades: [T('A', 't1')] })
+    x.db.rowsLog.push({ symbol: 'A', key: 'A|trade|t1', trade_id: 't1', day: '2026-12-05', ok: false, reason: 'too few daily bars (128)' })
+    const r = await proteusTick(x.d)
+    assert.equal(r.ran.length, 0)
+    assert.deepEqual(r.held, ['A'])
+    x.d.trades = async () => [T('A', 't2')]
+    assert.deepEqual((await proteusTick(x.d)).ran.map(y => y.symbol), ['A'], 'a revised trade is tried again')
+})
+
 test('a trade whose BUY / SELL horizons have all ended retires its setups', () => {
     const r = tradeWakes([T('A', 't1', ['buy'], '2026-12-01'), T('B', 't2', ['buy'], '2027-01-31')], [{ symbol: 'A', trade_id: 't1' }, { symbol: 'B', trade_id: 't2' }], '2026-12-07')
     assert.deepEqual(r.retire, ['A'])

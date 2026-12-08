@@ -39,6 +39,8 @@ export const RUNS_PER_TICK = 5
 export const WAKE_HOUR_UTC = 22
 /** Failed runs on one trade in BACKOFF_DAYS before its wakes stop (review 2026-12-06: a failing wake ran every day). */
 export const MAX_FAILS = 3, BACKOFF_DAYS = 7
+/** Run failures no retry cures before the trade or the bars change. */
+export const PERMANENT = /^too few daily bars/
 
 /** PROTEUS_DAILY_USD: the day's ceiling, $; "0" — off; unset or not a number — MAX_USD_DAY. */
 export const dailyUsd = () => {
@@ -235,7 +237,10 @@ export async function proteusTick(deps = _deps) {
         const fails = (w) => {
             const mine = recent.filter(r => r.symbol === w.symbol && r.trade_id === w.trade_id).sort((a, b) => String(a.at).localeCompare(String(b.at)))
             const lastOk = mine.map(r => r.ok).lastIndexOf(true)
-            return mine.slice(lastOk + 1).filter(r => r.ok === false).length
+            const since = mine.slice(lastOk + 1).filter(r => r.ok === false)
+            // A failure the next run cannot cure (too little price history) holds the trade at once (2026-12-08: QNT, SPCX,
+            // FPS each ran 3–4 times for the same "too few daily bars").
+            return since.some(r => PERMANENT.test(r.reason ?? '')) ? MAX_FAILS : since.length
         }
         const spent = async () => (await log.find({ day: today }, { projection: { _id: 0, cost_usd: 1 } }).toArray()).reduce((a, r) => a + (r.cost_usd ?? 0), 0)
         out.held = []
