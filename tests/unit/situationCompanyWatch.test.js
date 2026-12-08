@@ -72,6 +72,24 @@ test('companyTick: the feed after the parts, done for the week when it ran; the 
     assert.deepEqual([r.did, r.looked, r.feed_pickup, h.saved[0].retry_day], ['retry', 3, 'busy', '2026-12-01'])
 })
 
+test('a new week starts clean: the first save clears last week\'s marks, so the parts run again (bug 2026-12-08)', async () => {
+    // The record as dev had it: last week's parts and feed done.
+    let rec = { _id: COMPANY_STATE_ID, week: '2026-11-23', look_done: true, parts_done: true, parts_at: '2026-11-28T06:19:10Z', parts_cost_usd: 1.85, feed_done: true, feed_at: '2026-11-28T17:22:31Z', feed_queued: 25, retry_day: '2026-11-29' }
+    const apply = (u) => { rec = { ...rec, ...u.$set }; for (const k of Object.keys(u.$unset ?? {})) delete rec[k] }
+    const coll = { findOne: async () => rec, updateOne: async (q, u) => apply(u) }
+    _setIO({ on: () => true, now: () => at('2026-12-01T10:00:00Z'), db: async () => ({ collection: () => coll }), flags: async () => ({ _id: W, triage: {} }),
+        look: async () => ({ looked: 10, left: 0 }), parts: async () => ({ ok: true, reviewed: [1], closed: [], gone: [], failed: [], cost_usd: 2 }) })
+    assert.equal((await companyTick()).did, 'look')
+    assert.equal(rec.week, W)
+    assert.deepEqual([rec.parts_done, rec.feed_done, rec.parts_at], [undefined, undefined, undefined], 'last week\'s marks are gone')
+    assert.equal(rec.look_done, true)
+    assert.equal((await companyTick()).did, 'parts', 'the week\'s parts run')
+    assert.equal(rec.parts_done, true)
+    // Within the week, saves merge (nothing is cleared).
+    assert.equal((await companyTick()).did, 'feed')
+    assert.deepEqual([rec.look_done, rec.parts_done], [true, true])
+})
+
 test("spentThisWeek counts the company triage on the builds' side only", async () => {
     const { spentThisWeek } = await import('../../services/situation/watch.js')
     const rows = { situation_company_flags: [{ triage: { cost_usd: 0.15 } }] }

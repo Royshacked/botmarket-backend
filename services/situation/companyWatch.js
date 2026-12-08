@@ -27,6 +27,8 @@ const LOG = '[situation.companyWatch]'
 export const COMPANY_START_HOUR_UTC = 6
 /** The watch record's company slot. */
 export const COMPANY_STATE_ID = 'company'
+/** The week's marks on the record — cleared when a new week starts (companyTick's save). */
+export const WEEK_SLOT = Object.freeze(['look_done', 'looked_at', 'retry_day', 'parts_done', 'parts_at', 'parts_cost_usd', 'feed_done', 'feed_at', 'feed_queued'])
 
 export const companyOn = () => /^(1|true|yes|on)$/i.test(String(process.env.SITUATION_COMPANY ?? '').trim())
 
@@ -72,7 +74,14 @@ export async function companyTick() {
         const rec = await coll.findOne({ _id: COMPANY_STATE_ID })
         const state = rec?.week === week ? rec : { week }
         const flags = await _io.flags(week)
-        const save = (set) => coll.updateOne({ _id: COMPANY_STATE_ID }, { $set: { week, ...set } }, { upsert: true })
+        // A new week starts CLEAN: the first save of a week clears last week's marks. ($set alone kept them: the week's
+        // look moved `week` on, and last week's parts_done / feed_done then read as this week's — the parts never ran
+        // after 2026-11-28, found 2026-12-08.)
+        const stale = rec && rec.week !== week ? WEEK_SLOT.filter(k => k in rec) : []
+        const save = (set) => coll.updateOne({ _id: COMPANY_STATE_ID }, {
+            $set: { week, ...set },
+            ...(stale.filter(k => !(k in set)).length ? { $unset: Object.fromEntries(stale.filter(k => !(k in set)).map(k => [k, ''])) } : {}),
+        }, { upsert: true })
         const due = companyDue(now, state, flags)
         if (due === 'wait' || due === 'nothing') return { did: due }
         if (due === 'look') {
