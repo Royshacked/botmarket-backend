@@ -1521,7 +1521,7 @@ services/
                             → parts (all inside SITUATION_BUILD_WEEKLY_USD; counted in spentThisWeek 'builds') → a
                             daily gap piece.
                             A new week starts clean (WEEK_SLOT unset; thisWeeks drops a done mark older than the week, 2026-12-08), and
-                            once a day after the week's steps THE DAILY SCORE ('score': companyParts.scoreDaily).
+                            THE DAILY SCORE first, once a day ('score': companyParts.scoreDaily; its rows marked daily — building.js reads the weekly ones).
   situation/review.js       cardLines / postReviewCard (to Roy only, botId axl, type situation_review; the first build
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).
