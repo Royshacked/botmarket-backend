@@ -93,6 +93,12 @@ A list that picks names where nothing happens more often than the rest is wrong.
    - a message in the SOCIAL chat (the house's, like a DM);
    - an entry in the NOTIFICATIONS list;
    - the Today list's button in the CHAT BOX HEADER, PULSING while the day's list is unseen.
+
+   BUILT 2026-12-08: the message is Axl's card `today_list` and the "notification" is its push (the old notifications
+   feed was retired) — one postCard. The delivery is its own loop on EVERY instance (prod's users are in prod's DB;
+   the list itself is made on dev and read through). No list on weekends. The off switch is Settings → Alerts →
+   "Today's list" (`preferences.todayList`). The list is first in the Menu ("Today"); a row opens the company's page in
+   the Analysis department (the menu item renamed from "Analysis", 2026-12-08).
 5. **Grading** as §7.
 
 ## 9. Build steps (after Roy reviews this)

@@ -1217,7 +1217,10 @@ services/
                             checkPicks (only gathered names, once each, a real horizon, a plain line: no prices / % /
                             machinery); store.js `today_lists` one doc a day; view.js todayView (readers: no how);
                             layer.js todayTick — once a trading day from 10:00 UTC once proteusPending() is 0 (by 13:00
-                            anyway), on the setup layer's gate; deliver.js — step 5, not built. GET /api/forecast/today
+                            anyway), on the setup layer's gate; weekends skipped. deliver.js deliverTick — its OWN loop on
+                            EVERY instance (a user lives in his instance's DB): the day's list once a user, an Axl card
+                            `today_list` in the social chat + its push (postCard), skipping `preferences.todayList` false
+                            (user.model listUserIdsWithout). GET /api/forecast/today
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit

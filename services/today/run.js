@@ -84,7 +84,8 @@ export async function runToday(deps = _deps) {
             if (out.list) return 'Already saved — your work is done.'
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; logger.error(LOG, 'the hand-in guard fired', { submits: out.submits }); return 'Stopped: too many refused hand-ins. End now.' }
             const c = checkPicks(draft, { blocks: g.blocks })
-            if (!c.ok) { logger.info(LOG, 'a hand-in refused', { n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
+            // What he sent, in short (2026-12-08: two empty hand-ins before a good one — the shape tells why).
+            if (!c.ok) { logger.info(LOG, 'a hand-in refused', { n: out.submits, reason: c.reason, sent: JSON.stringify(draft ?? null).slice(0, 300) }); return `Refused: ${c.reason}` }
             const names = c.value.picks.length ? await Promise.resolve(deps.names?.(c.value.picks.map(p => p.symbol)) ?? new Map()).catch(() => new Map()) : new Map()
             const picks = c.value.picks.map(p => ({ ...p, name: names.get(p.symbol) ?? null }))
             const saved = await deps.save({ ...base, ...c.value, picks, cost_usd: cost })
