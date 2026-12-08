@@ -78,8 +78,8 @@ const ci = (o = {}) => ({ symbol: 'ACME', horizon: 'h1', what: 'trade', line: 'T
 test('groups: a valid hand-in carries the move then → now, filled by code', () => {
     const r = checkGroups({ heating: [gi()], cooling: [] }, { blocks: G })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.value.items[0].move, { now: 0.6, then: 0.3, since: '2026-12-01' })
-    assert.deepEqual(groupMove(G[1], 'near', 'lose'), { now: 0.7, then: null, since: null })
+    assert.deepEqual(r.value.items[0].move, { now: 0.6, then: 0.3, since: '2026-12-01', prev: 0.4 })
+    assert.deepEqual(groupMove(G[1], 'near', 'lose'), { now: 0.7, then: null, since: null, prev: null })
 })
 
 test('groups refused: unknown, twice, window / side, the direction against the odds, the line', () => {
@@ -104,7 +104,7 @@ test('companies: valid, and refused — unknown, twice, horizon, what, no setup,
     assert.equal(r.ok, true, r.reason)
     // The case's side counts: the first BUY version (12-05, 50%) → now 70%; the earlier SELL is another case.
     assert.deepEqual([r.value.items[0].move.then, r.value.items[0].move.now, r.value.items[0].move.since], [0.5, 0.7, '2026-12-05'])
-    assert.deepEqual(companyMove(C[0], 'h1').setup, { now: 0.4, then: 0.2, since: '2026-12-05' })
+    assert.deepEqual(companyMove(C[0], 'h1').setup, { now: 0.4, then: 0.2, since: '2026-12-05', prev: 0.2 })
     assert.match(checkCompanies({ heating: [ci({ symbol: 'zz' })] }, { blocks: C }).reason, /ZZ is not one of the companies/)
     assert.match(checkCompanies({ heating: [ci()], cooling: [ci()] }, { blocks: C }).reason, /listed twice/)
     assert.match(checkCompanies({ heating: [ci({ horizon: 'h2' })] }, { blocks: C }).reason, /horizon h2 is not one of its \(h1\)/)
@@ -210,4 +210,12 @@ test('Axl: get_forecast view "heat" reads the latest day', async () => {
     const { makeForecastHandlers } = await import('../../services/tools/forecast.tools.js')
     const h = makeForecastHandlers({ heat: async () => null })
     assert.match(await h.get_forecast({ view: 'heat' }), /not judged/)
+})
+
+// Roy 2026-12-08 ("that's why we have judgement"): a case that rose and has now turned is his to call.
+test('againstMove: refused only when both the move since then and the latest step go against him', () => {
+    assert.equal(againstMove('cooling', { then: 0.3, prev: 0.8, now: 0.6, since: 'd' }, 'x'), null, 'turned down: cooling is his call')
+    assert.equal(againstMove('heating', { then: 0.8, prev: 0.3, now: 0.5, since: 'd' }, 'x'), null, 'turned up: heating is his call')
+    assert.match(againstMove('cooling', { then: 0.65, prev: 0.8, now: 0.97, since: 'd' }, 'x'), /\(80% the read before\).*heating, or leave it out/)
+    assert.match(againstMove('heating', { then: 0.5, prev: null, now: 0.3, since: 'd' }, 'x'), /cooling, or leave it out/)
 })

@@ -23,21 +23,26 @@ const pc = (p) => `${Math.round(p * 100)}%`
 /**
  * The direction against the measured move → the reason, else null. His judgement decides whether a move is real and how
  * it ranks; it cannot call a rise cooling (the first live run, 2026-12-08: a group whose odds to lose went 65% → 97% was
- * listed as cooling, a setup whose chance fell as heating). Pure.
+ * listed as cooling, a setup whose chance fell as heating). Refused only when BOTH the move since `then` and the latest
+ * step (`prev` → now) go against him: a case that rose and has now turned (30% → 80% → 60%) is his to call cooling
+ * (Roy, 2026-12-08: "that's why we have judgement"). Pure.
  */
 export function againstMove(dir, m, what) {
     if (!m || !fin(m.now) || !fin(m.then)) return null
-    const d = m.now - m.then
-    if (dir === 'heating' && d < -AGAINST) return `its ${what} went ${pc(m.then)} → ${pc(m.now)} since ${m.since}: that case got weaker — cooling, or leave it out`
-    if (dir === 'cooling' && d > AGAINST) return `its ${what} went ${pc(m.then)} → ${pc(m.now)} since ${m.since}: that case got stronger — heating, or leave it out`
-    return null
+    const sign = dir === 'heating' ? -1 : 1
+    const against = (from) => !fin(from) || sign * (m.now - from) > AGAINST
+    if (!against(m.then) || (fin(m.prev) && !against(m.prev))) return null
+    return `its ${what} went ${pc(m.then)} → ${pc(m.now)} since ${m.since}${fin(m.prev) && m.prev !== m.then ? ` (${pc(m.prev)} the read before)` : ''}: that case got ${dir === 'heating' ? 'weaker — cooling' : 'stronger — heating'}, or leave it out`
 }
+
+/** The read before the latest in a path → its value, else null. */
+const prevOf = (path, at) => { const p = path.length > 1 ? at(path.at(-2)) : null; return fin(p) ? p : null }
 
 /** A group's odds then → now on the case's side (`win` | `lose`) and window. Pure. */
 export function groupMove(b, window, side) {
     const at = (w) => w?.[window]?.[side === 'win' ? 'p_win' : 'p_lose']
     const first = b.path.find(p => fin(at(p)))
-    return { now: fin(at(b)) ? at(b) : null, then: first && first !== b.path.at(-1) ? at(first) : null, since: first && first !== b.path.at(-1) ? first.as_of : null }
+    return { now: fin(at(b)) ? at(b) : null, then: first && first !== b.path.at(-1) ? at(first) : null, since: first && first !== b.path.at(-1) ? first.as_of : null, prev: prevOf(b.path, at) }
 }
 
 /** A company's odds then → now for a horizon: the trade's, and its setup's best plan (`setup` when it rides). Pure. */
@@ -48,8 +53,9 @@ export function companyMove(b, key) {
     const sNow = b.setup?.now?.find(x => x.key === key)?.odds ?? null
     const firstSetup = b.setup?.path?.find(p => p.horizons.some(x => x.key === key && fin(x.odds)))
     const setupThen = firstSetup && firstSetup !== b.setup.path.at(-1) ? firstSetup.horizons.find(x => x.key === key).odds : null
-    return { now: h?.odds ?? null, then: tradeThen, since: tradeThen != null ? firstTrade.on : null,
-        setup: b.setup ? { now: sNow, then: setupThen, since: setupThen != null ? firstSetup.on : null } : null }
+    const tradeAt = (p) => p.horizons.find(x => x.key === key && x.verdict === h?.verdict)?.odds
+    return { now: h?.odds ?? null, then: tradeThen, since: tradeThen != null ? firstTrade.on : null, prev: prevOf(b.path, tradeAt),
+        setup: b.setup ? { now: sNow, then: setupThen, since: setupThen != null ? firstSetup.on : null, prev: prevOf(b.setup.path, (p) => p.horizons.find(x => x.key === key)?.odds) } : null }
 }
 
 /**
