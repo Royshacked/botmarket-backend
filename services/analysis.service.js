@@ -35,7 +35,7 @@ const WRITER_SYSTEM = [
     'Write it for the user in plain, warm English: what the department sees — the rating and price target with their dates (a company), or the outlook near and far and the leading names (a theme); why; what could lift it and what could sink it; what would change its mind.',
     'NEVER HOW: never mention questions, odds, probabilities, percent chances, scenarios, a network, forecasts or forecasting, branches, signposts, models, or any analyst or agent by name. Say what the department sees and why — never how it got there. A price target, a range or a percent price move is fine.',
     'End with one line: the department keeps following it from now on, and its view updates as news comes in.',
-    'Short: 6-12 lines, a bold first line naming the company or theme. Not advice: say it is the department\'s view.',
+    'Short: 6-12 lines. The first line is a bold heading naming the company or theme, ALONE on its line; the text starts on the next. Not advice: say it is the department\'s view.',
     'Answer as JSON {"text": "..."}.',
 ].join('\n')
 
@@ -181,6 +181,14 @@ export function fallbackCompany(t) {
     return [`**${t?.symbol} — our analysis department's first read**`, ...hs, '', 'The department keeps following it from now on; its view updates as news comes in.'].join('\n')
 }
 
+/**
+ * A bold heading the text runs straight on from ("**Costco (COST): Hold** The department's…") gets its own line; a name
+ * led into with a dash or a colon ("**CVX** — rated BUY") is meant that way and stays. Pure.
+ */
+export function headingOwnLine(text) {
+    return String(text ?? '').replace(/^(\*\*[^*\n]+\*\*)[ \t]*(?=[^\s—–:-])/, '$1\n\n')
+}
+
 /** The writer's summary, checked (never how); once more on a slip, then code's fallback. */
 async function writeSummary({ kind, title, body }, userId, deps, fallback) {
     const model = await deps.model()
@@ -192,7 +200,7 @@ async function writeSummary({ kind, title, body }, userId, deps, fallback) {
             onUsage: (u, m) => { Promise.resolve(deps.record(userId, m, u)).catch(() => {}) } }).catch(err => ({ data: null, reason: err.message }))
         const text = String(r?.data?.text ?? '').trim()
         const slip = text ? howWord(text) : 'nothing written'
-        if (!slip) return text
+        if (!slip) return headingOwnLine(text)
         logger.warn(LOG, 'the summary was refused', { title, slip, attempt })
         note = `\nYOUR LAST TRY SAID "${slip}" — a word the user must never read. Write it again without it.`
     }

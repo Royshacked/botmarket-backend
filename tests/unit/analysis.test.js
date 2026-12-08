@@ -242,3 +242,13 @@ test('the view\'s written lines, for a trader: every `line` at any depth in plai
     assert.equal(out.rows[0].tail.line, 'large fall less likely')
     assert.equal(view.flags[0].line, 'chance to win, 6m rose 40% to 65% — the network sees it (N3: yes)', 'the input is not changed')
 })
+
+test('the summary\'s bold heading stands on its own line; one already apart, or none, is left as it is', async () => {
+    const { headingOwnLine } = await import('../../services/analysis.service.js')
+    assert.equal(headingOwnLine('**Costco (COST): Hold** The department’s view is Hold.'), '**Costco (COST): Hold**\n\nThe department’s view is Hold.')
+    assert.equal(headingOwnLine('**Costco (COST): Hold**\nThe view.'), '**Costco (COST): Hold**\nThe view.')
+    assert.equal(headingOwnLine('No heading, **bold** inside.'), 'No heading, **bold** inside.')
+    assert.equal(headingOwnLine('**CVX** — rated BUY, target $180.'), '**CVX** — rated BUY, target $180.')
+    assert.equal(headingOwnLine('**CVX**: rated BUY.'), '**CVX**: rated BUY.')
+    assert.equal(headingOwnLine(''), '')
+})
