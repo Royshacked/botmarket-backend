@@ -7,9 +7,13 @@
 //                after a wait is not one: the company page says "don't buy now");
 //   diversifier  a mega cap (MEGA_CAP and over) the house does not rate SELL now — covered or not;
 //   other        not a US company the profile knows (crypto, FX, futures, a foreign listing): the rule does not reach it.
-// Anything else is REFUSED: a blocking check the go step hands back to Atlas, with what to put in its place. The rule is
+// Anything else is REFUSED — and so is a name that could not be CHECKED (the house's trades or its profile unread): never
+// passed unchecked, said and logged, "try again in a moment". Anything refused is: a blocking check the go step hands back to Atlas, with what to put in its place. The rule is
 // CODE — the prompt says it too, but a book that breaks it is never generated.
 
+import { logger } from './logger.service.js'
+
+const LOG = '[bookPicks]'
 export const MEGA_CAP = 200e9
 
 /** The house's verdict on a company NOW: his nearest horizon not yet ended → 'buy' | 'hold' | 'sell', or null (no trade). Pure. */
@@ -40,9 +44,9 @@ export function pickRole(asset, { profile = null, verdict = null } = {}) {
 
 const _deps = {
     profile: async (asset) => {
-        const { getListingFacts, getMarketCap } = await import('../providers/fmp.provider.js')
-        const [facts, cap] = await Promise.all([getListingFacts(asset), getMarketCap(asset)])
-        return facts ? { fund: facts.fund === true, cap } : null
+        // Throws on a failed read; null = FMP has no such listing (getProfileFacts).
+        const { getProfileFacts } = await import('../providers/fmp.provider.js')
+        return getProfileFacts(asset)
     },
     trades: async () => (await import('./prometheus/store.js')).liveTrades(),
     today: () => new Date().toISOString().slice(0, 10),
@@ -50,21 +54,29 @@ const _deps = {
 /** Test seam (tests/setup.mjs stubs the reads). */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
+const unread = (a) => ({ role: null, unread: true, why: `${a}: could not be checked against the house's company rule just now (a data read failed) — try again in a moment` })
+
 /**
- * Every asset's role → `{ roles: Map(asset → { role, why }), refused: [why] }`. A profile that cannot be read leaves the
- * name as `other` (never refused on a failed read — said in the log by the caller's check). Never throws.
+ * Every asset's role → `{ roles: Map(asset → { role, why, unread? }), refused: [why] }`. A name whose trades or profile
+ * cannot be read is REFUSED as unchecked (`unread: true`), and logged — never passed. Never throws.
  */
 export async function checkPicks(assets = [], deps = _deps) {
     const roles = new Map(), refused = []
     const list = [...new Set((assets ?? []).map(a => String(a ?? '').trim().toUpperCase()).filter(Boolean))]
     if (!list.length) return { roles, refused }
     const today = deps.today()
-    const trades = await deps.trades().catch(() => null)
-    // No trades read: the rule cannot be judged — nothing refused on a failed read.
-    if (!trades) { for (const a of list) roles.set(a, { role: 'unread', why: null }); return { roles, refused } }
+    const trades = await deps.trades().catch(err => { logger.warn(LOG, "the house's trades could not be read", err.message); return null })
+    if (!Array.isArray(trades)) {
+        for (const a of list) { const r = unread(a); roles.set(a, r); refused.push(r.why) }
+        return { roles, refused }
+    }
     const bySym = new Map(trades.map(t => [String(t.symbol).toUpperCase(), t]))
     await Promise.all(list.map(async (a) => {
-        const profile = await deps.profile(a).catch(() => null)
+        let profile
+        try { profile = await deps.profile(a) } catch (err) {
+            logger.warn(LOG, `${a}: profile could not be read`, err.message)
+            const r = unread(a); roles.set(a, r); refused.push(r.why); return
+        }
         const r = pickRole(a, { profile, verdict: nowVerdict(bySym.get(a), today) })
         roles.set(a, r)
         if (!r.role) refused.push(r.why)

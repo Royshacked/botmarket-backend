@@ -33,8 +33,8 @@ _setAllocationDeps({ split: async () => null, history: async () => null, views: 
 _setCompanyNetDeps({ db: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [] }) }) }) })
 
 // No test reads the company rule's inputs for real (2026-12-08): every sized plan runs it (bookPicks.checkPicks) — the
-// house's trades and each name's profile (FMP). Unread, nothing is refused. A test that needs them sets its own.
-_setBookPicksDeps({ trades: async () => null, profile: async () => null })
+// house's trades (none) and each name's profile (none: not a company the rule reaches). A test that needs them sets its own.
+_setBookPicksDeps({ trades: async () => [], profile: async () => null })
 
 after(async () => {
     // Never fail a green suite on teardown. A close that throws is worth seeing, but it is not a

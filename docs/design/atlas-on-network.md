@@ -141,7 +141,10 @@ mega caps "unless SELL". Every NEW holding is one of (services/bookPicks.service
 - **a diversifier** — a mega cap ($200B+ in market value) the house does not rate SELL, covered or not.
 Anything else is a BLOCKING check the go step hands back to Atlas (a book that breaks it is never generated). A name the
 book already holds is never refused by the rule — the house's later HOLD on it is the review's to weigh. Each holding's
-role rides on it (`pick_role`). On 2026-12-08: 15 companies were a BUY now (the rest of the analyst's BUYs come after a wait).
+role rides on it (`pick_role`). A review's `add_item` (a name not held) is checked the same way: refused, the update
+carries `checks.blocking` and its Accept is refused (`picks_refused`). A name that could not be CHECKED (the house's
+trades or its FMP profile unread) is refused as unchecked — "try again in a moment" — and logged, never passed; a
+symbol FMP has no profile for (crypto, FX) is outside the rule. On 2026-12-08: 15 companies were a BUY now (the rest of the analyst's BUYs come after a wait).
 
 ## 7. Allocation (layer 6; Roy, 2026-12-01: all agreed)
 

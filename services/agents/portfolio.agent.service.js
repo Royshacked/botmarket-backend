@@ -344,7 +344,7 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     const build = talkFirst && !portfolioId && /<build>[\s\S]*?<\/build>/.test(raw)
 
     if (capturedPlan) capturedPlan = await _sizePlan(capturedPlan, { mandate: capturedMandate ?? mandate, held: (portfolioState?.ideas ?? []).map(i => i.asset) })
-    if (capturedUpdate) capturedUpdate = _dropReviewAddCounts(capturedUpdate)
+    if (capturedUpdate) capturedUpdate = await _checkReviewAdds(_dropReviewAddCounts(capturedUpdate), { held: (portfolioState?.ideas ?? []).map(i => i.asset) })
     const go = _atlasGo({ raw, portfolioId, cutShort, plan: capturedPlan, adopt, reply, pending: screenRequests.length > 0 || !!route.result().route })
 
     logger.info(LOG, 'chatStream done', { go, cutShort, replyLength: reply.length, hasPlan: !!capturedPlan, hasUpdate: !!capturedUpdate, hasMandate: !!capturedMandate, hasThesis: !!capturedThesis, screenRequests: screenRequests.length, coverageRefresh: !!coverageRefresh, phase: phase.get() })
@@ -432,6 +432,35 @@ export function _dropReviewAddCounts(update) {
     return update
 }
 
+const PICK_RULE = "a company goes in only when the house rates it BUY now; to diversify, an ETF (SPY, QQQ, bonds, the sleeve's) or a mega cap not rated SELL"
+
+/** The company rule on NEW names → `{ roles, blocking }` (bookPicks.checkPicks; a check that throws blocks them all, said). */
+async function _picksFor(assets, _checkPicks) {
+    if (!assets.length) return { roles: new Map(), blocking: [] }
+    try {
+        const r = await _checkPicks(assets)
+        return { roles: r.roles, blocking: r.refused.map(w => `${w} — ${PICK_RULE}.`) }
+    } catch (err) {
+        logger.warn(LOG, 'the company rule could not be checked', err.message)
+        return { roles: new Map(), blocking: [`${assets.join(', ')}: could not be checked against the house's company rule just now — try again in a moment.`] }
+    }
+}
+
+/**
+ * THE COMPANY RULE ON A REVIEW'S ADDS (bookPicks.service; atlas-on-network.md §6b): each `add_item` opens a name the book
+ * does not hold, so it is checked like a new holding in a plan; refused, the update carries `checks.blocking` and Accept
+ * refuses it (portfolio.actions). Trims, exits and adds to held names are never checked. → the update.
+ */
+export async function _checkReviewAdds(update, { held = [], _checkPicks = checkPicks } = {}) {
+    const changes = Array.isArray(update?.changes) ? update.changes : []
+    const heldSet = new Set((held ?? []).map(a => String(a ?? '').toUpperCase()))
+    const adds = [...new Set(changes.filter(c => c?.action === 'add_item').map(c => String(c.item?.asset ?? '').toUpperCase()).filter(a => a && !heldSet.has(a)))]
+    const picks = await _picksFor(adds, _checkPicks)
+    for (const c of changes) if (c?.action === 'add_item' && c.item) { const r = picks.roles.get(String(c.item.asset ?? '').toUpperCase()); if (r) c.item.pick_role = r.role }
+    if (picks.blocking.length) update.checks = { blocking: picks.blocking }
+    return update
+}
+
 /**
  * Deterministically finalize a captured plan's allocations and quantities so
  * the LLM never has to do the arithmetic:
@@ -486,13 +515,11 @@ export async function _sizePlan(plan, { mandate = null, held = [], _runChecks = 
     // of a saved book: the house's later HOLD on a held name is the review's to weigh, not a lock on every update).
     const heldSet = new Set((held ?? []).map(a => String(a ?? '').toUpperCase()))
     const fresh = ideas.map(i => String(i.asset ?? '').toUpperCase()).filter(a => a && !heldSet.has(a))
-    const picks = await _checkPicks(fresh).catch(err => { logger.warn(LOG, 'sizePlan: the company rule could not be read', err.message); return null })
-    if (picks) {
-        for (const i of ideas) { const r = picks.roles.get(String(i.asset ?? '').toUpperCase()); i.pick_role = r?.role ?? (heldSet.has(String(i.asset ?? '').toUpperCase()) ? 'held' : null) }
-        if (picks.refused.length) {
-            plan.checks = plan.checks ?? { blocking: [], parts: null, stress: null, stories: [], split: null }
-            plan.checks.blocking = [...(plan.checks.blocking ?? []), ...picks.refused.map(w => `${w} — a company goes in only when the house rates it BUY now; to diversify, an ETF (SPY, QQQ, bonds, the sleeve's) or a mega cap not rated SELL.`)]
-        }
+    const picks = await _picksFor(fresh, _checkPicks)
+    for (const i of ideas) { const r = picks.roles.get(String(i.asset ?? '').toUpperCase()); i.pick_role = r?.role ?? (heldSet.has(String(i.asset ?? '').toUpperCase()) ? 'held' : null) }
+    if (picks.blocking.length) {
+        plan.checks = plan.checks ?? { blocking: [], parts: null, stress: null, stories: [], split: null }
+        plan.checks.blocking = [...(plan.checks.blocking ?? []), ...picks.blocking]
     }
     const weights = ideas.map(i => i.allocationRatio)
 

@@ -170,7 +170,7 @@ const SECTOR_TTL_MS = 24 * 60 * 60 * 1000
 const _profileCache = createTtlCache({ ttlMs: SECTOR_TTL_MS }) // SYMBOL -> { sector, industry, marketCap }
 
 /** The cached `/profile` basics for a symbol, or null. */
-async function _profileBasics(ticker) {
+async function _profileBasics(ticker, { strict = false } = {}) {
     const symbol = String(ticker || '').toUpperCase().trim()
     if (!symbol) return null
 
@@ -200,7 +200,9 @@ async function _profileBasics(ticker) {
         }
         _profileCache.set(symbol, entry)
         return entry
-    } catch {
+    } catch (err) {
+        // strict: a failed read is not "no such listing" (bookPicks refuses on the one, not the other).
+        if (strict) throw err
         return null
     }
 }
@@ -213,6 +215,16 @@ async function _profileBasics(ticker) {
 export async function getListingProfile(ticker) {
     const p = await _profileBasics(ticker)
     return p ? { name: p.name, exchange: p.exchange, activelyTrading: p.activelyTrading, description: p.description, sector: p.sector ?? null, industry: p.industry ?? null, marketCap: p.marketCap ?? null } : null
+}
+
+/**
+ * A listing's kind and size for the house's company rule (bookPicks.service) — `{ fund, cap }`, or null when FMP has no
+ * profile for the symbol (crypto, FX, a foreign line). THROWS when FMP could not be read: unlike the readers above, its
+ * caller must not take a failed read for "no such listing".
+ */
+export async function getProfileFacts(ticker) {
+    const p = await _profileBasics(ticker, { strict: true })
+    return p ? { fund: p.fund === true, cap: p.marketCap ?? null } : null
 }
 
 /** A listing's trading facts — `{ averageVolume, activelyTrading, fund }` — or null when the profile is unreachable. */

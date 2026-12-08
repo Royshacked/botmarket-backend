@@ -99,6 +99,8 @@ export function makePortfolioActions({ commit = defaultCommit } = {}) {
                 return { result: { portfolio: { portfolioId }, held: true, nextReviewAt: out.nextReviewAt }, seal: sealBook(portfolioId), after: null }
             }
 
+            // A new holding that breaks the house's company rule (bookPicks.service, §6b) is never placed.
+            if (broken(state.reviewUpdate)) return { reason: 'picks_refused', extra: { blocking: broken(state.reviewUpdate) } }
             // Only a review's Accept closes the review; an edit's changes leave a due review due.
             const out = await commit.acceptRebalance(portfolioId, user._id, state.reviewUpdate, { closeReview: inReview })
             if (!out.ok) return { reason: out.reason, extra: { failed: out.failed ?? null } }
@@ -169,4 +171,5 @@ export const PORTFOLIO_REASONS = {
     adopt_over_work: [409, 'There is unsaved portfolio work on the table — put it aside first'],
     plan_not_ready:  [409, 'The plan is not sized yet — every holding needs a share count'],
     limits_broken:   [409, "The plan breaks the book's limits — ask the portfolio manager to fix it first"],
+    picks_refused:   [409, "A new holding breaks the house's company rule — ask the portfolio manager to replace it first"],
 }

@@ -946,7 +946,9 @@ services/
   bookPicks.service.js      WHICH COMPANIES A BOOK MAY HOLD (atlas-on-network.md §6b; Roy 2026-12-08): pickRole → fund |
                             pick (the house rates it BUY now — nowVerdict, the nearest open horizon) | diversifier (a
                             mega cap, MEGA_CAP $200B+, not rated SELL) | other (no profile); else refused. checkPicks in
-                            _sizePlan: a NEW name refused is a blocking check; a held name is never refused.
+                            _sizePlan: a NEW name refused is a blocking check; a held name is never refused. A
+                            review's add_item: _checkReviewAdds → update.checks.blocking, Accept refuses
+                            (picks_refused). Unreadable (trades, or fmp getProfileFacts throws) = refused unchecked.
   industryLimits.service.js The house's industry CAP on a book (step 7), one mechanism for construction (_sizePlan)
                             and every add: no sub-industry above a third (water-filled, the rest cash). The hype
                             brake and the AVOID OK (Pythia's verdicts) were deleted 2026-12-02 (atlas-on-network.md
