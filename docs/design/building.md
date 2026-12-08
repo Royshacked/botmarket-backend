@@ -91,5 +91,8 @@ a year). A company's series reads from the week it starts; the first useful read
   plainWords.plainLines; the admin as they are). A setup that changes SIDE or KIND of plan A (break /
   limit) starts its series again — its wording and price change every revision and do not count (setupSeries; dev: 4 setup
   series with 3 revisions). Trades, the network and companies need no such reset (end dates; never across a build; the
-  same parts). **Open (parked by Roy until the rest is done)**: what a trader sees in the Analysis view — its chances,
+  same parts). **"Moving this week" grouped by kind** (Roy, 2026-12-08; frontend groupFlags): Crisis possible · Upside
+  building · Heating up · Building up · Building down · Odds jumped · Early warning · From the companies · Moving, each
+  with its count, the first five and "show all" — nothing dropped; within Building, real first, maybe noise last (dimmed).
+  **Open (parked by Roy until the rest is done)**: what a trader sees in the Analysis view — its chances,
   its questions, how calls are made.
