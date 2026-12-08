@@ -68,15 +68,15 @@ try {
     // The Menu: Today first, Analysis department.
     await page.keyboard.press('Escape')
     const labels = await page.locator('.floor-desk__label').allInnerTexts()
-    check('the Menu: Today first, "Analysis department"', labels[0] === 'Today' && labels.includes('Analysis department'), labels.join(' · '))
+    check('the Menu: For today first, "Analysis department"', labels[0] === 'For today' && labels.includes('Analysis department'), labels.join(' · '))
     await shot(page, '4-menu')
 
     // The off switch (profile → alerts).
     await page.goto(`${BASE}/profile`, { waitUntil: 'domcontentloaded' }).catch(() => {})
     await page.locator('.user-profile__nav').waitFor({ timeout: 20000 })
     await page.getByRole('button', { name: 'Alerts', exact: true }).click()
-    await page.getByRole('heading', { name: 'Today’s list' }).waitFor({ timeout: 10000 }).catch(() => {})
-    const sec = page.locator('section', { hasText: 'Today’s list' })
+    await page.getByRole('heading', { name: 'For today' }).waitFor({ timeout: 10000 }).catch(() => {})
+    const sec = page.locator('section', { hasText: 'For today' })
     check('the off switch is in the profile\'s alerts', await sec.count() >= 1)
     if (await sec.count()) await sec.first().scrollIntoViewIfNeeded()
     await shot(page, '5-switch')

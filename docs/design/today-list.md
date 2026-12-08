@@ -86,7 +86,7 @@ A list that picks names where nothing happens more often than the rest is wrong.
 
 ## 8. Decided (Roy, 2026-12-08)
 
-1. **Its name** — open; the code calls it `today` until Roy names it.
+1. **Its name** — **"For today"** (Roy, 2026-12-08); the code keeps the key `today`.
 2. **The hour** — 10:00 UTC.
 3. **A pick needs a live setup** — yes.
 4. **Every user gets it**, with an off switch in settings. Delivered three ways:
