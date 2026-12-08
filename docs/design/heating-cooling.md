@@ -1,6 +1,6 @@
 # Heating up · Cooling down
 
-Status: BUILT 2026-12-08 (§8 steps 1-5; BE 5c5d2104, FE 7a686d0) — the live drive (step 6) after a dev restart. Code: services/heat/, services/houseJudge.js.
+Status: BUILT 2026-12-08 (§8 steps 1-6; BE 5c5d2104..; FE 7a686d0..) — driven on dev (scripts/drive-heat.mjs, 15/15). Code: services/heat/, services/houseJudge.js.
 
 ## 1. What Roy asked
 
