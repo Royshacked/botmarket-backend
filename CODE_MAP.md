@@ -212,8 +212,9 @@ api/
                           so the cards already in a user's thread still render with the brand that
                           sent them) + botForKind (kind → sender) and RETIRED_BOT_IDS (`idea`, `kairos`, `scanner`,
                           `analyst` — Prometheus's old feed, 2026-12-06: feed gone, thread hidden, orphan cards fall back to Axl).
-                          listCardRecipientsSince(type, since) = the shared dedupe read for any
-                          fan-out notifier ("who already got today's?"), conversation→user join.
+                          listCardRecipientsSince(type, since, { payloadDate }) = the shared dedupe read for any
+                          fan-out notifier ("who already got today's?"), conversation→user join; payloadDate narrows
+                          to cards of that day (Today's list: an ET day, not the UTC one).
                           ADMIN_BOT_IDS (`strategy`) + visibleConversationsFor(convs, role):
                           the admin desks' feeds are hidden from a non-admin on list AND on
                           read-by-id (getMessages takes the reader's role from the HTTP path only).
@@ -642,7 +643,8 @@ services/
                           does not re-stamp it. The shelf was a file under data/news until 2026-09-16
   timeframe.service.js  brokerSymbol.service.js
   market.service.js       THE market-hours engine (equityCloseMin, 2026-11-14: 13:00 on the rule-based early
-                          closes, else 16:00 — holidays not known): one class-aware gate (isAssetOpen), one status
+                          closes, else 16:00) + nyseHoliday(day) (2026-12-08, the NYSE's full holidays by rule; read
+                          only by Today's list — the session gates still ignore holidays): one class-aware gate (isAssetOpen), one status
                           read (getMarketStatus → open/nextOpenMs/session/phase), sessionPhase +
                           sessionStartMs, and nextCandleCloseMs(symbol, assetClass, rung, nowMs) —
                           the ONE place "when does the next `rung` candle close for this instrument"
@@ -1191,7 +1193,8 @@ services/
                             weekClosed, rowsOf, closedOnly (today's bar dropped before 16:15 ET). Shared by the wakes and the grades
   proteus/layer.js          HIS WAKES (step 5): proteusTick (its own loop in situationNetwork.monitor, the company layer's gate):
                             tradeWakes every tick (setups on another trade / none; retire a trade with no BUY / SELL), barWake once a
-                            day after WAKE_HOUR_UTC (due — once per doc and scenario, from the log / died / expired; nothing
+                            day after WAKE_HOUR_UTC AND on the first tick after a restart (they live in memory; grades only
+                            after the close) (due — once per doc and scenario, from the log / died / expired; nothing
                             while a fill is open; bars from the oldest horizon's close), then gradePass; one run a day per
                             name and trade, RUNS_PER_TICK, PROTEUS_DAILY_USD ("0" off), MAX_FAILS since the last good run →
                             held, the log `situation_proteus_runs`; a trade whose BUY / SELL horizons all ended retires.
@@ -1217,7 +1220,7 @@ services/
                             checkPicks (only gathered names, once each, a real horizon, a plain line: no prices / % /
                             machinery); store.js `today_lists` one doc a day; view.js todayView (readers: no how);
                             layer.js todayTick — once a trading day from 10:00 UTC once proteusPending() is 0 (by 13:00
-                            anyway), on the setup layer's gate; weekends skipped. deliver.js deliverTick — its OWN loop on
+                            anyway), on the setup layer's gate; weekends and market holidays skipped. deliver.js deliverTick — its OWN loop on
                             EVERY instance (a user lives in his instance's DB): the day's list once a user, an Axl card
                             `today_list` in the social chat + its push (postCard), skipping `preferences.todayList` false
                             (user.model listUserIdsWithout). GET /api/forecast/today

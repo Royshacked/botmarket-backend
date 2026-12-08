@@ -72,6 +72,9 @@ export async function runToday(deps = _deps) {
     try {
         const g = await deps.gather()
         const base = { id: `today_${randomUUID()}`, date: g.today, made_at: started.toISOString(), model: RUN_MODEL, gathered: g.blocks.map(b => b.symbol), skipped: g.skipped }
+        // Nothing gathered because prices went unread (review 2026-12-08: FMP down at 10:00 saved the day empty, for
+        // good): a failure, so the layer tries again. Every name skipped for its bars → nothing was really asked.
+        if (!g.blocks.length && g.skipped.length) return { ok: false, reason: `prices unread for ${g.skipped.length} name(s)`, cost_usd: 0 }
         if (!g.blocks.length) {
             const saved = await deps.save({ ...base, model: 'code', picks: [], none_why: 'no covered company has a live setup today', cost_usd: 0 })
             return { ok: true, list: saved.value, cost_usd: 0 }

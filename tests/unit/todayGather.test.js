@@ -119,3 +119,12 @@ test('"since yesterday" is since the last list: a Monday reads back to Friday\'s
     const dayOnly = await gatherToday({ ...base, lastList: async () => null })
     assert.equal(dayOnly.blocks[0].trade_changed, null, 'no list before: the last 24 hours')
 })
+
+// Review 2026-12-08: a list that came out late yesterday showed the morning's revisions; a 24h window flagged them again.
+test('"since yesterday" is since yesterday\'s list even when it is under 24 hours old', async () => {
+    const tuesday = () => new Date('2026-12-15T10:00:00Z')
+    const base = { trades: async () => [{ ...TRADE, made_at: '2026-12-14T11:00:00Z' }], setups: async () => [DOC], view: async () => VIEW, history: async () => [TRADE, PREV],
+        bars: async () => ROWS.map(r => ({ ...r, timestamp: Date.parse(`${r.date}T21:00:00Z`) / 1000, date: undefined })), now: tuesday }
+    const late = await gatherToday({ ...base, lastList: async () => ({ date: '2026-12-14', made_at: '2026-12-14T12:50:00Z' }) })
+    assert.equal(late.blocks[0].trade_changed, null, 'revised at 11:00, already in yesterday\'s 12:50 list')
+})

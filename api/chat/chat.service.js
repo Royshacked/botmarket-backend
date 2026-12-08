@@ -743,12 +743,15 @@ async function _settleHouseTwins(db, conversationId, messageId, uid, st, outcome
  * fan-out notifier ("has this user had today's?"). Lives here rather than in the notifier because
  * the conversation→user join needs the collection layout, and that knowledge belongs to one module.
  *
+ * `payloadDate` narrows it to cards carrying that `payload.date` — for a notifier whose "today" is not the UTC day
+ * (Today's list, an ET day: review 2026-12-08 — a card sent at 8pm ET counted against the next morning's).
+ *
  * @returns {Promise<Set<string>>} userIds (the non-bot participant of each matching conversation)
  */
-export async function listCardRecipientsSince(type, since) {
+export async function listCardRecipientsSince(type, since, { payloadDate = null } = {}) {
     const db = await _db()
     const msgs = await db.collection(MSGS)
-        .find({ type: String(type), createdAt: { $gte: Number(since) } }, { projection: { conversationId: 1 } })
+        .find({ type: String(type), createdAt: { $gte: Number(since) }, ...(payloadDate ? { 'payload.date': String(payloadDate) } : {}) }, { projection: { conversationId: 1 } })
         .toArray()
     if (!msgs.length) return new Set()
 

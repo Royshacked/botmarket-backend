@@ -228,6 +228,54 @@ export function equityCloseMin(day) {
     return early ? 13 * 60 : CLOSE
 }
 
+/**
+ * THE NYSE'S FULL HOLIDAYS on `day` (YYYY-MM-DD, ET) → its name, or null. Rule-based like equityCloseMin (no table to
+ * keep): New Year's Day, Martin Luther King Jr. Day, Washington's Birthday, Good Friday, Memorial Day, Juneteenth,
+ * Independence Day, Labor Day, Thanksgiving, Christmas. A fixed date on a Saturday is kept the Friday before, on a
+ * Sunday the Monday after — except New Year's Day on a Saturday, not kept at all (the NYSE's rule). One-off closures
+ * (a national day of mourning) are not known. Pure.
+ * Read by Today's list (2026-12-08: no list, no card on a holiday); the session gates above still ignore holidays.
+ */
+export function nyseHoliday(day) {
+    const [y, m, d] = String(day).split('-').map(Number)
+    if (!y || !m || !d) return null
+    const wdOf = (yy, mm, dd) => new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay()
+    const wd = wdOf(y, m, d)
+    if (wd === 0 || wd === 6) return null
+    // The nth weekday `w` of month `mm` (n = -1: the last).
+    const nth = (mm, w, n) => {
+        if (n > 0) return 1 + ((w - wdOf(y, mm, 1) + 7) % 7) + (n - 1) * 7
+        const last = new Date(Date.UTC(y, mm, 0)).getUTCDate()
+        return last - ((wdOf(y, mm, last) - w + 7) % 7)
+    }
+    // A fixed date as kept: Sat → Fri before, Sun → Mon after (so Dec 31 can keep the next year's New Year's Day — not
+    // the NYSE's way, handled below).
+    const kept = (mm, dd) => {
+        const w = wdOf(y, mm, dd)
+        const t = new Date(Date.UTC(y, mm - 1, dd + (w === 6 ? -1 : w === 0 ? 1 : 0)))
+        return [t.getUTCMonth() + 1, t.getUTCDate()]
+    }
+    const is = ([mm, dd]) => m === mm && d === dd
+    // Good Friday: two days before Easter Sunday (anonymous Gregorian computus).
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, dd_ = Math.floor(b / 4), e = b % 4
+    const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - dd_ - g + 15) % 30
+    const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, mm_ = Math.floor((a + 11 * h + 22 * l) / 451)
+    const easterMonth = Math.floor((h + l - 7 * mm_ + 114) / 31), easterDay = ((h + l - 7 * mm_ + 114) % 31) + 1
+    const gf = new Date(Date.UTC(y, easterMonth - 1, easterDay - 2))
+    if (m === 1 && d === 1) return 'New Year’s Day'
+    if (m === 1 && d === 2 && wd === 1) return 'New Year’s Day'   // Jan 1 on a Sunday
+    if (m === 1 && d === nth(1, 1, 3)) return 'Martin Luther King Jr. Day'
+    if (m === 2 && d === nth(2, 1, 3)) return 'Washington’s Birthday'
+    if (m === gf.getUTCMonth() + 1 && d === gf.getUTCDate()) return 'Good Friday'
+    if (m === 5 && d === nth(5, 1, -1)) return 'Memorial Day'
+    if (y >= 2022 && is(kept(6, 19))) return 'Juneteenth'
+    if (is(kept(7, 4))) return 'Independence Day'
+    if (m === 9 && d === nth(9, 1, 1)) return 'Labor Day'
+    if (m === 11 && d === nth(11, 4, 4)) return 'Thanksgiving Day'
+    if (is(kept(12, 25))) return 'Christmas Day'
+    return null
+}
+
 /** True between 9:30 and 16:00 ET on a weekday. */
 export function isMarketOpen(date = new Date()) {
     const et  = _etWall(date)

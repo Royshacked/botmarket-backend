@@ -7,6 +7,7 @@ import { runToday } from './run.js'
 import { listOf } from './store.js'
 import { proteusPending, setupLayerOn } from '../proteus/layer.js'
 import { logger } from '../logger.service.js'
+import { nyseHoliday } from '../market.service.js'
 
 const LOG = '[todayLayer]'
 /** The hour (UTC) the day's list is due from: Prometheus revises from 07:00, Proteus redraws on those (§2). */
@@ -39,6 +40,9 @@ export async function todayTick(deps = _deps) {
         if (!(await deps.on())) return { off: true }
         const now = deps.now(), day = etDay(now), hour = now.getUTCHours()
         if (weekend(day)) return { not_yet: 'a weekend' }
+        // No list on a market holiday either (review 2026-12-08: Thanksgiving ran on stale closes and pushed a card).
+        const holiday = nyseHoliday(day)
+        if (holiday) return { not_yet: `a market holiday (${holiday})` }
         if (hour < TODAY_HOUR_UTC) return { not_yet: `before ${TODAY_HOUR_UTC}:00 UTC` }
         if (await deps.listOf(day)) return { done: day }
         if (_fails.day === day && _fails.n >= MAX_FAILS_DAY) return { stopped: `${MAX_FAILS_DAY} failed runs today` }

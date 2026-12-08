@@ -3,10 +3,12 @@
 // reason. Each pick gets the numbers the row shows, from the gathered block — never from him. Pure.
 
 /** Words that name HOW the house works or its jargon — never in a user's line (UI principle 1). */
-// Narrow on purpose: "EV" is also electric vehicles, "network" a company's business, "worth" plain English.
+// Narrow on purpose: "EV" is also electric vehicles, "network" a company's business, "worth" plain English, "armed" too
+// (Roy, 2026-12-08: allowed). The prompt asks for plain words wider than this; the code refuses only what is never plain.
 export const MACHINERY = /(\bthe (?:house's |situation )?network\b|\bprometheus\b|\bproteus\b|\bpythia\b|σ|\bsigma\b|\bR:R\b|\bATR\b|\bexpected value\b)/i
-/** A price or a percentage in the line (the row writes the numbers). */
-export const NUMBERS = /\$\s?\d|\d\s?%|\d+\.\d+/
+/** A price or a percentage in the line (the row writes the numbers): $, %, "percent" / "per cent" / "pct", a number in
+ *  dollars or cents, a decimal — but not a filing's item ("8-K item 2.02", review 2026-12-08: a good line refused). */
+export const NUMBERS = /\$\s?\d|\d\s?%|\bper ?cent\b|\bpct\b|\d[\d,.]*\s?(?:dollars?|cents?|bucks)\b|(?<!\bitems? )\b\d+\.\d+/i
 
 const str = (x, max = 400) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, max) : null)
 

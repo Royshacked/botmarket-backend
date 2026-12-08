@@ -43,3 +43,10 @@ test('a failed run retries next tick; after MAX_FAILS_DAY it stops for the day',
     for (let i = 0; i < MAX_FAILS_DAY; i++) assert.equal((await todayTick(x.d)).ok, false)
     assert.match((await todayTick(x.d)).stopped, /failed runs today/)
 })
+
+// Review 2026-12-08: Thanksgiving ran on stale closes and pushed a card.
+test('no list on a market holiday', async () => {
+    const x = deps({ now: at('2026-11-26T11:00:00Z') })
+    assert.match((await todayTick(x.d)).not_yet, /market holiday \(Thanksgiving Day\)/)
+    assert.equal(x.runs, 0)
+})

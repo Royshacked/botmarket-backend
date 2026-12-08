@@ -11,7 +11,7 @@ export function todayView(list, { admin = false } = {}) {
         picks: (list.picks ?? []).map(p => ({
             rank: p.rank, symbol: p.symbol, name: p.name ?? null, line: p.line,
             verdict: p.verdict, ends_on: p.ends_on, price: p.price, pt: p.pt, gain_pct: p.gain_pct, odds: p.odds,
-            plans: (p.plans ?? []).map(x => ({ label: x.label, way: x.way, entry: x.entry, stop: x.stop, target: x.target, fill: x.fill, target_first: x.target_first, state: x.state })),
+            plans: (p.plans ?? []).map(x => ({ id: x.id, label: x.label, way: x.way, entry: x.entry, stop: x.stop, target: x.target, fill: x.fill, target_first: x.target_first, state: x.state })),
         })),
     }
 }

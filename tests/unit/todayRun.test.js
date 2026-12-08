@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkPicks, MACHINERY } from '../../services/today/model.js'
+import { checkPicks, MACHINERY, NUMBERS } from '../../services/today/model.js'
 import { runToday, openingText, _resetBusy, MAX_SUBMITS } from '../../services/today/run.js'
 
 // Today's judge (docs/design/today-list.md §4): the hand-in checked, the run, the day's list saved.
@@ -73,7 +73,7 @@ test('runToday: a refusal fixed, the day saved with its picks, what was gathered
 
 test('runToday: nothing gathered is an empty day by code, no model call', async () => {
     let called = false
-    const d = { ...deps({ blocks: [] }), stream: async () => { called = true } }
+    const d = { ...deps({ blocks: [] }), gather: async () => ({ today: '2026-12-08', view: VIEW, blocks: [], skipped: [] }), stream: async () => { called = true } }
     const r = await runToday(d)
     assert.equal(r.ok, true)
     assert.equal(called, false)
@@ -103,7 +103,7 @@ test('the reader\'s view: the row\'s numbers and line, never how; the admin read
     const v = todayView(list)
     assert.deepEqual(Object.keys(v), ['date', 'made_at', 'none_why', 'picks'])
     assert.deepEqual(v.picks[0], { rank: 1, symbol: 'ACME', name: 'Acme Corp', line: 'l', verdict: 'buy', ends_on: 'e', price: 102, pt: 130, gain_pct: 27.5, odds: 0.7,
-        plans: [{ label: 'a dip', way: 'limit', entry: 95, stop: 85, target: 130, fill: 0.6, target_first: 0.5, state: 'waiting' }] })
+        plans: [{ id: 'A', label: 'a dip', way: 'limit', entry: 95, stop: 85, target: 130, fill: 0.6, target_first: 0.5, state: 'waiting' }] })
     assert.equal(todayView(list, { admin: true }), list)
     assert.deepEqual(todayView(null), { date: null, made_at: null, none_why: null, picks: [] })
 })
@@ -114,4 +114,19 @@ test('runToday: the picks carry the companies\' names; a failed name read leaves
     _resetBusy()
     const r2 = await runToday({ ...deps({ hands: [{ picks: [pick()] }] }), names: async () => { throw new Error('engine down') } })
     assert.equal(r2.list.picks[0].name, null)
+})
+
+// Review 2026-12-08: FMP down at 10:00 saved the day empty, for good.
+test('runToday: nothing gathered because prices went unread is a failed run (retried), not an empty day', async () => {
+    let saved = false
+    const d = { ...deps({ blocks: [] }), gather: async () => ({ today: '2026-12-08', blocks: [], skipped: [{ symbol: 'ACME', why: 'no bars' }] }), save: async () => { saved = true } }
+    const r = await runToday(d)
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /prices unread for 1 name/)
+    assert.equal(saved, false)
+})
+
+test('the line\'s numbers: percent in words, dollars and cents, decimals refused; a filing\'s item and plain counts pass', () => {
+    for (const s of ['up 20 percent', 'twenty per cent', 'a 2.5 ratio', 'near 40 dollars', '30 cents a share']) assert.ok(NUMBERS.test(s), s)
+    for (const s of ['the 8-K item 2.02 came out', 'Q3 results next week', '1,200 jobs cut', 'the 2027 guidance', 'a percentage of sales']) assert.ok(!NUMBERS.test(s), s)
 })

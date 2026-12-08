@@ -36,3 +36,12 @@ test('nothing sent: no list for today yet (yesterday\'s), an empty day, everyone
     assert.match((await deliverTick(deps({ recipients: async () => new Set(['u1', 'u2', 'u3']) }).d)).skipped, /all sent/)
     assert.equal((await deliverTick(deps({ list: async () => { throw new Error('db down') } }).d)).error, 'db down')
 })
+
+// Review 2026-12-08: from UTC midnight, a card sent the evening before (ET) counted as the next morning's.
+test('"had it?" is THIS list\'s date on the card, not a clock window', async () => {
+    let asked = null
+    await deliverTick(deps({ recipients: async (type, since, opts) => { asked = { type, since, opts }; return new Set() } }).d)
+    assert.equal(asked.type, CARD_TYPE)
+    assert.deepEqual(asked.opts, { payloadDate: '2026-12-08' })
+    assert.ok(asked.since < Date.parse('2026-12-08T00:00:00Z'), 'the window only bounds the scan, back past the ET evening before')
+})

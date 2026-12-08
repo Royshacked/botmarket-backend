@@ -26,7 +26,7 @@ export function cardText(list) {
 const _deps = {
     list: () => latestList(),
     userIds: () => listUserIdsWithout(PREF),
-    recipients: (type, since) => listCardRecipientsSince(type, since),
+    recipients: (type, since, opts) => listCardRecipientsSince(type, since, opts),
     post: (card, ctx) => postCard(card, ctx),
     now: () => Date.now(),
 }
@@ -38,8 +38,10 @@ export async function deliverTick(deps = _deps) {
         const list = await deps.list()
         if (!list || list.date !== etDay(now)) return { sent: 0, skipped: 'no list today yet' }
         if (!list.picks?.length) return { sent: 0, skipped: 'nothing for today' }
-        const since = Date.parse(`${list.date}T00:00:00Z`)
-        const [ids, already] = await Promise.all([deps.userIds(), deps.recipients(CARD_TYPE, since)])
+        // "Had THIS list?" — its date on the card, not a clock window (review 2026-12-08: from UTC midnight, a card sent
+        // the evening before, ET, counted as the next morning's). The window only bounds the scan.
+        const since = Date.parse(`${list.date}T00:00:00Z`) - 86_400_000
+        const [ids, already] = await Promise.all([deps.userIds(), deps.recipients(CARD_TYPE, since, { payloadDate: list.date })])
         const pending = ids.filter(id => !already.has(id))
         if (!pending.length) return { sent: 0, skipped: 'all sent' }
         let sent = 0

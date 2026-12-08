@@ -198,9 +198,15 @@ export async function proteusTick(deps = _deps) {
         const [trades, setups] = await Promise.all([deps.trades(), deps.setups()])
         const { wakes, retire } = tradeWakes(trades, setups, today)
         for (const s of retire) { await deps.retire(s, 'no live trade with a BUY / SELL horizon still running'); out.retired.push(s) }
-        // The bars, once a day after the close: the due, died and expired wakes, kept until run.
-        if (now.getUTCHours() >= WAKE_HOUR_UTC && _wakeDay !== today) {
-            _wakeDay = today
+        // The bars, once a day after the close: the due, died and expired wakes, kept until run. AND once on the first
+        // tick after a restart (review 2026-12-08): the wakes lived in memory, so a restart before the evening lost them,
+        // the queue read 0 and Today ran on setups never redrawn. What already ran is in its doc (a died / expired plan
+        // was redrawn; a due one is in the run log), so the read finds only what is still owed. The evening read and the
+        // grades still come after the close.
+        const evening = now.getUTCHours() >= WAKE_HOUR_UTC
+        const wakeKey = evening ? today : _wakeDay === null ? `${today}:restart` : null
+        if (wakeKey && _wakeDay !== wakeKey) {
+            _wakeDay = wakeKey
             const tradeOf = new Map(trades.map(t => [t.symbol, t.id]))
             _pending = []
             const live = setups.filter(d => tradeOf.get(d.symbol) === d.trade_id)   // another trade: a trade wake re-runs it anyway
@@ -227,8 +233,8 @@ export async function proteusTick(deps = _deps) {
                 _pending.push({ symbol, kind: w.kind === 'follow_up_gap' ? 'follow_up_gap' : 'event_unasked', trade_id: tradeOf.get(symbol), detail: w.detail })
             }
             if (_pending.length) logger.info(LOG, 'bar wakes', { n: _pending.length, kinds: _pending.map(w => `${w.symbol} ${w.kind}`) })
-            // His grades, on the same day's bars (grading.js).
-            out.graded = await Promise.resolve(deps.grade?.()).catch(err => ({ ok: false, reason: err.message })) ?? null
+            // His grades, on the same day's bars (grading.js) — after the close only.
+            if (evening) out.graded = await Promise.resolve(deps.grade?.()).catch(err => ({ ok: false, reason: err.message })) ?? null
         }
         const queue = [...wakes, ..._pending.filter(w => !wakes.some(x => x.symbol === w.symbol))]
         // One run a day per name and wake key: a trade wake per trade id (a trade revised again the same day is run again),

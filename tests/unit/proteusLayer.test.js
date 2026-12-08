@@ -102,8 +102,10 @@ test('the bars are read once a day after the close; their wakes wait until run',
     let reads = 0
     const bars = async () => { reads++; return rows(flat(100, 4)).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })) }
     const early = deps({ trades: [T('ACME', 't1')], setups, bars, hour: 15 })
+    await proteusTick(early.d)   // the first tick after a restart reads them (the test below)
+    reads = 0
     assert.equal((await proteusTick(early.d)).ran.length, 0)
-    assert.equal(reads, 0)
+    assert.equal(reads, 0, 'not again before the close')
     const late = deps({ trades: [T('ACME', 't1')], setups, bars, hour: 23 })
     const r = await proteusTick(late.d)
     assert.deepEqual(late.runs, ['ACME expired'])
@@ -252,4 +254,27 @@ test("an event of his name without his reaction wakes him once a day, after the 
     _reset()
     const y = deps({ trades: [T('ACME', 't1')], setups, hour: 23, events: async () => { throw new Error('down') } })
     assert.equal((await proteusTick(y.d)).ran.length, 0)
+})
+
+// Review 2026-12-08: the wakes lived in memory; a restart before the evening lost them, the queue read 0, and Today ran
+// on setups never redrawn.
+test('after a restart the first tick reads the bar wakes, before the close too; the evening read still comes; grades only after the close', async () => {
+    const setups = [doc([sc({ valid_until: '2026-12-08' })], { symbol: 'ACME', trade_id: 't1' })]
+    let reads = 0, grades = 0
+    const bars = async () => { reads++; return rows(flat(100, 4)).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })) }
+    const grade = async () => { grades++; return { ok: true } }
+    const morning = deps({ trades: [T('ACME', 't1')], setups, bars, hour: 9 })
+    morning.d.grade = grade
+    const r = await proteusTick(morning.d)
+    assert.equal(reads, 1, 'read on the first tick')
+    assert.deepEqual(morning.runs, ['ACME expired'], 'the owed redraw runs')
+    assert.equal(r.pending, 0)
+    assert.equal(grades, 0, 'no grades before the close')
+    await proteusTick(morning.d)
+    assert.equal(reads, 1, 'once')
+    const evening = deps({ trades: [T('ACME', 't1')], setups, bars, hour: 23 })
+    evening.d.grade = grade
+    await proteusTick(evening.d)
+    assert.equal(reads, 2, 'the evening read')
+    assert.equal(grades, 1)
 })

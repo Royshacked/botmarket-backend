@@ -7,7 +7,7 @@ Roy, 2026-12-08 — UI principles 4 and the answers after them:
 - "Interesting for today — from judgement of company context (Macro → setup)." Not code rules.
 - Who judges: "A" — a new HEADLESS step at the end of the chain, like Proteus (no desk, no chat).
 
-Status: AGREED 2026-12-08 (§8) — building. Its name still open (code calls it `today`).
+Status: BUILT 2026-12-08 (§8) — "For today"; grading (§7, step 6) not built.
 
 ## 1. Where it sits
 
@@ -96,7 +96,7 @@ A list that picks names where nothing happens more often than the rest is wrong.
 
    BUILT 2026-12-08: the message is Axl's card `today_list` and the "notification" is its push (the old notifications
    feed was retired) — one postCard. The delivery is its own loop on EVERY instance (prod's users are in prod's DB;
-   the list itself is made on dev and read through). No list on weekends. The off switch is Settings → Alerts →
+   the list itself is made on dev and read through). No list on weekends or market holidays (market.service nyseHoliday). The off switch is Settings → Alerts →
    "Today's list" (`preferences.todayList`). The list is first in the Menu ("Today"); a row opens the company's page in
    the Analysis department (the menu item renamed from "Analysis", 2026-12-08).
 5. **Grading** as §7.
