@@ -1604,7 +1604,12 @@ services/
   situation/companyStory.js A COMPANY'S STORY (forecast-view.md §2b): companyPaths (pure — what could lift / sink it, each
                             answer's chance, size, timing, date, why, watch; the open questions) and writeStories (one
                             Sonnet call a part, prompts/situation_company_story.md → part.stories; runParts weekly and
-                            userQuestion's company build).
+                            userQuestion's company build). groupPaths — the same lines for a GROUP (industry, theme,
+                            sector as a whole) from the main network; one mechanism (pathLines) for both.
+  situation/groupStory.js   A GROUP'S STORY (Roy, 2026-12-08: "the same as with companies"): groupStoryTick — after each
+                            weekly / build run, one call a sector (themes one; prompts/situation_group_story.md), stored
+                            by code in `situation_group_stories`; its own loop on the network's gate, a fails guard.
+                            forecast.industryStory returns `story` { text, written_on, up, down, questions }.
   situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
                             SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
                             here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
