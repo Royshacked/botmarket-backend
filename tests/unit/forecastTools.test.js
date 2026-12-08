@@ -2,7 +2,7 @@
 // Axl (every user) and Prometheus, in place of Pythia's industry views and case — the page's own reads.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatForecast, formatIndustry, formatCompany, timingWords, makeForecastHandlers, FORECAST_TOOL_SPEC } from '../../services/tools/forecast.tools.js'
+import { formatForecast, formatIndustry, findGroup, formatCompany, timingWords, makeForecastHandlers, FORECAST_TOOL_SPEC } from '../../services/tools/forecast.tools.js'
 import { TOOLS as AXL_TOOLS } from '../../services/agents/axl.agent.service.js'
 import { TOOLS as PORTFOLIO_TOOLS } from '../../services/agents/portfolio.agent.service.js'
 
@@ -90,4 +90,32 @@ test('houseForecastText: a name\'s forecast as text, with its place on the lists
     assert.match(await houseForecastText('jpm', deps), /^JPM — the house's forecast as of 2026-11-28[\s\S]*called to WIN \(72%\)[\s\S]*ON THE HOUSE'S SWING LIST — timing: now/)
     assert.equal(await houseForecastText('', deps), null)
     assert.equal(await houseForecastText('JPM', { ...deps, company: async () => { throw new Error('down') } }), null)
+})
+
+// Review 2026-12-08: asked about cyber security, Axl told the user the house had no view — the theme had no call, so the
+// summary never named it, and "cybersecurity" found nothing by name.
+test('the summary names every theme the house follows, with a call or not; industries are said to have a read', () => {
+    const t = formatForecast({ ...VIEW, themes: [...VIEW.themes, { code: 'T_c', name: 'Cyber security', near: w(0.53, 0.33), far: w(0.51, 0.29) }] })
+    assert.match(t, /THEMES THE HOUSE FOLLOWS[^\n]*Quantum \(near no call, far WIN\); Cyber security \(near no call, far no call\)/)
+    assert.match(t, /INDUSTRIES: every GICS industry \(2\) has a read too/)
+})
+
+test('findGroup: case, spaces and punctuation ignored; a part either way; several → named; nothing → empty', () => {
+    const rows = [{ code: 'T_c', name: 'Cyber security' }, { code: '45103010', name: 'Application Software' }, { code: '45103020', name: 'Systems Software' }, { code: '30202030', name: 'Packaged Foods & Meats' }]
+    assert.equal(findGroup(rows, 'cybersecurity').hit.code, 'T_c')
+    assert.equal(findGroup(rows, 'Cyber-Security').hit.code, 'T_c')
+    assert.equal(findGroup(rows, 'cyber').hit.code, 'T_c')
+    assert.equal(findGroup(rows, 'cyber security stocks').hit.code, 'T_c')
+    assert.equal(findGroup(rows, 'packaged foods and meats').hit.code, '30202030')
+    assert.equal(findGroup(rows, '45103020').hit.name, 'Systems Software')
+    assert.deepEqual(findGroup(rows, 'software').many.map(r => r.code), ['45103010', '45103020'])
+    assert.deepEqual(findGroup(rows, 'shipping'), {})
+    assert.deepEqual(findGroup(rows, '  '), {})
+})
+
+test('get_forecast industry: several matches are named; none lists the themes followed', async () => {
+    const h = makeForecastHandlers({ view: async () => ({ ...VIEW, industries: [...VIEW.industries, { code: '60101020', name: 'Mortgage Banks', near: null, far: null }] }), industry: async () => null }).get_forecast
+    assert.match(await h({ view: 'industry', name: 'mortgage' }), /Several industries or themes match "mortgage": Mortgage REITs; Mortgage Banks/)
+    assert.match(await h({ view: 'industry', name: 'quantum' }), /Could not read Quantum/)
+    assert.match(await h({ view: 'industry', name: 'shipping' }), /covers no industry or theme matching "shipping"\. Its themes: Quantum\./)
 })

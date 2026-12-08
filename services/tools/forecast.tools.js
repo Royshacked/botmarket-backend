@@ -68,7 +68,30 @@ export function formatForecast(v) {
         `CALLED TO WIN, far (6–24 months): ${calls(all, 'far', 'win')}`,
         `CALLED TO LOSE, far: ${calls(all, 'far', 'lose')}`,
         v.flags?.length ? `MOVING THIS WEEK: ${v.flags.map(f => f.line ?? f.name).join(' | ')}` : null,
+        // Every theme followed, called or not (review 2026-12-08: Cyber security had no call, so it was nowhere here, and
+        // Axl told the user the house had no view). "No call" IS a view: the odds, and what moves them.
+        v.themes?.length ? `THEMES THE HOUSE FOLLOWS — each has a read, with a call or not; open one with view "industry" and its name: ${v.themes.map(t => `${t.name} (near ${t.near?.call ? `${t.near.call.toUpperCase()}` : 'no call'}, far ${t.far?.call ? `${t.far.call.toUpperCase()}` : 'no call'})`).join('; ')}` : null,
+        v.industries?.length ? `INDUSTRIES: every GICS industry (${v.industries.length}) has a read too — open one with view "industry" and its name.` : null,
     ].filter(Boolean).join('\n')
+}
+
+/** A name as the house's rows are matched: case, spaces and punctuation ignored ("cybersecurity" = "Cyber security"). */
+const squash = (s) => String(s ?? '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '')
+
+/**
+ * The industry or theme a user named → `{ hit }`, `{ many }` (several match: name them) or `{}`. By code, then the whole
+ * name, then a part of it either way ("cyber" → Cyber security; "cyber security stocks" → Cyber security). Review
+ * 2026-12-08: "cybersecurity" found nothing, and Axl told the user the house had no view. Pure.
+ */
+export function findGroup(rows, name) {
+    const q = squash(name)
+    if (!q) return {}
+    const exact = rows.find(r => r.code === name || squash(r.name) === q)
+    if (exact) return { hit: exact }
+    const part = rows.filter(r => { const n = squash(r.name); return n.includes(q) || (n.length >= 4 && q.includes(n)) })
+    if (part.length === 1) return { hit: part[0] }
+    if (part.length > 1) return { many: part.slice(0, 12) }
+    return {}
 }
 
 /** One industry or theme. Pure. */
@@ -330,11 +353,11 @@ export function makeForecastHandlers(deps = _deps) {
             }
             const v = await deps.view()
             if (view === 'industry') {
-                const q = String(name ?? '').toLowerCase().trim()
-                if (!q) return `Pass \`name\`: an industry or theme. The forecast covers ${v.industries?.length ?? 0} industries and ${v.themes?.length ?? 0} themes.`
-                const rows = [...(v.industries ?? []), ...(v.themes ?? [])]
-                const hit = rows.find(r => r.code === name || r.name.toLowerCase() === q) ?? rows.find(r => r.name.toLowerCase().includes(q))
-                if (!hit) return `The forecast covers no industry or theme matching "${name}". Some it covers: ${rows.slice(0, 15).map(r => r.name).join(', ')}…`
+                if (!String(name ?? '').trim()) return `Pass \`name\`: an industry or theme. The forecast covers ${v.industries?.length ?? 0} industries and ${v.themes?.length ?? 0} themes.`
+                const rows = [...(v.industries ?? []), ...(v.themes ?? []).map(t => ({ ...t, theme: true }))]
+                const { hit, many } = findGroup(rows, name)
+                if (many) return `Several industries or themes match "${name}": ${many.map(r => `${r.name}${r.theme ? ' (theme)' : ''}`).join('; ')}. Open the one the user means with view "industry" and its name.`
+                if (!hit) return `The forecast covers no industry or theme matching "${name}". Its themes: ${(v.themes ?? []).map(t => t.name).join(', ') || 'none'}. Industries are the GICS ones (e.g. ${(v.industries ?? []).slice(0, 8).map(r => r.name).join(', ')}…).`
                 return formatIndustry(await deps.industry(hit.code)) ?? `Could not read ${hit.name} just now.`
             }
             return formatForecast(v)

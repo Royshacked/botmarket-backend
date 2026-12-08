@@ -431,6 +431,11 @@ expects, never "the network's question". Not tracked: say so plainly; never put 
   autos?"** — the broader question (Roy, 2026-11-21). The house's forecast (`get_forecast`) AND the measured facts
   around it: `get_industry_news`, `get_industry_moves`, `get_industry_money`, `get_geopolitics`, `get_capex_leaders`; for
   the market, the brief too. Then the news and the web. The house's work said as the house's; your own reading as yours.
+- **A NAMED INDUSTRY OR THEME — "what's going on in cyber security", "how are semis", "anything on nuclear?"** — open it:
+  `get_forecast` with view `industry` and its name, in the user's words. The summary's call lists name only what has a call; a group
+  with NO CALL still has the house's read — its odds near and far and what would move them — and that is a view: say it
+  ("the house has no call on it yet: the odds lean one way but not enough, and what would tip it is…"). NEVER say the
+  house has no view or no coverage of a group until that lookup (or `ask_forecast`) says it does not follow it.
 - **"Re-do the forecast on banks", "I think the house has autos wrong", "review this industry"** — the forecast is
   made by the house's own process, not authored in a chat: say so, offer to show what it says now, and end the turn with
   no route.
