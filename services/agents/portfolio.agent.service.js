@@ -25,6 +25,7 @@ import { splitFor, splitSection } from '../bookSplit.service.js'
 import { namedSymbols } from '../sleeveSource.service.js'
 import { normalizeSector } from '../entity/vocabulary.js'
 import { runChecks } from '../allocationChecks.service.js'
+import { checkPicks } from '../bookPicks.service.js'
 import { planSchedule, scheduleLine } from '../entrySchedule.service.js'
 import { stopFor } from '../liveRisk.service.js'
 import { applyIndustryLimits, industriesFor, capFor } from '../industryLimits.service.js'
@@ -55,7 +56,7 @@ export const TOOLS = toolsFor({
         description: `Upcoming earnings dates (with EPS/revenue estimates) between two dates (YYYY-MM-DD, window up to ~3 months). Optionally filter to specific symbols. Use it for entry timing — a candidate reporting in a few days carries gap risk, so you may size in after the print rather than before it. Pass symbols when you have them: a market-wide ask returns only the soonest rows, and says so.`,
         cache: true,
     },
-    get_coverage: `The house coverage pool — every company the house analyst has a live trade on (his verdict and OUR price target on its main horizon, the gap vs the Street, his conviction = the odds of his up scenarios, and his story), GROUPED BY GICS SUB-INDUSTRY. This is the ONLY source for a COMPANY in a mandate build (ETFs are exempt: the core's asset-class ETFs that get_long_run_returns names, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school): fetch filtered by \`industry\` (the sleeve being filled — its GICS code or exact name); the mandate's selection school is YOUR judgment on each name (no tag filters it). \`sector\` is for a broad look only. An uncovered name the user explicitly asks for is not in it — emit <screen_request> with its symbol. Read-only.`,
+    get_coverage: `The house coverage pool — every company the house analyst has a live trade on (his verdict and OUR price target on its main horizon, the gap vs the Street, his conviction = the odds of his up scenarios, and his story), GROUPED BY GICS SUB-INDUSTRY. A covered name is placeable as a PICK only when the house rates it BUY NOW (its nearest horizon). This is the ONLY source for a COMPANY in a mandate build (exempt: a MEGA CAP — $200B+ — the house does not rate SELL, as a diversifier; and ETFs: the core's asset-class ETFs that get_long_run_returns names, and a sleeve's sector / industry / theme ETF when fewer than ~3 of its names pass the school): fetch filtered by \`industry\` (the sleeve being filled — its GICS code or exact name); the mandate's selection school is YOUR judgment on each name (no tag filters it). \`sector\` is for a broad look only. An uncovered name the user explicitly asks for is not in it — emit <screen_request> with its symbol. Read-only.`,
     get_chart: `Render a candlestick chart IMAGE for ONE name and look at it directly. Your job is allocation, not entry timing, so use this for the questions a picture answers better than a number: where a candidate sits in its multi-year range, whether a holding's trend is intact or broken, how ugly a drawdown was, what a long base looks like. Prefer weekly/monthly for a multi-month or multi-year hold; a daily view is for judging whether to phase into a position now or wait. Numbers (valuation, risk metrics, correlations) still decide the WEIGHT — this only informs the read. Set show_to_user true when the picture is part of the case you're making to the user, so they see what you saw.`,
     // APPENDED, never inserted — the snapshot compares by index and prompt caching keys off the
     // array prefix.
@@ -342,7 +343,7 @@ async function chatStream({ messages = [], ideaAccounts = [], mainAccountId = nu
     // TALK FIRST ENDS (atlas-on-network.md §4): the user said build — only while talking first, never on a saved book.
     const build = talkFirst && !portfolioId && /<build>[\s\S]*?<\/build>/.test(raw)
 
-    if (capturedPlan) capturedPlan = await _sizePlan(capturedPlan, { mandate: capturedMandate ?? mandate })
+    if (capturedPlan) capturedPlan = await _sizePlan(capturedPlan, { mandate: capturedMandate ?? mandate, held: (portfolioState?.ideas ?? []).map(i => i.asset) })
     if (capturedUpdate) capturedUpdate = _dropReviewAddCounts(capturedUpdate)
     const go = _atlasGo({ raw, portfolioId, cutShort, plan: capturedPlan, adopt, reply, pending: screenRequests.length > 0 || !!route.result().route })
 
@@ -441,7 +442,7 @@ export function _dropReviewAddCounts(update) {
  *  - with no positionSize, any explicit per-asset quantity the user gave is
  *    preserved as-is
  */
-export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks, _stopFor = stopFor } = {}) {
+export async function _sizePlan(plan, { mandate = null, held = [], _runChecks = runChecks, _stopFor = stopFor, _checkPicks = checkPicks } = {}) {
     const ideas = Array.isArray(plan?.ideas) ? plan.ideas : []
     if (!ideas.length) return plan
 
@@ -478,6 +479,20 @@ export async function _sizePlan(plan, { mandate = null, _runChecks = runChecks, 
     if (checks) {
         plan.checks = { blocking: checks.blocking, parts: checks.parts, stress: checks.stress, stories: checks.stories.slice(0, 5), split: checks.split }
         plan.limits.notes.push(...checks.notes)
+    }
+    // THE HOUSE'S COMPANY RULE (bookPicks.service; Roy, 2026-12-08): a company only when the house rates it BUY now; to
+    // diversify, a fund or a mega cap not rated SELL. Each holding's role rides on it (`pick_role`); a NEW name that breaks
+    // it is a blocking check — the go step hands it back. A name the book already HOLDS is never refused by it (a re-plan
+    // of a saved book: the house's later HOLD on a held name is the review's to weigh, not a lock on every update).
+    const heldSet = new Set((held ?? []).map(a => String(a ?? '').toUpperCase()))
+    const fresh = ideas.map(i => String(i.asset ?? '').toUpperCase()).filter(a => a && !heldSet.has(a))
+    const picks = await _checkPicks(fresh).catch(err => { logger.warn(LOG, 'sizePlan: the company rule could not be read', err.message); return null })
+    if (picks) {
+        for (const i of ideas) { const r = picks.roles.get(String(i.asset ?? '').toUpperCase()); i.pick_role = r?.role ?? (heldSet.has(String(i.asset ?? '').toUpperCase()) ? 'held' : null) }
+        if (picks.refused.length) {
+            plan.checks = plan.checks ?? { blocking: [], parts: null, stress: null, stories: [], split: null }
+            plan.checks.blocking = [...(plan.checks.blocking ?? []), ...picks.refused.map(w => `${w} — a company goes in only when the house rates it BUY now; to diversify, an ETF (SPY, QQQ, bonds, the sleeve's) or a mega cap not rated SELL.`)]
+        }
     }
     const weights = ideas.map(i => i.allocationRatio)
 

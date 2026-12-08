@@ -131,6 +131,18 @@ The hard rule stays: every name placed came out of coverage.
 - **5f. Too few names**: a `<screen_request>` from the network's called basket for that industry or theme (feed.js's
   order) → Prometheus → the Resume card; meanwhile the sleeve's ETF, or cash, holds the place, said.
 
+## 6b. Which companies a book may hold (Roy, 2026-12-08; BUILT)
+
+Roy: "choose companies only if they are buy and to diversify choose ETFs, SPY, QQQ, bonds, or the mega cap companies";
+mega caps "unless SELL". Every NEW holding is one of (services/bookPicks.service.js, checked in _sizePlan):
+- **a fund** — SPY, QQQ, a bond ETF, a sector / industry / theme ETF: always placeable;
+- **a pick** — a company the house analyst rates BUY NOW (his nearest open horizon; a BUY only after a wait is not one —
+  the company page says "don't buy now");
+- **a diversifier** — a mega cap ($200B+ in market value) the house does not rate SELL, covered or not.
+Anything else is a BLOCKING check the go step hands back to Atlas (a book that breaks it is never generated). A name the
+book already holds is never refused by the rule — the house's later HOLD on it is the review's to weigh. Each holding's
+role rides on it (`pick_role`). On 2026-12-08: 15 companies were a BUY now (the rest of the analyst's BUYs come after a wait).
+
 ## 7. Allocation (layer 6; Roy, 2026-12-01: all agreed)
 
 Today's Phase 5 (prompts/portfolio_system_prompt.md): weights by the allocation school (conviction ÷ σ by default),

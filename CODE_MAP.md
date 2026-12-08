@@ -943,6 +943,10 @@ services/
                             insiders, next report; named first, then the book's order, cut to 40.
   houseScan.argus.js        (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
   houseLabel.service.js     (DELETED 2026-11-28 with Argus — docs/design/forecast-view.md §7; git history has it)
+  bookPicks.service.js      WHICH COMPANIES A BOOK MAY HOLD (atlas-on-network.md §6b; Roy 2026-12-08): pickRole → fund |
+                            pick (the house rates it BUY now — nowVerdict, the nearest open horizon) | diversifier (a
+                            mega cap, MEGA_CAP $200B+, not rated SELL) | other (no profile); else refused. checkPicks in
+                            _sizePlan: a NEW name refused is a blocking check; a held name is never refused.
   industryLimits.service.js The house's industry CAP on a book (step 7), one mechanism for construction (_sizePlan)
                             and every add: no sub-industry above a third (water-filled, the rest cash). The hype
                             brake and the AVOID OK (Pythia's verdicts) were deleted 2026-12-02 (atlas-on-network.md

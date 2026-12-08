@@ -65,7 +65,10 @@ test('the preferences: placed with the view once, core or tactical, a missing th
 })
 
 test('names: from coverage by `industry`, gated by the school and the forecast; too few → sourced (industry_code or symbols)', () => {
-    assert.match(PHASE4, /THE HARD RULE: every name you place came out of `get_coverage`/)
+    assert.match(PHASE4, /THE HARD RULE: every house PICK you place came out of `get_coverage`/)
+    // Roy, 2026-12-08: a company only when rated BUY now; mega caps not rated SELL diversify (bookPicks.service checks it).
+    assert.match(PHASE4, /A COMPANY ONLY WHEN THE HOUSE RATES IT BUY NOW/)
+    assert.match(PHASE4, /MEGA CAP company \(\$200B\+ in market value\) the house does not rate SELL/)
     assert.match(PHASE4, /its `industry` \(the code\) and the mandate's `school`/)
     assert.match(PHASE4, /GROUPED BY GICS SUB-INDUSTRY/)
     assert.match(PHASE4, /\*\*A name the forecast\s+calls to LOSE is skipped even when its industry wins\.\*\*/)

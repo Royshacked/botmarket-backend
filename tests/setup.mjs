@@ -18,6 +18,7 @@ import { closeDb } from '../providers/mongodb.provider.js'
 import { _setCorporateActionsIO } from '../services/corporateActions.service.js'
 import { _setDeps as _setAllocationDeps } from '../services/allocationChecks.service.js'
 import { _setDeps as _setCompanyNetDeps } from '../services/situation/companyNetDb.js'
+import { _setDeps as _setBookPicksDeps } from '../services/bookPicks.service.js'
 
 // No test reads FMP's split calendar for real (2026-11-22): every edit path asks it first (splitSweep ensureRestated),
 // so a test saving a setup would otherwise make a network call. A test that needs splits sets its own.
@@ -30,6 +31,10 @@ _setAllocationDeps({ split: async () => null, history: async () => null, views: 
 // No test reads the company questions for real (2026-12-03): every main-network spread joins them (companyNet.js — the
 // weekly, an override, a theme added, a user's question saved). A test that needs them sets its own.
 _setCompanyNetDeps({ db: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [] }) }) }) })
+
+// No test reads the company rule's inputs for real (2026-12-08): every sized plan runs it (bookPicks.checkPicks) — the
+// house's trades and each name's profile (FMP). Unread, nothing is refused. A test that needs them sets its own.
+_setBookPicksDeps({ trades: async () => null, profile: async () => null })
 
 after(async () => {
     // Never fail a green suite on teardown. A close that throws is worth seeing, but it is not a
