@@ -3,7 +3,7 @@
 // backfilled on the first look), insider buys. In pieces, the stalest first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { universeOf, isCommon, priceSignal, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
+import { universeOf, isCommon, priceSignal, dollarVolume, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
 
 test('universeOf: liquid-cap companies in an answered sub-industry, each in the basket that answers it', () => {
     const answering = new Map([['20104010', { level: 'sub_industry', code: '20104010' }], ['45301020', { level: 'industry', code: '453010' }]])
@@ -213,4 +213,16 @@ test('factLine: the model reads the 3.01 as what it is', async () => {
     const line = factLine(doc, '2026-12-03')
     assert.match(line, /8-Ks in the last year: 3\.01 listing transfer from NYSE to Nasdaq \(voluntary — not a compliance problem\), 1\.01 material agreement/)
     assert.ok(!/delisting notice/.test(line))
+})
+
+test('dollarVolume: from its own prices alone — a new listing past its basket line still trades (ANT, 2026-12-08)', () => {
+    const dates = Array.from({ length: 12 }, (_, i) => `2026-11-${String(19 + i).padStart(2, '0')}`.replace('2026-11-31', '2026-12-01'))
+    const px = { dates, close: dates.map(() => 115), volume: dates.map(() => 100e6) }
+    // The basket line ends days before: the price step is null…
+    const line = { dates: dates.slice(0, 3), levels: [1, 1, 1] }
+    assert.equal(priceSignal(px, line, dates.at(-1)), null)
+    // …but how much it trades is still read.
+    assert.equal(dollarVolume(px, dates.at(-1)), 115 * 100e6)
+    assert.equal(dollarVolume(px, '2026-01-01'), null, 'nothing on or before asOf')
+    assert.equal(dollarVolume(null, '2026-12-08'), null)
 })

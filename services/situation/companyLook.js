@@ -121,6 +121,20 @@ export function universeOf(companies, answering) {
 
 // ─── the signals (pure) ───
 /**
+ * How much it trades: the median close × volume over the last DOLLAR_VOLUME_DAYS bars on or before `asOf` → a number, or
+ * null without a bar. Its OWN prices only — never its basket's (2026-12-08: ANT, listed Nov 19, had bars past its basket
+ * line's last day, so the price step came back null and a $1.5T company read as illiquid). Pure.
+ */
+export function dollarVolume(px, asOf) {
+    const dates = px?.dates ?? []
+    let end = dates.length - 1
+    while (end >= 0 && dates[end] > asOf) end--
+    const dv = []
+    for (let i = Math.max(0, end - DOLLAR_VOLUME_DAYS + 1); i <= end; i++) if (px.close?.[i] > 0 && px.volume?.[i] > 0) dv.push(px.close[i] * px.volume[i])
+    return dv.length ? median(dv) : null
+}
+
+/**
  * The price against its basket, by 5-bar steps back from the last bar on or before `asOf` → `{ rel5, z, weeks,
  * dollar_volume }`: `rel5` this step's return minus the basket's, `z` against the company's own earlier steps (null with
  * fewer than 26), `dollar_volume` the median of close × volume over the last DOLLAR_VOLUME_DAYS. Null without prices.
@@ -362,7 +376,7 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
         for (let co = queue.shift(); co; co = queue.shift()) {
             try {
                 const doc = await lookOne(co, { asOf: today, prev: prevs.get(co.symbol) ?? null, px: pxs.get(co.symbol), line: lines.get(co.basket), feed })
-                doc.illiquid = !(doc.price?.dollar_volume >= MIN_DOLLAR_VOLUME)
+                doc.illiquid = !(dollarVolume(pxs.get(co.symbol), today) >= MIN_DOLLAR_VOLUME)
                 await store.updateOne({ symbol: co.symbol }, { $set: doc }, { upsert: true })
                 looked++
             } catch (err) { failed++; logger.warn(LOG, `${co.symbol}: the look failed`, { error: err.message }) }

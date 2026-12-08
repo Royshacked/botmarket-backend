@@ -85,7 +85,9 @@ export async function startAnalysis({ userId, sessionId, company = null, theme =
         if (on && deps.now() - (on.since ?? 0) < STALE_MS) return { ok: false, reason: `our analysis department is already working on ${on.title} for you — one at a time; I'll bring that first` }
         if (subject.kind === 'company') {
             const me = await deps.look(subject.symbol).catch(() => null)
-            if (!me) return { ok: false, reason: `our analysis department covers US-listed companies it can read — ${subject.symbol} is not one of them` }
+            // Not on our list says just that — never that the company is not listed (2026-12-08: ANT, listed Nov 19, was
+            // refused as if it were not a public company; the list took in new listings only by hand until then).
+            if (!me) return { ok: false, reason: `${subject.symbol} is not on our analysis department's list of companies yet — a new listing joins it within a week; if ${subject.symbol} is a US-listed company, ask me again then` }
             if (me.illiquid) return { ok: false, reason: `our analysis department covers companies that trade enough (about $300M in market value and $1M a day) — ${subject.symbol} is too small for it` }
         }
         const title = subject.kind === 'company' ? subject.symbol : subject.name

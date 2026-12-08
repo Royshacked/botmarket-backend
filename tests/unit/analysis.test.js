@@ -97,7 +97,7 @@ test('refused at once: one already running, a name the department cannot read, a
     // A line a restart cut off (over an hour old) no longer blocks.
     const stale = rig({ waiting: { [WAIT_KEY]: { kind: 'analysis', title: 'NVDA', since: 1_000_000 - 2 * 3_600_000 } } })
     assert.equal((await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, stale.deps)).ok, true)
-    assert.match((await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'ZZZZ' }, rig({ look: null }).deps)).reason, /covers US-listed companies/)
+    assert.match((await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'ZZZZ' }, rig({ look: null }).deps)).reason, /not on our analysis department's list of companies yet — a new listing joins it within a week/)
     assert.match((await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'TINY' }, rig({ look: { symbol: 'TINY', illiquid: true } }).deps)).reason, /too small/)
 })
 
