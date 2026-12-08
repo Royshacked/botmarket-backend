@@ -1223,7 +1223,9 @@ services/
                             anyway), on the setup layer's gate; weekends and market holidays skipped. deliver.js deliverTick — its OWN loop on
                             EVERY instance (a user lives in his instance's DB): the day's list once a user, an Axl card
                             `today_list` in the social chat + its push (postCard), skipping `preferences.todayList` false
-                            (user.model listUserIdsWithout). GET /api/forecast/today
+                            (user.model listUserIdsWithout). GET /api/forecast/today (+ `seen` for this user) · POST /today/seen
+                            (user.model todaySeenOf / markTodaySeen: `users.today_seen`, the last list date opened — on
+                            the account, so every device stops pulsing)
   corporateActions.service.js STOCK SPLITS (2026-11-22): splitsSince(symbol, day) — one FMP splits-calendar read (60 days,
                             cached 6h) for every name; splitRatio / perShare arithmetic. Read by the hourly split sweep
                             (tradeSplit for positions, prometheus/split.js for his trades; the coverage monitor's applySplit

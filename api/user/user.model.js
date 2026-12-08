@@ -90,6 +90,24 @@ export async function listUserIdsWithout(key) {
 }
 
 /**
+ * "FOR TODAY" SEEN ON THE ACCOUNT (Roy, 2026-12-08: the header button stops pulsing on every device once the day's list
+ * is opened on one): the last list date the user opened, its own field — not in the preferences blob, which a device's
+ * whole-snapshot sync would overwrite with its stale copy.
+ */
+export async function todaySeenOf(id) {
+    if (!id) return null
+    const db  = await getDb()
+    const row = await db.collection(COLLECTION).findOne({ id: String(id) }, { projection: { today_seen: 1 } })
+    return row?.today_seen ?? null
+}
+
+/** Mark the day's list `date` (YYYY-MM-DD) opened; never moves it back. */
+export async function markTodaySeen(id, date) {
+    const db = await getDb()
+    await db.collection(COLLECTION).updateOne({ id: String(id), $or: [{ today_seen: null }, { today_seen: { $exists: false } }, { today_seen: { $lt: date } }] }, { $set: { today_seen: date } })
+}
+
+/**
  * Every ADMIN user id. The narrowed fan-out, for a feed traders cannot see at all: the strategy
  * desk's conversation is dropped client-side for non-admins (`ADMIN_BOT_IDS`), so a card posted to
  * a trader is a row nobody will ever read.

@@ -130,3 +130,12 @@ test('the line\'s numbers: percent in words, dollars and cents, decimals refused
     for (const s of ['up 20 percent', 'twenty per cent', 'a 2.5 ratio', 'near 40 dollars', '30 cents a share']) assert.ok(NUMBERS.test(s), s)
     for (const s of ['the 8-K item 2.02 came out', 'Q3 results next week', '1,200 jobs cut', 'the 2027 guidance', 'a percentage of sales']) assert.ok(!NUMBERS.test(s), s)
 })
+
+// Roy, 2026-12-08: the header button stops pulsing on every device once the day's list is opened on one.
+test('withSeen: seen when the account\'s last opened date is this list\'s; never for no list', async () => {
+    const { withSeen, todayView } = await import('../../services/today/view.js')
+    assert.equal(withSeen({ date: '2026-12-08', picks: [] }, '2026-12-08').seen, true)
+    assert.equal(withSeen({ date: '2026-12-08', picks: [] }, '2026-12-07').seen, false)
+    assert.equal(withSeen({ date: '2026-12-08', picks: [] }, null).seen, false)
+    assert.equal(withSeen(todayView(null), null).seen, false)
+})

@@ -96,7 +96,9 @@ A list that picks names where nothing happens more often than the rest is wrong.
 
    BUILT 2026-12-08: the message is Axl's card `today_list` and the "notification" is its push (the old notifications
    feed was retired) — one postCard. The delivery is its own loop on EVERY instance (prod's users are in prod's DB;
-   the list itself is made on dev and read through). No list on weekends or market holidays (market.service nyseHoliday). The off switch is Settings → Alerts →
+   the list itself is made on dev and read through). No list on weekends or market holidays (market.service nyseHoliday). "Seen" (the header button's
+   pulse) is kept on the account (`users.today_seen`, POST /api/forecast/today/seen), so opening it on one device stops
+   it on every device. The off switch is Settings → Alerts →
    "Today's list" (`preferences.todayList`). The list is first in the Menu ("Today"); a row opens the company's page in
    the Analysis department (the menu item renamed from "Analysis", 2026-12-08).
 5. **Grading** as §7.

@@ -3,6 +3,9 @@
 // plans with their odds. Never how: no model, cost, gathered or skipped names (the admin reads the whole doc). Pure.
 
 /** The day's list for a reader → `{ date, made_at, none_why, picks }`, or `{ date: null }` before the first. */
+/** `seen`: the user opened THIS list (on any device) — the account's last opened date is its date. Pure. */
+export const withSeen = (view, seenDate) => ({ ...view, seen: Boolean(view?.date) && seenDate === view.date })
+
 export function todayView(list, { admin = false } = {}) {
     if (!list) return { date: null, made_at: null, none_why: null, picks: [] }
     if (admin) return list
