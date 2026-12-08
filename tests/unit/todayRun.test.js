@@ -139,3 +139,10 @@ test('withSeen: seen when the account\'s last opened date is this list\'s; never
     assert.equal(withSeen({ date: '2026-12-08', picks: [] }, null).seen, false)
     assert.equal(withSeen(todayView(null), null).seen, false)
 })
+
+// 2026-12-08: as `today_lists` prod read its own, empty — only `situation_*` collections are read from dev.
+test('the lists live in a network collection, so prod reads dev\'s', async () => {
+    const { COLLECTION } = await import('../../services/today/store.js')
+    const { PREFIX } = await import('../../services/situation/sourceDb.js')
+    assert.ok(COLLECTION.startsWith(PREFIX), COLLECTION)
+})

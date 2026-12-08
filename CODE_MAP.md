@@ -1218,7 +1218,7 @@ services/
                             block, top down (callNow, blockOf, blockText, marketText; gatherToday reads trades, setups, the
                             house view, daily bars). run.js — one Luna call (prompts/today.md), submit_today; model.js
                             checkPicks (only gathered names, once each, a real horizon, a plain line: no prices / % /
-                            machinery); store.js `today_lists` one doc a day; view.js todayView (readers: no how);
+                            machinery); store.js `situation_today_lists` (the prefix: prod reads dev's) one doc a day; view.js todayView (readers: no how);
                             layer.js todayTick — once a trading day from 10:00 UTC once proteusPending() is 0 (by 13:00
                             anyway), on the setup layer's gate; weekends and market holidays skipped. deliver.js deliverTick — its OWN loop on
                             EVERY instance (a user lives in his instance's DB): the day's list once a user, an Axl card

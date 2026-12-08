@@ -75,7 +75,7 @@ that is plain and has no price; a refusal says what to fix.
 
 ## 6. Stored
 
-`today_lists` — one doc a day: the date, the picks (symbol, horizon, rank, the bottom line, a snapshot of the numbers
+`situation_today_lists` — one doc a day: the date, the picks (symbol, horizon, rank, the bottom line, a snapshot of the numbers
 shown), the empty-day reason if any, the model, the cost. The list a user saw on a day is the list graded (§7).
 
 ## 7. Graded (its own claim — state-chain.md §7)
@@ -107,7 +107,7 @@ A list that picks names where nothing happens more often than the rest is wrong.
 
 1. The gatherer (code): the per-company blocks from the stores; tests on fixtures.
 2. The judge: the prompt, the submit tool, the checks, the run; tests with a fake model.
-3. The daily loop (the lease's loops) + the run log + `today_lists`.
+3. The daily loop (the lease's loops) + the run log + `situation_today_lists`.
 4. The API (`/api/forecast/today`) + the Floor's Today list + the rows.
 5. The delivery: the social-chat message, the notifications entry, the pulsing list button in the chat box header; the
    off switch.
