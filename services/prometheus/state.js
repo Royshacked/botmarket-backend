@@ -176,7 +176,7 @@ export function factsOf(look, today) {
         cap: look.cap ?? null,
         eps: look.eps ? { last: look.eps.last ?? null, next: look.eps.next ?? null, surprises: (look.eps.history ?? []).slice(0, 4).map(h => r3(h.surprise)) } : null,
         guidance: look.guidance ?? null, insider: look.insider ?? null, k8,
-        illiquid: look.illiquid === true, dollar_volume: look.price?.dollar_volume ?? null,
+        illiquid: look.illiquid === true, dollar_volume: look.dollar_volume ?? look.price?.dollar_volume ?? null,
     }
 }
 

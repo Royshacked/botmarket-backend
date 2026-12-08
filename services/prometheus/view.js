@@ -10,7 +10,7 @@ const sgn = (x) => (x >= 0 ? `+${x}` : `${x}`)
 export function tradeView(t) {
     if (!t) return null
     return {
-        id: t.id, symbol: t.symbol, made_at: t.made_at, modeled_at: t.modeled_at ?? t.made_at, by: t.model === 'code' ? 'repriced' : 'prometheus',
+        id: t.id, symbol: t.symbol, made_at: t.made_at, modeled_at: t.modeled_at ?? t.made_at, by: t.model !== 'code' ? 'prometheus' : t.trigger?.kind === 'rule_changed' ? 'rerated' : 'repriced',
         has_trade: t.has_trade, illiquid: t.illiquid === true, why: t.why, story: t.story, trigger: t.trigger?.kind ?? null,
         horizons: (t.horizons ?? []).map(h => ({
             ends_on: h.ends_on, verdict: h.verdict, conviction: h.conviction ?? null, decided_by: h.decided_by ?? null, breaks: h.breaks ?? null, quiet: h.quiet ?? null,

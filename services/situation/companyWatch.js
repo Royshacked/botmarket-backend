@@ -11,7 +11,7 @@
 //      Prometheus through his own queue);
 //   6. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day),
 //      (the feed's pick-up, feed.resumeFeed, went with it);
-//   7. THE DAILY SCORE (companyParts.scoreDaily — code only, Roy 2026-12-08), once a day after that: every open part on
+//   7. THE DAILY SCORE (companyParts.scoreDaily — code only, Roy 2026-12-08), once a day BEFORE the rest: every open part on
 //      today's network read, so each company's odds move day by day (not on the day the weekly parts scored).
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
@@ -58,14 +58,16 @@ export function companyDue(now, state, flags) {
     const today = day(now), week = weekStart(today)
     if (today === week && now.getUTCHours() < COMPANY_START_HOUR_UTC) return 'wait'
     const mine = state?.week === week ? state : { week }
+    // THE DAILY SCORE FIRST (code only, once a day): never behind the week's steps — a Monday's long look or a spent
+    // build ceiling held it for days (CR 2026-12-08). Not again on a day the weekly parts already scored; a weekly run
+    // later the same day writes over its rows.
+    if (state?.scored_day !== today && String(mine.parts_at ?? '').slice(0, 10) !== today) return 'score'
     if (!mine.look_done) return 'look'
     if (!flags) return 'flag'
     if (!flags.triage) return 'triage'
     if (!mine.parts_done) return 'parts'
     if (!mine.feed_done) return 'feed'
     if (mine.retry_day !== today) return 'retry'
-    // The daily score (code only), once a day — not on the day the weekly parts scored.
-    if (state?.scored_day !== today && String(mine.parts_at ?? '').slice(0, 10) !== today) return 'score'
     return 'nothing'
 }
 

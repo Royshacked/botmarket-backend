@@ -376,7 +376,9 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
         for (let co = queue.shift(); co; co = queue.shift()) {
             try {
                 const doc = await lookOne(co, { asOf: today, prev: prevs.get(co.symbol) ?? null, px: pxs.get(co.symbol), line: lines.get(co.basket), feed })
-                doc.illiquid = !(dollarVolume(pxs.get(co.symbol), today) >= MIN_DOLLAR_VOLUME)
+                // How much it trades, kept on the look (the analyst's state reads it) — from its own bars, as the mark.
+                doc.dollar_volume = dollarVolume(pxs.get(co.symbol), today)
+                doc.illiquid = !(doc.dollar_volume >= MIN_DOLLAR_VOLUME)
                 await store.updateOne({ symbol: co.symbol }, { $set: doc }, { upsert: true })
                 looked++
             } catch (err) { failed++; logger.warn(LOG, `${co.symbol}: the look failed`, { error: err.message }) }

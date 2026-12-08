@@ -378,14 +378,17 @@ async function groupStoryRead(code, run, deps) {
  */
 export function oddsSeries(rows, window, { part = null } = {}) {
     const by = new Map()
-    const rank = (r) => [part && r.part === part ? 1 : 0, String(r.at ?? '')]
+    // The speaking part first; then the later read; then, two parts the same day, the part key (a stable pick — Mongo's
+    // order is not, and the chart switched parts day to day: CR 2026-12-08).
+    const rank = (r) => [part && r.part === part ? 1 : 0, String(r.at ?? ''), String(r.part ?? '')]
     for (const r of rows ?? []) {
         const w = window === 'far' ? r.far : r
         // 0% and 0%: no question reached it that day (the network's early build) — no read, not odds of nothing.
         if (!r?.as_of || typeof w?.p_win !== 'number' || w.p_win + (w.p_lose ?? 0) === 0) continue
         const had = by.get(r.as_of)
         const [a, b] = [rank(r), had ? rank(had.r) : null]
-        if (!had || a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1])) by.set(r.as_of, { r, on: r.as_of, p_win: w.p_win, p_lose: w.p_lose ?? null })
+        const before = (x, y) => x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] < y[2]
+        if (!had || before(a, b)) by.set(r.as_of, { r, on: r.as_of, p_win: w.p_win, p_lose: w.p_lose ?? null })
     }
     return [...by.values()].sort((x, y) => x.on.localeCompare(y.on)).map(({ on, p_win, p_lose }) => ({ on, p_win, p_lose }))
 }

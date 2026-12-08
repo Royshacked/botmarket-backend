@@ -303,7 +303,7 @@ test('THE DAILY SCORE (Roy, 2026-12-08): code only, every open part on today\'s 
     assert.ok(set.scores.rows[0].p_lose > 0.12, 'scored on today\'s read')
     assert.deepEqual(set.scores_week, weekly, 'the weekly score becomes the week\'s baseline, once')
     assert.equal('scores_prev' in set, false, 'last week\'s baseline is the weekly run\'s, never moved daily')
-    assert.deepEqual(history.map(([n, d]) => [n, d._id]), [['situation_company_scores', 'ind:x|C_AGNC|2026-12-09']])
+    assert.deepEqual(history.map(([n, d]) => [n, d._id, d.daily]), [['situation_company_scores', 'ind:x|C_AGNC|2026-12-09', true]], 'marked daily: the trend read takes the weekly rows only')
     // A part that already holds its week's baseline keeps it.
     parts[0].scores_week = weekly
     sets.length = 0

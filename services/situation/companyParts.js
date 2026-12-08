@@ -653,7 +653,9 @@ export async function scoreDaily({ asOf = null } = {}) {
         // The week's baseline, once (a part scored by the weekly run before the daily one existed holds it as `scores`).
         const week = !p.scores_week && p.scores && p.scores.as_of !== today ? { scores_week: p.scores } : {}
         await db.collection(PARTS).updateOne({ key: p.key }, { $set: { scores: { as_of: today, head: head.run?.run_id ?? null, rows }, ...week } })
-        for (const h of scoreHistoryRows(p.key, today, rows)) await db.collection(COMPANY_SCORES).replaceOne({ _id: h._id }, h, { upsert: true })
+        // Marked daily: the trend read (building.js) takes the weekly rows only — a day's row the weekly run writes over
+        // comes back unmarked (CR 2026-12-08: five daily rows read as five weeks).
+        for (const h of scoreHistoryRows(p.key, today, rows)) await db.collection(COMPANY_SCORES).replaceOne({ _id: h._id }, { ...h, daily: true }, { upsert: true })
     }
     logger.info(LOG, 'the daily score', { as_of: today, parts: parts.length, companies })
     return { ok: true, as_of: today, parts: parts.length, companies }

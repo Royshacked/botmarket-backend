@@ -86,6 +86,9 @@ test('the facts: the look trimmed — last four surprises, recent 8-Ks labelled'
     assert.equal(f.k8.length, 1)
     assert.equal(typeof f.k8[0].items[0], 'string')
     assert.equal(factsOf(null, TODAY), null)
+    // How much it trades: the look's own figure (from its bars), the price step's only when that is missing (ANT, CR 2026-12-08).
+    assert.equal(factsOf({ dollar_volume: 9e9, price: null, k8: [] }, TODAY).dollar_volume, 9e9)
+    assert.equal(f.dollar_volume, 2e6)
 })
 
 test('σ from the profile, and the illiquid mark: under the cap floor, or the look says so; unknown → null', () => {

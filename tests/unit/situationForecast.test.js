@@ -308,3 +308,11 @@ test("a group's odds day by day (the industry / theme page's charts): its rows i
     assert.deepEqual(p.far, [{ on: '2026-12-01', p_win: 0.3, p_lose: 0.4 }])
     assert.deepEqual(await groupOddsPath('T_x', { groupScores: async () => { throw new Error('down') } }), { near: [], far: [] })
 })
+
+test('oddsSeries: two parts the same day, neither speaking — the same part every day, whatever order the rows come in (CR 2026-12-08)', () => {
+    const rows = [{ part: 'ind:b', as_of: '2026-12-09', p_win: 0.6, p_lose: 0.2 }, { part: 'ind:a', as_of: '2026-12-09', p_win: 0.3, p_lose: 0.4 }]
+    const one = oddsSeries(rows, 'near'), other = oddsSeries([...rows].reverse(), 'near')
+    assert.deepEqual(one, other)
+    assert.deepEqual(one, [{ on: '2026-12-09', p_win: 0.3, p_lose: 0.4 }])
+    assert.deepEqual(oddsSeries(rows, 'near', { part: 'ind:b' }), [{ on: '2026-12-09', p_win: 0.6, p_lose: 0.2 }], 'the speaking part first')
+})

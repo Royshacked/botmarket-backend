@@ -306,7 +306,8 @@ export function registerDefaults() {
     registerReader({ kind: 'company', label: "companies' scores", read: async ({ asOf }) => {
         const { COMPANY_SCORES } = await import('./companyParts.js')
         const since = new Date(Date.parse(`${asOf ?? day(new Date())}T00:00:00Z`) - (READINGS + 1) * 7 * 864e5).toISOString().slice(0, 10)
-        return companySeries(await (await situationDb()).collection(COMPANY_SCORES).find({ as_of: { $gte: since } }, { projection: { _id: 0 } }).toArray())
+        // The WEEKLY rows only: the daily score's (companyParts.scoreDaily, marked daily) would read five days as five weeks.
+        return companySeries(await (await situationDb()).collection(COMPANY_SCORES).find({ as_of: { $gte: since }, daily: { $ne: true } }, { projection: { _id: 0 } }).toArray())
     } })
     registerReader({ kind: 'trade', label: "house's trades", read: async () => {
         const [db, { COLLECTION }] = await Promise.all([situationDb(), import('../prometheus/store.js')])
