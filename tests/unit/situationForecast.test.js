@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, groupOddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -299,4 +299,12 @@ test('the odds path reads where each line reads: the company\'s own scores, else
     assert.deepEqual(asked.sort(), ['co:ACME', 'g:45103010'])
     const failed = await oddsPath(view, { companyScores: async () => { throw new Error('down') }, groupScores: d.groupScores })
     assert.deepEqual(failed.near, [])
+})
+
+test("a group's odds day by day (the industry / theme page's charts): its rows in every run, both windows; a failed read is empty", async () => {
+    const d = { groupScores: async (c) => (c === 'T_x' ? [{ as_of: '2026-12-01', p_win: 0.5, p_lose: 0.2, far: { p_win: 0.3, p_lose: 0.4 } }, { as_of: '2026-12-07', p_win: 0.6, p_lose: 0.1, far: null }] : []) }
+    const p = await groupOddsPath('T_x', d)
+    assert.deepEqual(p.near.map(x => x.on), ['2026-12-01', '2026-12-07'])
+    assert.deepEqual(p.far, [{ on: '2026-12-01', p_win: 0.3, p_lose: 0.4 }])
+    assert.deepEqual(await groupOddsPath('T_x', { groupScores: async () => { throw new Error('down') } }), { near: [], far: [] })
 })

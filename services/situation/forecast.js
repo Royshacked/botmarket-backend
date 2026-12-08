@@ -349,6 +349,8 @@ export async function industryStory(code, deps = _deps) {
             // ITS STORY, as a company's (Roy, 2026-12-08: "the same as with companies"): the last weekly paragraph
             // (groupStory.js) and what could lift / sink it, read live from this run.
             story: await groupStoryRead(r.code, run, deps),
+            // Its odds day by day, as a company page's charts (Roy, 2026-12-08).
+            odds_path: await groupOddsPath(r.code, deps),
             companies,
         }
     } catch (err) {
@@ -408,6 +410,17 @@ export async function oddsPath(view, deps = _deps) {
     }
     const [near, far] = await Promise.all([one('near'), one('far')])
     return { near, far }
+}
+
+/** A group's odds day by day → `{ near, far }` (its row in every complete run); a failed read is empty. Never throws. */
+export async function groupOddsPath(code, deps = _deps) {
+    try {
+        const rows = await deps.groupScores(code)
+        return { near: oddsSeries(rows, 'near'), far: oddsSeries(rows, 'far') }
+    } catch (err) {
+        logger.warn(LOG, 'the group\'s odds path was not read', { code, error: err.message })
+        return { near: [], far: [] }
+    }
 }
 
 /**
