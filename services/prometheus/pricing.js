@@ -24,21 +24,38 @@ import { ratingBand, stickyBand, SIGMA_MARGIN } from '../ratingBands.js'
 import { getAnalystEstimates, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
 import { chances } from './view.js'
-import { CALL_AT, MARKET_MARGIN } from '../situation/industries.js'
+import { CALL_AT } from '../situation/industries.js'
 
-/** The network's S&P chances for a horizon of `months` (`market`: state.network.market): near up to 6 months, else far. Pure. */
-export const marketWindow = (market, months) => (months <= 6 ? market?.near : market?.far) ?? null
+/** The mean absolute move of a normal, per σ (√(2/π)): the S&P's typical move over a window. */
+export const TYPICAL_MOVE = Math.sqrt(2 / Math.PI)
 
 /**
- * THE HOUSE'S RULE FOR A BUY / SELL (absolute-odds.md §6; Roy, 2026-12-08: "Prometheus compares to the network's predicted
- * SPY, to the company itself and above 60 percent odds") → 'buy' | 'sell' | null. A BUY: the PT above today's price,
- * his paths UP at CALL_AT (60%) or more, likelier than his paths down, and at least MARKET_MARGIN above the network's S&P
- * rise in the window; a SELL the mirror. No market read (`mw` null): no BUY or SELL. Pure.
+ * The network's S&P for a horizon of `months` (`market`: state.network.market — its chances near / far and SPY's σ) →
+ * `{ p_win, p_lose, exp }`, or null without a read. Near up to 6 months, else far. `exp` THE S&P'S EXPECTED PRICE MOVE
+ * over the window, a fraction (Roy, 2026-12-09: "vs SPY's expected price rise, not odds"): (its chance to rise − its
+ * chance to fall) × its typical move (TYPICAL_MOVE × SPY's σ over the window) — the direction from the network's
+ * questions, only the size from SPY's own bars (no assumed drift); null without SPY's σ. Pure.
+ */
+export function marketWindow(market, months) {
+    const w = (months <= 6 ? market?.near : market?.far) ?? null
+    if (!w) return null
+    const sig = horizonSigma(market?.sigma, months)
+    return { ...w, exp: sig ? (w.p_win - w.p_lose) * TYPICAL_MOVE * sig : null }
+}
+
+/**
+ * THE HOUSE'S RULE FOR A BUY / SELL (absolute-odds.md §6) → 'buy' | 'sell' | null. A BUY: his paths UP at CALL_AT (60%)
+ * or more and likelier than his paths down (Roy, 2026-12-08), and his EXPECTED RETURN (the PT, Σ odds × price, over
+ * today's price) above THE S&P'S EXPECTED MOVE in the window (Roy, 2026-12-09: "vs SPY price expected rise and not
+ * odds" — the odds test, 10 points over the S&P's chance to rise, left 2 BUYs of 70 when the network read the S&P 79%
+ * likely up); a SELL the mirror: down at 60%+, likelier than up, and its expected return below the S&P's. No market
+ * read or no S&P size (`mw.exp` null): no BUY or SELL. Pure.
  */
 export function houseSide({ pt, price, rise, fall, mw }) {
-    if (!mw) return null
-    if (pt > price && rise >= CALL_AT && rise > fall && rise >= mw.p_win + MARKET_MARGIN) return 'buy'
-    if (pt < price && fall >= CALL_AT && fall > rise && fall >= mw.p_lose + MARKET_MARGIN) return 'sell'
+    if (!Number.isFinite(mw?.exp) || !(price > 0)) return null
+    const ret = pt / price - 1
+    if (ret > 0 && rise >= CALL_AT && rise > fall && ret > mw.exp) return 'buy'
+    if (ret < 0 && fall >= CALL_AT && fall > rise && ret < mw.exp) return 'sell'
     return null
 }
 
@@ -192,25 +209,28 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
  * THE HOUSE'S RULE on a stored trade (Roy, 2026-12-08; absolute-odds.md §6) → the new trade state to save, or null when
  * no verdict changes: each open horizon's verdict by houseSide on its stored PT and odds, today's `price` and the
  * network's S&P (`market`, state.network.market) — a BUY or SELL that fails it becomes a HOLD, a HOLD that passes becomes
- * one; a strong band kept only on the same side. Nothing else is re-priced. No `market` or `price`: null (never judged
- * blind). `now` ISO. Pure.
+ * one; a strong band kept only on the same side. Nothing else is re-priced. No `market`, no SPY σ on it or no `price`:
+ * null (never judged blind). `now` ISO. Pure.
  */
 export function ruleRevision(trade, now, { market = null, price = null } = {}) {
-    if (!market || !(price > 0)) return null
+    // No S&P size (SPY's σ) is no read either: every horizon would fall to HOLD on a missing profile.
+    if (!market || !market.sigma || !(price > 0)) return null
     const today = String(now).slice(0, 10), changed = []
     const horizons = (trade.horizons ?? []).map(h => {
         if (h.quiet || h.ends_on <= today || !h.scenarios?.length || !Number.isFinite(h.pt)) return h
         const { rise, fall } = chances(h.scenarios)
-        const side = houseSide({ pt: h.pt, price, rise, fall, mw: marketWindow(market, monthsTo(today, h.ends_on)) }) ?? 'hold'
+        const mw = marketWindow(market, monthsTo(today, h.ends_on))
+        const side = houseSide({ pt: h.pt, price, rise, fall, mw }) ?? 'hold'
         if (side === h.verdict) return h
-        changed.push(`${h.ends_on}: ${h.verdict} → ${side} (up ${Math.round(rise * 100)}%, down ${Math.round(fall * 100)}%)`)
+        const pc = (x) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`
+        changed.push(`${h.ends_on}: ${h.verdict} → ${side} (up ${Math.round(rise * 100)}%, down ${Math.round(fall * 100)}%; expected ${pc(h.pt / price - 1)} vs the S&P's ${Number.isFinite(mw?.exp) ? pc(mw.exp) : 'n/a'})`)
         const band = side === 'hold' ? 'hold' : VERDICT_OF[h.band] === side ? h.band : side
         return { ...h, band, verdict: side }
     })
     if (!changed.length) return null
     return {
         ...trade, id: newTradeId(), made_at: now, modeled_at: trade.modeled_at ?? trade.made_at, model: 'code', prev: trade.id, status: 'live', superseded_at: null,
-        trigger: { kind: 'rule_changed', detail: `a BUY needs its paths up at 60%+, likelier than down and 10 points above the network's S&P; a SELL the mirror — ${changed.join('; ')}` },
+        trigger: { kind: 'rule_changed', detail: `a BUY needs its paths up at 60%+, likelier than down, and its expected return above the S&P's expected move; a SELL the mirror — ${changed.join('; ')}` },
         horizons, has_trade: horizons.some(h => h.verdict !== 'hold'),
     }
 }

@@ -12,8 +12,9 @@ const TODAY = '2026-12-04'
 const SIGMA = { swing: 0.1 }
 const ODDS = { 'n_print|beat': 0.6, 'n_print|miss': 0.4 }
 const oddsOf = (id, o) => ODDS[`${id}|${o}`] ?? null
-// The network's S&P (state.network.market): the house rule's market test (Roy, 2026-12-08).
-const MARKET = { near: { p_win: 0.55, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 } }
+// The network's S&P (state.network.market) with SPY's σ: expected (0.55 − 0.3) × √(2/π) × 20% × √6 ≈ +9.8% over 6 months —
+// the base trade's +8.4% is under it, so it is a HOLD (the house rule, Roy 2026-12-08/09).
+const MARKET = { near: { p_win: 0.55, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 }, sigma: { swing: 0.2, long: 0.3 } }
 const INPUT = {
     run_id: 'run_1', network_call: { near: { call: 'win', p: 0.7, on: 'industry', name: 'Software' }, far: null }, street: null, price: 100, sigma: SIGMA,
     paths: [{ node_id: 'n_print', option: 'beat', p: 0.6, effect: 2 }, { node_id: 'n_print', option: 'miss', p: 0.4, effect: -2 }, { node_id: 'n_far', option: 'yes', p: 0.3, effect: 1 }],
@@ -39,7 +40,7 @@ test('what his trade rests on; the material bar is ¼σ over the nearest open ho
     assert.ok(Math.abs(bar - 0.25 * 0.1 * Math.sqrt(6) * 100) < 0.1, `${bar}`)
 })
 
-test("the base trade is a HOLD (PT $108.4: +8.4% against SPY's +4% under a 6.1% margin)", () => {
+test("the base trade is a HOLD (PT $108.4: +8.4% under the network's S&P expected ≈ +9.8%)", () => {
     assert.equal(trade().horizons[0].pt, 108.4)
     assert.equal(trade().horizons[0].verdict, 'hold')
 })

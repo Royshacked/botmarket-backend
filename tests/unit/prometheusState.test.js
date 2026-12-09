@@ -179,3 +179,15 @@ test('snapshotOf caps the paths and keeps the calendar\'s date and kind', () => 
     assert.equal(s.paths.length, 300)
     assert.equal(checkInput(s).ok, true)
 })
+
+test('companyState: the network\'s S&P carries SPY\'s σ — the size of its expected move (Roy, 2026-12-09); no SPY profile is a gap and no σ', async () => {
+    const spyRow = { code: 'M_SPY', name: 'S&P 500 (SPY)', near: { p_win: 0.79, p_lose: 0.19 }, far: { p_win: 0.75, p_lose: 0.22 } }
+    const asked = []
+    const profile = async (s) => { asked.push(s); return { scales: { day: { sigma: s === 'SPY' ? 0.009 : 0.02 }, swing: { sigma: s === 'SPY' ? 0.059 : 0.08 }, long: { sigma: s === 'SPY' ? 0.102 : 0.15 } } } }
+    const st = await companyState('ACME', fakeDeps({ head: async () => ({ ...head(), market: [spyRow] }), profile }))
+    assert.deepEqual(asked.sort(), ['ACME', 'SPY'])
+    assert.deepEqual(st.network.market, { near: { p_win: 0.79, p_lose: 0.19 }, far: { p_win: 0.75, p_lose: 0.22 }, sigma: { day: 0.009, swing: 0.059, long: 0.102 } })
+    assert.deepEqual(st.sigma, { day: 0.02, swing: 0.08, long: 0.15 }, 'his own σ is the company\'s')
+    const gone = await companyState('ACME', fakeDeps({ head: async () => ({ ...head(), market: [spyRow] }), profile: async (s) => { if (s === 'SPY') throw new Error('no bars'); return profile(s) } }))
+    assert.deepEqual([gone.gaps, gone.network.market.sigma], [['spy_sigma'], null])
+})

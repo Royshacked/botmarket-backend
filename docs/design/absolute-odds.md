@@ -96,6 +96,19 @@ compute_valuation and the light update; stored trades once by `scripts/apply-odd
 a HOLD that passes becomes a BUY). Dry run on dev's 214 trades / 471 open horizons (58 BUY, 71 SELL today): on the
 re-mapped S&P (near 70 / far 56) 22 BUY, 21 SELL — only 85 horizons have either side at 60%+.
 
+**Test 2 for Prometheus became PRICE, not odds (Roy, 2026-12-09: "vs SPY price expected rise and not odds").** On the
+saved re-map the S&P read 79% to rise near, 75% far: the odds test asked a BUY for 89% / 85% and left 2 BUYs of 70
+(SYK, NVT, LEU at 80 / 20 all HOLD). Now: his EXPECTED RETURN (the PT — Σ odds × price — over today's price) above THE
+S&P'S EXPECTED MOVE in the window, no extra margin; a SELL below it. The S&P's expected move (pricing.marketWindow `exp`)
+= (its chance to rise − its chance to fall) × √(2/π) × SPY's σ over the window (horizonSigma on SPY's profile): the
+direction from the network's questions, only the size from SPY's own bars — no assumed drift. On dev (SPY σ swing
+5.9%): +4.9% over 3 months, +6.9% over 6, +8.7% over 12, +12.3% over 24 (12 months sits on the S&P's long-run
+average — a check, not an input). SPY's σ travels on the market read (`network.market.sigma`, state.marketOf; a
+`spy_sigma` gap and no BUY / SELL without it; ruleRevision never judges without it). Tests 1 and 3 (60%, above the
+other side) stay on his odds. Dry run on 623 open horizons (70 BUY, 84 SELL): 47 BUY, 23 SELL.
+The NETWORK's own calls (industry / company rows: the lists, the heat map, the queue) still use the odds test
+(industries.absoluteCall, MARKET_MARGIN): those rows carry chances only, no price — open.
+
 **Company calls are graded against themselves** (Roy, 2026-12-08): a call made from now on carries `measure: 'own'` and
 its edge is the company's own return (a LOSE call's, minus it); the basket's return and the excess stay beside it. Calls
 made before keep their basket measure (companyGrades.gradeOne). The industry scorecard is still graded against the

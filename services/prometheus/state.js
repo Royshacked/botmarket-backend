@@ -72,13 +72,18 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
  * THE NETWORK'S S&P 500 (absolute-odds.md §6; Roy, 2026-12-08: "Prometheus compares to the network's predicted SPY") →
- * `{ near: { p_win, p_lose }, far }` from the head's market rows, or null without one. His BUY / SELL reads it. Pure.
+ * `{ near: { p_win, p_lose }, far, sigma }` from the head's market rows, or null without one; `sigma` SPY's σ (sigmaOf
+ * of its profile, `spySigma`) — the size of the S&P's expected move (pricing.marketWindow, Roy 2026-12-09: his BUY
+ * beats the S&P's expected price rise). His BUY / SELL reads it. Pure.
  */
-export function marketOf(head) {
+export function marketOf(head, spySigma = null) {
     const r = (head?.market ?? []).find(x => x.code === 'M_SPY')
     const w = (x) => (x && typeof x.p_win === 'number' ? { p_win: x.p_win, p_lose: x.p_lose } : null)
-    return r ? { near: w(r.near), far: w(r.far) } : null
+    return r ? { near: w(r.near), far: w(r.far), sigma: spySigma ?? null } : null
 }
+
+/** The S&P's own symbol: its profile's σ sizes the S&P's expected move. */
+export const SPY = 'SPY'
 
 /**
  * The company's baskets, nearest first → `[{ level, code, name }]`: its GICS levels the network scores, then its live
@@ -316,7 +321,7 @@ export async function companyState(symbol, deps = _deps) {
     if (!sym) return null
     const today = deps.today()
     const gaps = []
-    const [head, company, price, profile, pt, grades, actions, live, look] = await Promise.all([
+    const [head, company, price, profile, pt, grades, actions, live, look, spyProfile] = await Promise.all([
         _safe(gaps, 'network', () => deps.head()),
         _safe(gaps, 'gics', async () => (await deps.engineDb()).collection('gics_companies').findOne(
             { symbol: sym, stale: { $ne: true }, duplicate_of: null }, { projection: { _id: 0, symbol: 1, name: 1, sub_code: 1, industry_code: 1, group_code: 1, sector_code: 1, sub_industry: 1, sector: 1, market_cap: 1 } })),
@@ -327,6 +332,8 @@ export async function companyState(symbol, deps = _deps) {
         _safe(gaps, 'street_actions', () => deps.actions(sym), []),
         _safe(gaps, 'his_trade', () => deps.live(sym)),
         _safe(gaps, 'look', async () => (await deps.db()).collection(LOOK).findOne({ symbol: sym }, { projection: { _id: 0 } })),
+        // SPY's σ: the size of the S&P's expected move his BUY / SELL is judged against (none → no BUY or SELL, a gap).
+        _safe(gaps, 'spy_sigma', () => deps.profile(SPY)),
     ])
     if (!(price > 0)) { logger.warn(LOG, 'no price: no state', { symbol: sym }); return null }
 
@@ -352,7 +359,7 @@ export async function companyState(symbol, deps = _deps) {
     const state = {
         symbol: sym, as_of: today, name: company?.name ?? null,
         classified: Boolean(company), baskets,
-        network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company), market: marketOf(head) } : null,
+        network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company), market: marketOf(head, sigmaOf(spyProfile)) } : null,
         new_to_network: net.parts.length === 0,
         above, company: company_paths,
         questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], [...(run?.nodes ?? []), ...net.cnodes]),

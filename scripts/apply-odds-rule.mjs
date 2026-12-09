@@ -1,5 +1,6 @@
 // THE HOUSE'S RULE on the trades already live (Roy, 2026-12-08; absolute-odds.md §6): a BUY needs its paths up at 60%+,
-// likelier than down and 10 points above the network's S&P rise in the window; a SELL the mirror — else HOLD (and a HOLD
+// likelier than down, and its expected return (PT / price) above the S&P's expected move in the window (Roy, 2026-12-09:
+// "vs SPY price expected rise and not odds"); a SELL the mirror — else HOLD (and a HOLD
 // that passes becomes one). New trades get it from horizonNumbers; this restates the live ones once, as a code version
 // (`rule_changed`), on today's price — nothing re-priced. Idempotent: a trade the rule leaves alone is not touched.
 //
@@ -13,15 +14,19 @@ import 'dotenv/config'
 import { liveTrades, saveTrade } from '../services/prometheus/store.js'
 import { ruleRevision } from '../services/prometheus/pricing.js'
 import { readHead } from '../services/situation/networkView.js'
-import { marketOf } from '../services/prometheus/state.js'
+import { marketOf, sigmaOf, SPY } from '../services/prometheus/state.js'
+import { profileFor } from '../services/stockProfile.service.js'
+import { marketWindow } from '../services/prometheus/pricing.js'
 import { getNumericQuote } from '../providers/yahoofinance.provider.js'
 
 dns.setServers(['8.8.8.8', '1.1.1.1'])
 const apply = process.argv.includes('--apply')
 const now = new Date().toISOString()
 let changed = 0, failed = 0
-const market = marketOf(await readHead(undefined, { fresh: true }))
+const market = marketOf(await readHead(undefined, { fresh: true }), sigmaOf(await profileFor(SPY, { scales: ['day', 'swing', 'long'] })))
 if (!market) { console.log('no network S&P read — nothing judged'); process.exit(1) }
+if (!market.sigma) { console.log("no SPY σ — the S&P's expected move cannot be sized; nothing judged"); process.exit(1) }
+console.log(`the S&P's expected move: ${[3, 6, 12, 24].map(m => `${m} months ${(marketWindow(market, m).exp * 100).toFixed(1)}%`).join(' · ')}`)
 console.log(`the network's S&P: near rise ${Math.round(market.near.p_win * 100)}% / fall ${Math.round(market.near.p_lose * 100)}% · far ${Math.round(market.far.p_win * 100)}% / ${Math.round(market.far.p_lose * 100)}%`)
 let unpriced = 0
 for (const t of await liveTrades()) {

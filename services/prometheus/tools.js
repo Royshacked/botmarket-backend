@@ -255,7 +255,7 @@ export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }
     return [`Horizon to ${ends_on} (${months.toFixed(1)} months), price today $${base.price}${base.fwd_label ? `, the Street's ${base.fwd_label}: EPS ${base.fwd.pe ?? 'n/a'}` : ''}:`, ...out,
         Math.abs(sum - 1) > 0.011 ? `NOTE: the odds sum to ${sum.toFixed(3)} — they must sum to 1 (add a flat "rest of the world" scenario).` : null,
         `PT (Σ odds × price): $${n.pt} — ${n.implied_pct >= 0 ? '+' : ''}${n.implied_pct}% · σ band $${n.pt_low}–$${n.pt_high}${n.sigma_pct ? ` (σ over the horizon ${n.sigma_pct}%)` : ''}`,
-        `Your odds: up ${Math.round(n.rise * 100)}%, down ${Math.round(n.fall * 100)}% · the network's S&P over this window: ${mw ? `rise ${Math.round(mw.p_win * 100)}%, fall ${Math.round(mw.p_lose * 100)}% — a BUY needs up at 60%+, above down, and at least ${Math.round((mw.p_win + 0.1) * 100)}%` : 'not read — no BUY or SELL can be given'}.`,
+        `Your odds: up ${Math.round(n.rise * 100)}%, down ${Math.round(n.fall * 100)}% · the network's S&P over this window: ${Number.isFinite(mw?.exp) ? `rise ${Math.round(mw.p_win * 100)}%, fall ${Math.round(mw.p_lose * 100)}%, expected move ${mw.exp >= 0 ? '+' : ''}${(mw.exp * 100).toFixed(1)}% — a BUY needs up at 60%+, above down, and an expected return (PT over today's price) above ${(mw.exp * 100).toFixed(1)}%; a SELL the mirror` : 'not read — no BUY or SELL can be given'}.`,
         `Verdict by the house's rule: ${n.verdict.toUpperCase()} (${n.band.replace('_', ' ')}${conviction === 'low' ? ', low conviction: never strong' : ''}).`].filter(Boolean).join('\n')
 }
 

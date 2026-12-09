@@ -110,11 +110,12 @@ test('compute_valuation (his): each scenario priced, the PT, the band and the ve
     const t = valuationText({ ends_on: '2027-06-04', scenarios: [
         { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
         { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 4.5 },
-    ] }, { base: BASE, today: TODAY, sigma: SIGMA, market: { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 } } })
+    ] }, { base: BASE, today: TODAY, sigma: SIGMA, market: { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 }, sigma: { swing: 0.06, long: 0.1 } } })
     assert.match(t, /beat \(up, 80%\): 22× on 6 \(pe\) → \$132/)
     assert.match(t, /PT \(Σ odds × price\): \$123.6/)
     // The house rule, said: his odds, the network's S&P in the window (6 months → near), what a BUY needs (Roy, 2026-12-08).
-    assert.match(t, /Your odds: up 80%, down 20% · the network's S&P over this window: rise 50%, fall 30% — a BUY needs up at 60%\+, above down, and at least 60%/)
+    // ...and its expected move (Roy, 2026-12-09): (0.5 − 0.3) × √(2/π) × 6% × √6 ≈ +2.3%.
+    assert.match(t, /Your odds: up 80%, down 20% · the network's S&P over this window: rise 50%, fall 30%, expected move \+2\.3% — a BUY needs up at 60%\+, above down, and an expected return \(PT over today's price\) above 2\.3%; a SELL the mirror/)
     assert.match(t, /Verdict by the house's rule: BUY/)
     // No S&P read: said, and no BUY.
     const blind = valuationText({ ends_on: '2027-06-04', scenarios: [

@@ -1129,8 +1129,10 @@ services/
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
                             GUARDS (2026-12-08): evLeverage / LEVER_MAX — no EV method on a name whose debt dwarfs its equity (ABR);
                             againstDirection — a path up above today, down below; THE HOUSE RULE (houseSide, in horizonNumbers; absolute-odds.md
-                            §6) — a BUY needs his paths up ≥ 60%, above down, and ≥ the network's S&P rise + 10 in the window (marketWindow:
-                            near to 6 months, else far; `market` = state.network.market), PT above price; a SELL the mirror; no S&P → HOLD;
+                            §6) — a BUY needs his paths up ≥ 60%, above down, and his expected return (PT / price − 1) above the S&P's
+                            expected move in the window (marketWindow `exp` = (p_win − p_lose) × TYPICAL_MOVE √(2/π) × SPY's σ over it;
+                            near to 6 months, else far; `market` = state.network.market, `sigma` SPY's — Roy 2026-12-09, price not odds);
+                            a SELL the mirror; no S&P read or no SPY σ → HOLD;
                             the σ band only says strong; ruleRevision(trade, now, { market, price }) = the rule on a stored trade, both ways
                             (trigger `rule_changed`, a code version; scripts/apply-odds-rule.mjs [--apply] for the live ones)
   prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
