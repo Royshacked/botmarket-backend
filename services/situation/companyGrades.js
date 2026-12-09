@@ -1,4 +1,4 @@
-// THE COMPANY CALLS' GRADES (situation-network-layers.md §8.6 7; step 5e). A company CALL (companyParts.scoreParts: 60%
+// THE COMPANY CALLS' GRADES (situation-network-layers.md §8.6 7; step 5e). A company CALL (companyParts.scoreParts: 60% with a 40-point lead,
 // on every path and on the open questions alone) is FROZEN the week it is made, one per company a week, and graded
 // against its OWN basket — the company's return minus its industry basket's (industry_index) — at 63 and 126 trading
 // days. Graded on the company tick and STORED: the engine keeps only ~280 daily bars a company, so a call is graded

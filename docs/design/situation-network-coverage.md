@@ -214,7 +214,8 @@ added (to measure on dev). Storage on dev's 512 MB Atlas cluster: small, watched
    and is checked before every paid call (writing, odds, mapping), so the contract stops with a gap and the update goes on.
 2. *The cut could empty a place* ("only path" is known before the cut; two paths were both open to it): after the cut, a
    place whose every path went gets its best-ranked one back, with the questions above it (`houseLimitOut`).
-3. *Market claims read as "mapped smaller"*: the market-breadth rule (`industries.marketOnlyWide`) took the effect off, and
+3. *Market claims read as "mapped smaller"*: the market-breadth rule (`industries.marketOnlyWide`; since 2026-12-09 the
+   one-set cut in `industries.scoreReady`) took the effect off, and
    it was remapped for nothing. `checkClaims` tells it apart (NARROW: borne out on the raw node, not as scored); it is not
    remapped, and is recorded `why: 'narrow'` — on Roy's card as "asked, too narrow to move the market".
 4. *A theme's own follow-ups stopped counting next week* (`toNodes` kept `themes` on starts only): a question keeps the

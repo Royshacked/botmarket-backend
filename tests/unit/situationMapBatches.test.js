@@ -114,7 +114,7 @@ test('setGaps / setsWhole / setNote: all of a set or none; a part is cut, the re
     assert.deepEqual(setGaps([...M.map(c => e(c)), e('451030')], sets), [])
     assert.deepEqual(setGaps([], sets), [])
     const w = setsWhole(new Map([['a|y', [e('M_QQQ'), e('O_WTI'), e('O_BRENT'), e('451030')]], ['b|y', M.map(c => e(c))]]), sets)
-    assert.deepEqual([w.cut, w.effects.get('a|y').map(x => x.code), w.effects.get('b|y').length], [1, ['O_WTI', 'O_BRENT', '451030'], 3])
+    assert.deepEqual([w.cut, w.keys, w.effects.get('a|y').map(x => x.code), w.effects.get('b|y').length], [1, ['a|y'], ['O_WTI', 'O_BRENT', '451030'], 3])
     assert.match(setNote([{ set: 'market', moved: ['M_QQQ', 'M_IWM'], missing: ['M_SPY'] }]), /you moved M_QQQ and M_IWM but not M_SPY: they are ONE SET \(market\)\. A branch that moves one code of a set moves EVERY code/)
 })
 
@@ -163,6 +163,14 @@ test('mapBranches: still part of a set after asking again — its effects on the
     put('SITUATION_TEST_MODEL', 'gpt-6-luna'); put('DB_NAME', TEST_DB); put('SITUATION_MAP_BATCH', null)
     _setIO({ payer: async () => null, system: () => 'S', call: async () => ({ data: { branches: [{ branch: 1, effects: [e('M_QQQ'), e('I1')] }, { branch: 2, effects: [] }] } }) })
     const r = await mapBranches(HIKE, MARKET_TARGETS)
+    assert.deepEqual([r.effects.get('h|y').map(x => x.code), r.set_cut], [['I1'], 1])
+})
+
+test('mapBranches, two runs both partial on one branch: set_cut counts the BRANCH once, not once per run', async () => {
+    put('SITUATION_TEST_MODEL', null); put('SITUATION_MAP_BATCH', null)
+    _setIO({ payer: async () => null, system: () => 'S', call: async () => ({ data: { branches: [{ branch: 1, effects: [e('M_QQQ'), e('I1')] }, { branch: 2, effects: [] }] } }) })
+    const r = await mapBranches(HIKE, MARKET_TARGETS)
+    assert.equal(r.runs, 2)
     assert.deepEqual([r.effects.get('h|y').map(x => x.code), r.set_cut], [['I1'], 1])
 })
 

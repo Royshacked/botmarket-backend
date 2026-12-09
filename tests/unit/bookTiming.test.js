@@ -67,14 +67,14 @@ test('the network\'s gate: a name the network sent on a THEME\'s call reads that
     assert.equal(networkGate(v, 'swing', { ...sent, code: 'T_other' }).state, 'lose', 'another theme sent it')
     assert.equal(networkGate(v, 'swing', { source: 'pythia', kind: 'theme', code: 'T_q' }).state, 'lose', 'only the network\'s own sends')
     const cool = { ...v, themes: [{ code: 'T_q', name: 'Quantum (theme)', near: w(null, 0.45), far: null }], industries: [] }
-    assert.match(gateRead(networkGate(cool, 'swing', sent), 'swing').wait_for, /^the situation network to call the theme Quantum to win \(near, 0–6 months; 45% to win, 10% to lose now; a call at 60%\)$/)
+    assert.match(gateRead(networkGate(cool, 'swing', sent), 'swing').wait_for, /^the situation network to call the theme Quantum to win \(near, 0–6 months; 45% to win, 10% to lose now; a call at 60%, 40 points ahead\)$/)
 })
 
 test('gateRead: against, or wait for the odds with both odds now and the mark — no model', () => {
     assert.match(gateRead({ state: 'lose', on: 'industry', name: 'Banks' }, 'swing').why, /calls its industry Banks to lose \(near, 0–6 months\)/)
     assert.equal(gateRead({ state: 'lose', on: 'company', name: 'X' }, 'swing').verdict, 'against')
     const wo = gateRead({ state: 'none', on: 'industry', name: 'Semis', p_win: 0.52, p_lose: 0.2 }, 'long_term')
-    assert.deepEqual([wo.verdict, wo.wait_for], ['wait_odds', 'the situation network to call its industry Semis to win (far, 6–24 months; 52% to win, 20% to lose now; a call at 60%)'])
+    assert.deepEqual([wo.verdict, wo.wait_for], ['wait_odds', 'the situation network to call its industry Semis to win (far, 6–24 months; 52% to win, 20% to lose now; a call at 60%, 40 points ahead)'])
     // Nothing moves it: both near zero, said as such rather than "0% to win" alone.
     assert.match(gateRead({ state: 'none', on: 'industry', name: 'Power', p_win: 0, p_lose: 0 }, 'swing').wait_for, /0% to win, 0% to lose now/)
     assert.match(gateRead({ state: 'none' }, 'swing').wait_for, /no score on it yet/)

@@ -28,7 +28,11 @@ none of them, however big for those industries. The three are ONE SET (rule 11):
 THREE, each with its own size — the one it moves most the largest (a hike: all three down, QQQ and IWM larger than SPY;
 a credit scare: all three down, IWM the largest). BOTH SIDES (rule 10): the good answers of a market-wide
 question move the market too — inflation falling, a cut, spending that rises, earnings that grow, a recession or a
-failure that does not come: up. They do not count in the 8 places of rule 6.
+failure that does not come: up. They do not count in the 8 places of rule 6. NOT the market: a branch that only
+restates the market itself (the S&P staying above a level, the VIX staying calm, no 15% fall) — it is the outcome, not a
+driver; a technical or plumbing item with no reach into the economy (Treasury auction sizes, an index rebalance, a
+listing rule); a branch about one company, one industry or one commodity, however large. A market-wide answer needs no
+industries beside it to count: map the market on it even when it names few industries.
 
 THE SECTORS. A code starting with `S_` is a whole GICS SECTOR as its ETF (`S_40` Financials as XLF, `S_60` Real Estate
 as XLRE…), shown with what it holds and its ETF's measured exposure (beta; rates / oil / dollar after the market). Map a

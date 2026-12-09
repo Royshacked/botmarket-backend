@@ -7,7 +7,7 @@
 //   1. CODE reads the situation network on the COMPANY and its INDUSTRY on the book's window (swing near, long term far;
 //      the company's own call first, else its nearest scored basket — themes are not part of this read):
 //        called to LOSE  → `against`, no model call;
-//        no call yet     → `wait_odds`: wait for the network to call it — the odds now against the 60% mark;
+//        no call yet     → `wait_odds`: wait for the network to call it — the odds now against the mark (60%, 40 points ahead);
 //        called to WIN   → 2.
 //   2. MENTOR reads the name — the analyst's thesis, target and what breaks it, the network's line, PROTEUS's measured
 //      read on the book's scale (how it moves in its own σ, where it sits, the normal pullback), last night's chart and
@@ -36,7 +36,7 @@ import { calcCost, recordUsage } from './tokenUsage.service.js'
 import { houseLedgerUserId } from '../api/user/user.model.js'
 import { extractFirstJSON } from '../monitoring/parsers/llmReply.parser.js'
 import { networkViews, viewLine, BOOK_WINDOW } from './situation/networkView.js'
-import { CALL_AT } from './situation/industries.js'
+import { CALL_AT, CALL_GAP } from './situation/industries.js'
 import { profileFor } from './stockProfile.service.js'
 import { scaleOf } from './stockProfile.engine.js'
 import { rowLines } from './stockProfile.format.js'
@@ -159,7 +159,7 @@ export function gateRead(gate, book) {
             why: `The situation network calls ${what} to lose (${window}) — not a buy while it does.` }
     }
     const odds = Number.isFinite(gate.p_win)
-        ? `${_pct(gate.p_win)} to win${Number.isFinite(gate.p_lose) ? `, ${_pct(gate.p_lose)} to lose` : ''} now; a call at ${_pct(CALL_AT)}` : 'no score on it yet'
+        ? `${_pct(gate.p_win)} to win${Number.isFinite(gate.p_lose) ? `, ${_pct(gate.p_lose)} to lose` : ''} now; a call at ${_pct(CALL_AT)}, ${Math.round(CALL_GAP * 100)} points ahead` : 'no score on it yet'
     return { verdict: 'wait_odds', wait_for: `the situation network to call ${what} to win (${window}; ${odds})`, wait_price: null, wrong_if: null,
         why: 'The analyst\'s Buy stands; the network does not call it to win yet.' }
 }

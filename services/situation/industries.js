@@ -195,29 +195,27 @@ export function addEffects(nodes, effects) {
         : n))
 }
 
-/** A market effect (M_) is kept only on an answer that also moves this many industries or themes (layers §8.7). */
-export const MARKET_MIN_REACH = 4
-
 /**
- * MARKET-WIDE ONLY (Roy, 2026-11-28): the mapping put the market on dozens of branches, many moving no or few
- * industries ("the VIX stays below 35 → SPY up"). An answer that moves the whole market moves much of the economy, so
- * an M_ effect stays only where the same answer moves ≥ MARKET_MIN_REACH industries or themes. → `{ nodes, dropped }`.
- * Pure.
+ * READY TO SCORE — the ONE step every mapped network passes before it is scored or saved (the build, the update, the
+ * contract's check, the remap script): degrees filled (fillDegrees), then every answer moving ALL of a set or none of it
+ * (setsWhole over the registry, sets.SET_OF — the market's three indexes today).
+ * It replaced the market-breadth rule on 2026-12-09 (marketOnlyWide: a market effect only on an answer moving 4+
+ * industries; Roy 2026-11-28). The prompt puts a market-wide answer on the MARKET and few industries, so the count deleted
+ * the market's core drivers — the Fed, jobs, spending, inflation: 57 of the 71 likeliest answers that moved the S&P — and
+ * the rest leaned down 2 to 1 (S&P near 62/38 → 34/63). The noise it was built against is the prompt's rule now
+ * (situation_industries.md, THE MARKET). → `{ nodes, filled, set_cut }` (`set_cut`: answers cut). Pure.
  */
-export function marketOnlyWide(nodes, min = MARKET_MIN_REACH) {
-    let dropped = 0
-    const out = nodes.map(n => {
-        let changed = false
-        const options = n.options.map(o => {
-            const fx = o.effects ?? []
-            const market = fx.filter(e => /^M_[A-Z]+$/.test(String(e.code)))
-            if (!market.length || fx.length - market.length >= min) return o
-            changed = true; dropped += market.length
-            return { ...o, effects: fx.filter(e => !/^M_[A-Z]+$/.test(String(e.code))) }
-        })
-        return changed ? { ...n, options } : n
+export function scoreReady(nodes) {
+    const fd = fillDegrees(nodes)
+    const sets = targetSets([...SET_OF.keys()].map(code => ({ code })))
+    let cut = 0
+    const out = !sets.size ? fd.nodes : fd.nodes.map(n => {
+        const w = setsWhole(new Map(n.options.map(o => [o.key, o.effects ?? []])), sets)
+        if (!w.keys.length) return n
+        cut += w.keys.length
+        return { ...n, options: n.options.map(o => ({ ...o, effects: w.effects.get(o.key) })) }
     })
-    return { nodes: out, dropped }
+    return { nodes: out, filled: fd.filled, set_cut: cut }
 }
 
 const branchKey = (b) => `${b.node_id}|${b.option}`
@@ -283,9 +281,12 @@ export function setGaps(list, sets) {
     }
     return out
 }
-/** Effects → the same, a branch losing its effects on every set it moves only part of → `{ effects, cut }`. Pure. */
+/**
+ * Effects → the same, a branch losing its effects on every set it moves only part of → `{ effects, cut, keys }` (`cut`:
+ * the sets cut, `keys`: the branches cut). Pure.
+ */
 export function setsWhole(effects, sets) {
-    const out = new Map()
+    const out = new Map(), keys = []
     let cut = 0
     for (const [k, list] of effects) {
         const gaps = setGaps(list, sets)
@@ -293,8 +294,9 @@ export function setsWhole(effects, sets) {
         const drop = new Set(gaps.flatMap(g => sets.get(g.set)))
         out.set(k, list.filter(e => !drop.has(String(e.code))))
         cut += gaps.length
+        keys.push(k)
     }
-    return { effects: out, cut }
+    return { effects: out, cut, keys }
 }
 /** The note a branch that moved part of a set is asked again with. Pure. */
 export const setNote = (gaps) => gaps.map(g => `you moved ${g.moved.join(' and ')} but not ${g.missing.join(' or ')}: they are ONE SET (${g.set}).`).join(' ')
@@ -314,13 +316,15 @@ export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     // agreement (one run's code can fail to agree), its effects on that set are cut — logged, never filled in by code.
     const sets = targetSets(industries)
     const check = sets.size ? (b, list) => { const gaps = setGaps(list, sets); return gaps.length ? setNote(gaps) : null } : null
-    let cut = 0
-    const whole = (effects) => { if (!sets.size) return effects; const w = setsWhole(effects, sets); cut += w.cut; return w.effects }
+    // Counted once per BRANCH, wherever it was cut (a run, or after the agreement) — not once per pass.
+    const cutKeys = new Set()
+    const whole = (effects) => { if (!sets.size) return effects; const w = setsWhole(effects, sets); for (const k of w.keys) cutKeys.add(k); return w.effects }
     const one = () => askInBatches(branches, ask, { check })
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered', cost_usd: cost }
     const missing = Math.max(...runs.map(r => r.missing ?? 0))
     const done = (out) => {
+        const cut = cutKeys.size
         if (cut) logger.warn(LOG, 'branches moved only part of a set after asking again: their effects on it cut', { cut })
         return { ...out, set_cut: cut, missing, cost_usd: cost }
     }
@@ -381,10 +385,13 @@ export function chainOf(code, chains = null) {
 
 /**
  * THE ENTITY'S OWN MOVE per branch → a new effects map on the `targets`' codes alone: for each branch and target, the
- * market's own move (ENTITY_MARKET), the MOST SPECIFIC effect the branch mapped on the target's chain (a sector is mapped
- * beside its industries — a summary, never an extra layer), and a company's own effect (against its industry). Each a
- * copy of its source — timing included — with `code` the target's, `layer` (market | basket | own) and `from`. A
- * market target keeps its own effects. `chains`: Map(C_ code → [its GICS codes most specific first, then its themes]).
+ * MOST SPECIFIC effect the branch mapped on the target's chain (a sector is mapped beside its industries — a summary,
+ * never an extra layer), and a company's own effect (against its industry). Each a copy of its source — timing included
+ * — with `code` the target's, `layer` (basket | own) and `from`. A market target keeps its own effects.
+ * THE INDICES ARE AN OUTPUT, NEVER AN INPUT (Roy, 2026-12-09: "indices don't effect directly the industries state and
+ * odds… S&P is a separate output"): the market's move is no longer added to every row (it was from 2026-12-08 — every
+ * industry then took the S&P's lean, and the lists went one-sided: near 144 up / 0 down). The S&P, the Nasdaq and the
+ * Russell are scored from the same questions beside the rows. `chains`: Map(C_ code → [its GICS codes most specific first, then its themes]).
  * Pure.
  */
 export function absoluteEffects(effects, targets, chains = null) {
@@ -396,13 +403,11 @@ export function absoluteEffects(effects, targets, chains = null) {
         const add = (e, code, layer) => list.push({ ...e, code, layer, from: String(e.code) })
         for (const t of plan) {
             if (!t.chain) { const own = by.get(t.code); if (own) list.push(own); continue }
-            const m = by.get(ENTITY_MARKET)
-            if (m) add(m, t.code, 'market')
             const basket = t.chain.map(c => by.get(c)).find(Boolean)
             if (basket) add(basket, t.code, 'basket')
             if (/^C_/.test(t.code)) { const own = by.get(t.code); if (own) add(own, t.code, 'own') }
         }
-        // The market itself, always: each row carries the market's own chances beside its own, a target or not.
+        // The market itself rides along, scored as its own row's chances (`market` on each row) — never added to a row's move.
         const m = by.get(ENTITY_MARKET)
         if (m && !plan.some(t => t.code === ENTITY_MARKET)) list.push(m)
         if (list.length) out.set(k, list)

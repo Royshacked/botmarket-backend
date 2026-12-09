@@ -217,8 +217,7 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         if (ln.companions?.unlinked) gaps.push(`${ln.companions.unlinked} causes or rivals are not linked to their trend`)
         const mapped = await stage('mapping', () => _io.map(made.nodes, inds, answered))
         if (!mapped.ok) return fail('mapping', mapped.reason)
-        // A larger degree moves at least what the smaller one does (industries.fillDegrees).
-        // …and the market only on answers that move much of the economy (industries.marketOnlyWide).
+        // As scored (contract.asScored → industries.scoreReady): degrees filled, every answer moving all of a set or none.
         // THE CONTRACT (coverage §3): every target's empty places asked for, the new questions given odds, mapped and linked.
         // Failed → a gap; the network as written goes on.
         const ct = await stage('contract', () => _io.contract({ text, nodes: withEffects(made.nodes, mapped.effects), targets: inds, asOf, answeredText: was }))

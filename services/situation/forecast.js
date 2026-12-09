@@ -632,7 +632,7 @@ export function notePrompt(run, flags, { parts = [], cnodes = [] } = {}) {
         `FAVOURED, next 6 months: ${calls('near', 'win')}`, `HURT, next 6 months: ${calls('near', 'lose')}`,
         `FAVOURED, 6–24 months: ${calls('far', 'win')}`, `HURT, 6–24 months: ${calls('far', 'lose')}`,
         market.length ? `THE MARKET (how likely the events push each index up / down on balance — not a price forecast): ${market.map(m => `${m.name} up ${_pct(m.p_win)} / down ${_pct(m.p_lose)}`).join('; ')}` : 'THE MARKET: not scored this week — say nothing about it.',
-        '', `THE COMPANY LAYER (${companyBlock.length} open parts; a CALL is 60%+ to win or lose over the next 6 months; under each called company, the branches ahead that drive ITS call):`, ...companyBlock,
+        '', `THE COMPANY LAYER (${companyBlock.length} open parts; a CALL is 60%+ to win or lose, 40 points ahead of the other side, over the next 6 months; under each called company, the branches ahead that drive ITS call):`, ...companyBlock,
         fl.length ? `\nWHAT CHANGED THIS WEEK: ${fl.map(f => f.line ?? f.name).join(' | ')}` : '',
         `\nTHE NOTE IS DATED ${run.run.as_of}.`,
     ].join('\n')

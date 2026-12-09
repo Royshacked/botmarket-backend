@@ -92,17 +92,19 @@ test('fillDegrees: a larger degree moves at least what the smaller does — copi
     assert.deepEqual(fillDegrees([opposite]).nodes[0].options[1].effects.map(x => `${x.direction} ${x.bucket}`), ['up small'], 'an effect the other way is the model\'s call, left alone')
 })
 
-test('marketOnlyWide: a market effect stays only on an answer that moves 4+ industries or themes; Axl reads the market as pushes, not prices', async () => {
-    const { marketOnlyWide, MARKET_MIN_REACH } = await import('../../services/situation/industries.js')
+test('scoreReady (2026-12-09, replaced the 4-industry market rule): the market kept on any answer moving all three indexes, however few industries; part of the set cut; Axl reads the market as pushes, not prices', async () => {
+    const { scoreReady } = await import('../../services/situation/industries.js')
     const e = (code) => ({ code, direction: 'down', bucket: 'medium' })
+    const M = ['M_SPY', 'M_QQQ', 'M_IWM'].map(e)
     const nodes = [{ node_id: 'n', options: [
-        { key: 'wide', effects: [e('A'), e('B'), e('C'), e('T_q'), e('M_SPY'), e('M_IWM')] },
-        { key: 'narrow', effects: [e('A'), e('M_SPY')] },
-        { key: 'calm', effects: [e('M_SPY')] }] }]
-    assert.equal(MARKET_MIN_REACH, 4)
-    const r = marketOnlyWide(nodes)
-    assert.deepEqual(r.nodes[0].options.map(o => o.effects.map(x => x.code).join(',')), ['A,B,C,T_q,M_SPY,M_IWM', 'A', ''])
-    assert.equal(r.dropped, 2)
+        { key: 'macro', label: 'Unemployment stays low', effects: [...M] },
+        { key: 'narrow', label: 'Hikes', effects: [e('A'), ...M] },
+        { key: 'part', label: 'Spending rises', effects: [e('A'), e('B'), e('C'), e('D'), e('M_SPY'), e('M_IWM')] },
+        { key: 'none', label: 'Holds', effects: [e('A')] }] }, { node_id: 'm', options: [{ key: 'x', label: 'Y', effects: [e('A')] }] }]
+    const r = scoreReady(nodes)
+    assert.deepEqual(r.nodes[0].options.map(o => o.effects.map(x => x.code).join(',')), ['M_SPY,M_QQQ,M_IWM', 'A,M_SPY,M_QQQ,M_IWM', 'A,B,C,D', 'A'])
+    assert.equal(r.set_cut, 1)
+    assert.equal(r.nodes[1], nodes[1], 'a node with nothing to cut is the same object')
     const { formatSummary } = await import('../../services/tools/situation.tools.js')
     const s = formatSummary({ run: { kind: 'weekly', as_of: '2026-11-30', stats: {} }, nodes: [], industries: [{ code: 'M_SPY', name: 'S&P 500 (SPY)', level: 'market', p_win: 0.15, p_lose: 0.61 }, { code: 'X', name: 'Banks', level: 'sub_industry', p_win: 0.7, p_lose: 0 }] })
     assert.match(s, /INDUSTRY CALLS, NEAR[^\n]*Banks wins 70%/)

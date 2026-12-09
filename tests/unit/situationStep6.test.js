@@ -97,7 +97,7 @@ test('weekly on a tree network: the contract step runs on every target (sectors 
     assert.equal(r.stats.coverage.added, 1)
     assert.ok(!r.stats.coverage.empty_list.some(p => p.code === '45301020' && p.window === 'near'))   // both near places filled
     assert.ok(r.stats.coverage.quiet_list.some(p => p.code === 'S_55'))
-    // Every row carries its tails; the market effect went (one industry moved: industries.marketOnlyWide).
+    // Every row carries its tails; the market effect went (SPY alone, not all three indexes: industries.scoreReady cuts part of a set).
     assert.ok(saved.industries.every(x => x.tail && typeof x.tail.p_lose === 'number'))
     assert.ok(r.stats.cost_by_stage.links > 0)                                          // measured, for the next weekly's contract budget
     assert.ok(!saved.industries.some(x => x.code === 'M_SPY'))

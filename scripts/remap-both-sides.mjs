@@ -18,7 +18,7 @@ import dns from 'node:dns'; dns.setServers(['8.8.8.8', '1.1.1.1'])
 import 'dotenv/config'
 import { latestRun, readRun, saveRun, checkBundle, getBusy, setBusy, clearBusy } from '../services/situation/store.js'
 import { mapByLayer, effectsFromNodes } from '../services/situation/build.js'
-import { wouldBeEntries } from '../services/situation/industries.js'
+import { wouldBeEntries, scoreReady } from '../services/situation/industries.js'
 import { readCompanyNet, scoreWithCompanies } from '../services/situation/companyNet.js'
 import { scoreDaily } from '../services/situation/companyParts.js'
 import { updateCompany } from '../services/situation/questionStore.js'
@@ -64,7 +64,9 @@ async function applyAll() {
         if (!mm.ok) { console.log(`the main mapping failed: ${mm.reason} — nothing saved`); return false }
         const liveIds = new Set(live.map(n => n.node_id))
         // A remap is whole: an answer the mapping left empty is empty now (update.js's rule for a re-mapped question).
-        const nodes = head.nodes.map(n => (liveIds.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: mm.effects.get(`${n.node_id}|${o.key}`) ?? [] })) } : n))
+        // ...then READY TO SCORE (industries.scoreReady — the step the build and every update take): saved without it, the
+        // first update after the 2026-12-09 remap took 471 market effects off and the S&P went 62/38 → 34/63 overnight.
+        const nodes = scoreReady(head.nodes.map(n => (liveIds.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: mm.effects.get(`${n.node_id}|${o.key}`) ?? [] })) } : n))).nodes
         const tally = (list) => { let up = 0, down = 0, empty = 0, all = 0; for (const n of list) if (n.status === 'live') for (const o of n.options) { all++; if (!(o.effects ?? []).length) empty++; for (const e of o.effects ?? []) e.direction === 'up' ? up++ : down++ } return `${up} up / ${down} down, ${empty} of ${all} answers empty` }
         console.log(`main: ${live.length} questions re-mapped ($${(mm.cost_usd ?? 0).toFixed(2)}) — was ${tally(head.nodes)} · now ${tally(nodes)} · one set: ${mm.set_cut ?? 0} cut after asking again`)
         const fhead = { ...head, nodes }

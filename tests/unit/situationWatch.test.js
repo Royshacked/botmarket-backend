@@ -168,7 +168,7 @@ test('postReviewCard: to Roy only when he is on the allow-list; nothing to revie
         await postReviewCard('r1')
         assert.equal(posted[0].userId, 'roy')
         assert.equal(posted[0].botId, 'axl')
-        assert.match(posted[0].content, /Industry calls \(≥ 60%\): Gold wins 70%/)
+        assert.match(posted[0].content, /Industry calls \(≥ 60%, 40 points ahead\): Gold wins 70%/)
         process.env.SITUATION_USERS = 'marce'
         assert.equal(await postReviewCard('r1'), null)
     } finally { if (keep === undefined) delete process.env.SITUATION_USERS; else process.env.SITUATION_USERS = keep }

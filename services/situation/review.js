@@ -106,7 +106,7 @@ export async function postReviewCard(run_id) {
         const top = (run.industries ?? []).filter(r => isCall(r)).slice(0, 6)
             .map(r => `${r.name} ${r.p_win >= 0.6 ? `wins ${pct(r.p_win)}` : `loses ${pct(r.p_lose)}`}`)
         const content = [title, '', ...lines.slice(0, 30), lines.length > 30 ? `…and ${lines.length - 30} more on the board.` : null,
-            top.length ? `\nIndustry calls (≥ 60%): ${top.join(' · ')}` : null,
+            top.length ? `\nIndustry calls (≥ 60%, 40 points ahead): ${top.join(' · ')}` : null,
             ...(coverageLines(run).length ? ['', ...coverageLines(run)] : []),
             '\nSilence accepts these numbers. To change one, open the board or tell me the number.'].filter(x => x !== null).join('\n')
         return _io.post({ userId, botId: 'axl', type: 'situation_review', content, payload: { kind: 'situation_review', run_id, items: run.run.stats?.review ?? [] } }, { tag: 'Situation review card', log: LOG })

@@ -12,7 +12,7 @@
 import { writeContract } from './grow.js'
 import { giveOdds, toNodes, mapTrees } from './odds.js'
 import { linksFor } from './network.js'
-import { fillDegrees, marketOnlyWide, addEffects } from './industries.js'
+import { scoreReady, fillDegrees, addEffects } from './industries.js'
 import { placesOf, emptyPlaces, placeGroups, placeKey, coverageSummary, effectSig } from './coverage.js'
 import { sectorOf } from './sectors.js'
 import { storyRoots } from './trees.js'
@@ -28,14 +28,14 @@ const _io = {
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
-/** The nodes as the places see them: degrees filled, the market only on wide answers (as the run will score them). Pure. */
-export const asScored = (nodes) => marketOnlyWide(fillDegrees(nodes).nodes).nodes
+/** The nodes as the places see them: as the run will score them (industries.scoreReady — degrees, whole sets). Pure. */
+export const asScored = (nodes) => scoreReady(nodes).nodes
 
 /**
  * The writer's claims against the network as scored → `{ filled, remap, disagreed, narrow, lost }` (each a list of claims +
  * node_id, but the counts): `filled` the claims the mapping bore out; `narrow` those the mapping DID bear out on the raw
- * node but the market-breadth rule took off (industries.marketOnlyWide: a market effect stays only on an answer that moves
- * many industries) — a remap cannot change that, so it is not asked for; `remap` those whose question has no effect on
+ * node but the scoring rules took off (industries.scoreReady: a market effect on part of the three indexes is cut — the
+ * market-breadth rule until 2026-12-09) — a remap cannot change that, so it is not asked for; `remap` those whose question has no effect on
  * that code at all (the mapping never judged the pair); `disagreed` those it judged otherwise; `lost` those whose
  * question did not become a live node. `nodes` as scored; `raw` before the scoring rules (defaults to `nodes`). Pure.
  */
@@ -70,10 +70,10 @@ export async function fillContract({ text, nodes, targets, asOf, answeredText = 
     const said = new Set(carried.map(x => placeKey(x.code, x.side, x.window)))
     const smaller = new Map(carried.map(x => [placeKey(x.code, x.side, x.window), x]))
     const qText = new Map(cur.map(n => [n.node_id, n.question]))
-    // A claim the mapping judged smaller (or another way) — or one the market-breadth rule took off (`why: 'narrow'`):
+    // A claim the mapping judged smaller (or another way) — or one the scoring rules took off (`why: 'narrow'`):
     // recorded with the question and its mapping of that code.
     const judgedSmaller = (claims, why = null) => {
-        // As the run will score them (fillDegrees, marketOnlyWide): the signature is checked against scored nodes later.
+        // As the run will score them (industries.scoreReady): the signature is checked against scored nodes later.
         const byId = new Map(asScored(cur).map(n => [n.node_id, n]))
         for (const c of claims) {
             const k = placeKey(c.code, c.side, c.window), n = byId.get(c.node_id)

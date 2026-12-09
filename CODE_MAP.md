@@ -1438,8 +1438,13 @@ services/
                             again once, one still missing logged; mapPart shares it; ONE SET — a branch that moves part
                             of a set registered in sets.js is asked again in that pass (`check`: targetSets / setGaps /
                             setNote), still part after it or after the agreement: its effects on the set cut, `set_cut`
-                            logged; mapPart checks the same), callSide
+                            logged; mapPart checks the same), scoreReady (THE step every mapped network passes before
+                            it is scored or saved — build, update, contract.asScored, the remap script: fillDegrees,
+                            then whole sets on stored nodes; replaced marketOnlyWide's 4-industry market rule
+                            2026-12-09), callSide
                             (the call: 60%+ one way AND a 40-point lead over the other side (CALL_GAP, 2026-12-09), open, on the open questions alone — no market comparison since
+                            2026-12-09), absoluteEffects (a row's move = its basket's most specific effect + a
+                            company's own; the indices are scored beside the rows, never added to them since
                             2026-12-09), scoreIndustries (5000 seeded samples of the network —
                             givens gate children, links make a sample a coherent path → p_win, p_lose, bucket, agreement,
                             the branches behind it), wouldBeEntries (30/50/70% crossings; the record only, no trades).

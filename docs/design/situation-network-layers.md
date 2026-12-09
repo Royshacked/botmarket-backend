@@ -730,6 +730,12 @@ search, as leads, never as evidence. Dev: no theme hot this week; run back to 20
   third of them now pushing up; the lean stays (SPY down 61%, QQQ 83%, IWM 83%) — partly the network's own view (it
   gives a 25bp December hike 94%). The board and Axl say "pushed up / pushed down by the network's events", never the
   chance the price rises or falls.
+- **2026-12-09 — the 4-industry guard REPLACED (Roy: "Let's try it").** The prompt puts a market-wide answer on the market
+  and few industries, so the count deleted the market's core drivers (the Fed, jobs, spending, inflation: 57 of the 71
+  likeliest answers moving the S&P) and the rest leaned down 2 to 1 (S&P near 62/38 → 34/63 after one update). Now one
+  step every path scores through (industries.scoreReady: degrees filled, then ONE SET — an answer moves all three
+  indexes or none, part of the set cut; services/situation/sets.js), and the noise it was for is a prompt rule
+  (situation_industries.md, THE MARKET: an answer that restates the market, a plumbing item, one company or industry).
 
 ### 8.8 The company follow-ups and the earnings question (Roy, 2026-11-29; BUILT)
 

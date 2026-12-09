@@ -29,9 +29,16 @@ The mapping stays as it is (a model judges "better than its industry" well; it i
 layers up, in every sample of the network (industries.absoluteEffects, inside scoreIndustries — every caller: the
 build, the updates, the company layer, the what-if scenarios, the macro read):
 
-  entity's move in a sample = the MARKET's own move (`M_SPY`)
-                            + its BASKET's move (the most specific mapped of its chain)
+  entity's move in a sample = its BASKET's move (the most specific mapped of its chain)
                             + (a company) its OWN move against its industry.
+
+**THE INDICES ARE AN OUTPUT, NEVER AN INPUT (Roy, 2026-12-09: "indices don't effect directly the industries state
+and odds… S&P is a separate output").** Until that day the MARKET's own move (`M_SPY`) was a third layer, added to
+every row; every industry then took the S&P's lean and the lists went one-sided (60%: near 144 up / 0 down on the
+first remap, against ~20 / ~20 on every run before). The order Roy set: the state (macro, sectors, industries) →
+the questions, each answer's effects → the industries' states and odds AND the indices' odds, side by side → the
+company layer's questions → (later) positions. On the 2026-12-09 network, rescored: near 59 up / 11 down, far 26 up /
+38 down at 60% + 40 (60% alone: 80 / 24, 41 / 45); the S&P unchanged (near 57/43, far 40/58).
 
 - **The chain** — an industry's from its code: sub-industry → industry → group → sector (`S_xx`); a sector: itself; a
   theme: itself; a company: its GICS row's sub-industry → industry → group → sector, then its themes.
