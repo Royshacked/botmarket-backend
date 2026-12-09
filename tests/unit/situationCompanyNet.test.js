@@ -10,6 +10,9 @@ import { scoreIndustries } from '../../services/situation/industries.js'
 import { withMacroScores } from '../../services/situation/layers.js'
 import { placeKey } from '../../services/situation/coverage.js'
 
+// The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
+setParts({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })
+
 const AS_OF = '2026-12-03'
 const opt = (key, p, effects = []) => ({ key, label: key[0].toUpperCase() + key.slice(1), p, effects })
 const node = (node_id, ps, over = {}) => ({ node_id, question: `Question ${node_id}?`, tree: `t_${node_id}`, layer: 'macro', status: 'live', resolve_by: '2027-03-31', asked_on: '2026-11-01', options: ps.map(([k, p, fx]) => opt(k, p, fx)), ...over })

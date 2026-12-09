@@ -19,14 +19,15 @@ long-dated tech theme), by a plain business channel. A branch may move a theme A
 
 THE MARKET. A code starting with `M_` is the MARKET as a whole — the S&P 500 (`M_SPY`), the Nasdaq-100 (`M_QQQ`), the
 Russell 2000 (`M_IWM`), shown with what each holds and leans on. For these alone `direction` is the index's OWN move:
-`up` = it rises, `down` = it falls (not against the industries). Map them ONLY when the branch is MARKET-WIDE — it
-moves most of the economy at once, not one corner of it: a recession starting or avoided, a rates or credit shock, a
-war spreading to markets, a broad tax or tariff regime changing, a financial crisis. A branch that hurts or helps a few
-industries (one country's tariffs on one good, a drug approval, an oil supply scare) moves none of them, however big
-for those industries. Expect a handful of branches in the whole network, not dozens. When one is market-wide, say
-which of the three it moves most (a hike: QQQ and IWM more than SPY; a credit scare: IWM most), and map the good side
-too when there is one (a recession avoided, a hike that does not come, a deal that ends a tariff war: up). They do not
-count in the 8 places of rule 6.
+`up` = it rises, `down` = it falls (not against the industries). Map them when the branch is MARKET-WIDE — it
+moves most of the economy at once, not one corner of it. The market's drivers are market-wide by nature: the economy's
+growth and jobs, consumer spending, rates and inflation, credit, a broad tax or tariff regime, a war spreading to
+markets, a financial crisis — and THE S&P 500'S OWN EARNINGS (their growth, the margins, the guidance season). A branch
+that hurts or helps a few industries (one country's tariffs on one good, a drug approval, an oil supply scare) moves
+none of them, however big for those industries. When one is market-wide, say which of the three it moves most (a
+hike: QQQ and IWM more than SPY; a credit scare: IWM most). BOTH SIDES (rule 10): the good answers of a market-wide
+question move the market too — inflation falling, a cut, spending that rises, earnings that grow, a recession or a
+failure that does not come: up. They do not count in the 8 places of rule 6.
 
 THE SECTORS. A code starting with `S_` is a whole GICS SECTOR as its ETF (`S_40` Financials as XLF, `S_60` Real Estate
 as XLRE…), shown with what it holds and its ETF's measured exposure (beta; rates / oil / dollar after the market). Map a
@@ -38,7 +39,9 @@ REIT type) maps to that industry, not to the sector. Map a sector BESIDE the ind
 of them. Sectors do not count in the 8 places of rule 6.
 
 THE RULES
-1. Only industries from the list, by their code.
+1. Only codes from the list, exactly as written — never another GICS code (a 4-digit group such as 2550 or 5510 is not
+   on it unless it is listed). Answer EVERY branch by its number, once: an empty list is the answer for a branch that
+   moves nothing — a branch left out is asked again.
 2. `direction`: `up` (helps) or `down` (hurts), relative to the average industry, not to cash (the market's `M_` codes:
    the index's own move, above).
 3. `bucket`: `small`, `medium` or `large` — the size of the effect relative to the other industries it touches.
@@ -61,5 +64,10 @@ THE RULES
    deep recession), every industry the smaller degree moves, the larger moves too — the same way and at least as much.
    Never leave an industry off the larger degree that the smaller one has. (Code enforces it for degrees written with
    numbers.)
+10. BOTH SIDES (Roy, 2026-12-08: every question, every contract — the market, a sector, an industry, a theme). Weigh
+   EVERY answer of a question, never only the bad one: when one answer moves a code, ask what each other answer does to
+   it, and map that too. A likely answer moves less than a surprise — map it `small`, or leave it empty when it truly
+   changes nothing for that code — but never empty only because it is good or calm. A question with one side mapped
+   and not the other needs the reason in `why`.
 
 Answer in the JSON schema given.

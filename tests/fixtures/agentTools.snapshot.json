@@ -2344,7 +2344,7 @@
         },
         {
             "name": "compute_valuation",
-            "description": "Price your SCENARIOS for one horizon before you hand them in — code's arithmetic, the same as the trade's: each scenario's price (its multiple × its forward metric; what it leaves out is TODAY'S — the Street's next-twelve-months metric, the multiple paid today; a flat scenario with neither is today's price), the PT (Σ odds × price), its σ band, and the verdict the house bands give it against SPY in the stock's σ. Fix what it refuses before submit_trade.",
+            "description": "Price your SCENARIOS for one horizon before you hand them in — code's arithmetic, the same as the trade's: each scenario's price (its multiple × its forward metric; what it leaves out is TODAY'S — the Street's next-twelve-months metric, the multiple paid today; a flat scenario with neither is today's price), the PT (Σ odds × price), its σ band, and the verdict the house's rule gives it (your odds on the company, the network's S&P, the 60% floor). Fix what it refuses before submit_trade.",
             "input_schema": {
                 "type": "object",
                 "properties": {

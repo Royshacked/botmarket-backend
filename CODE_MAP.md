@@ -1128,9 +1128,11 @@ services/
                             movedOdds + lightUpdate (§7: scenario odds × joint now / then, flat takes the rest, stickyBand),
                             valuationBase (the I/O: NTM forward metrics + the equity bridge)
                             GUARDS (2026-12-08): evLeverage / LEVER_MAX — no EV method on a name whose debt dwarfs its equity (ABR);
-                            againstDirection — a path up above today, down below; THE ODDS RULE in horizonNumbers — a BUY needs its paths
-                            up likelier than down, a SELL the reverse, else HOLD (`rise` / `fall` per horizon); ruleRevision = the rule on a
-                            stored trade (trigger `rule_changed`, a code version; scripts/apply-odds-rule.mjs [--apply] for the live ones)
+                            againstDirection — a path up above today, down below; THE HOUSE RULE (houseSide, in horizonNumbers; absolute-odds.md
+                            §6) — a BUY needs his paths up ≥ 60%, above down, and ≥ the network's S&P rise + 10 in the window (marketWindow:
+                            near to 6 months, else far; `market` = state.network.market), PT above price; a SELL the mirror; no S&P → HOLD;
+                            the σ band only says strong; ruleRevision(trade, now, { market, price }) = the rule on a stored trade, both ways
+                            (trigger `rule_changed`, a code version; scripts/apply-odds-rule.mjs [--apply] for the live ones)
   prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
                             what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
                             through the branch above; absorb(nodes) after a commit, pq numbers never reused; setEps / priceEps — code's EPS
@@ -1429,7 +1431,9 @@ services/
   situation/regression.js   weekKey / weekly / ols — pure, no imports (exposure.js re-exports them; allocationChecks' betas).
   situation/industries.js   mapBranches (MAP_RUNS=2 Opus calls, prompts/situation_industries.md: branch → ≤ 8 industries,
                             up/down + bucket, grounded in exposureLine; agreeEffects keeps what BOTH name, the smaller
-                            bucket), scoreIndustries (5000 seeded samples of the network —
+                            bucket; each run through askInBatches — batches of testModel.mapBatch() (100 under the dev
+                            test model, else whole; SITUATION_MAP_BATCH = a number | off) and a branch left OUT asked
+                            again once, one still missing logged; mapPart shares it), scoreIndustries (5000 seeded samples of the network —
                             givens gate children, links make a sample a coherent path → p_win, p_lose, bucket, agreement,
                             the branches behind it), wouldBeEntries (30/50/70% crossings; the record only, no trades).
   situation/build.js        buildFull: state → network → exposures → mapping → scores → saveRun (kind build | rebuild),
@@ -1604,7 +1608,8 @@ services/
                             side, benchmark, edge, right; unit return or R), callSummary (per writer); gradesCard → GET
                             /api/situation/grades (admin). Migration: scripts/migrate-one-grades.mjs
   situation/companyGrades.js the company calls FROZEN weekly (callRecords → callRowsOf: two open rows of grades.CALLS, m3 / m6)
-                            and graded against the company's own basket at 63 / 126 bars on the company tick, stored
+                            and graded at 63 / 126 bars on the company tick — since 2026-12-08 on its OWN return (`measure: 'own'`;
+                            the basket's return and the excess beside it), older calls against their basket — stored
                             (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).
   situation/networkView.js  HOW THE HOUSE SEES A NAME (forecast-view.md §5) — the ONE read replacing Pythia's for every
                             reader: networkViews(symbols) → the company's own call (open part), its GICS baskets nearest

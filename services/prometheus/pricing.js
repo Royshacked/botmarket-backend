@@ -24,6 +24,23 @@ import { ratingBand, stickyBand, SIGMA_MARGIN } from '../ratingBands.js'
 import { getAnalystEstimates, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
 import { chances } from './view.js'
+import { CALL_AT, MARKET_MARGIN } from '../situation/industries.js'
+
+/** The network's S&P chances for a horizon of `months` (`market`: state.network.market): near up to 6 months, else far. Pure. */
+export const marketWindow = (market, months) => (months <= 6 ? market?.near : market?.far) ?? null
+
+/**
+ * THE HOUSE'S RULE FOR A BUY / SELL (absolute-odds.md §6; Roy, 2026-12-08: "Prometheus compares to the network's predicted
+ * SPY, to the company itself and above 60 percent odds") → 'buy' | 'sell' | null. A BUY: the PT above today's price,
+ * his paths UP at CALL_AT (60%) or more, likelier than his paths down, and at least MARKET_MARGIN above the network's S&P
+ * rise in the window; a SELL the mirror. No market read (`mw` null): no BUY or SELL. Pure.
+ */
+export function houseSide({ pt, price, rise, fall, mw }) {
+    if (!mw) return null
+    if (pt > price && rise >= CALL_AT && rise > fall && rise >= mw.p_win + MARKET_MARGIN) return 'buy'
+    if (pt < price && fall >= CALL_AT && fall > rise && fall >= mw.p_lose + MARKET_MARGIN) return 'sell'
+    return null
+}
 
 /** The forward-metric field per method (on a next-twelve-months row). */
 export const FWD_FIELD = Object.freeze({ pe: 'eps', ev_sales: 'revenue', ev_ebitda: 'ebitda' })
@@ -152,7 +169,7 @@ export function movedOdds(scenarios, oddsOf) {
  * while the excess is still near it (ratingBands.stickyBand) — σ and the price move every day, a verdict should not
  * flip on an edge. Pure.
  */
-export function horizonNumbers(scenarios, { price, months, sigma, conviction, prevBand = null }) {
+export function horizonNumbers(scenarios, { price, months, sigma, conviction, prevBand = null, market = null }) {
     const pt = r2(scenarios.reduce((t, s) => t + s.p * s.price, 0))
     const sig = horizonSigma(sigma, months)
     const sigma_pct = sig ? Math.round(sig * 1000) / 10 : null
@@ -163,29 +180,37 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
     // judged against SPY, and a BUY must also see the stock RISE (PT above today's price), a SELL see it FALL — else HOLD.
     // AND ON ITS OWN ODDS (Roy, 2026-12-08, on QUBT: a BUY whose paths fall 40% and rise 25% — the average was carried by one
     // large up path): a BUY needs the paths up likelier than the paths down, a SELL the paths down likelier — else HOLD.
+    // SINCE 2026-12-08 the verdict is THE HOUSE'S RULE on his odds (houseSide: the company itself, the network's S&P, the
+    // 60% floor) — no fixed S&P return decides it; the σ band (ratingBand) says only whether it is STRONG.
     const { rise, fall } = chances(scenarios)
-    const side = VERDICT_OF[b?.rating ?? 'hold']
-    const band = (side === 'buy' && !(pt > price && rise > fall)) || (side === 'sell' && !(pt < price && fall > rise)) ? 'hold' : b?.rating ?? 'hold'
+    const side = houseSide({ pt, price, rise, fall, mw: marketWindow(market, months) })
+    const band = side === 'buy' ? (b?.rating === 'strong_buy' ? 'strong_buy' : 'buy') : side === 'sell' ? (b?.rating === 'strong_sell' ? 'strong_sell' : 'sell') : 'hold'
     return { pt, pt_low, pt_high, sigma_pct, implied_pct: b?.implied_pct ?? 0, band, verdict: VERDICT_OF[band], rise, fall }
 }
 
 /**
- * THE ODDS RULE on a stored trade (Roy, 2026-12-08) → the new trade state to save, or null when no verdict changes: each
- * open BUY / SELL horizon whose paths do not lean its way becomes a HOLD; nothing else is re-priced. `now` ISO. Pure.
+ * THE HOUSE'S RULE on a stored trade (Roy, 2026-12-08; absolute-odds.md §6) → the new trade state to save, or null when
+ * no verdict changes: each open horizon's verdict by houseSide on its stored PT and odds, today's `price` and the
+ * network's S&P (`market`, state.network.market) — a BUY or SELL that fails it becomes a HOLD, a HOLD that passes becomes
+ * one; a strong band kept only on the same side. Nothing else is re-priced. No `market` or `price`: null (never judged
+ * blind). `now` ISO. Pure.
  */
-export function ruleRevision(trade, now) {
+export function ruleRevision(trade, now, { market = null, price = null } = {}) {
+    if (!market || !(price > 0)) return null
     const today = String(now).slice(0, 10), changed = []
     const horizons = (trade.horizons ?? []).map(h => {
-        if (h.quiet || h.ends_on <= today || h.verdict === 'hold' || !h.scenarios?.length) return h
+        if (h.quiet || h.ends_on <= today || !h.scenarios?.length || !Number.isFinite(h.pt)) return h
         const { rise, fall } = chances(h.scenarios)
-        if (h.verdict === 'buy' ? rise > fall : fall > rise) return h
-        changed.push(`${h.ends_on}: ${h.verdict} → hold (up ${Math.round(rise * 100)}%, down ${Math.round(fall * 100)}%)`)
-        return { ...h, band: 'hold', verdict: 'hold' }
+        const side = houseSide({ pt: h.pt, price, rise, fall, mw: marketWindow(market, monthsTo(today, h.ends_on)) }) ?? 'hold'
+        if (side === h.verdict) return h
+        changed.push(`${h.ends_on}: ${h.verdict} → ${side} (up ${Math.round(rise * 100)}%, down ${Math.round(fall * 100)}%)`)
+        const band = side === 'hold' ? 'hold' : VERDICT_OF[h.band] === side ? h.band : side
+        return { ...h, band, verdict: side }
     })
     if (!changed.length) return null
     return {
         ...trade, id: newTradeId(), made_at: now, modeled_at: trade.modeled_at ?? trade.made_at, model: 'code', prev: trade.id, status: 'live', superseded_at: null,
-        trigger: { kind: 'rule_changed', detail: `a BUY needs its paths up likelier than down, a SELL its paths down — ${changed.join('; ')}` },
+        trigger: { kind: 'rule_changed', detail: `a BUY needs its paths up at 60%+, likelier than down and 10 points above the network's S&P; a SELL the mirror — ${changed.join('; ')}` },
         horizons, has_trade: horizons.some(h => h.verdict !== 'hold'),
     }
 }
@@ -245,7 +270,7 @@ export function completeTrade(draft, ctx) {
             scenarios.push({ ...s, answers, price: priced.value.price, valued: priced.value.valued, joint, p_his: s.p })
         }
         const months = monthsTo(ctx.today, h.ends_on)
-        horizons.push({ key, ...h, scenarios, ...horizonNumbers(scenarios, { price, months, sigma: ctx.state?.sigma, conviction: h.conviction }) })
+        horizons.push({ key, ...h, scenarios, ...horizonNumbers(scenarios, { price, months, sigma: ctx.state?.sigma, conviction: h.conviction, market: ctx.state?.network?.market ?? null }) })
     }
     const trade = {
         id: ctx.id ?? newTradeId(), symbol: ctx.symbol, made_at: ctx.made_at, model: ctx.model,
@@ -263,7 +288,7 @@ export function completeTrade(draft, ctx) {
  * `price` and `sigma`, the months counted from `today`. A horizon that has ENDED is left as it is (its grade reads it).
  * Nothing is saved here. Pure.
  */
-export function lightUpdate(trade, { oddsOf, price, sigma, today }) {
+export function lightUpdate(trade, { oddsOf, price, sigma, today, market = null }) {
     const changed = []
     let moved = false
     const horizons = trade.horizons.map(h => {
@@ -277,7 +302,7 @@ export function lightUpdate(trade, { oddsOf, price, sigma, today }) {
             const j = jointOdds(s.answers, oddsOf)
             return { ...s, answers, ...(j != null ? { joint: r4(j) } : {}), p: ps[i] }
         })
-        const n = horizonNumbers(scenarios, { price, months: monthsTo(today, h.ends_on), sigma, conviction: h.conviction, prevBand: h.band })
+        const n = horizonNumbers(scenarios, { price, months: monthsTo(today, h.ends_on), sigma, conviction: h.conviction, prevBand: h.band, market })
         if (n.pt !== h.pt) moved = true
         if (n.verdict !== h.verdict) changed.push({ key: h.key, ends_on: h.ends_on, from: h.verdict, to: n.verdict })
         return { ...h, scenarios, ...n }

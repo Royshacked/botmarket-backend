@@ -110,10 +110,19 @@ test('compute_valuation (his): each scenario priced, the PT, the band and the ve
     const t = valuationText({ ends_on: '2027-06-04', scenarios: [
         { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
         { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 4.5 },
-    ] }, { base: BASE, today: TODAY, sigma: SIGMA })
+    ] }, { base: BASE, today: TODAY, sigma: SIGMA, market: { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 } } })
     assert.match(t, /beat \(up, 80%\): 22× on 6 \(pe\) → \$132/)
     assert.match(t, /PT \(Σ odds × price\): \$123.6/)
-    assert.match(t, /Verdict by the house bands: BUY/)
+    // The house rule, said: his odds, the network's S&P in the window (6 months → near), what a BUY needs (Roy, 2026-12-08).
+    assert.match(t, /Your odds: up 80%, down 20% · the network's S&P over this window: rise 50%, fall 30% — a BUY needs up at 60%\+, above down, and at least 60%/)
+    assert.match(t, /Verdict by the house's rule: BUY/)
+    // No S&P read: said, and no BUY.
+    const blind = valuationText({ ends_on: '2027-06-04', scenarios: [
+        { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
+        { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 4.5 },
+    ] }, { base: BASE, today: TODAY, sigma: SIGMA })
+    assert.match(blind, /not read — no BUY or SELL can be given/)
+    assert.match(blind, /Verdict by the house's rule: HOLD/)
     assert.doesNotMatch(t, /REFUSED/)
     // A down path priced over today is flagged here, before he submits (ABR, 2026-12-08).
     const wrong = valuationText({ ends_on: '2027-06-04', scenarios: [

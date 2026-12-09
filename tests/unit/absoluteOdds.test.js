@@ -1,0 +1,103 @@
+// ABSOLUTE ODDS (docs/design/absolute-odds.md; Roy, 2026-12-08: "all contracts odds against their entity"): an entity's
+// odds = the market's own move + its basket's (the most specific mapped) + a company's own; the call needs three tests.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chainOf, absoluteEffects, absoluteCall, callSide, scoreIndustries, ENTITY_MARKET, MARKET_MARGIN } from '../../services/situation/industries.js'
+import { chainFor } from '../../services/situation/networkView.js'
+import { scoreParts } from '../../services/situation/companyParts.js'
+
+const e = (code, direction = 'up', bucket = 'medium', extra = {}) => ({ code, direction, bucket, starts: 'now', lasts: 'quarters', ...extra })
+const node = (id, options, extra = {}) => ({ node_id: id, question: `${id}?`, status: 'live', kind: 'open', resolve_by: '2027-03-31', options, ...extra })
+const ASOF = '2026-12-08'
+
+test('chainOf: a GICS code up to its sector; a sector or theme itself; a company its given chain; the market none', () => {
+    assert.deepEqual(chainOf('25201020'), ['25201020', '252010', '2520', 'S_25'])
+    assert.deepEqual(chainOf('252010'), ['252010', '2520', 'S_25'])
+    assert.deepEqual(chainOf('2520'), ['2520', 'S_25'])
+    assert.deepEqual([chainOf('S_25'), chainOf('T_quantum')], [['S_25'], ['T_quantum']])
+    assert.deepEqual(chainOf('C_LZB', new Map([['C_LZB', ['25201020', 'S_25']]])), ['25201020', 'S_25'])
+    assert.deepEqual(chainOf('C_NEW'), [], 'a company without its chain: market and own only')
+    assert.equal(chainOf('M_SPY'), null)
+})
+
+test('absoluteEffects: per branch the market + the MOST SPECIFIC basket + a company\'s own, each a copy with its timing; the sector summary never on top', () => {
+    const fx = new Map([['q|a', [e('M_SPY', 'down', 'small', { starts: 'months' }), e('S_25', 'down', 'large'), e('25201020', 'up', 'small', { lasts: 'years' }), e('C_LZB', 'up', 'medium')]],
+        ['q|b', [e('S_25', 'down', 'large')]]])
+    const out = absoluteEffects(fx, [{ code: '25201020' }, { code: 'C_LZB' }, { code: 'S_25' }], new Map([['C_LZB', ['25201020', '252010', '2520', 'S_25']]]))
+    const a = out.get('q|a')
+    const of = (code) => a.filter(x => x.code === code).map(x => `${x.layer}:${x.from}:${x.direction}`).sort()
+    assert.deepEqual(of('25201020'), ['basket:25201020:up', 'market:M_SPY:down'])
+    assert.deepEqual(of('C_LZB'), ['basket:25201020:up', 'market:M_SPY:down', 'own:C_LZB:up'])
+    assert.deepEqual(of('S_25'), ['basket:S_25:down', 'market:M_SPY:down'])
+    assert.equal(a.find(x => x.code === 'C_LZB' && x.layer === 'market').starts, 'months', 'the market\'s timing travels')
+    assert.equal(a.find(x => x.code === '25201020' && x.layer === 'basket').lasts, 'years')
+    assert.ok(a.some(x => x.code === ENTITY_MARKET && !x.layer), 'the market itself always rides along (every call reads it)')
+    // A branch that mapped only the sector: the sector is the most specific there is.
+    assert.deepEqual(out.get('q|b').filter(x => x.code === '25201020').map(x => x.from), ['S_25'])
+    // A company's theme counts only when the branch mapped none of its GICS chain.
+    const t = absoluteEffects(new Map([['q|a', [e('T_q', 'up')]], ['q|b', [e('T_q', 'up'), e('45202030', 'down')]]]), [{ code: 'C_QUBT' }], new Map([['C_QUBT', ['45202030', 'S_45', 'T_q']]]))
+    assert.deepEqual([t.get('q|a').find(x => x.layer === 'basket').from, t.get('q|b').find(x => x.layer === 'basket').from], ['T_q', '45202030'])
+})
+
+test('scoreIndustries absolute: a company inherits its industry\'s and the market\'s long-term effects — no empty long-term read; relative stays as before', () => {
+    // The company's own question lands near; its industry's and the market's effects start a year out.
+    const own = node('own', [{ key: 'y', label: 'Y', p: 0.8, effects: [e('C_X', 'up', 'small')] }, { key: 'n', label: 'N', p: 0.2, effects: [] }], { resolve_by: '2027-01-15' })
+    const far = node('far', [{ key: 'y', label: 'Y', p: 0.7, effects: [e('M_SPY', 'up', 'medium', { starts: 'next_year' }), e('25201020', 'up', 'small', { starts: 'next_year' })] }, { key: 'n', label: 'N', p: 0.3, effects: [e('M_SPY', 'down', 'medium', { starts: 'next_year' })] }], { resolve_by: '2027-03-31' })
+    const nodes = [own, far]
+    const fx = new Map(nodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects])))
+    const targets = [{ code: 'C_X', level: 'company', name: 'X' }]
+    const chains = new Map([['C_X', ['25201020', '252010', '2520', 'S_25']]])
+    const rel = scoreIndustries(nodes, [], fx, targets, { asOf: ASOF, absolute: false }).find(r => r.code === 'C_X')
+    const abs = scoreIndustries(nodes, [], fx, targets, { asOf: ASOF, chains }).find(r => r.code === 'C_X')
+    assert.equal(rel.far.p_win + rel.far.p_lose, 0, 'relative: nothing of its own lands far')
+    assert.ok(Math.abs(abs.far.p_win - 0.7) < 0.03 && Math.abs(abs.far.p_lose - 0.3) < 0.03, JSON.stringify(abs.far))
+    assert.ok(abs.market && abs.far.market, 'each window carries the market\'s chances')
+    assert.ok(Math.abs(abs.far.market.p_win - 0.7) < 0.03)
+    assert.equal(scoreIndustries(nodes, [], fx, targets, { asOf: ASOF, chains }).some(r => r.code === 'M_SPY'), false, 'the market row only when asked')
+})
+
+test('the story split per layer: a branch\'s market and basket effects on one entity are two, not averaged into one', () => {
+    const q = node('q', [{ key: 'y', label: 'Y', p: 1, effects: [e('M_SPY', 'down', 'small'), e('25201020', 'up', 'large')] }, { key: 'n', label: 'N', p: 0, effects: [] }])
+    const fx = new Map(q.options.map(o => [`q|${o.key}`, o.effects]))
+    const r = scoreIndustries([q], [], fx, [{ code: '25201020', level: 'sub_industry', name: 'H' }], { asOf: ASOF })[0]
+    // −1 (market small) + 3 (large) = +2 in every sample — averaged per story it would be +1.
+    assert.ok(Math.abs(r.expected - 2) < 1e-9, String(r.expected))
+})
+
+test('the call (Roy, 2026-12-08): rise > fall, 10 points above the market, and the 60% floor — all three; the market rows keep the old rule', () => {
+    const m = { p_win: 0.7, p_lose: 0.25 }
+    assert.equal(MARKET_MARGIN, 0.1)
+    assert.equal(absoluteCall({ p_win: 0.82, p_lose: 0.15, market: m }), 'win')
+    assert.equal(absoluteCall({ p_win: 0.75, p_lose: 0.2, market: m }), null, 'likely up, but not clearly better than the market')
+    // Roy's question: the market likely down, the company less so — still more likely to fall: no buy.
+    const down = { p_win: 0.25, p_lose: 0.65 }
+    assert.equal(absoluteCall({ p_win: 0.4, p_lose: 0.55, market: down }), null)
+    assert.equal(absoluteCall({ p_win: 0.62, p_lose: 0.3, market: down }), 'win', 'rising against a falling market')
+    assert.equal(absoluteCall({ p_win: 0.1, p_lose: 0.8, market: down }), 'lose')
+    // The floor: a name the network knows little about, a coin flip.
+    assert.equal(absoluteCall({ p_win: 0, p_lose: 0.16, market: { p_win: 0, p_lose: 0 } }), null)
+    assert.equal(absoluteCall({ p_win: 0.48, p_lose: 0.5, market: { p_win: 0.56, p_lose: 0.4 } }), null)
+    // The tighter rule on the open questions alone, and a closed row.
+    assert.equal(absoluteCall({ p_win: 0.9, p_lose: 0.05, held: { p_win: 0.3, p_lose: 0 }, market: m }), null)
+    assert.equal(absoluteCall({ p_win: 0.9, p_lose: 0.05, open: false, market: m }), null)
+    // callSide routes: an absolute row (carries `market`) through absoluteCall; a market row or an old one, the 60% rule.
+    assert.equal(callSide({ p_win: 0.75, p_lose: 0.2, market: m }), null)
+    assert.equal(callSide({ p_win: 0.75, p_lose: 0.2 }), 'win')
+})
+
+test('chainFor: the GICS codes most specific first, the sector as S_, then the themes it is a member of', () => {
+    const gics = { sub_code: '45202030', industry_code: '452020', group_code: '4520', sector_code: '45' }
+    const themes = [{ code: 'T_q', members: ['QUBT', 'IONQ'] }, { code: 'T_x', members: [{ symbol: 'qubt' }] }, { code: 'T_no', members: ['NVDA'] }]
+    assert.deepEqual(chainFor('qubt', gics, themes), ['45202030', '452020', '4520', 'S_45', 'T_q', 'T_x'])
+    assert.deepEqual(chainFor('GOOG', null, themes), [], 'no GICS row, no theme: market and own only')
+})
+
+test('scoreParts: a company\'s row is its own move — the head\'s market and basket effects added through its chain', () => {
+    const head = { run: { as_of: ASOF }, nodes: [node('fed', [{ key: 'cut', label: 'Cut', p: 1, effects: [e('M_SPY', 'up', 'small'), e('25201020', 'up', 'small')] }, { key: 'hold', label: 'Hold', p: 0, effects: [] }])], links: [] }
+    const parts = [{ key: 'ind:x', picked: [{ symbol: 'LZB' }] }]
+    const chains = new Map([['C_LZB', ['25201020', '252010', '2520', 'S_25']]])
+    const [row] = scoreParts(head, parts, [], [], new Map(), chains).get('ind:x')
+    assert.equal(row.symbol, 'LZB')
+    assert.equal(row.p_win, 1)
+    assert.ok(row.market, 'the row carries the market\'s chances')
+})

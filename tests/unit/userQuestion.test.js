@@ -7,8 +7,11 @@ import { checkNode } from '../../services/situation/model.js'
 import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema } from '../../services/situation/userQuestion.js'
 import { userOut } from '../../services/situation/layers.js'
 import { memDb } from '../helpers/memDb.js'
-import { PARTS, CNODES } from '../../services/situation/companyParts.js'
+import { PARTS, CNODES, _setDeps as setParts } from '../../services/situation/companyParts.js'
 import { LOOK } from '../../services/situation/companyLook.js'
+
+// The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
+setParts({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })
 
 const node = (id, question, ps, over = {}) => checkNode({ node_id: id, tree: `t_${id}`, question, set_by: 'llm', impact: 'high', layer: 'macro', asked_on: '2026-11-20', resolve_by: '2027-03-31',
     options: ps.map(([key, p, effects = []]) => ({ key, label: key[0].toUpperCase() + key.slice(1), p, signpost: 'x', effects })), ...over }).value

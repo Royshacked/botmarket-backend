@@ -33,6 +33,24 @@ test('retFrom / gradeOne: from the last bar on or before the call; excess over t
     assert.equal(gradeOne({ as_of: '2026-01-01', call: 'win' }, null, ln, 63), null)
 })
 
+test('AGAINST ITSELF (Roy, 2026-12-08): a call measured on its own price — a WIN right when it rose, a LOSE when it fell; its basket beside it; an older call keeps its basket measure', () => {
+    const px = { dates, close: line(0.02) }, ln = { dates, levels: line(0.01) }
+    const win = gradeOne({ as_of: '2026-01-01', call: 'win', measure: 'own' }, px, ln, 63)
+    const lose = gradeOne({ as_of: '2026-01-01', call: 'lose', measure: 'own' }, px, ln, 63)
+    near(win.edge, win.company)
+    near(lose.edge, -win.company)
+    near(win.basket, 0.63)
+    // A company whose basket has no line is still graded on itself.
+    const alone = gradeOne({ as_of: '2026-01-01', call: 'win', measure: 'own' }, px, null, 63)
+    near(alone.edge, alone.company)
+    assert.deepEqual([alone.basket, alone.excess], [null, null])
+    // An old call (no measure): its basket as before.
+    near(gradeOne({ as_of: '2026-01-01', call: 'win' }, px, ln, 63).edge, 1.26 - 0.63)
+    // New rows carry the measure.
+    const [c] = callRecords(new Map([['ind:a', [{ symbol: 'AGNC', call: 'win', p_win: 0.8, p_lose: 0.1 }]]]), new Map([['AGNC', 'b']]), '2026-12-09', 'run_1')
+    assert.deepEqual(callRowsOf(c).map(r => r.measure), ['own', 'own'])
+})
+
 test('callRowsOf: a frozen call is two open rows of the one call table, m3 and m6, its basket the benchmark', () => {
     const [c] = callRecords(new Map([['ind:a', [{ symbol: 'AGNC', call: 'lose', p_win: 0.1, p_lose: 0.7 }]]]), new Map([['AGNC', 'b']]), '2026-11-27', 'run_1')
     const rows = callRowsOf(c)
@@ -50,7 +68,8 @@ test('gradeCalls: grades what is old enough and stores it; a call whose bars rol
     const r = await gradeCalls('2026-07-20')
     assert.deepEqual([r.graded, r.lost], [2, 2], 'A at 63 and 126 bars; OLD before the bars began, at both')
     const a3 = writes.find(w => w[0] === 'company|w1|A|m3')[1], a6 = writes.find(w => w[0] === 'company|w1|A|m6')[1]
-    near(a3.edge, 1.26 - 0.63)
+    near(a3.edge, 1.26)   // a new call: measured on its own price (2026-12-08)
+    near(a3.excess, 1.26 - 0.63)
     assert.deepEqual([a3.status, a3.right, a3.graded_on], ['graded', true, '2026-07-20'])
     near(a3.benchmark.ret, 0.63)
     assert.ok(a6.edge > 0)

@@ -12,6 +12,8 @@ const BASE = { price: 100, fwd: { pe: 5, ev_sales: 10e9, ev_ebitda: 2e9 }, share
 const SIGMA = { day: 0.02, swing: 0.1, long: 0.17 }
 const ODDS = { 'n_print|beat': 0.6, 'n_print|miss': 0.4, 'n_fda|yes': 0.5, 'n_fda|no': 0.5 }
 const oddsOf = (id, o) => ODDS[`${id}|${o}`] ?? null
+// The network's S&P (state.network.market): a BUY needs up ≥ 60%, above down, and ≥ the S&P's rise + 10 (Roy, 2026-12-08).
+const MARKET = { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.5, p_lose: 0.3 } }
 
 const sc = (key, direction, p, over = {}) => ({ key, label: `${key} path`, direction, p, answers: [], ...over })
 const horizon = (over = {}) => ({
@@ -26,7 +28,7 @@ const horizon = (over = {}) => ({
 const draft = (over = {}) => ({ horizons: [horizon()], questions: ['n_print'], why: 'a beat is likelier than the price says', story: 'The story.', searched: 'its filings and news', ...over })
 const ctx = (over = {}) => ({
     symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' },
-    state: { price: 100, sigma: SIGMA, illiquid: false, input: { price: 100, paths: [], calendar: [] } }, base: BASE, oddsOf, ...over,
+    state: { price: 100, sigma: SIGMA, illiquid: false, input: { price: 100, paths: [], calendar: [] }, network: { market: MARKET } }, base: BASE, oddsOf, ...over,
 })
 
 test('months and σ over a horizon: the swing scale × √months, else the long, else the day', () => {
@@ -72,25 +74,29 @@ test('joint odds: the product of the answers\', null when none or one unknown', 
     assert.equal(jointOdds([{ node_id: 'x', option: 'y' }], oddsOf), null)
 })
 
-test('the horizon: PT = Σ odds × price, its σ band, the verdict against SPY in σ', () => {
+test('the horizon: PT = Σ odds × price, its σ band; the verdict by the house rule, its strength by the σ band', () => {
     const s = [{ p: 0.5, price: 132 }, { p: 0.3, price: 64 }, { p: 0.2, price: 100 }]
-    const n = horizonNumbers(s, { price: 100, months: 6, sigma: SIGMA, conviction: 'medium' })
+    const n = horizonNumbers(s, { price: 100, months: 6, sigma: SIGMA, conviction: 'medium', market: MARKET })
     assert.equal(n.pt, 105.2)
     assert.equal(n.sigma_pct, 24.5)
     assert.equal(n.pt_low, Math.round(105.2 * (1 - 0.1 * Math.sqrt(6)) * 100) / 100)
     assert.equal(n.pt_high, Math.round(105.2 * (1 + 0.1 * Math.sqrt(6)) * 100) / 100)
-    // +5.2% against SPY's +4% over 6 months: an excess of 1.2 under a 6.1 margin → hold.
+    // No path up or down: no odds either way → hold.
     assert.equal(n.verdict, 'hold')
-    const up = horizonNumbers([{ p: 1, price: 125, direction: 'up' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'low' })
+    const up = horizonNumbers([{ p: 1, price: 125, direction: 'up' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'low', market: MARKET })
     assert.equal(up.band, 'buy', 'a strong buy on low conviction is capped')
-    const down = horizonNumbers([{ p: 1, price: 85, direction: 'down' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' })
+    const strong = horizonNumbers([{ p: 1, price: 125, direction: 'up' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high', market: MARKET })
+    assert.equal(strong.band, 'strong_buy', 'the σ band says only how strong')
+    const down = horizonNumbers([{ p: 1, price: 85, direction: 'down' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high', market: MARKET })
     assert.equal(down.verdict, 'sell')
-    // Against the stock's own price too (Roy, 2026-12-04, the sample's COST): +1% lags SPY's +6.7% enough for the SELL
-    // band, but a SELL needs the stock to fall — a HOLD. Below today's price it stays a SELL.
-    const lagging = { price: 100, months: 10, sigma: { swing: 0.174 / Math.sqrt(10) }, conviction: 'low' }
+    // No fixed S&P return decides it any more (Roy, 2026-12-08): +1% the old band read as a SELL against SPY's +6.7% is a
+    // BUY when every path rises and the S&P's rise is lower; below today's price a SELL.
+    const lagging = { price: 100, months: 10, sigma: { swing: 0.174 / Math.sqrt(10) }, conviction: 'low', market: MARKET }
     assert.equal(ratingBand({ target: 101, price: 100, sigma_pct: 17.4, conviction: 'low', months: 10 }).rating, 'sell')
-    assert.deepEqual([horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).band, horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).verdict], ['hold', 'hold'])
+    assert.deepEqual([horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).band, horizonNumbers([{ p: 1, price: 101, direction: 'up' }], lagging).verdict], ['buy', 'buy'])
     assert.equal(horizonNumbers([{ p: 1, price: 99, direction: 'down' }], lagging).verdict, 'sell')
+    // No market read: no BUY or SELL.
+    assert.equal(horizonNumbers([{ p: 1, price: 125, direction: 'up' }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' }).verdict, 'hold')
     const flat = horizonNumbers([{ p: 1, price: 100 }], { price: 100, months: 6, sigma: null, conviction: 'high' })
     assert.equal(flat.sigma_pct, null)
     assert.equal(flat.pt_low, 100)
@@ -143,7 +149,7 @@ test('a quiet horizon is a hold with no PT; a draft that fails its own check is 
     assert.match(completeTrade(draft(), ctx({ base: { ...BASE, price: null }, state: { ...ctx().state, price: null } })).reason, /no price/)
 })
 
-test('a BUY when the odds put the PT far enough over SPY', () => {
+test('a BUY when his odds up pass the house rule (60%+, above down, 10 points over the network\'s S&P)', () => {
     const d = draft({ horizons: [horizon({ scenarios: [
         sc('beat', 'up', 0.8, { answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 }),
         sc('miss', 'down', 0.2, { answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 4.5 }),
@@ -180,17 +186,17 @@ test('moved odds: scaled by joint now / then; flat takes up the rest; no flat �
 
 test('the light update: odds move → PT and verdict recomputed; a verdict that changes is named; an ended horizon is left', () => {
     const t = completeTrade(draft(), ctx()).value
-    const same = lightUpdate(t, { oddsOf, price: 100, sigma: SIGMA, today: TODAY })
+    const same = lightUpdate(t, { oddsOf, price: 100, sigma: SIGMA, today: TODAY, market: MARKET })
     assert.equal(same.moved, false)
     assert.deepEqual(same.changed, [])
     // The beat becomes near-certain: up 0.5 × 0.99/0.6 = 0.825, down 0.3 × 0.01/0.4 = 0.0075, flat the rest.
     const sure = (id, o) => ({ 'n_print|beat': 0.99, 'n_print|miss': 0.01 })[`${id}|${o}`]
-    const u = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: TODAY })
+    const u = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: TODAY, market: MARKET })
     assert.equal(u.moved, true)
     assert.ok(u.horizons[0].pt > 120)
     assert.deepEqual(u.changed, [{ key: 'h1', ends_on: '2027-06-04', from: 'hold', to: 'buy' }])
     assert.equal(u.horizons[0].scenarios[0].p_his, 0.5, 'his own odds stay beside')
-    const ended = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: '2027-06-04' })
+    const ended = lightUpdate(t, { oddsOf: sure, price: 100, sigma: SIGMA, today: '2027-06-04', market: MARKET })
     assert.equal(ended.moved, false)
 })
 
@@ -253,29 +259,46 @@ test('a path up prices above today, a path down below — else refused, to fix',
     assert.match(r.reason, /scenario "miss": a path DOWN prices at \$108/)
 })
 
-test('THE ODDS RULE (Roy, 2026-12-08, QUBT): a BUY needs its paths up likelier than down, a SELL the reverse — else HOLD', () => {
+test('THE HOUSE RULE (Roy, 2026-12-08): a BUY needs its paths up at 60%+, likelier than down, 10 points over the network\'s S&P; a SELL the mirror — else HOLD', () => {
     // QUBT's June horizon: up 25% to $12, down 40% to $5, flat 35% at $5.63 — the average +23% carried by one long shot.
     const qubt = [{ direction: 'up', p: 0.25, price: 12 }, { direction: 'down', p: 0.4, price: 5 }, { direction: 'flat', p: 0.35, price: 5.63 }]
-    const n = horizonNumbers(qubt, { price: 5.63, months: 6.7, sigma: SIGMA, conviction: 'low' })
+    const n = horizonNumbers(qubt, { price: 5.63, months: 6.7, sigma: SIGMA, conviction: 'low', market: MARKET })
     assert.ok(n.pt > 5.63 * 1.2)
     assert.deepEqual([n.verdict, n.rise, n.fall], ['hold', 0.25, 0.4])
-    // Up likelier: the BUY stands.
-    assert.equal(horizonNumbers([{ direction: 'up', p: 0.6, price: 130 }, { direction: 'down', p: 0.4, price: 95 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' }).verdict, 'buy')
+    const o = { price: 100, months: 6, sigma: SIGMA, conviction: 'high', market: MARKET }
+    // Up 60%, likelier than down, 10 points over the S&P's 50%: a BUY.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.6, price: 130 }, { direction: 'down', p: 0.4, price: 95 }], o).verdict, 'buy')
+    // Up 55%: likelier than down, but under the floor: HOLD.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.55, price: 130 }, { direction: 'down', p: 0.45, price: 95 }], o).verdict, 'hold')
+    // Up 65% while the network's S&P rises 70%: not worth picking over the market: HOLD.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.65, price: 130 }, { direction: 'down', p: 0.35, price: 95 }], { ...o, market: { near: { p_win: 0.7, p_lose: 0.25 } } }).verdict, 'hold')
+    // Roy's question: the market likely down, the company less so — still likelier to fall: no BUY (a SELL only if it
+    // falls 10 points more than the market).
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.35, price: 110 }, { direction: 'down', p: 0.6, price: 95 }], { ...o, market: { near: { p_win: 0.25, p_lose: 0.65 } } }).verdict, 'hold')
     // A SELL whose paths rise likelier: HOLD.
-    assert.equal(horizonNumbers([{ direction: 'up', p: 0.55, price: 102 }, { direction: 'down', p: 0.45, price: 60 }], { price: 100, months: 6, sigma: SIGMA, conviction: 'high' }).verdict, 'hold')
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.55, price: 102 }, { direction: 'down', p: 0.45, price: 60 }], o).verdict, 'hold')
+    // The far window for a horizon past 6 months.
+    assert.equal(horizonNumbers([{ direction: 'up', p: 0.62, price: 130 }, { direction: 'down', p: 0.38, price: 95 }], { ...o, months: 12, market: { near: { p_win: 0.9, p_lose: 0 }, far: { p_win: 0.4, p_lose: 0.4 } } }).verdict, 'buy')
     assert.deepEqual(chances([{ direction: 'up', p: 0.2 }, { direction: 'up', p: 0.1 }, { direction: 'flat', p: 0.7 }]), { rise: 0.3, fall: 0 })
 })
 
-test('the odds rule on a STORED trade: only the horizons it changes, a new code version, nothing re-priced', () => {
+test('the house rule on a STORED trade: only the horizons it changes, either way, a new code version, nothing re-priced; never judged blind', () => {
     const h = (key, ends_on, verdict, sc) => ({ key, ends_on, verdict, band: verdict, pt: 10, scenarios: sc })
     const trade = { id: 'trd_old', symbol: 'QUBT', made_at: '2026-12-07T10:00:00Z', model: 'gpt-6-luna', status: 'live', input: { price: 5.63 },
         horizons: [h('h1', '2027-03-08', 'hold', []), h('h2', '2027-06-30', 'buy', [{ direction: 'up', p: 0.25 }, { direction: 'down', p: 0.4 }, { direction: 'flat', p: 0.35 }]),
             h('h3', '2027-09-30', 'buy', [{ direction: 'up', p: 0.6 }, { direction: 'down', p: 0.4 }]), h('h0', '2026-12-01', 'buy', [{ direction: 'down', p: 1 }])],
         has_trade: true }
-    const r = ruleRevision(trade, '2026-12-08T12:00:00.000Z')
+    const r = ruleRevision(trade, '2026-12-08T12:00:00.000Z', { market: MARKET, price: 5.63 })
     assert.deepEqual(r.horizons.map(x => x.verdict), ['hold', 'hold', 'buy', 'buy'], 'h2 held; h3 stands; an ended horizon is left')
     assert.equal(r.horizons[1].pt, 10, 'nothing re-priced')
     assert.deepEqual([r.prev, r.model, r.trigger.kind, r.modeled_at, r.has_trade], ['trd_old', 'code', 'rule_changed', '2026-12-07T10:00:00Z', true])
     assert.match(r.trigger.detail, /2027-06-30: buy → hold \(up 25%, down 40%\)/)
-    assert.equal(ruleRevision({ ...trade, horizons: [trade.horizons[2]] }, '2026-12-08T12:00:00.000Z'), null, 'nothing to change')
+    assert.equal(ruleRevision({ ...trade, horizons: [trade.horizons[2]] }, '2026-12-08T12:00:00.000Z', { market: MARKET, price: 5.63 }), null, 'nothing to change')
+    // A HOLD that passes becomes a BUY.
+    const up = ruleRevision({ ...trade, horizons: [h('h4', '2027-06-30', 'hold', [{ direction: 'up', p: 0.7 }, { direction: 'down', p: 0.3 }])] }, '2026-12-08T12:00:00.000Z', { market: MARKET, price: 5.63 })
+    assert.deepEqual([up.horizons[0].verdict, up.has_trade], ['buy', true])
+    assert.match(up.trigger.detail, /hold → buy/)
+    // No market or no price: never judged.
+    assert.equal(ruleRevision(trade, '2026-12-08T12:00:00.000Z', { price: 5.63 }), null)
+    assert.equal(ruleRevision(trade, '2026-12-08T12:00:00.000Z', { market: MARKET }), null)
 })

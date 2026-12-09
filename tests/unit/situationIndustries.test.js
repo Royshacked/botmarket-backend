@@ -86,7 +86,8 @@ test('the mapping: schema strict, branches numbered, unknown codes and repeats d
 })
 
 test('mapBranches: two calls, the cost of both measured; no answer at all is said', async () => {
-    _setIO({ payer: async () => null, system: () => 'S', call: async (a) => { a.onUsage({ input_tokens: 1000, output_tokens: 1000 }, 'claude-opus-5-5'); return { data: { branches: [] } } } })
+    // Both branches answered (empty): a branch left OUT would be asked again (askInBatches) and cost a third call.
+    _setIO({ payer: async () => null, system: () => 'S', call: async (a) => { a.onUsage({ input_tokens: 1000, output_tokens: 1000 }, 'claude-opus-5-5'); return { data: { branches: [{ branch: 1, effects: [] }, { branch: 2, effects: [] }] } } } })
     const r = await mapBranches([node('x', { a: 0.5, b: 0.5 })], [])
     assert.equal(r.ok, true)
     near(r.cost_usd, 2 * (1000 * 4 + 1000 * 20) / 1e6)

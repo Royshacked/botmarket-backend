@@ -47,7 +47,7 @@ import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
 import { latestRun, readRunKept, saveRun, getBusy } from './store.js'
 import { carriedStats } from './model.js'
-import { buildPart, scoreParts, PARTS } from './companyParts.js'
+import { buildPart, scoreParts, partChains, PARTS } from './companyParts.js'
 import { readCompany, insertCompany, HEAVY } from './questionStore.js'
 import { LOOK } from './companyLook.js'
 import { readHead } from './networkView.js'
@@ -267,7 +267,7 @@ async function buildCompany({ symbol, question, userId }, deps) {
     const st = await Promise.resolve(deps.stories(record, r.nodes, prev, on, { onUsage: (u, m) => { storyCost += calcCost(m, u) } })).catch(() => null)
     if (st?.ok) record = { ...record, stories: st.stories }
     const coNames = new Map(looks.map(d => [d.symbol, d.name]))
-    const rows = scoreParts(prev, [record], r.nodes, record.links, coNames).get(key) ?? []
+    const rows = scoreParts(prev, [record], r.nodes, record.links, coNames, await partChains([record])).get(key) ?? []
     // The rows are kept on the draft: a Confirm on the same head saves them as they are (no run read, no re-score).
     const spent = (r.cost_usd ?? 0) + storyCost
     const draft = { kind: 'company', part: record, nodes: r.nodes, head_run_id: head.run_id, rows, cost_usd: spent }
@@ -283,7 +283,7 @@ async function rowsAtSave(draft, head, db, deps) {
     const prev = await deps.read(head.run_id)
     const syms = (draft.part.picked ?? []).map(c => c.symbol)
     const looks = await db.collection(LOOK).find({ symbol: { $in: syms } }, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()
-    return scoreParts(prev, [draft.part], draft.nodes, draft.part.links ?? [], new Map(looks.map(d => [d.symbol, d.name]))).get(draft.part.key) ?? []
+    return scoreParts(prev, [draft.part], draft.nodes, draft.part.links ?? [], new Map(looks.map(d => [d.symbol, d.name])), await partChains([draft.part])).get(draft.part.key) ?? []
 }
 
 async function saveCompany(draft, deps) {

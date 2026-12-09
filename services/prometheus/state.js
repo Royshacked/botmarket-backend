@@ -71,6 +71,16 @@ const _deps = {
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
+ * THE NETWORK'S S&P 500 (absolute-odds.md §6; Roy, 2026-12-08: "Prometheus compares to the network's predicted SPY") →
+ * `{ near: { p_win, p_lose }, far }` from the head's market rows, or null without one. His BUY / SELL reads it. Pure.
+ */
+export function marketOf(head) {
+    const r = (head?.market ?? []).find(x => x.code === 'M_SPY')
+    const w = (x) => (x && typeof x.p_win === 'number' ? { p_win: x.p_win, p_lose: x.p_lose } : null)
+    return r ? { near: w(r.near), far: w(r.far) } : null
+}
+
+/**
  * The company's baskets, nearest first → `[{ level, code, name }]`: its GICS levels the network scores, then its live
  * themes. `company`: the gics_companies row (or null); `head`: networkView's. Pure.
  */
@@ -342,7 +352,7 @@ export async function companyState(symbol, deps = _deps) {
     const state = {
         symbol: sym, as_of: today, name: company?.name ?? null,
         classified: Boolean(company), baskets,
-        network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company) } : null,
+        network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company), market: marketOf(head) } : null,
         new_to_network: net.parts.length === 0,
         above, company: company_paths,
         questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], [...(run?.nodes ?? []), ...net.cnodes]),

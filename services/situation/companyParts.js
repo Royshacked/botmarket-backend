@@ -30,7 +30,7 @@ import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor } from './testModel.js'
 import { latestRun, readRun } from './store.js'
-import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
@@ -73,6 +73,8 @@ export const isCompanyCode = (code) => /^C_[A-Z0-9.-]+$/.test(String(code ?? '')
 
 const _deps = {
     db: () => situationDb(), now: () => new Date(),
+    // The companies' chains for absolute scoring (absolute-odds.md; networkView imports this file — so a late import).
+    chains: async (symbols) => (await import('./networkView.js')).companyChains(symbols),
     head: async () => { const h = await latestRun(); return h ? readRun(h.run_id) : null },
     flags: (week) => readFlags(week), themes: () => listThemes({ status: 'live' }),
     profile: async (symbol) => { await new Promise(r => setTimeout(r, _deps.fmpGap)); return getListingProfile(symbol) },
@@ -324,7 +326,7 @@ export function withWritten(nodes, questions, partKey) {
 export function mapPromptFor(companies, branches, names = new Map()) {
     return [`THE COMPANIES (${companies.length}; code, name, its industry, exposure, facts):`,
         ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)} (industry: ${names.get(c.basket) ?? c.basket ?? 'unknown'}): exposure — ${c.exposure}; ${c.fact}`), '',
-        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.network ? '[network] ' : ''}${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', 'Map every branch.'].join('\n')
+        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.network ? '[network] ' : ''}${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves no company. Use only the company codes listed above.`].join('\n')
 }
 
 /** The live main nodes a part's questions hang under, with every question above them. Pure. */
@@ -426,8 +428,10 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
     const codes = new Set(targets.map(t => companyCode(t.symbol)))
     const net = networkBranches(nodes, head, branches)
     const bl = [...branchList(nodes, [...above, ...nodes]), ...net]
-    const one = () => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, bl, names), schema: mapSchema(), onUsage })
-        .then(r => (r?.data ? shapeEffects(r.data, bl, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
+    // In batches under a cheap test model, a branch left out asked again (industries.askInBatches, 2026-12-09).
+    const ask = (chunk) => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, chunk, names), schema: mapSchema(), onUsage })
+        .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
+    const one = () => askInBatches(bl, ask, { log: LOG, what: 'company mapping' })
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered' }
     const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
@@ -443,11 +447,14 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
  * The company scores → `Map(part key → [rows])`: ONE sampling of the head's nodes and links plus every part's live
  * questions and links, the company effects only — the parts' questions' and the main branches' mapped onto the
  * companies (`part.network`, relative to their industry). A row: industries.scoreIndustries' (p_win, p_lose, paths, open, held)
- * for a `C_` code, and `call` (win | lose | null) by the network's rule. Pure.
+ * for a `C_` code, and `call` (win | lose | null) by the network's rule.
+ * ABSOLUTE (absolute-odds.md; Roy 2026-12-08): a company's row is its OWN move — the market's and its basket's effects
+ * from the head's branches added to its own (industries.absoluteEffects), `chains` its chains (partChains). Pure.
  */
-export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
+export function scoreParts(head, parts, cnodes, clinks, names = new Map(), chains = new Map()) {
     const nodes = [...(head?.nodes ?? []), ...cnodes]
-    const effects = new Map(cnodes.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, o.effects ?? []])))
+    // The head's own effects (the market's, the baskets') beside the company questions' — the entity's own move needs them.
+    const effects = new Map([...(head?.nodes ?? []), ...cnodes].flatMap(n => (n.options ?? []).map(o => [`${n.node_id}|${o.key}`, o.effects ?? []])))
     // The main branches mapped onto the parts' companies (mapPart's `network`): a company in two parts takes one effect
     // a branch (the first part's), never two.
     for (const p of parts) for (const b of p.network ?? []) {
@@ -455,9 +462,14 @@ export function scoreParts(head, parts, cnodes, clinks, names = new Map()) {
         effects.set(k, [...had, ...b.effects.filter(e => !had.some(x => x.code === e.code))])
     }
     const targets = parts.flatMap(p => p.picked.map(c => ({ code: companyCode(c.symbol), name: names.get(c.symbol) ?? c.symbol, level: COMPANY_LEVEL })))
-    const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null })
+    const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null, chains })
     const byCode = new Map(rows.map(r => [r.code, r]))
     return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: r.code.slice(2), call: callSide(r) }))]))
+}
+
+/** The parts' companies' chains (absolute-odds.md) → Map(C_ code → chain). Throws on a failed read: never scored without them. */
+export async function partChains(parts) {
+    return _deps.chains(parts.flatMap(p => (p.picked ?? []).map(c => c.symbol)))
 }
 
 // ─── 5g: one network across the layer (layers §8.9, Roy 2026-12-03) ───
@@ -645,7 +657,7 @@ export async function scoreDaily({ asOf = null } = {}) {
     const coNames = new Map((await db.collection(LOOK).find({}, { projection: { _id: 0, symbol: 1, name: 1 } }).toArray()).map(d => [d.symbol, d.name]))
     const keys = new Set(parts.map(p => p.key))
     const cnodes = (await readCompany({ parts: [...keys], status: ['live', 'resolved'] }, { db })).filter(n => keys.has(n.part))
-    const scores = scoreParts(head, parts, cnodes, parts.flatMap(p => p.links ?? []), coNames)
+    const scores = scoreParts(head, parts, cnodes, parts.flatMap(p => p.links ?? []), coNames, await partChains(parts))
     let companies = 0
     for (const p of parts) {
         const rows = scores.get(p.key) ?? []
@@ -763,7 +775,7 @@ export async function runParts({ asOf = null, save = true, budget = Infinity } =
     const parts = keep.map(p => ({ ...p, links: stored.find(x => x.key === p.key)?.links ?? p.links }))
     const openKeys = new Set(parts.map(p => p.key))
     const scored = cnodes.filter(n => openKeys.has(n.part))
-    const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames)
+    const scores = scoreParts(head, parts, scored, parts.flatMap(p => p.links ?? []), coNames, await partChains(parts))
     let grades = null
     if (save) {
         const changed = cnodes.filter(n => before.get(n.node_id) !== JSON.stringify(n))

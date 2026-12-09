@@ -5,6 +5,10 @@
 // while its bars are there, never recomputed later. The scorecard reports the series BESIDE the verdict, never in it.
 // Since one-source step 1 (one-source.md §2.8) a call is rows of the ONE call table (grades.CALLS, writer `company`): one a
 // horizon (m3, m6), `open` until graded — its benchmark the company's own basket, `edge` its excess on the call's side.
+// AGAINST ITSELF since 2026-12-08 (absolute-odds.md §7; Roy: "company calls suppose to be graded against themselves"): a
+// call made from then on carries `measure: 'own'` — a WIN is right when the company's own price rose, a LOSE when it fell;
+// `edge` is its own return on the call's side, and its basket's return stays beside it as context. A call frozen before
+// keeps the measure it was made under (its basket), so the record never grades an old call by a new rule.
 
 import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
@@ -42,14 +46,14 @@ export function callRowsOf(c) {
     return Object.keys(HORIZONS).map(k => callRow({
         id: `${c._id}|${k}`, writer: 'company', kind: 'company_call', symbol: c.symbol, made_on: c.as_of, side: c.call === 'win' ? 'long' : c.call === 'lose' ? 'short' : null,
         horizon: k, unit: 'return', status: 'open', benchmark: { name: c.basket ?? null, ret: null },
-        detail: { call_id: c._id, week: c.week, as_of: c.as_of, call: c.call, basket: c.basket ?? null, p_win: c.p_win, p_lose: c.p_lose, parts: c.parts, head: c.head ?? null },
+        detail: { call_id: c._id, week: c.week, as_of: c.as_of, call: c.call, basket: c.basket ?? null, p_win: c.p_win, p_lose: c.p_lose, parts: c.parts, head: c.head ?? null, measure: 'own' },
     }))
 }
 
 /** An open row graded (`g` gradeOne's) or lost → the row as stored. Pure. */
 export function gradedRow(row, g, today) {
     if (!g) return { ...row, status: 'lost', graded_on: today }
-    return { ...row, status: 'graded', ret: g.company, benchmark: { ...row.benchmark, ret: g.basket }, edge: g.edge, right: row.side ? g.edge > 0 : null, excess: g.excess, graded_on: today }
+    return { ...row, status: 'graded', ret: g.company, benchmark: { ...row.benchmark, ret: g.basket ?? null }, edge: g.edge, right: row.side ? g.edge > 0 : null, excess: g.excess, graded_on: today }
 }
 
 /** A line's return over `h` bars from the last bar on or before `asOf` → number, or null without the bars. Pure. */
@@ -61,15 +65,20 @@ export function retFrom(dates, levels, asOf, h) {
 }
 
 /**
- * One call graded at `h` bars → `{ company, basket, excess, edge }` or null (bars not there yet). `edge` is the excess on
- * the call's side: a WIN call's excess, a LOSE call's minus it. Pure.
+ * One call graded at `h` bars → `{ company, basket, excess, edge }` or null (bars not there yet). `edge` on the call's
+ * side (a WIN's, a LOSE's minus it): a call measured on its OWN price (`measure: 'own'`) its own return — its basket's
+ * beside it, null when the basket has no line; an older call its excess over its basket. Pure.
  */
 export function gradeOne(call, px, line, h) {
-    if (!px || !line) return null
-    const c = retFrom(px.dates, px.close, call.as_of, h), b = retFrom(line.dates, line.levels, call.as_of, h)
-    if (c == null || b == null) return null
+    if (!px) return null
+    const c = retFrom(px.dates, px.close, call.as_of, h)
+    if (c == null) return null
+    const b = line ? retFrom(line.dates, line.levels, call.as_of, h) : null
+    const side = (x) => (call.call === 'lose' ? -x : x)
+    if (call.measure === 'own') return { company: c, basket: b, excess: b == null ? null : c - b, edge: side(c) }
+    if (b == null) return null
     const excess = c - b
-    return { company: c, basket: b, excess, edge: call.call === 'lose' ? -excess : excess }
+    return { company: c, basket: b, excess, edge: side(excess) }
 }
 
 /**

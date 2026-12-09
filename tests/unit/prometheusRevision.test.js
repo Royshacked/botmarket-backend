@@ -12,6 +12,8 @@ const TODAY = '2026-12-04'
 const SIGMA = { swing: 0.1 }
 const ODDS = { 'n_print|beat': 0.6, 'n_print|miss': 0.4 }
 const oddsOf = (id, o) => ODDS[`${id}|${o}`] ?? null
+// The network's S&P (state.network.market): the house rule's market test (Roy, 2026-12-08).
+const MARKET = { near: { p_win: 0.55, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 } }
 const INPUT = {
     run_id: 'run_1', network_call: { near: { call: 'win', p: 0.7, on: 'industry', name: 'Software' }, far: null }, street: null, price: 100, sigma: SIGMA,
     paths: [{ node_id: 'n_print', option: 'beat', p: 0.6, effect: 2 }, { node_id: 'n_print', option: 'miss', p: 0.4, effect: -2 }, { node_id: 'n_far', option: 'yes', p: 0.3, effect: 1 }],
@@ -22,7 +24,7 @@ function trade(over = {}) {
         { key: 'beat', label: 'beat', direction: 'up', p: 0.6, answers: [{ node_id: 'n_print', option: 'beat' }], forward_metric: 6, multiple: 22 },
         { key: 'miss', label: 'miss', direction: 'down', p: 0.3, answers: [{ node_id: 'n_print', option: 'miss' }], forward_metric: 4, multiple: 16 },
         { key: 'rest', label: 'rest', direction: 'flat', p: 0.1, answers: [] }] }], questions: ['n_print'], why: 'w', story: 's', searched: 'its filings and news' },
-    { symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' }, state: { price: 100, sigma: SIGMA, input: INPUT }, base: { price: 100, fwd: { pe: 5 } }, oddsOf })
+    { symbol: 'ACME', today: TODAY, made_at: `${TODAY}T10:00:00.000Z`, model: 'gpt-6-luna', trigger: { kind: 'named' }, state: { price: 100, sigma: SIGMA, input: INPUT, network: { market: MARKET } }, base: { price: 100, fwd: { pe: 5 } }, oddsOf })
     assert.equal(r.ok, true, r.reason)
     return { ...r.value, ...over }
 }
@@ -79,7 +81,7 @@ test('the diff: the calendar — a print dated, moved; his question\'s date move
     assert.equal(diffText({ material: [], minor: [] }), null)
 })
 
-const state = (over = {}) => ({ symbol: 'ACME', price: 100, sigma: SIGMA, network: { near: { call: 'win' }, far: null }, facts: null, street: { actions: [] }, input: INPUT, ...over })
+const state = (over = {}) => ({ symbol: 'ACME', price: 100, sigma: SIGMA, network: { near: { call: 'win' }, far: null, market: MARKET }, facts: null, street: { actions: [] }, input: INPUT, ...over })
 
 test('triggers: each of the ten, in the design\'s order', () => {
     const t = trade()
@@ -148,7 +150,7 @@ test('a pass: full re-models first by trigger, under the caps; light saves; a tr
     _setDeps({
         trades: async () => [fresh, old, flip, lit],
         state: async (s) => state({ symbol: s, input: { ...INPUT, paths: [{ ...INPUT.paths[0], p: 0.99 }, { ...INPUT.paths[1], p: 0.01 }, INPUT.paths[2]] },
-            ...(s === 'FLIP' || s === 'NEW' ? { network: { near: { call: 'lose' } } } : {}) }),
+            ...(s === 'FLIP' || s === 'NEW' ? { network: { near: { call: 'lose' }, market: MARKET } } : {}) }),
         nodes: async () => (nodes),
         wakes: async () => new Map(),
         run: async (s, o) => { runs.push([s, o.trigger.kind, o.changes]); return { ok: true, cost_usd: 0.05 } },

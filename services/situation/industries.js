@@ -2,6 +2,7 @@
 //
 // mapBranches: ONE structured call (prompts/situation_industries.md) maps every branch to industries — a direction and
 // a size bucket, grounded in each industry's measured exposure and past reactions (exposure.js). Unknown codes dropped.
+// In batches under a cheap test model, a branch left out asked again (askInBatches, 2026-12-09).
 //
 // scoreIndustries: summed over EVERY path, never the most probable one — by sampling the network. Each sample walks the
 // nodes (a node under a branch only when that branch was drawn), drawing each node's option from its probabilities
@@ -21,7 +22,7 @@ import { marginal } from './propagate.js'
 import { storyRoots } from './trees.js'
 import { exposureLine } from './exposure.js'
 import { logger } from '../logger.service.js'
-import { modelFor, runsFor } from './testModel.js'
+import { modelFor, runsFor, mapBatch } from './testModel.js'
 
 const LOG = '[situation.industries]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -91,7 +92,7 @@ export function mapPrompt(branches, industries) {
         `THE INDUSTRIES (${industries.length}; code, name, evidence):`, ...industries.map(exposureLine), '',
         `THE BRANCHES (${branches.length}):`,
         ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})`), '',
-        'Map every branch.',
+        `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves nothing. Use only the codes listed above, exactly as written.`,
     ].join('\n')
 }
 
@@ -218,21 +219,56 @@ export function marketOnlyWide(nodes, min = MARKET_MIN_REACH) {
     return { nodes: out, dropped }
 }
 
-/** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs }`; one answer alone is used as it is. */
+const branchKey = (b) => `${b.node_id}|${b.option}`
+
+/**
+ * ONE MAPPING RUN over a list of branches, the shared mechanism of mapBranches and companyParts.mapPart (2026-12-09):
+ *   - BATCHES of `batch` branches (testModel.mapBatch — on under the dev test model, off otherwise), asked in parallel,
+ *     each numbered from 1 in its own prompt;
+ *   - THE COVERAGE CHECK, on any model: a branch the answers left out (not "answered empty" — absent) is asked again,
+ *     once, in its own batches; one still missing is logged and stays empty.
+ * `ask(chunk)` → shapeEffects' `{ effects, dropped }` for that chunk, or null when the call failed. A batch that fails
+ * fails the run (null): a run half-mapped would read as "moves nothing". → `{ effects, dropped, asked_again, missing }`.
+ */
+export async function askInBatches(branches, ask, { batch = mapBatch(), log = LOG, what = 'mapping' } = {}) {
+    const size = Number.isFinite(batch) && batch > 0 ? batch : Math.max(1, branches.length)
+    const chunks = (list) => { const out = []; for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out }
+    const pass = async (list) => {
+        const res = await Promise.all(chunks(list).map(c => ask(c)))
+        return res.some(r => !r) ? null : res
+    }
+    const first = await pass(branches)
+    if (!first) return null
+    const effects = new Map(), dropped = { n: 0 }
+    const take = (res) => { for (const r of res) { dropped.n += r.dropped ?? 0; for (const [k, v] of r.effects) effects.set(k, v) } }
+    take(first)
+    const left = branches.filter(b => !effects.has(branchKey(b)))
+    if (left.length) {
+        const again = await pass(left)
+        if (again) take(again)
+    }
+    const missing = branches.filter(b => !effects.has(branchKey(b)))
+    if (missing.length) logger.warn(log, `a ${what} run left branches out`, { missing: missing.length, of: branches.length, asked_again: left.length })
+    return { effects, dropped: dropped.n, asked_again: left.length, missing: missing.length }
+}
+
+/** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))
-    const one = () => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(branches, industries), schema: mapSchema(),
+    const ask = (chunk) => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(chunk, industries), schema: mapSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
-        .then(r => (r?.data ? shapeEffects(r.data, branches, codes) : null))
+        .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null))
         .catch(err => { logger.warn(LOG, 'a mapping run failed', { error: err.message }); return null })
+    const one = () => askInBatches(branches, ask)
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered', cost_usd: cost }
-    if (runs.length === 1) return { ok: true, effects: runs[0].effects, dropped: runs[0].dropped, disagreed: null, runs: 1, cost_usd: cost }
+    const missing = Math.max(...runs.map(r => r.missing ?? 0))
+    if (runs.length === 1) return { ok: true, effects: runs[0].effects, dropped: runs[0].dropped, disagreed: null, runs: 1, missing, cost_usd: cost }
     const agreed = agreeEffects(runs[0].effects, runs[1].effects)
-    return { ok: true, effects: agreed.effects, dropped: runs[0].dropped + runs[1].dropped, disagreed: agreed.disagreed, runs: 2, cost_usd: cost }
+    return { ok: true, effects: agreed.effects, dropped: runs[0].dropped + runs[1].dropped, disagreed: agreed.disagreed, runs: 2, missing, cost_usd: cost }
 }
 
 /** A small seeded random generator (mulberry32). Pure. */
@@ -264,20 +300,81 @@ export function walkOrder(nodes) {
     return out
 }
 
+// ─── ABSOLUTE ODDS (docs/design/absolute-odds.md; Roy, 2026-12-08: "all contracts odds against their entity") ───
+/** The market an entity's own move takes (absolute-odds.md §3: the S&P 500 for all). */
+export const ENTITY_MARKET = 'M_SPY'
+/**
+ * THE CALL UNDER ABSOLUTE ODDS (absolute-odds.md §6; Roy, 2026-12-08 — "1 and 2"): a WIN needs (1) its rise likelier than
+ * its fall AND (2) its rise above the market's own by this much; a LOSE the mirror. A buy that only falls less than a
+ * falling market is no buy.
+ */
+export const MARKET_MARGIN = 0.10
+
+/**
+ * A contract's chain, most specific first → [codes]: a GICS code's own levels up to its sector (`S_xx`), a sector or a
+ * theme itself; a company (`C_…`) the `chains` entry (its GICS codes, then its themes), or [] without one; a market
+ * code null (it is already its own move). Pure.
+ */
+export function chainOf(code, chains = null) {
+    const c = String(code)
+    if (/^M_/.test(c)) return null
+    if (/^C_/.test(c)) return chains?.get(c) ?? []
+    if (/^(?:S_|T_)/.test(c)) return [c]
+    if (/^\d{8}$/.test(c)) return [c, c.slice(0, 6), c.slice(0, 4), `S_${c.slice(0, 2)}`]
+    if (/^\d{6}$/.test(c)) return [c, c.slice(0, 4), `S_${c.slice(0, 2)}`]
+    if (/^\d{4}$/.test(c)) return [c, `S_${c.slice(0, 2)}`]
+    if (/^\d{2}$/.test(c)) return [`S_${c}`]
+    return [c]
+}
+
+/**
+ * THE ENTITY'S OWN MOVE per branch → a new effects map on the `targets`' codes alone: for each branch and target, the
+ * market's own move (ENTITY_MARKET), the MOST SPECIFIC effect the branch mapped on the target's chain (a sector is mapped
+ * beside its industries — a summary, never an extra layer), and a company's own effect (against its industry). Each a
+ * copy of its source — timing included — with `code` the target's, `layer` (market | basket | own) and `from`. A
+ * market target keeps its own effects. `chains`: Map(C_ code → [its GICS codes most specific first, then its themes]).
+ * Pure.
+ */
+export function absoluteEffects(effects, targets, chains = null) {
+    const out = new Map()
+    const plan = targets.map(t => ({ code: String(t.code), chain: chainOf(t.code, chains) }))
+    for (const [k, fx] of effects) {
+        const by = new Map((fx ?? []).map(e => [String(e.code), e]))
+        const list = []
+        const add = (e, code, layer) => list.push({ ...e, code, layer, from: String(e.code) })
+        for (const t of plan) {
+            if (!t.chain) { const own = by.get(t.code); if (own) list.push(own); continue }
+            const m = by.get(ENTITY_MARKET)
+            if (m) add(m, t.code, 'market')
+            const basket = t.chain.map(c => by.get(c)).find(Boolean)
+            if (basket) add(basket, t.code, 'basket')
+            if (/^C_/.test(t.code)) { const own = by.get(t.code); if (own) add(own, t.code, 'own') }
+        }
+        // The market itself, always: every row's call is read against it (MARKET_MARGIN), a target or not.
+        const m = by.get(ENTITY_MARKET)
+        if (m && !plan.some(t => t.code === ENTITY_MARKET)) list.push(m)
+        if (list.length) out.set(k, list)
+    }
+    return out
+}
+
 /**
  * Sample the network `samples` times and add up each industry's effects → rows for model.checkIndustry, best chance
  * of winning first. `industries` gives names; `effects` is mapBranches' map. With
  * `asOf`, a resolved question's effect that has ended (horizon.js) no longer counts, and each effect counts in one window: the
- * row's own numbers are the NEAR window's (0–6 months) and `far` holds the far one's (6–24); without it all is near. Pure.
+ * row's own numbers are the NEAR window's (0–6 months) and `far` holds the far one's (6–24); without it all is near.
+ * `absolute` (the default; absolute-odds.md): each row is the entity's OWN move — absoluteEffects; `chains` its company
+ * chains. `absolute: false` scores each code on its own effects (the relative read, before 2026-12-08). Pure.
  */
-export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null, split = true } = {}) {
+export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null, split = true, absolute = true, chains = null } = {}) {
     const order = walkOrder(nodes)
     const map = new Map(nodes.map(n => [n.node_id, n]))
     // THE STORY SPLIT (one-source.md §5b; Roy 2026-12-07 — double counting is the scoring's, not the caps'): in a sample, a
     // story's drawn effects on one industry count as ONE — their mean — so a story asked ten times moves it as much as a
     // story asked once. `split: false` sums them (before the change; the dev comparison).
     const story = storyKeys(nodes)
-    const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (effects.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
+    const fx = absolute ? absoluteEffects(effects, industries, chains) : effects
+    const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (fx.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
     const marg = new Map(links.map(l => [l.link_id, marginal(nodes, l.from.node_id, l.from.option, map)]))
     const into = new Map()
     for (const l of links) if (l.live !== false) { if (!into.has(l.to.node_id)) into.set(l.to.node_id, []); into.get(l.to.node_id).push(l) }
@@ -328,21 +425,22 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             const net = new Map(), held = new Map()
             // How many of a story's drawn effects (and its open ones') act on each industry: each counts 1/n of its weight.
             const many = new Map(), manyOpen = new Map()
-            const sk = (id, code) => `${split ? story.get(id) : id}|${code}`
+            // Per LAYER too (absolute-odds.md §3): a branch's market and basket effects on one entity are two, not one averaged.
+            const sk = (id, code, layer = '') => `${split ? story.get(id) : id}|${code}|${layer}`
             if (split) for (const [id, opt] of drawn) {
                 const isOpen = map.get(id)?.status === 'live'
                 for (const e of inWindow[w].get(`${id}|${opt}`) ?? []) {
-                    many.set(sk(id, e.code), (many.get(sk(id, e.code)) ?? 0) + 1)
-                    if (isOpen) manyOpen.set(sk(id, e.code), (manyOpen.get(sk(id, e.code)) ?? 0) + 1)
+                    many.set(sk(id, e.code, e.layer), (many.get(sk(id, e.code, e.layer)) ?? 0) + 1)
+                    if (isOpen) manyOpen.set(sk(id, e.code, e.layer), (manyOpen.get(sk(id, e.code, e.layer)) ?? 0) + 1)
                 }
             }
             for (const [id, opt] of drawn) {
                 const isOpen = map.get(id)?.status === 'live'
                 for (const e of inWindow[w].get(`${id}|${opt}`) ?? []) {
                     const full = (e.direction === 'up' ? 1 : -1) * BUCKET_WEIGHT[e.bucket]
-                    const v = full / (split ? many.get(sk(id, e.code)) : 1)
+                    const v = full / (split ? many.get(sk(id, e.code, e.layer)) : 1)
                     net.set(e.code, (net.get(e.code) ?? 0) + v)
-                    if (isOpen) held.set(e.code, (held.get(e.code) ?? 0) + full / (split ? manyOpen.get(sk(id, e.code)) : 1))
+                    if (isOpen) held.set(e.code, (held.get(e.code) ?? 0) + full / (split ? manyOpen.get(sk(id, e.code, e.layer)) : 1))
                     const c = contrib.get(e.code)
                     c.set(`${id}|${opt}`, (c.get(`${id}|${opt}`) ?? 0) + v)
                 }
@@ -375,7 +473,14 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             tail: { p_win: bigWin.get(code) / samples, p_lose: bigLose.get(code) / samples } }
     }
     const rows = codes.map(code => ({ level: levels.get(code) ?? 'sub_industry', code, name: names.get(code) ?? code, ...scoreIn('near', code), far: asOf ? scoreIn('far', code) : null }))
-    return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
+    if (!absolute) return rows.sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
+    // ABSOLUTE: each row carries the market's own chances in its window (`market`) — callSide reads its call against them;
+    // the market's row is kept only when it was asked for.
+    const mk = rows.find(r => r.code === ENTITY_MARKET)
+    const vs = (x) => ({ p_win: x?.p_win ?? 0, p_lose: x?.p_lose ?? 0 })
+    return rows.filter(r => r.code !== ENTITY_MARKET || levels.has(ENTITY_MARKET))
+        .map(r => (/^M_/.test(r.code) ? r : { ...r, market: vs(mk), ...(r.far ? { far: { ...r.far, market: vs(mk?.far) } } : {}) }))
+        .sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
 }
 
 /**
@@ -396,6 +501,7 @@ export const CALL_AT = 0.6
  * mark counts as open. Pure.
  */
 export function callSide(x, at = CALL_AT) {
+    if (x?.market) return absoluteCall(x, at)
     const side = !x ? null : x.p_win >= at ? 'p_win' : x.p_lose >= at ? 'p_lose' : null
     if (!side || x.open === false) return null
     // The tighter rule (Roy, 2026-11-27): the call must hold on the open questions ALONE (`held`) — an answered event
@@ -404,6 +510,22 @@ export function callSide(x, at = CALL_AT) {
     return side === 'p_win' ? 'win' : 'lose'
 }
 export const isCall = (x, at = CALL_AT) => callSide(x, at) !== null
+
+/**
+ * A call on an ABSOLUTE score (it carries `market`: the market's own chances in its window; absolute-odds.md §6) →
+ * 'win' | 'lose' | null. THREE TESTS (Roy, 2026-12-08): WIN = (1) rise likelier than fall, (2) rise ≥ the market's +
+ * MARKET_MARGIN, (3) rise ≥ CALL_AT — the floor, so a call on a name the network knows little about ("16% to fall, 84% no
+ * change") is none; LOSE the mirror. Open only, and on the open questions alone (`held`) the side must hold CALL_AT too
+ * (the tighter rule, 2026-11-27). Pure.
+ */
+export function absoluteCall(x, at = CALL_AT) {
+    const m = x.market
+    const side = x.p_win > x.p_lose && x.p_win >= m.p_win + MARKET_MARGIN && x.p_win >= at ? 'p_win'
+        : x.p_lose > x.p_win && x.p_lose >= m.p_lose + MARKET_MARGIN && x.p_lose >= at ? 'p_lose' : null
+    if (!side || x.open === false) return null
+    if (x.held && !(x.held[side] >= at)) return null
+    return side === 'p_win' ? 'win' : 'lose'
+}
 
 /**
  * The would-be entries (§11.4: no trades yet, the record only): an industry whose chance of winning (or losing) crossed

@@ -23,6 +23,21 @@ export function networkModel() {
 /** The model a call uses: the test model (dev), else the network's setting, else its own. */
 export const modelFor = (own) => testModel() ?? networkModel() ?? own
 
+/**
+ * THE MAPPING'S BATCH (2026-12-09): how many branches one mapping call is given. Luna, given the whole sector layer (719
+ * branches) in one call, answered 229 and skipped the rest (spread through the list, not cut off); on 170 it answered
+ * all. A crutch for a cheap model: ON under the test model (MAP_BATCH_TEST), OFF otherwise (Sonnet / Opus map the long
+ * list whole, and every batch repeats the long target list). `SITUATION_MAP_BATCH` overrides: a number, or `off`.
+ */
+export const MAP_BATCH_TEST = 100
+export function mapBatch() {
+    const v = String(process.env.SITUATION_MAP_BATCH ?? '').trim().toLowerCase()
+    if (v === 'off' || v === '0') return Infinity
+    const n = Number(v)
+    if (v && Number.isFinite(n) && n > 0) return Math.floor(n)
+    return testModel() ? MAP_BATCH_TEST : Infinity
+}
+
 /** How many independent runs a repeated call makes: one under the test model only. */
 export const runsFor = (own) => (testModel() ? 1 : own)
 

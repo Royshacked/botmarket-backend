@@ -24,7 +24,7 @@ import { fetchFedEvents } from '../../providers/fred.provider.js'
 import { liveQuestions, rankCandidates } from '../situation/questionCheck.js'
 import { isNoise } from '../situation/news.js'
 import { companyState, stateText } from './state.js'
-import { priceScenario, horizonNumbers, monthsTo, marginPct, againstDirection } from './pricing.js'
+import { priceScenario, horizonNumbers, monthsTo, againstDirection, marketWindow } from './pricing.js'
 import { checkScenario, EVENT_KINDS } from './model.js'
 import { checkQuestion } from './questions.js'
 
@@ -90,7 +90,7 @@ export const RUN_TOOL_SPECS = [
     ...VALUATION_TOOLS.filter(t => t.name !== 'compute_valuation'),
     {
         name: 'compute_valuation',
-        description: 'Price your SCENARIOS for one horizon before you hand them in — code\'s arithmetic, the same as the trade\'s: each scenario\'s price (its multiple × its forward metric; what it leaves out is TODAY\'S — the Street\'s next-twelve-months metric, the multiple paid today; a flat scenario with neither is today\'s price), the PT (Σ odds × price), its σ band, and the verdict the house bands give it against SPY in the stock\'s σ. Fix what it refuses before submit_trade.',
+        description: 'Price your SCENARIOS for one horizon before you hand them in — code\'s arithmetic, the same as the trade\'s: each scenario\'s price (its multiple × its forward metric; what it leaves out is TODAY\'S — the Street\'s next-twelve-months metric, the multiple paid today; a flat scenario with neither is today\'s price), the PT (Σ odds × price), its σ band, and the verdict the house\'s rule gives it (your odds on the company, the network\'s S&P, the 60% floor). Fix what it refuses before submit_trade.',
         input_schema: { type: 'object', properties: {
             ends_on: { type: 'string', description: 'YYYY-MM-DD — the horizon\'s end' },
             conviction: { type: 'string', enum: ['low', 'medium', 'high'] },
@@ -234,7 +234,7 @@ export function foundText(question, network, oddsOf, name = (id) => id) {
 }
 
 /** compute_valuation's answer for one horizon. Pure. */
-export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }, { base, today, sigma }) {
+export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }, { base, today, sigma, market = null }) {
     const out = [], priced = []
     for (const raw of scenarios) {
         const c = checkScenario({ ...raw, answers: raw.answers ?? [] }, 'scenario')
@@ -250,11 +250,13 @@ export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }
     if (!priced.length) return 'No scenarios to price.'
     const months = monthsTo(today, ends_on)
     if (!(months > 0)) return 'Not priced: ends_on must be after today.'
-    const n = horizonNumbers(priced, { price: base.price, months, sigma, conviction })
+    const n = horizonNumbers(priced, { price: base.price, months, sigma, conviction, market })
+    const mw = marketWindow(market, months)
     return [`Horizon to ${ends_on} (${months.toFixed(1)} months), price today $${base.price}${base.fwd_label ? `, the Street's ${base.fwd_label}: EPS ${base.fwd.pe ?? 'n/a'}` : ''}:`, ...out,
         Math.abs(sum - 1) > 0.011 ? `NOTE: the odds sum to ${sum.toFixed(3)} — they must sum to 1 (add a flat "rest of the world" scenario).` : null,
-        `PT (Σ odds × price): $${n.pt} — ${n.implied_pct >= 0 ? '+' : ''}${n.implied_pct}% · σ band $${n.pt_low}–$${n.pt_high}${n.sigma_pct ? ` (σ over the horizon ${n.sigma_pct}%; a buy needs ~${marginPct(n.sigma_pct)}% over SPY)` : ''}`,
-        `Verdict by the house bands: ${n.verdict.toUpperCase()} (${n.band.replace('_', ' ')}${conviction === 'low' ? ', low conviction: never strong' : ''}).`].filter(Boolean).join('\n')
+        `PT (Σ odds × price): $${n.pt} — ${n.implied_pct >= 0 ? '+' : ''}${n.implied_pct}% · σ band $${n.pt_low}–$${n.pt_high}${n.sigma_pct ? ` (σ over the horizon ${n.sigma_pct}%)` : ''}`,
+        `Your odds: up ${Math.round(n.rise * 100)}%, down ${Math.round(n.fall * 100)}% · the network's S&P over this window: ${mw ? `rise ${Math.round(mw.p_win * 100)}%, fall ${Math.round(mw.p_lose * 100)}% — a BUY needs up at 60%+, above down, and at least ${Math.round((mw.p_win + 0.1) * 100)}%` : 'not read — no BUY or SELL can be given'}.`,
+        `Verdict by the house's rule: ${n.verdict.toUpperCase()} (${n.band.replace('_', ' ')}${conviction === 'low' ? ', low conviction: never strong' : ''}).`].filter(Boolean).join('\n')
 }
 
 const _io = {
@@ -278,7 +280,7 @@ export function makeRunHandlers(ctx, io = _io) {
         get_earnings: h('get_earnings', ({ ticker }) => io.earnings(ticker), 'fetch earnings'),
         get_stock_peers: h('get_stock_peers', ({ ticker }) => io.peers(ticker), 'fetch peers'),
         get_analyst_actions: h('get_analyst_actions', ({ symbols }) => io.actions((Array.isArray(symbols) && symbols.length ? symbols : [sym]).slice(0, 4)), 'fetch analyst actions'),
-        compute_valuation: h('compute_valuation', (a) => valuationText(a, { base: ctx.base, today: ctx.today, sigma: ctx.state?.sigma }), 'price the scenarios'),
+        compute_valuation: h('compute_valuation', (a) => valuationText(a, { base: ctx.base, today: ctx.today, sigma: ctx.state?.sigma, market: ctx.state?.network?.market ?? null }), 'price the scenarios'),
         read_filing: h('read_filing', async ({ ticker, form = '10-Q', url = null, find = null, offset = 0 }) => {
             const t = up(ticker)
             if (form === 'call' && !url) {

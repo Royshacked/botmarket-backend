@@ -4,6 +4,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, scoreDaily, partLayer, companyCode, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
 
+// The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
+_setDeps({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })
+
 // The parts' own openings, follow-ups and stories were deleted on 2026-12-05 (prometheus-company-layer.md §11): buildPart
 // stays (a user's Forecast question opens its part with it); runParts reviews, closes, spreads and scores.
 

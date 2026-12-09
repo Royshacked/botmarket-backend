@@ -40,6 +40,8 @@ const _deps = {
         return { parts, cnodes }
     },
     scoreParts: async (...a) => (await import('./companyParts.js')).scoreParts(...a),
+    // The companies' chains (absolute-odds.md): a company's row is its own move.
+    partChains: async (parts) => (await import('./companyParts.js')).partChains(parts),
     call: (args) => callStructured(args), system: () => _prompt(),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
@@ -103,8 +105,9 @@ export async function scenarioNumbers(head, node_id, option, { parts = [], cnode
         const fixedAll = fixBranch([...head.nodes, ...cnodes], node_id, option, asOf)
         const cFixed = fixedAll.filter(n => cnodes.some(c => c.node_id === n.node_id))
         const links = parts.flatMap(p => p.links ?? [])
-        const b = await _deps.scoreParts(head, parts, cnodes, links, names)
-        const a = await _deps.scoreParts({ ...head, nodes: fixedAll.filter(n => !cnodes.some(c => c.node_id === n.node_id)) }, parts, cFixed, links, names)
+        const chains = await _deps.partChains(parts)
+        const b = await _deps.scoreParts(head, parts, cnodes, links, names, chains)
+        const a = await _deps.scoreParts({ ...head, nodes: fixedAll.filter(n => !cnodes.some(c => c.node_id === n.node_id)) }, parts, cFixed, links, names, chains)
         const one = (m) => [...new Map([...m.values()].flat().map(r => [r.code, { ...r, name: r.symbol }])).values()]
         companies = movedTargets(one(b), one(a)).slice(0, MOVED_SHOWN)
     }

@@ -174,15 +174,44 @@ export async function networkViews(symbols, deps = _deps) {
     try {
         const head = await readHead(deps)
         if (!head) return {}
-        const edb = await deps.engineDb()
-        const cos = await edb.collection('gics_companies').find({ symbol: { $in: syms }, stale: { $ne: true }, duplicate_of: null },
-            { projection: { _id: 0, symbol: 1, sub_code: 1, industry_code: 1, group_code: 1, sector_code: 1 } }).toArray()
-        const bySym = new Map(cos.map(c => [c.symbol, c]))
+        const bySym = await gicsRows(syms, deps)
         return Object.fromEntries(syms.map(s => [s, viewOf(s, bySym.get(s) ?? null, head)]))
     } catch (err) {
         logger.warn(LOG, 'views not read', err.message)
         return {}
     }
+}
+
+/** The companies' GICS rows → Map(SYMBOL → { symbol, sub_code, industry_code, group_code, sector_code }). Throws on a failed read. */
+async function gicsRows(syms, deps = _deps) {
+    const edb = await deps.engineDb()
+    const cos = await edb.collection('gics_companies').find({ symbol: { $in: syms }, stale: { $ne: true }, duplicate_of: null },
+        { projection: { _id: 0, symbol: 1, sub_code: 1, industry_code: 1, group_code: 1, sector_code: 1 } }).toArray()
+    return new Map(cos.map(c => [c.symbol, c]))
+}
+
+/**
+ * A company's CHAIN, most specific first (absolute-odds.md §3) → [codes]: its GICS sub-industry, industry, group and
+ * sector (`S_xx`) from `gics` (its row, or null), then the live themes it is a member of (`themes`: [{ code, members }]).
+ * Pure.
+ */
+export function chainFor(symbol, gics, themes = []) {
+    const sym = up(symbol)
+    const g = gics ? [gics.sub_code, gics.industry_code, gics.group_code].filter(Boolean).map(String) : []
+    if (gics?.sector_code) g.push(`S_${String(gics.sector_code)}`)
+    const t = (themes ?? []).filter(x => (x.members ?? []).some(m => up(m?.symbol ?? m) === sym)).map(x => String(x.code))
+    return [...g, ...t]
+}
+
+/**
+ * The companies' chains for absolute scoring → Map(`C_SYMBOL` → chain) (industries.scoreIndustries `chains`). A failed
+ * read THROWS — a company scored without its chain would read as its own move against its industry, silently.
+ */
+export async function companyChains(symbols, deps = _deps) {
+    const syms = [...new Set((symbols ?? []).map(up).filter(Boolean))]
+    if (!syms.length) return new Map()
+    const [rows, themes] = await Promise.all([gicsRows(syms, deps), deps.themes()])
+    return new Map(syms.map(s => [`C_${s}`, chainFor(s, rows.get(s) ?? null, themes)]))
 }
 
 /** One symbol's view, or null. Never throws. */

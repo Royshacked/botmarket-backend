@@ -132,7 +132,7 @@ export function changesText(fired, diff) {
  */
 export function lightRevision(trade, state, oddsOf, now) {
     const today = day(now)
-    const u = lightUpdate(trade, { oddsOf, price: state.price, sigma: state.sigma ?? trade.input?.sigma, today })
+    const u = lightUpdate(trade, { oddsOf, price: state.price, sigma: state.sigma ?? trade.input?.sigma, today, market: state.network?.market ?? null })
     if (!u.moved) return null
     const left = trade.horizons.filter(h => h.pt).some(h => { const n = u.horizons.find(x => x.key === h.key); return n.pt < h.pt_low || n.pt > h.pt_high })
     if (!u.changed.length && !left) return null

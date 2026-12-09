@@ -8,6 +8,9 @@ import { triageHits } from '../../services/situation/scorecard.js'
 import { shapeCompanyQuestion, asksEps, ownLive, reviewPart, buildPart, runParts, closeVerdict, _setDeps as setParts } from '../../services/situation/companyParts.js'
 import { resolve } from '../../services/situation/propagate.js'
 
+// The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
+setParts({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })
+
 // The company contract (companyContract.js) and the main questions' links are stubbed here: their own tests drive them.
 const NO_CONTRACT = async () => ({ ok: true, added: [], contract: null, extra_usd: 0, gaps: [] })
 setParts({ contract: NO_CONTRACT, mainLinks: async () => ({ ok: true, links: [], cost_usd: 0 }) })
