@@ -25,7 +25,7 @@ const RUN = {
         { level: 'sub_industry', code: '20302010', name: 'Airlines', ...s(0.2, 0.3), far: s(0.1, 0.72, { paths: [path('oil', 'Brent over $100?', -0.6)] }) },
         // A theme, far WIN 61% on the Fed too.
         { level: 'theme', code: 'T_nuc', name: 'Nuclear (theme)', ...s(0.4, 0.1), far: s(0.61, 0.1, { paths: [path('fed', 'Fed cuts by June?', 0.2)] }) },
-        { level: 'sector', code: 'S_55', name: 'Utilities (sector)', ...s(0.5, 0.2), far: s(0.63, 0.2, { tail: { p_win: 0.3, p_lose: 0.05 } }) },
+        { level: 'sector', code: 'S_55', name: 'Utilities (sector)', ...s(0.5, 0.2), far: s(0.63, 0.1, { tail: { p_win: 0.3, p_lose: 0.05 } }) },
         { level: 'market', code: 'M_SPY', name: 'S&P 500', ...s(0.3, 0.5), far: s(0.35, 0.55, { tail: { p_win: 0.05, p_lose: 0.28 } }) },
     ],
 }

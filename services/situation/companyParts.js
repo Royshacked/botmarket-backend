@@ -30,13 +30,14 @@ import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor } from './testModel.js'
 import { latestRun, readRun } from './store.js'
-import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, targetSets, setGaps, setNote, setsWhole, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
 import { LOOK, itemLabel } from './companyLook.js'
 import { readFlags, signalName } from './companyFlags.js'
 import { MACRO, SECTORS } from './sectors.js'
+import { SET_OF } from './sets.js'
 import { LEVELS } from './state.js'
 import { toArticle, isNoise, mergeArticles, PER_NAME } from './news.js'
 import { updatePrompt, updateSchema, numbered, applyAnswer, withChecks, updateSystemPrompt } from './update.js'
@@ -323,10 +324,10 @@ export function withWritten(nodes, questions, partKey) {
  * The mapping's user turn: the picked companies as `C_` codes with their industry and exposure; the part's branches,
  * then the main network's (`[network]`). Pure.
  */
-export function mapPromptFor(companies, branches, names = new Map()) {
+export function mapPromptFor(companies, branches, names = new Map(), notes = null) {
     return [`THE COMPANIES (${companies.length}; code, name, its industry, exposure, facts):`,
-        ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)} (industry: ${names.get(c.basket) ?? c.basket ?? 'unknown'}): exposure — ${c.exposure}; ${c.fact}`), '',
-        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.network ? '[network] ' : ''}${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)`), '', `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves no company. Use only the company codes listed above.`].join('\n')
+        ...companies.map(c => `- ${companyCode(c.symbol)} ${clean(c.name, 60)} (industry: ${names.get(c.basket) ?? c.basket ?? 'unknown'}): exposure — ${c.exposure}; ${c.fact}${SET_OF.has(companyCode(c.symbol)) ? ` [ONE SET: ${SET_OF.get(companyCode(c.symbol))} — a branch moves all of it or none]` : ''}`), '',
+        `THE BRANCHES (${branches.length}):`, ...branches.map((b, i) => `${i + 1}. ${b.network ? '[network] ' : ''}${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%)${notes?.[i] ? `\n   ASKED AGAIN — ${notes[i]}` : ''}`), '', `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves no company. Use only the company codes listed above.`].join('\n')
 }
 
 /** The live main nodes a part's questions hang under, with every question above them. Pure. */
@@ -429,12 +430,16 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
     const net = networkBranches(nodes, head, branches)
     const bl = [...branchList(nodes, [...above, ...nodes]), ...net]
     // In batches under a cheap test model, a branch left out asked again (industries.askInBatches, 2026-12-09).
-    const ask = (chunk) => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, chunk, names), schema: mapSchema(), onUsage })
+    const ask = (chunk, notes) => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, chunk, names, notes), schema: mapSchema(), onUsage })
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
-    const one = () => askInBatches(bl, ask, { log: LOG, what: 'company mapping' })
+    // ONE SET, as the main mapping (industries.targetSets — a set registered by code, e.g. a company's share classes).
+    const sets = targetSets([...codes].map(code => ({ code })))
+    const check = sets.size ? (b, list) => { const gaps = setGaps(list, sets); return gaps.length ? setNote(gaps) : null } : null
+    const whole = (fx) => (sets.size ? setsWhole(fx, sets).effects : fx)
+    const one = () => askInBatches(bl, ask, { log: LOG, what: 'company mapping', check })
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered' }
-    const effects = runs.length === 1 ? runs[0].effects : agreeEffects(runs[0].effects, runs[1].effects).effects
+    const effects = whole(runs.length === 1 ? runs[0].effects : agreeEffects(whole(runs[0].effects), whole(runs[1].effects)).effects)
     return {
         ok: true,
         nodes: fillDegrees(nodes.map(n => ({ ...n, options: n.options.map(x => ({ ...x, effects: effects.get(`${n.node_id}|${x.key}`) ?? [] })) }))).nodes,

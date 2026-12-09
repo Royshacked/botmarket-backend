@@ -53,7 +53,7 @@ const row = (over) => ({ p_win: 0.2, p_lose: 0.2, paths: [], ...over })
 const HEAD = {
     run_id: 'run_9',
     companies: new Map([['AAA', row({ p_win: 0.7, held: { p_win: 0.7 } })], ['BBB', row({ p_lose: 0.8, held: { p_lose: 0.8 } })], ['CCC', row({})]]),
-    rows: new Map([['451020', row({ code: '451020', level: 'industry', name: 'Software', p_win: 0.65, held: { p_win: 0.65 } })], ['T1', row({ code: 'T1', level: 'theme', name: 'Quantum (theme)', far: row({ p_lose: 0.9, held: { p_lose: 0.9 } }) })]]),
+    rows: new Map([['451020', row({ code: '451020', level: 'industry', name: 'Software', p_win: 0.75, held: { p_win: 0.75 } })], ['T1', row({ code: 'T1', level: 'theme', name: 'Quantum (theme)', far: row({ p_lose: 0.9, held: { p_lose: 0.9 } }) })]]),
     themes: [{ code: 'T1', members: ['QQ1', 'QQ2'] }],
 }
 

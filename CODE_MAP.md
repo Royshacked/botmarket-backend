@@ -1435,7 +1435,12 @@ services/
                             up/down + bucket, grounded in exposureLine; agreeEffects keeps what BOTH name, the smaller
                             bucket; each run through askInBatches — batches of testModel.mapBatch() (100 under the dev
                             test model, else whole; SITUATION_MAP_BATCH = a number | off) and a branch left OUT asked
-                            again once, one still missing logged; mapPart shares it), scoreIndustries (5000 seeded samples of the network —
+                            again once, one still missing logged; mapPart shares it; ONE SET — a branch that moves part
+                            of a set registered in sets.js is asked again in that pass (`check`: targetSets / setGaps /
+                            setNote), still part after it or after the agreement: its effects on the set cut, `set_cut`
+                            logged; mapPart checks the same), callSide
+                            (the call: 60%+ one way AND a 40-point lead over the other side (CALL_GAP, 2026-12-09), open, on the open questions alone — no market comparison since
+                            2026-12-09), scoreIndustries (5000 seeded samples of the network —
                             givens gate children, links make a sample a coherent path → p_win, p_lose, bucket, agreement,
                             the branches behind it), wouldBeEntries (30/50/70% crossings; the record only, no trades).
   situation/build.js        buildFull: state → network → exposures → mapping → scores → saveRun (kind build | rebuild),
@@ -1555,6 +1560,9 @@ services/
                             mapped directly, scored, graded as a theme (scorecard `sectors`), a tile on the heat map.
                             sectorEtf(name) — a sector's NAME (FMP / GICS) → its SPDR, off SECTOR_ROWS (Prometheus's calls'
                             sector yardstick; moved from echoReturns, 2026-11-30).
+  situation/sets.js         SET_OF (code → set): the ONE place a group of targets that are slices of one pool is declared
+                            (the three indexes; add oil benchmarks, Treasury maturities, share classes here) — both
+                            mappings move all of a set or none (industries.targetSets; absolute-odds.md §6).
   situation/coverage.js     THE COVERAGE CONTRACT (situation-network-coverage.md, 2026-11-30), pure: every target's four
                             places (win / lose × near / far, medium or large) — placesOf, emptyPlaces, onlyPaths (the
                             limits keep them second), coverageSummary (run stats + Roy's card), placeGroups.

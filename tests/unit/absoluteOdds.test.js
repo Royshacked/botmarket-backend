@@ -2,7 +2,7 @@
 // odds = the market's own move + its basket's (the most specific mapped) + a company's own; the call needs three tests.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chainOf, absoluteEffects, absoluteCall, callSide, scoreIndustries, ENTITY_MARKET, MARKET_MARGIN } from '../../services/situation/industries.js'
+import { chainOf, absoluteEffects, callSide, scoreIndustries, ENTITY_MARKET } from '../../services/situation/industries.js'
 import { chainFor } from '../../services/situation/networkView.js'
 import { scoreParts } from '../../services/situation/companyParts.js'
 
@@ -64,25 +64,34 @@ test('the story split per layer: a branch\'s market and basket effects on one en
     assert.ok(Math.abs(r.expected - 2) < 1e-9, String(r.expected))
 })
 
-test('the call (Roy, 2026-12-08): rise > fall, 10 points above the market, and the 60% floor — all three; the market rows keep the old rule', () => {
+test('the call on absolute odds (Roy, 2026-12-09): the plain 60% rule, no comparison with the market — the S&P test is Prometheus\'s', () => {
     const m = { p_win: 0.7, p_lose: 0.25 }
-    assert.equal(MARKET_MARGIN, 0.1)
-    assert.equal(absoluteCall({ p_win: 0.82, p_lose: 0.15, market: m }), 'win')
-    assert.equal(absoluteCall({ p_win: 0.75, p_lose: 0.2, market: m }), null, 'likely up, but not clearly better than the market')
-    // Roy's question: the market likely down, the company less so — still more likely to fall: no buy.
-    const down = { p_win: 0.25, p_lose: 0.65 }
-    assert.equal(absoluteCall({ p_win: 0.4, p_lose: 0.55, market: down }), null)
-    assert.equal(absoluteCall({ p_win: 0.62, p_lose: 0.3, market: down }), 'win', 'rising against a falling market')
-    assert.equal(absoluteCall({ p_win: 0.1, p_lose: 0.8, market: down }), 'lose')
+    // Likely up: a call, whatever the market's odds (Roy: "I don't care if the S&P is 79% and semiconductors 78%").
+    assert.equal(callSide({ p_win: 0.75, p_lose: 0.2, market: m }), 'win')
+    assert.equal(callSide({ p_win: 0.8, p_lose: 0.2, market: { p_win: 0.9, p_lose: 0.05 } }), 'win')
+    assert.equal(callSide({ p_win: 0.1, p_lose: 0.8, market: m }), 'lose')
     // The floor: a name the network knows little about, a coin flip.
-    assert.equal(absoluteCall({ p_win: 0, p_lose: 0.16, market: { p_win: 0, p_lose: 0 } }), null)
-    assert.equal(absoluteCall({ p_win: 0.48, p_lose: 0.5, market: { p_win: 0.56, p_lose: 0.4 } }), null)
+    assert.equal(callSide({ p_win: 0, p_lose: 0.16, market: { p_win: 0, p_lose: 0 } }), null)
+    assert.equal(callSide({ p_win: 0.48, p_lose: 0.5, market: m }), null)
     // The tighter rule on the open questions alone, and a closed row.
-    assert.equal(absoluteCall({ p_win: 0.9, p_lose: 0.05, held: { p_win: 0.3, p_lose: 0 }, market: m }), null)
-    assert.equal(absoluteCall({ p_win: 0.9, p_lose: 0.05, open: false, market: m }), null)
-    // callSide routes: an absolute row (carries `market`) through absoluteCall; a market row or an old one, the 60% rule.
-    assert.equal(callSide({ p_win: 0.75, p_lose: 0.2, market: m }), null)
-    assert.equal(callSide({ p_win: 0.75, p_lose: 0.2 }), 'win')
+    assert.equal(callSide({ p_win: 0.9, p_lose: 0.05, held: { p_win: 0.3, p_lose: 0 }, market: m }), null)
+    assert.equal(callSide({ p_win: 0.9, p_lose: 0.05, open: false, market: m }), null)
+})
+
+test('the call needs BOTH: 60% odds and a 40-point lead over the other side (Roy, 2026-12-09)', () => {
+    // 60%+ but the lead is short: no call.
+    assert.equal(callSide({ p_win: 0.62, p_lose: 0.38 }), null)
+    assert.equal(callSide({ p_win: 0.69, p_lose: 0.31 }), null)
+    // At the bar, both ways.
+    assert.equal(callSide({ p_win: 0.7, p_lose: 0.3 }), 'win')
+    assert.equal(callSide({ p_win: 0.3, p_lose: 0.7 }), 'lose')
+    // A flat share: the lead is met, the 60% is not (55 / 5 / 40 flat) — and 62 / 25 / 13 flat misses the lead.
+    assert.equal(callSide({ p_win: 0.55, p_lose: 0.05 }), null)
+    assert.equal(callSide({ p_win: 0.62, p_lose: 0.25 }), null)
+    assert.equal(callSide({ p_win: 0.62, p_lose: 0.2 }), 'win')
+    // Both must hold on the open questions alone too.
+    assert.equal(callSide({ p_win: 0.8, p_lose: 0.2, held: { p_win: 0.65, p_lose: 0.35 } }), null)
+    assert.equal(callSide({ p_win: 0.8, p_lose: 0.2, held: { p_win: 0.72, p_lose: 0.28 } }), 'win')
 })
 
 test('chainFor: the GICS codes most specific first, the sector as S_, then the themes it is a member of', () => {

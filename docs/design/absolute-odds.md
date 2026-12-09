@@ -85,8 +85,8 @@ therefore needs ALL THREE:
 3. **a floor** (Roy, 2026-12-08: "Ok") — its side at CALL_AT (60%) or more, on every path and on the open questions
    alone (the tighter rule of 2026-11-27): without it a name the network knows little about ("16% to fall, 0% to rise,
    84% no change") was called, and coin flips (LZB long term 48% / 50%) were.
-A company that falls less than a falling market is not a buy (Roy's question). industries.absoluteCall; each absolute
-row carries `market` (the market's chances in its window). The market rows keep the old 60% rule alone.
+A company that falls less than a falling market is not a buy (Roy's question). **(Superseded for the network's rows on
+2026-12-09 — the plain 60% rule, below; the three tests live on in Prometheus's trade.)**
 **Prometheus (Roy, 2026-12-08: "compares to the network's predicted SPY, to the company itself and above 60 percent
 odds"):** his verdict per horizon is the same three tests on HIS odds (his paths up / down — pricing.houseSide): a BUY
 needs up ≥ 60%, up > down, up ≥ the network's S&P rise + 10 in the window (near to 6 months, else far), and the PT above
@@ -106,8 +106,49 @@ direction from the network's questions, only the size from SPY's own bars — no
 average — a check, not an input). SPY's σ travels on the market read (`network.market.sigma`, state.marketOf; a
 `spy_sigma` gap and no BUY / SELL without it; ruleRevision never judges without it). Tests 1 and 3 (60%, above the
 other side) stay on his odds. Dry run on 623 open horizons (70 BUY, 84 SELL): 47 BUY, 23 SELL.
-The NETWORK's own calls (industry / company rows: the lists, the heat map, the queue) still use the odds test
-(industries.absoluteCall, MARKET_MARGIN): those rows carry chances only, no price — open.
+**Tightened the same day (Roy: "min 60 percent odds and the diff between win and lose is min 50", then 40):** a call
+also needs its side to lead the other by 40 points (industries.CALL_GAP), on the score and on the open questions alone.
+The flat chance is ~0 on today's rows, so it reads as 70 / 30. On run e2e28ea9 (163 rows):
+
+| Rule | near WIN / LOSE | far WIN / LOSE |
+|---|---|---|
+| 60% alone | 131 / 1 | 48 / 36 |
+| 60% + 40-point lead (chosen) | 48 / 0 | 35 / 15 |
+| 60% + 50-point lead | 10 / 0 | 3 / 13 |
+
+Why 40: rows at 60–69% are carried by the few macro answers on nearly every row (payments growth, the Fed below 4.50%,
+S&P earnings, unemployment) — the economy's lean, not a place to look; rows at 70%+ mostly carry a driver of their own
+(hyperscaler capex, SaaS guidance, the ISM, consumer spending, grid backlogs, the 10-year for REITs); 50 cut real ones
+(restaurants, industrials, telecom). The weak spot: rows sitting at 70 / 30 on shared drivers alone (Household Products
+near, Energy far) — and whole sectors share one number (13 industrials at 72 / 28), so the list moves in blocks. With a
+flat share the two conditions differ (62 / 25 / 13 flat: no call). The rule is the network's one call rule — rows AND
+companies (which industries open parts, which companies go to Prometheus, the scorecard, the lists).
+
+**The NETWORK's own calls went back to the plain 60% rule (Roy, 2026-12-09: "something is worth looking into if its
+odds say it's going up"; "I don't care if the S&P is 79% and semiconductors is 78%"):** an industry / sector / theme /
+company row is called WIN at 60%+ to rise (LOSE: 60%+ to fall), open, and on the open questions alone — no comparison
+with the market (industries.callSide; absoluteCall and MARKET_MARGIN deleted). The row's call only says WHERE TO LOOK
+(the lists, Prometheus's queue, the company parts opened, the scorecard); whether a company is worth buying over the
+S&P is Prometheus's trade (test 2 above). Rows still carry `market` beside their own odds. Tried and dropped the same
+day: the expected move against the S&P's (odds × the row's σ — it rewarded volatility: 175 → 261 company calls) and
+risk-adjusted odds (up − down against the S&P's). Also dropped: scoring effects as SURPRISES (effect × (1 − odds), the
+"priced in" reading) — on dev it made every row's expected move zero and turned the odds of up into a skew measure
+(90% up = a likely small gain and a rare large loss); Roy: funds buy ahead of an expected outcome without moving the
+price, the move comes on the day — the network keeps scoring full effects.
+
+**THE MARKET IS ONE SET (2026-12-09).** The S&P read 79% up while the Nasdaq-100 read 14% up / 83% down: of 79 macro
+questions mapped to the market, 37 were mapped to the S&P alone (jobs, ISM, tariffs, oil — leaning up), 22 to the
+Nasdaq alone (the Fed, yields, inflation — leaning down), 20 to both. The prompt's example ("a hike: QQQ and IWM more
+than SPY") was read as "instead of SPY"; on dev 179 of 806 mapped branches moved PART of the market. The fix is a
+general rule, not the market's: **ONE SET** — targets that are overlapping slices of one pool are declared, by code, in
+one registry (services/situation/sets.js: the three indexes today; oil benchmarks, Treasury maturities or a company's
+share classes are added there, nothing else changes). Both mappings (industries.mapBranches and companyParts.mapPart)
+check every answer against it (industries.targetSets / setGaps): a branch that moves part of a set is asked again once
+with a note (askInBatches' `check`, the same second pass as the coverage check); still part after that — or after the
+two runs' agreement, which can split a set — its effects on that set are cut and logged (`set_cut`), never filled in by
+code. The prompt marks each member `[ONE SET: name]` and states the rule (situation_industries.md rule 11). Measured
+and NOT built (no such errors): a sector against most of its own industries 1 of 806 branches, a GICS parent against
+its child 0, the market against most sectors 0.
 
 **Company calls are graded against themselves** (Roy, 2026-12-08): a call made from now on carries `measure: 'own'` and
 its edge is the company's own return (a LOSE call's, minus it); the basket's return and the excess stay beside it. Calls

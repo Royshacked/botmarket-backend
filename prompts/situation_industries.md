@@ -24,8 +24,9 @@ moves most of the economy at once, not one corner of it. The market's drivers ar
 growth and jobs, consumer spending, rates and inflation, credit, a broad tax or tariff regime, a war spreading to
 markets, a financial crisis — and THE S&P 500'S OWN EARNINGS (their growth, the margins, the guidance season). A branch
 that hurts or helps a few industries (one country's tariffs on one good, a drug approval, an oil supply scare) moves
-none of them, however big for those industries. When one is market-wide, say which of the three it moves most (a
-hike: QQQ and IWM more than SPY; a credit scare: IWM most). BOTH SIDES (rule 10): the good answers of a market-wide
+none of them, however big for those industries. The three are ONE SET (rule 11): a market-wide branch moves ALL
+THREE, each with its own size — the one it moves most the largest (a hike: all three down, QQQ and IWM larger than SPY;
+a credit scare: all three down, IWM the largest). BOTH SIDES (rule 10): the good answers of a market-wide
 question move the market too — inflation falling, a cut, spending that rises, earnings that grow, a recession or a
 failure that does not come: up. They do not count in the 8 places of rule 6.
 
@@ -69,5 +70,8 @@ THE RULES
    it, and map that too. A likely answer moves less than a surprise — map it `small`, or leave it empty when it truly
    changes nothing for that code — but never empty only because it is good or calm. A question with one side mapped
    and not the other needs the reason in `why`.
+11. ONE SET. Codes marked `[ONE SET: name]` in the list are slices of one pool (the market's three indexes are one). A
+   branch that moves one code of a set moves EVERY code of that set, each with its own size and direction; a branch that
+   moves none of them is fine. Never part of a set: a branch that does is asked again.
 
 Answer in the JSON schema given.

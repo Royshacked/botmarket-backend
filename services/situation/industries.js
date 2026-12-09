@@ -21,6 +21,7 @@ import { agreeTimes, effectEnded, windowOf } from './horizon.js'
 import { marginal } from './propagate.js'
 import { storyRoots } from './trees.js'
 import { exposureLine } from './exposure.js'
+import { SET_OF } from './sets.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor, mapBatch } from './testModel.js'
 
@@ -87,11 +88,11 @@ export function branchList(nodes, all = nodes) {
 }
 
 /** The mapping's user message. Pure. */
-export function mapPrompt(branches, industries) {
+export function mapPrompt(branches, industries, notes = null) {
     return [
-        `THE INDUSTRIES (${industries.length}; code, name, evidence):`, ...industries.map(exposureLine), '',
+        `THE INDUSTRIES (${industries.length}; code, name, evidence):`, ...industries.map(t => `${exposureLine(t)}${SET_OF.has(String(t.code)) ? ` [ONE SET: ${SET_OF.get(String(t.code))}]` : ''}`), '',
         `THE BRANCHES (${branches.length}):`,
-        ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})`), '',
+        ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})${notes?.[i] ? `\n   ASKED AGAIN — ${notes[i]}` : ''}`), '',
         `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves nothing. Use only the codes listed above, exactly as written.`,
     ].join('\n')
 }
@@ -226,15 +227,18 @@ const branchKey = (b) => `${b.node_id}|${b.option}`
  *   - BATCHES of `batch` branches (testModel.mapBatch — on under the dev test model, off otherwise), asked in parallel,
  *     each numbered from 1 in its own prompt;
  *   - THE COVERAGE CHECK, on any model: a branch the answers left out (not "answered empty" — absent) is asked again,
- *     once, in its own batches; one still missing is logged and stays empty.
- * `ask(chunk)` → shapeEffects' `{ effects, dropped }` for that chunk, or null when the call failed. A batch that fails
- * fails the run (null): a run half-mapped would read as "moves nothing". → `{ effects, dropped, asked_again, missing }`.
+ *     once, in its own batches; one still missing is logged and stays empty;
+ *   - THE ANSWER CHECK (`check(branch, effects)` → a note, or null when the answer is whole): a branch whose answer fails
+ *     it is asked again in the same second pass, its note beside it; the new answer replaces the old one.
+ * `ask(chunk, notes)` → shapeEffects' `{ effects, dropped }` for that chunk, or null when the call failed (`notes`: one
+ * per branch of the chunk, or null). A batch that fails fails the run (null): a run half-mapped would read as "moves
+ * nothing". → `{ effects, dropped, asked_again, missing }`.
  */
-export async function askInBatches(branches, ask, { batch = mapBatch(), log = LOG, what = 'mapping' } = {}) {
+export async function askInBatches(branches, ask, { batch = mapBatch(), log = LOG, what = 'mapping', check = null } = {}) {
     const size = Number.isFinite(batch) && batch > 0 ? batch : Math.max(1, branches.length)
     const chunks = (list) => { const out = []; for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size)); return out }
-    const pass = async (list) => {
-        const res = await Promise.all(chunks(list).map(c => ask(c)))
+    const pass = async (list, noteOf = null) => {
+        const res = await Promise.all(chunks(list).map(c => ask(c, noteOf ? c.map(noteOf) : null)))
         return res.some(r => !r) ? null : res
     }
     const first = await pass(branches)
@@ -242,9 +246,11 @@ export async function askInBatches(branches, ask, { batch = mapBatch(), log = LO
     const effects = new Map(), dropped = { n: 0 }
     const take = (res) => { for (const r of res) { dropped.n += r.dropped ?? 0; for (const [k, v] of r.effects) effects.set(k, v) } }
     take(first)
-    const left = branches.filter(b => !effects.has(branchKey(b)))
+    const notes = new Map()
+    if (check) for (const b of branches) { const list = effects.get(branchKey(b)); const note = list ? check(b, list) : null; if (note) notes.set(branchKey(b), note) }
+    const left = branches.filter(b => !effects.has(branchKey(b)) || notes.has(branchKey(b)))
     if (left.length) {
-        const again = await pass(left)
+        const again = await pass(left, notes.size ? (b) => notes.get(branchKey(b)) ?? null : null)
         if (again) take(again)
     }
     const missing = branches.filter(b => !effects.has(branchKey(b)))
@@ -252,23 +258,75 @@ export async function askInBatches(branches, ask, { batch = mapBatch(), log = LO
     return { effects, dropped: dropped.n, asked_again: left.length, missing: missing.length }
 }
 
+// ─── ONE SET (2026-12-09) ───
+// The S&P was mapped growth and jobs, the Nasdaq and the Russell rates and inflation, and the two read 79% up against 83%
+// down; on dev 179 of 806 mapped branches moved PART of the market. Targets that are overlapping slices of one pool are
+// declared in ONE registry by code (sets.SET_OF: the three indexes). A branch moves every code of a set, each with its
+// own size and direction, or none of them. Any future group of that kind (oil benchmarks, Treasury maturities…) adds its
+// codes to SET_OF and is checked the same way — nothing here names a code. Direction checks were measured and not built:
+// a sector against most of its own industries 1 of 806, a GICS parent against its child 0, the market against most
+// sectors 0.
+/** Targets → Map(set → [codes]) for every set with two or more codes among them (`registry`: code → set). Pure. */
+export function targetSets(targets, registry = SET_OF) {
+    const sets = new Map()
+    for (const t of targets ?? []) { const set = registry.get(String(t?.code)); if (set) sets.set(set, [...(sets.get(set) ?? []), String(t.code)]) }
+    for (const [k, v] of sets) if (v.length < 2) sets.delete(k)
+    return sets
+}
+/** The sets a branch's effects move only PART of → [{ set, moved, missing }] (empty when whole). Pure. */
+export function setGaps(list, sets) {
+    const had = new Set((list ?? []).map(e => String(e.code)))
+    const out = []
+    for (const [set, codes] of sets) {
+        const moved = codes.filter(c => had.has(c))
+        if (moved.length && moved.length < codes.length) out.push({ set, moved, missing: codes.filter(c => !had.has(c)) })
+    }
+    return out
+}
+/** Effects → the same, a branch losing its effects on every set it moves only part of → `{ effects, cut }`. Pure. */
+export function setsWhole(effects, sets) {
+    const out = new Map()
+    let cut = 0
+    for (const [k, list] of effects) {
+        const gaps = setGaps(list, sets)
+        if (!gaps.length) { out.set(k, list); continue }
+        const drop = new Set(gaps.flatMap(g => sets.get(g.set)))
+        out.set(k, list.filter(e => !drop.has(String(e.code))))
+        cut += gaps.length
+    }
+    return { effects: out, cut }
+}
+/** The note a branch that moved part of a set is asked again with. Pure. */
+export const setNote = (gaps) => gaps.map(g => `you moved ${g.moved.join(' and ')} but not ${g.missing.join(' or ')}: they are ONE SET (${g.set}).`).join(' ')
+    + ' A branch that moves one code of a set moves EVERY code of it, each with its own size and direction; a branch that moves none of them is fine.'
+
 /** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))
-    const ask = (chunk) => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(chunk, industries), schema: mapSchema(),
+    const ask = (chunk, notes) => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(chunk, industries, notes), schema: mapSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null))
         .catch(err => { logger.warn(LOG, 'a mapping run failed', { error: err.message }); return null })
-    const one = () => askInBatches(branches, ask)
+    // ONE SET (targetSets): a branch that moved part of a set is asked again; still part after that, or after the two runs'
+    // agreement (one run's code can fail to agree), its effects on that set are cut — logged, never filled in by code.
+    const sets = targetSets(industries)
+    const check = sets.size ? (b, list) => { const gaps = setGaps(list, sets); return gaps.length ? setNote(gaps) : null } : null
+    let cut = 0
+    const whole = (effects) => { if (!sets.size) return effects; const w = setsWhole(effects, sets); cut += w.cut; return w.effects }
+    const one = () => askInBatches(branches, ask, { check })
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered', cost_usd: cost }
     const missing = Math.max(...runs.map(r => r.missing ?? 0))
-    if (runs.length === 1) return { ok: true, effects: runs[0].effects, dropped: runs[0].dropped, disagreed: null, runs: 1, missing, cost_usd: cost }
-    const agreed = agreeEffects(runs[0].effects, runs[1].effects)
-    return { ok: true, effects: agreed.effects, dropped: runs[0].dropped + runs[1].dropped, disagreed: agreed.disagreed, runs: 2, missing, cost_usd: cost }
+    const done = (out) => {
+        if (cut) logger.warn(LOG, 'branches moved only part of a set after asking again: their effects on it cut', { cut })
+        return { ...out, set_cut: cut, missing, cost_usd: cost }
+    }
+    if (runs.length === 1) return done({ ok: true, effects: whole(runs[0].effects), dropped: runs[0].dropped, disagreed: null, runs: 1 })
+    const agreed = agreeEffects(whole(runs[0].effects), whole(runs[1].effects))
+    return done({ ok: true, effects: whole(agreed.effects), dropped: runs[0].dropped + runs[1].dropped, disagreed: agreed.disagreed, runs: 2 })
 }
 
 /** A small seeded random generator (mulberry32). Pure. */
@@ -303,12 +361,6 @@ export function walkOrder(nodes) {
 // ─── ABSOLUTE ODDS (docs/design/absolute-odds.md; Roy, 2026-12-08: "all contracts odds against their entity") ───
 /** The market an entity's own move takes (absolute-odds.md §3: the S&P 500 for all). */
 export const ENTITY_MARKET = 'M_SPY'
-/**
- * THE CALL UNDER ABSOLUTE ODDS (absolute-odds.md §6; Roy, 2026-12-08 — "1 and 2"): a WIN needs (1) its rise likelier than
- * its fall AND (2) its rise above the market's own by this much; a LOSE the mirror. A buy that only falls less than a
- * falling market is no buy.
- */
-export const MARKET_MARGIN = 0.10
 
 /**
  * A contract's chain, most specific first → [codes]: a GICS code's own levels up to its sector (`S_xx`), a sector or a
@@ -350,7 +402,7 @@ export function absoluteEffects(effects, targets, chains = null) {
             if (basket) add(basket, t.code, 'basket')
             if (/^C_/.test(t.code)) { const own = by.get(t.code); if (own) add(own, t.code, 'own') }
         }
-        // The market itself, always: every row's call is read against it (MARKET_MARGIN), a target or not.
+        // The market itself, always: each row carries the market's own chances beside its own, a target or not.
         const m = by.get(ENTITY_MARKET)
         if (m && !plan.some(t => t.code === ENTITY_MARKET)) list.push(m)
         if (list.length) out.set(k, list)
@@ -494,38 +546,34 @@ export function storyKeys(nodes) {
 
 /** A call is made at this chance of winning or losing (base §11.5). */
 export const CALL_AT = 0.6
+/** ...and only when that side leads the other by this much (Roy, 2026-12-09: "min 60 percent odds and the diff between
+ *  win and lose is min 50", then 40 the same day). With no flat chance the two read as one bar (70 / 30); with a flat chance the gap is the
+ *  tighter of the two (62 / 25 / 13 flat is not a call). */
+export const CALL_GAP = 0.4
+
+/** Does `x` call `side` ('p_win' | 'p_lose') at `at`: that chance reaches `at` and leads the other by CALL_GAP? Pure. */
+const reaches = (x, side, at) => {
+    const other = side === 'p_win' ? 'p_lose' : 'p_win'
+    return x[side] >= at && x[side] - (x[other] ?? 0) >= CALL_GAP - 1e-9
+}
 
 /**
- * Is this score a CALL? Its chance of winning or losing reaches CALL_AT AND something still undecided acts on it (`open`:
- * a live question; Roy 2026-11-27 — an answered event alone moves the score, it makes no call). A score from before the
- * mark counts as open. Pure.
+ * Is this score a CALL? Its chance of winning or losing reaches CALL_AT, leads the other side by CALL_GAP, AND something
+ * still undecided acts on it (`open`: a live question; Roy 2026-11-27 — an answered event alone moves the score, it makes
+ * no call). A score from before the mark counts as open. The same on ABSOLUTE odds — no comparison with the market (Roy,
+ * 2026-12-09: "something is worth looking into if its odds say it's going up"; the S&P test is Prometheus's trade,
+ * prometheus/pricing.houseSide). Pure.
  */
 export function callSide(x, at = CALL_AT) {
-    if (x?.market) return absoluteCall(x, at)
-    const side = !x ? null : x.p_win >= at ? 'p_win' : x.p_lose >= at ? 'p_lose' : null
+    const side = !x ? null : reaches(x, 'p_win', at) ? 'p_win' : reaches(x, 'p_lose', at) ? 'p_lose' : null
     if (!side || x.open === false) return null
     // The tighter rule (Roy, 2026-11-27): the call must hold on the open questions ALONE (`held`) — an answered event
     // moves the score but cannot be what makes the call. A score from before the mark is taken as it is.
-    if (x.held && !(x.held[side] >= at)) return null
+    if (x.held && !reaches(x.held, side, at)) return null
     return side === 'p_win' ? 'win' : 'lose'
 }
 export const isCall = (x, at = CALL_AT) => callSide(x, at) !== null
 
-/**
- * A call on an ABSOLUTE score (it carries `market`: the market's own chances in its window; absolute-odds.md §6) →
- * 'win' | 'lose' | null. THREE TESTS (Roy, 2026-12-08): WIN = (1) rise likelier than fall, (2) rise ≥ the market's +
- * MARKET_MARGIN, (3) rise ≥ CALL_AT — the floor, so a call on a name the network knows little about ("16% to fall, 84% no
- * change") is none; LOSE the mirror. Open only, and on the open questions alone (`held`) the side must hold CALL_AT too
- * (the tighter rule, 2026-11-27). Pure.
- */
-export function absoluteCall(x, at = CALL_AT) {
-    const m = x.market
-    const side = x.p_win > x.p_lose && x.p_win >= m.p_win + MARKET_MARGIN && x.p_win >= at ? 'p_win'
-        : x.p_lose > x.p_win && x.p_lose >= m.p_lose + MARKET_MARGIN && x.p_lose >= at ? 'p_lose' : null
-    if (!side || x.open === false) return null
-    if (x.held && !(x.held[side] >= at)) return null
-    return side === 'p_win' ? 'win' : 'lose'
-}
 
 /**
  * The would-be entries (§11.4: no trades yet, the record only): an industry whose chance of winning (or losing) crossed

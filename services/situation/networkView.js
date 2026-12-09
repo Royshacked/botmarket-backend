@@ -6,7 +6,7 @@
 // For a symbol: the company's OWN call when it sits in an open company part (layers §8.6), the calls on its GICS baskets
 // at every level the network scores (sub-industry first, then industry, group, sector), and on the live themes it is a
 // member of — each NEAR (0–6 months, the swing window) and FAR (6–24 months, the long-term window). A call is the
-// network's own rule (industries.callSide: 60%, and it must hold on the open questions alone). The market rows (M_)
+// network's own rule (industries.callSide: 60% with a 40-point lead, and it must hold on the open questions alone). The market rows (M_)
 // are never a name's call.
 //
 // Read only, no model. The latest complete run, read once per run_id and kept; the parts and themes read with it. Never

@@ -4,7 +4,8 @@
 //
 //   node scripts/remap-both-sides.mjs            a SAMPLE — a few macro questions, two company parts — DRY RUN
 //   node scripts/remap-both-sides.mjs --parts K1,K2 --questions "regex"   choose the sample
-//   node scripts/remap-both-sides.mjs --apply    EVERY live question re-mapped and SAVED (2026-12-09), then re-scored:
+//   node scripts/remap-both-sides.mjs --apply    EVERY live question re-mapped and SAVED (2026-12-09), then re-scored
+//       (add --main-only: the main network alone, step 2 skipped — the company questions keep their effects):
 //       1. the main network's live questions (build.mapByLayer, as a build maps them);
 //       2. every company part's live questions (mapPart, on the re-mapped main network) and its `network` branches —
 //          Proteus's own questions left alone (they carry links, not effects);
@@ -65,14 +66,15 @@ async function applyAll() {
         // A remap is whole: an answer the mapping left empty is empty now (update.js's rule for a re-mapped question).
         const nodes = head.nodes.map(n => (liveIds.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: mm.effects.get(`${n.node_id}|${o.key}`) ?? [] })) } : n))
         const tally = (list) => { let up = 0, down = 0, empty = 0, all = 0; for (const n of list) if (n.status === 'live') for (const o of n.options) { all++; if (!(o.effects ?? []).length) empty++; for (const e of o.effects ?? []) e.direction === 'up' ? up++ : down++ } return `${up} up / ${down} down, ${empty} of ${all} answers empty` }
-        console.log(`main: ${live.length} questions re-mapped ($${(mm.cost_usd ?? 0).toFixed(2)}) — was ${tally(head.nodes)} · now ${tally(nodes)}`)
+        console.log(`main: ${live.length} questions re-mapped ($${(mm.cost_usd ?? 0).toFixed(2)}) — was ${tally(head.nodes)} · now ${tally(nodes)} · one set: ${mm.set_cut ?? 0} cut after asking again`)
         const fhead = { ...head, nodes }
 
         // ── 2. the company parts ──
         const db = await situationDb()
         const cnodes = (await readCompany({ status: ['live'] }, { db })).filter(n => n.by !== PROTEUS_BY && n.part)
         const keys = [...new Set(cnodes.map(n => n.part))]
-        const parts = await db.collection(PARTS).find({ key: { $in: keys } }, { projection: { _id: 0 } }).toArray()
+        // --main-only (2026-12-09, the ONE SET remap): the main network alone; the company questions keep their effects.
+        const parts = process.argv.includes('--main-only') ? [] : await db.collection(PARTS).find({ key: { $in: keys } }, { projection: { _id: 0 } }).toArray()
         const looks = new Map((await db.collection(LOOK).find({}).toArray()).map(d => [d.symbol, d]))
         const byId = new Map(nodes.map(n => [n.node_id, n]))
         let coCost = 0
@@ -117,8 +119,11 @@ async function applyAll() {
             sector_states: head.sector_states ?? [], nodes, links: head.links ?? [], dropped: head.dropped ?? null, industries, forecasts: [], outside: [], stats })
         if (!saved?.ok) { console.log(`the run was NOT saved: ${saved?.reason} (the company questions were)`); return false }
         console.log(`main: saved as run ${saved.run_id}`)
-        const spy = industries.find(r => r.code === 'M_SPY')
-        if (spy) console.log(`the S&P now: near rise ${Math.round(spy.p_win * 100)}% / fall ${Math.round(spy.p_lose * 100)}% · far ${Math.round((spy.far?.p_win ?? 0) * 100)}% / ${Math.round((spy.far?.p_lose ?? 0) * 100)}%`)
+        const pct = (x) => Math.round((x ?? 0) * 100)
+        for (const code of ['M_SPY', 'M_QQQ', 'M_IWM']) {
+            const was = (head.industries ?? []).find(r => r.code === code), now = industries.find(r => r.code === code)
+            if (now) console.log(`${now.name}: near ${pct(was?.p_win)}/${pct(was?.p_lose)} → ${pct(now.p_win)}/${pct(now.p_lose)} · far ${pct(was?.far?.p_win)}/${pct(was?.far?.p_lose)} → ${pct(now.far?.p_win)}/${pct(now.far?.p_lose)}`)
+        }
 
         // ── 4. the companies re-scored ──
         const sc = await scoreDaily({ asOf: today })
