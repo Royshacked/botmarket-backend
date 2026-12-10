@@ -11,7 +11,7 @@ import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { NETWORK_MODEL, NETWORK_EFFORT, RUNS, NO_SIGNPOST, networkSchema, combineRuns, linksFor } from './network.js'
-import { mapBranches } from './industries.js'
+import { mapBranches, addEffects } from './industries.js'
 import { checkNode, newId } from './model.js'
 import { anchorFor } from './propagate.js'
 import { originOf, layerOf, MACRO } from './sectors.js'
@@ -241,6 +241,35 @@ export async function mapTrees(nodes, industries, extra = []) {
     if (bad) return { ok: false, reason: bad.reason, cost_usd }
     return { ok: true, effects: new Map(res.flatMap(r => [...r.effects])), cost_usd, dropped: res.reduce((s, r) => s + (r.dropped ?? 0), 0), disagreed: res.reduce((s, r) => s + (r.disagreed ?? 0), 0) }
 }
+
+/**
+ * THE FOCUSED THEME PASS — every live or resolved question mapped onto ONE theme ALONE, theme by theme: the step a theme
+ * made live gets (themeNow, update.newTargets). Mapped against every target at once, a theme competes with ~160 of them
+ * for a branch's 8 places and loses most (the 2026-12-09 remaps: cyber security 46 effects → 0, robotics 80 → 6). Added
+ * beside what the nodes carry (industries.addEffects: a code a branch already moves is kept as it is). `targets`: the
+ * theme targets (themes.themeTargets). → `{ ok, nodes, added, failed, cost_usd }` — a theme whose mapping failed is named
+ * in `failed`, the rest still added. Never throws.
+ */
+export async function mapOntoThemes(nodes, targets, mapOne = mapTrees) {
+    const subject = nodes.filter(n => n.status === 'live' || n.status === 'resolved')
+    let out = nodes, cost = 0, added = 0
+    const failed = []
+    for (const t of targets) {
+        try {
+            const m = await mapOne(subject, [t], [])
+            cost += m.cost_usd ?? 0
+            if (!m.ok) { failed.push(t.code); continue }
+            const before = count(out, t.code)
+            out = addEffects(out, m.effects)
+            added += count(out, t.code) - before
+        } catch (err) {
+            logger.warn(LOG, 'a theme was not mapped', { theme: t.code, error: err.message })
+            failed.push(t.code)
+        }
+    }
+    return { ok: failed.length < targets.length || !targets.length, nodes: out, added, failed, cost_usd: cost }
+}
+const count = (nodes, code) => nodes.reduce((s, n) => s + n.options.reduce((x, o) => x + (o.effects ?? []).filter(e => e.code === code).length, 0), 0)
 
 /** How many nodes are about the macro picture, and about a sector. Pure. */
 export const aboutCounts = (nodes) => ({ macro: nodes.filter(n => layerOf(n) === MACRO).length, sector: nodes.filter(n => layerOf(n) !== MACRO).length })

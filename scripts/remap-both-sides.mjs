@@ -32,7 +32,8 @@ import { mapPart, partBranches, factLine, PARTS } from '../services/situation/co
 import { LOOK } from '../services/situation/companyLook.js'
 import { readCompany } from '../services/situation/questionStore.js'
 import { situationDb } from '../services/situation/sourceDb.js'
-import { listThemes, withThemes } from '../services/situation/themes.js'
+import { listThemes, withThemes, themeTargets } from '../services/situation/themes.js'
+import { mapOntoThemes } from '../services/situation/odds.js'
 import { withMarket, withSectors } from '../services/situation/market.js'
 import { calcCost } from '../services/tokenUsage.service.js'
 
@@ -66,7 +67,13 @@ async function applyAll() {
         // A remap is whole: an answer the mapping left empty is empty now (update.js's rule for a re-mapped question).
         // ...then READY TO SCORE (industries.scoreReady — the step the build and every update take): saved without it, the
         // first update after the 2026-12-09 remap took 471 market effects off and the S&P went 62/38 → 34/63 overnight.
-        const nodes = scoreReady(head.nodes.map(n => (liveIds.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: mm.effects.get(`${n.node_id}|${o.key}`) ?? [] })) } : n))).nodes
+        const bulk = head.nodes.map(n => (liveIds.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: mm.effects.get(`${n.node_id}|${o.key}`) ?? [] })) } : n))
+        // ...and THE FOCUSED THEME PASS (odds.mapOntoThemes: each theme alone, as a theme made live gets): mapped against
+        // every target at once, the themes lost most of their effects (2026-12-09: cyber security 46 to 0).
+        const th = await mapOntoThemes(bulk, themeTargets(await listThemes({ status: 'live' })))
+        if (th.failed.length) console.log(`themes NOT mapped alone: ${th.failed.join(', ')}`)
+        console.log(`themes: ${th.added} effects added, each theme mapped alone`)
+        const nodes = scoreReady(th.nodes).nodes
         const tally = (list) => { let up = 0, down = 0, empty = 0, all = 0; for (const n of list) if (n.status === 'live') for (const o of n.options) { all++; if (!(o.effects ?? []).length) empty++; for (const e of o.effects ?? []) e.direction === 'up' ? up++ : down++ } return `${up} up / ${down} down, ${empty} of ${all} answers empty` }
         console.log(`main: ${live.length} questions re-mapped ($${(mm.cost_usd ?? 0).toFixed(2)}) — was ${tally(head.nodes)} · now ${tally(nodes)} · one set: ${mm.set_cut ?? 0} cut after asking again`)
         const fhead = { ...head, nodes }
@@ -114,7 +121,7 @@ async function applyAll() {
         const co = await readCompanyNet()
         const effects = effectsFromNodes(nodes)
         const industries = scoreWithCompanies(nodes, head.links ?? [], co, effects, inds, { asOf: today })
-        const cost = (mm.cost_usd ?? 0) + coCost
+        const cost = (mm.cost_usd ?? 0) + th.cost_usd + coCost
         const stats = { cost_usd: cost, remap: { rule: 'both sides (absolute-odds.md §3b)', main: live.length, company: written, parts_failed: failed.length },
             entries: wouldBeEntries(head.industries ?? [], industries, today), long: longStatus(nodes, head.links ?? [], today), gaps: failed, ...carriedStats(head.run?.stats ?? {}) }
         const saved = await saveRun({ run: { kind: 'event', trigger: 'both sides remap (absolute-odds.md §3b)', as_of: today, parent_run_id: head.run.run_id }, state: head.state ?? null,

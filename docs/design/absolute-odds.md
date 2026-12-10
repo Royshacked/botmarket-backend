@@ -70,6 +70,12 @@ its rule 5 said "an answer where nothing new happens moves no company".
   re-mapped dev network (all 317 live questions, 2026-12-08, in memory) the S&P read rise 70% / fall 25% near and
   56% / 40% far, against its history since 2007 (12 months: up >5% 70%, flat 15%, down >5% 15%).
 - `scripts/remap-both-sides.mjs` re-maps a sample, dry run.
+- **The themes are mapped ALONE after a bulk re-map** (2026-12-09, Roy: "cyber security disappeared, the satellite went
+  to 0/0"): mapped against every target at once the themes lost most of their effects (cyber security 46 → 0, robotics
+  80 → 6), and the weekly skips a theme already in `mapped_targets`. `odds.mapOntoThemes` runs the pass a theme made
+  live gets (every live / resolved question mapped onto each theme alone, added beside the effects there); the remap
+  script runs it after its bulk mapping, and `scripts/rescore-network.mjs --map-themes` repairs a saved network (run
+  b661e49f, $0.28: 1,328 effects added; cyber security 0 → 190).
 
 ## 3c. The market is the top of the same layer (Roy, 2026-12-08)
 

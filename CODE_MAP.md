@@ -1614,7 +1614,9 @@ services/
                             unchanged — then graded by grades.gradeNodes, a base rate beside; Proteus's grading). The main
                             network's answers are saved with their run; runParts writes its batch the same guarded way.
                             THE ONE WRITE PATH is odds.toNodes → model.checkNode (`ids` a re-set node keeps, `extra` a layer's
-                            own fields, LAYER_FIELDS the checked ones a layer may set)
+                            own fields, LAYER_FIELDS the checked ones a layer may set). odds.mapOntoThemes: THE FOCUSED THEME
+                            PASS (each theme mapped alone over the live / resolved questions, addEffects) — after a bulk
+                            re-map (remap-both-sides, rescore-network --map-themes; absolute-odds.md §3b)
   situation/grades.js       ONE GRADING SYSTEM (one-source.md §2.8, step 1): QUESTIONS — every layer's answered question as rows
                             of situation_forecasts (questionRows; nodeRows for the company side: writer company / prometheus /
                             proteus, first odds as published, p_raw and a base rate beside), gradeNodes (runParts, once a row),

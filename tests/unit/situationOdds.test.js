@@ -1,7 +1,7 @@
 // Odds, nodes, links and mapping of the written trees (services/situation/odds.js; situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pack, stories, oddsSchema, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, MAP_BATCH, unlinkedCompanions, _setIO } from '../../services/situation/odds.js'
+import { pack, stories, oddsSchema, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, mapOntoThemes, MAP_BATCH, unlinkedCompanions, _setIO } from '../../services/situation/odds.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { branchList, mapPrompt, scoreIndustries } from '../../services/situation/industries.js'
 import { linksPrompt } from '../../services/situation/network.js'
@@ -161,4 +161,26 @@ test('storyLinks: a cause or rival left unlinked to its trend is asked once more
     _setIO({ links: async () => ({ ok: true, links: [], cost_usd: 0 }) })
     assert.deepEqual((await storyLinks(nodes)).companions, { asked: 2, unlinked: 2 })
     assert.match(linksPrompt(nodes, [c], [], 'THE NOTE'), /NEW question\.\n\nTHE NOTE$/)
+})
+
+test('mapOntoThemes: each theme mapped ALONE over the live and resolved questions, added beside what is there; a failed theme named, the rest kept', async () => {
+    const e = (code, direction = 'up') => ({ code, direction, bucket: 'medium' })
+    const nodes = [
+        { node_id: 'a', status: 'live', options: [{ key: 'y', effects: [e('45103010'), e('T_cyber', 'down')] }, { key: 'n', effects: [] }] },
+        { node_id: 'b', status: 'resolved', options: [{ key: 'y', effects: [] }] },
+        { node_id: 'c', status: 'dropped', options: [{ key: 'y', effects: [] }] },
+    ]
+    const calls = []
+    const mapOne = async (subject, targets) => {
+        calls.push([subject.map(n => n.node_id).join(','), targets.map(t => t.code).join(',')])
+        if (targets[0].code === 'T_bad') return { ok: false, reason: 'x', cost_usd: 0.01 }
+        return { ok: true, cost_usd: 0.02, effects: new Map([['a|y', [e(targets[0].code)]], ['a|n', [e(targets[0].code, 'down')]], ['b|y', [e(targets[0].code)]]]) }
+    }
+    const r = await mapOntoThemes(nodes, [{ code: 'T_cyber' }, { code: 'T_bad' }, { code: 'T_sat' }], mapOne)
+    assert.deepEqual(calls, [['a,b', 'T_cyber'], ['a,b', 'T_bad'], ['a,b', 'T_sat']], 'one theme a call; the dropped question not asked')
+    const fx = (id, key) => r.nodes.find(n => n.node_id === id).options.find(o => o.key === key).effects.map(x => `${x.code}:${x.direction}`)
+    assert.deepEqual(fx('a', 'y'), ['45103010:up', 'T_cyber:down', 'T_sat:up'], 'a code the branch already moves is kept as it was')
+    assert.deepEqual(fx('a', 'n'), ['T_cyber:down', 'T_sat:down'])
+    assert.deepEqual([r.failed, r.added, r.ok, Math.round(r.cost_usd * 100)], [['T_bad'], 5, true, 5])
+    assert.equal((await mapOntoThemes(nodes, [{ code: 'T_bad' }], mapOne)).ok, false, 'every theme failed: not ok')
 })
