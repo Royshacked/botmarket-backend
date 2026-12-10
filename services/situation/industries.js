@@ -82,7 +82,7 @@ export function branchList(nodes, all = nodes) {
     for (const n of nodes) {
         if (n.status === 'dropped' || n.status === 'split') continue
         const after = chainAbove(n, all)
-        for (const o of n.options) out.push({ node_id: n.node_id, option: o.key, after, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null })
+        for (const o of n.options) out.push({ node_id: n.node_id, option: o.key, of: n.options.length, after, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null })
     }
     return out
 }
@@ -226,7 +226,7 @@ const branchKey = (b) => `${b.node_id}|${b.option}`
  *     each numbered from 1 in its own prompt;
  *   - THE COVERAGE CHECK, on any model: a branch the answers left out (not "answered empty" — absent) is asked again,
  *     once, in its own batches; one still missing is logged and stays empty;
- *   - THE ANSWER CHECK (`check(branch, effects)` → a note, or null when the answer is whole): a branch whose answer fails
+ *   - THE ANSWER CHECK (`check(branch, its effects, every branch's effects)` → a note, or null; answerCheck): a branch whose answer fails
  *     it is asked again in the same second pass, its note beside it; the new answer replaces the old one.
  * `ask(chunk, notes)` → shapeEffects' `{ effects, dropped }` for that chunk, or null when the call failed (`notes`: one
  * per branch of the chunk, or null). A batch that fails fails the run (null): a run half-mapped would read as "moves
@@ -245,7 +245,7 @@ export async function askInBatches(branches, ask, { batch = mapBatch(), log = LO
     const take = (res) => { for (const r of res) { dropped.n += r.dropped ?? 0; for (const [k, v] of r.effects) effects.set(k, v) } }
     take(first)
     const notes = new Map()
-    if (check) for (const b of branches) { const list = effects.get(branchKey(b)); const note = list ? check(b, list) : null; if (note) notes.set(branchKey(b), note) }
+    if (check) for (const b of branches) { const list = effects.get(branchKey(b)); const note = list ? check(b, list, effects) : null; if (note) notes.set(branchKey(b), note) }
     const left = branches.filter(b => !effects.has(branchKey(b)) || notes.has(branchKey(b)))
     if (left.length) {
         const again = await pass(left, notes.size ? (b) => notes.get(branchKey(b)) ?? null : null)
@@ -302,6 +302,40 @@ export function setsWhole(effects, sets) {
 export const setNote = (gaps) => gaps.map(g => `you moved ${g.moved.join(' and ')} but not ${g.missing.join(' or ')}: they are ONE SET (${g.set}).`).join(' ')
     + ' A branch that moves one code of a set moves EVERY code of it, each with its own size and direction; a branch that moves none of them is fine.'
 
+// ─── ONE WAY (2026-12-10) ───
+// "Do AT&T and Verizon add more fiber customers?" moved Satellite broadband down on all three answers, the weakest
+// included: a constant push that says nothing about which answer comes (45 question-target pairs on dev; without its two
+// the theme read 84/11 near, not 58/33). Asked again, never cut by code: some are real (every answer is bad news).
+/**
+ * The codes EVERY answer of a branch's question moves the same way → [{ code, direction }]. Nothing for a question not
+ * wholly among `siblings` (the branches of its node) or not wholly answered. Pure.
+ */
+export function oneWay(branch, siblings, effects) {
+    if (siblings.length < 2 || siblings.length !== branch.of) return []
+    const lists = siblings.map(s => effects.get(branchKey(s)))
+    if (lists.some(l => !l)) return []
+    return (effects.get(branchKey(branch)) ?? []).filter(e => lists.every(l => l.some(x => x.code === e.code && x.direction === e.direction)))
+        .map(e => ({ code: String(e.code), direction: e.direction }))
+}
+/** The note a question that moves a code one way on every answer is asked again with. Pure. */
+export const oneWayNote = (list) => `every answer of this question moved ${list.map(x => `${x.code} ${x.direction}`).join(', ')}: an effect is what THIS answer changes against what is expected before it is known, so the better answer for a code moves it the other way, or not at all.`
+    + ' Map it the same way on every answer only when each one really is news in that direction, and say why in `why`.'
+const siblingsOf = (branches) => { const by = new Map(); for (const b of branches) by.set(b.node_id, [...(by.get(b.node_id) ?? []), b]); return by }
+/** How many question-code pairs of a mapping still move one way on every answer. Pure. */
+export function countOneWay(branches, effects) {
+    let n = 0
+    for (const sib of siblingsOf(branches).values()) n += oneWay(sib[0], sib, effects).length
+    return n
+}
+/** THE ANSWER CHECK of every mapping (mapBranches, companyParts.mapPart), for askInBatches: ONE SET and ONE WAY. Pure. */
+export function answerCheck(branches, sets) {
+    const by = siblingsOf(branches)
+    return (b, list, effects) => {
+        const gaps = setGaps(list, sets), way = oneWay(b, by.get(b.node_id) ?? [], effects)
+        return [gaps.length ? setNote(gaps) : null, way.length ? oneWayNote(way) : null].filter(Boolean).join(' ') || null
+    }
+}
+
 /** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)
@@ -315,7 +349,7 @@ export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     // ONE SET (targetSets): a branch that moved part of a set is asked again; still part after that, or after the two runs'
     // agreement (one run's code can fail to agree), its effects on that set are cut — logged, never filled in by code.
     const sets = targetSets(industries)
-    const check = sets.size ? (b, list) => { const gaps = setGaps(list, sets); return gaps.length ? setNote(gaps) : null } : null
+    const check = answerCheck(branches, sets)
     // Counted once per BRANCH, wherever it was cut (a run, or after the agreement) — not once per pass.
     const cutKeys = new Set()
     const whole = (effects) => { if (!sets.size) return effects; const w = setsWhole(effects, sets); for (const k of w.keys) cutKeys.add(k); return w.effects }
@@ -326,7 +360,9 @@ export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const done = (out) => {
         const cut = cutKeys.size
         if (cut) logger.warn(LOG, 'branches moved only part of a set after asking again: their effects on it cut', { cut })
-        return { ...out, set_cut: cut, missing, cost_usd: cost }
+        const one_way = countOneWay(branches, out.effects)
+        if (one_way) logger.info(LOG, 'questions still moving a target one way on every answer, after asking again: kept', { one_way })
+        return { ...out, set_cut: cut, one_way, missing, cost_usd: cost }
     }
     if (runs.length === 1) return done({ ok: true, effects: whole(runs[0].effects), dropped: runs[0].dropped, disagreed: null, runs: 1 })
     const agreed = agreeEffects(whole(runs[0].effects), whole(runs[1].effects))

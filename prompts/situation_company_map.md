@@ -29,7 +29,9 @@ Rules:
    one. Results that grow, a beat, guidance raised, a contract won, a feared problem that does not come map UP; their
    opposites map DOWN. A likely answer moves the price less than a surprise — map it `small`, or leave it empty when it
    truly changes nothing for the company — but never empty only because it is good or calm. A question with one side
-   mapped and not the other needs the reason in `why`. Map only what the branch ADDS: a branch shown `[after …]`
+   mapped and not the other needs the reason in `why`. Never one way on EVERY answer: an effect is what the answer
+   changes against what is expected before it is known, so the better answer moves the company the other way, or not at
+   all (a question that moves it one way on every answer is asked again). Map only what the branch ADDS: a branch shown `[after …]`
    hangs under another — nothing for what the chain already did.
 6. Do not repeat a channel across answers of one question the same way: the larger answer moves more.
 7. `why`: one short sentence naming the mechanism — what this answer says about this company.

@@ -163,10 +163,10 @@ test('storyLinks: a cause or rival left unlinked to its trend is asked once more
     assert.match(linksPrompt(nodes, [c], [], 'THE NOTE'), /NEW question\.\n\nTHE NOTE$/)
 })
 
-test('mapOntoThemes: each theme mapped ALONE over the live and resolved questions, added beside what is there; a failed theme named, the rest kept', async () => {
+test('mapOntoThemes: each theme mapped ALONE over the live and resolved questions, replacing its own effects alone; a failed theme named, keeping what it had', async () => {
     const e = (code, direction = 'up') => ({ code, direction, bucket: 'medium' })
     const nodes = [
-        { node_id: 'a', status: 'live', options: [{ key: 'y', effects: [e('45103010'), e('T_cyber', 'down')] }, { key: 'n', effects: [] }] },
+        { node_id: 'a', status: 'live', options: [{ key: 'y', effects: [e('45103010'), e('T_cyber', 'down'), e('T_bad')] }, { key: 'n', effects: [] }] },
         { node_id: 'b', status: 'resolved', options: [{ key: 'y', effects: [] }] },
         { node_id: 'c', status: 'dropped', options: [{ key: 'y', effects: [] }] },
     ]
@@ -179,7 +179,7 @@ test('mapOntoThemes: each theme mapped ALONE over the live and resolved question
     const r = await mapOntoThemes(nodes, [{ code: 'T_cyber' }, { code: 'T_bad' }, { code: 'T_sat' }], mapOne)
     assert.deepEqual(calls, [['a,b', 'T_cyber'], ['a,b', 'T_bad'], ['a,b', 'T_sat']], 'one theme a call; the dropped question not asked')
     const fx = (id, key) => r.nodes.find(n => n.node_id === id).options.find(o => o.key === key).effects.map(x => `${x.code}:${x.direction}`)
-    assert.deepEqual(fx('a', 'y'), ['45103010:up', 'T_cyber:down', 'T_sat:up'], 'a code the branch already moves is kept as it was')
+    assert.deepEqual(fx('a', 'y'), ['45103010:up', 'T_bad:up', 'T_cyber:up', 'T_sat:up'], 'the new answer replaces the theme; other codes and the failed theme stay')
     assert.deepEqual(fx('a', 'n'), ['T_cyber:down', 'T_sat:down'])
     assert.deepEqual([r.failed, r.added, r.ok, Math.round(r.cost_usd * 100)], [['T_bad'], 5, true, 5])
     assert.equal((await mapOntoThemes(nodes, [{ code: 'T_bad' }], mapOne)).ok, false, 'every theme failed: not ok')

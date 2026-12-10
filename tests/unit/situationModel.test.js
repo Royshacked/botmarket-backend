@@ -221,3 +221,9 @@ test('a bad bundle writes nothing; an incomplete run is invisible to readers', a
     assert.equal(await latestRun(deps), null)
     assert.equal(await readRun('run_half', deps), null)
 })
+
+test('checkNode keeps EVERY effect of an answer, in order — what was scored is what is stored (2026-12-10: a limit of 8 cut the themes)', () => {
+    const effects = Array.from({ length: 25 }, (_, i) => ({ code: `T_${i}`, direction: i % 2 ? 'down' : 'up', bucket: 'small', why: 'w' }))
+    const n = node(); n.options[0].effects = effects
+    assert.deepEqual(checkNode(n).value.options[0].effects.map(e => e.code), effects.map(e => e.code))
+})

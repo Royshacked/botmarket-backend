@@ -245,13 +245,15 @@ export async function mapTrees(nodes, industries, extra = []) {
 /**
  * THE FOCUSED THEME PASS — every live or resolved question mapped onto ONE theme ALONE, theme by theme: the step a theme
  * made live gets (themeNow, update.newTargets). Mapped against every target at once, a theme competes with ~160 of them
- * for a branch's 8 places and loses most (the 2026-12-09 remaps: cyber security 46 effects → 0, robotics 80 → 6). Added
- * beside what the nodes carry (industries.addEffects: a code a branch already moves is kept as it is). `targets`: the
- * theme targets (themes.themeTargets). → `{ ok, nodes, added, failed, cost_usd }` — a theme whose mapping failed is named
- * in `failed`, the rest still added. Never throws.
+ * for a branch's 8 places and loses most (the 2026-12-09 remaps: cyber security 46 effects → 0, robotics 80 → 6). The
+ * answer REPLACES the theme's own effects on those questions (a re-map: an old or cut list never stays under the new
+ * one); every other code is kept. `targets`: the theme targets (themes.themeTargets). → `{ ok, nodes, added, failed,
+ * cost_usd }` (`added`: the themes' effects now less before) — a theme whose mapping failed is named in `failed` and
+ * keeps what it had. Never throws.
  */
 export async function mapOntoThemes(nodes, targets, mapOne = mapTrees) {
     const subject = nodes.filter(n => n.status === 'live' || n.status === 'resolved')
+    const asked = new Set(subject.map(n => n.node_id))
     let out = nodes, cost = 0, added = 0
     const failed = []
     for (const t of targets) {
@@ -260,7 +262,7 @@ export async function mapOntoThemes(nodes, targets, mapOne = mapTrees) {
             cost += m.cost_usd ?? 0
             if (!m.ok) { failed.push(t.code); continue }
             const before = count(out, t.code)
-            out = addEffects(out, m.effects)
+            out = addEffects(out.map(n => (asked.has(n.node_id) ? { ...n, options: n.options.map(o => ({ ...o, effects: (o.effects ?? []).filter(e => e.code !== t.code) })) } : n)), m.effects)
             added += count(out, t.code) - before
         } catch (err) {
             logger.warn(LOG, 'a theme was not mapped', { theme: t.code, error: err.message })

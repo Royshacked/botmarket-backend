@@ -6,7 +6,7 @@
 //   node scripts/rescore-network.mjs            DRY RUN — the call counts and the indices, before → after
 //   node scripts/rescore-network.mjs --apply    saved (the network's busy flag held; nothing saved if the head moved)
 //   add --map-themes: first THE FOCUSED THEME PASS (odds.mapOntoThemes: every live question mapped onto each live theme
-//       alone, added beside the effects there; a model call per theme) — the repair after the 2026-12-09 remaps.
+//       alone, replacing that theme's effects; model calls per theme) — the repair after the 2026-12-09 remaps.
 //
 // Writes dev's network DB (prod reads it) — run on dev only.
 import dns from 'node:dns'; dns.setServers(['8.8.8.8', '1.1.1.1'])
@@ -78,7 +78,10 @@ async function main() {
         const saved = await saveRun({ run: { kind: 'event', trigger: `rescore: ${why}`, as_of: today, parent_run_id: head.run.run_id },
             state: head.state ?? null, sector_states: head.sector_states ?? [], nodes, links: head.links ?? [], dropped: head.dropped ?? null, industries, forecasts: [], outside: [], stats })
         if (!saved?.ok) { console.log(`NOT saved: ${saved?.reason}`); return false }
-        console.log(`saved as run ${saved.run_id}`)
+        // What was saved is what was scored: every effect counted back from the stored run.
+        const n = (list) => list.reduce((s, x) => s + x.options.reduce((y, o) => y + (o.effects ?? []).length, 0), 0)
+        const stored = await readRun(saved.run_id)
+        console.log(`saved as run ${saved.run_id}: ${n(stored.nodes)} of ${n(nodes)} effects stored${n(stored.nodes) === n(nodes) ? '' : ' — EFFECTS LOST IN THE SAVE'}`)
         const sc = await scoreDaily({ asOf: today })
         console.log(`companies re-scored: ${sc.ok ? `${sc.companies} in ${sc.parts} parts` : `FAILED ${sc.reason}`}`)
         return sc.ok

@@ -2,7 +2,7 @@
 // branches in one call answered 229. Batches under the test model only (a switch); a branch left out is asked again once.
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { askInBatches, mapBranches, mapPrompt, targetSets, setGaps, setsWhole, setNote, _setIO } from '../../services/situation/industries.js'
+import { askInBatches, mapBranches, mapPrompt, targetSets, setGaps, setsWhole, setNote, oneWay, countOneWay, _setIO } from '../../services/situation/industries.js'
 import { SET_OF } from '../../services/situation/sets.js'
 import { targetsOf } from '../../services/situation/userQuestion.js'
 import { mapPart, _setDeps as setPartDeps } from '../../services/situation/companyParts.js'
@@ -79,7 +79,7 @@ test('mapBranches under the test model: batches numbered from 1 each, effects ke
     _setIO({ payer: async () => null, system: () => 'S', call: async (a) => {
         users.push(a.user)
         const count = Number(/THE BRANCHES \((\d+)\)/.exec(a.user)[1])
-        return { data: { branches: Array.from({ length: count }, (_, i) => ({ branch: i + 1, effects: [{ code: users.length === 1 ? 'I1' : 'I2', direction: 'up', bucket: 'small', starts: 'now', lasts: 'weeks', why: 'w' }] })) } }
+        return { data: { branches: Array.from({ length: count }, (_, i) => ({ branch: i + 1, effects: [{ code: users.length === 1 ? 'I1' : 'I2', direction: i % 2 ? 'down' : 'up', bucket: 'small', starts: 'now', lasts: 'weeks', why: 'w' }] })) } }
     } })
     const r = await mapBranches(nodes, [{ code: 'I1', name: 'One' }, { code: 'I2', name: 'Two' }])
     assert.equal(r.ok, true, r.reason)
@@ -212,4 +212,38 @@ test('mapPart: a registered company set (share classes) is checked the same way 
         assert.match(users[1], /ASKED AGAIN — you moved C_GOOG but not C_GOOGL/)
         assert.deepEqual(m.nodes[0].options[0].effects.map(x => x.code), ['C_GOOG', 'C_GOOGL'])
     } finally { SET_OF.delete('C_GOOG'); SET_OF.delete('C_GOOGL') }
+})
+
+// ─── ONE WAY (2026-12-10: fiber additions moved Satellite broadband down on all three answers) ───
+const FIBER = [{ node_id: 'f', status: 'live', question: 'Fiber additions?', options: ['more', 'same', 'less'].map(key => ({ key, label: key, p: 0.33 })) }]
+const FB = ['more', 'same', 'less'].map(option => ({ node_id: 'f', option, of: 3 }))
+const onF = (...dirs) => new Map(FB.map((b, i) => [`f|${b.option}`, dirs[i] ? [e('T_sat', dirs[i])] : []]))
+
+test('oneWay: only a code EVERY answer moves the same way — an empty answer, the other side or an unseen answer is not one', () => {
+    assert.deepEqual(oneWay(FB[0], FB, onF('down', 'down', 'down')), [{ code: 'T_sat', direction: 'down' }])
+    assert.deepEqual(oneWay(FB[0], FB, onF('down', 'down', null)), [])
+    assert.deepEqual(oneWay(FB[0], FB, onF('down', 'down', 'up')), [])
+    assert.deepEqual(oneWay(FB[0], FB.slice(0, 2), onF('down', 'down', 'down')), [], 'an answer not among the branches: not judged')
+    const gap = onF('down', 'down', 'down'); gap.delete('f|less')
+    assert.deepEqual(oneWay(FB[0], FB, gap), [], 'an answer left out: not judged')
+    assert.equal(countOneWay(FB, onF('down', 'down', 'down')), 1)
+})
+
+test('mapBranches: a question that moves a code one way on every answer is asked again whole, with the reason; still so after that, kept and counted', async () => {
+    put('SITUATION_TEST_MODEL', 'gpt-6-luna'); put('DB_NAME', TEST_DB); put('SITUATION_MAP_BATCH', null)
+    const run = async (second) => {
+        const users = []
+        _setIO({ payer: async () => null, system: () => 'S', call: async (a) => {
+            users.push(a.user)
+            return { data: { branches: (users.length === 1 ? ['down', 'down', 'down'] : second).map((d, i) => ({ branch: i + 1, effects: d ? [{ ...e('T_sat', d), starts: 'now', lasts: 'quarters' }] : [] })) } }
+        } })
+        return { users, r: await mapBranches(FIBER, [{ code: 'T_sat', name: 'Satellite' }]) }
+    }
+    const fixed = await run(['down', null, 'up'])
+    assert.equal(fixed.users.length, 2)
+    assert.equal(fixed.users[1].match(/ASKED AGAIN — every answer of this question moved T_sat down/g).length, 3)
+    assert.deepEqual(['more', 'same', 'less'].map(k => fixed.r.effects.get(`f|${k}`).map(x => x.direction)), [['down'], [], ['up']])
+    assert.equal(fixed.r.one_way, 0)
+    const kept = await run(['down', 'down', 'down'])
+    assert.deepEqual([kept.users.length, kept.r.effects.get('f|less').length, kept.r.one_way], [2, 1, 1])
 })

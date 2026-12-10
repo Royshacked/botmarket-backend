@@ -73,7 +73,10 @@ THE RULES
    EVERY answer of a question, never only the bad one: when one answer moves a code, ask what each other answer does to
    it, and map that too. A likely answer moves less than a surprise — map it `small`, or leave it empty when it truly
    changes nothing for that code — but never empty only because it is good or calm. A question with one side mapped
-   and not the other needs the reason in `why`.
+   and not the other needs the reason in `why`. And NEVER ONE WAY ON EVERY ANSWER: an effect is what the answer changes
+   against what is expected before it is known. When every answer of a question would move a code the same way, what you
+   see is the background (a competitor exists, rates are high), not this question: the better answer for that code moves
+   it the other way, or not at all. Such a question is asked again.
 11. ONE SET. Codes marked `[ONE SET: name]` in the list are slices of one pool (the market's three indexes are one). A
    branch that moves one code of a set moves EVERY code of that set, each with its own size and direction; a branch that
    moves none of them is fine. Never part of a set: a branch that does is asked again.

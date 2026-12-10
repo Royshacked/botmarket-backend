@@ -149,9 +149,11 @@ export function checkNode(input = {}) {
         if (!isProb(o.p)) return bad(`"${question.slice(0, 40)}": option ${o.key} needs p between 0 and 1`)
         // A branch's industry effects (industries.js mapBranches), kept on the branch so an update re-scores without
         // mapping again: [{ code, direction up|down, bucket, why, starts, lasts }] (no times on one mapped before 2026-11-25).
+        // EVERY one is kept: a limit of 8 here (2026-11-23, before the market, the sectors and the themes were targets) cut
+        // what the scoring had used, silently, the last added first (2026-12-10: the themes stored 1,048 of 1,483).
         const effects = (Array.isArray(o.effects) ? o.effects : [])
             .filter(e => e && e.code && ['up', 'down'].includes(e.direction) && BUCKETS.includes(e.bucket))
-            .slice(0, 8).map(e => ({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: text(e.why, 300) || null,
+            .map(e => ({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: text(e.why, 300) || null,
                 ...(STARTS.includes(e.starts) ? { starts: e.starts } : {}), ...(LASTS.includes(e.lasts) ? { lasts: e.lasts } : {}) }))
         options.push({ key: o.key, label: text(o.label, 160), p: o.p, signpost: text(o.signpost, 240) || null, effects,
             ends: text(o.ends, 240) || null })   // why this answer has no follow-up (trees.js); null: it has one, or none was decided

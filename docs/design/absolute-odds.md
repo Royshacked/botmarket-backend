@@ -73,9 +73,17 @@ its rule 5 said "an answer where nothing new happens moves no company".
 - **The themes are mapped ALONE after a bulk re-map** (2026-12-09, Roy: "cyber security disappeared, the satellite went
   to 0/0"): mapped against every target at once the themes lost most of their effects (cyber security 46 → 0, robotics
   80 → 6), and the weekly skips a theme already in `mapped_targets`. `odds.mapOntoThemes` runs the pass a theme made
-  live gets (every live / resolved question mapped onto each theme alone, added beside the effects there); the remap
+  live gets (every live / resolved question mapped onto each theme alone, REPLACING that theme's effects); the remap
   script runs it after its bulk mapping, and `scripts/rescore-network.mjs --map-themes` repairs a saved network (run
   b661e49f, $0.28: 1,328 effects added; cyber security 0 → 190).
+- **Every effect is saved** (2026-12-10, Roy: "how come satellite crashed"): model.checkNode kept the first 8 effects of
+  an answer, a limit from before the market, the sectors and the themes were targets. Run b661e49f scored 1,483 theme
+  effects and stored 1,048 (satellite 101 → 53), so its row read 29/69 and the next re-score would have read 58/33. The
+  limit is gone; rescore-network counts the stored effects back.
+- **Never one way on every answer** (2026-12-10): "fiber additions?" moved satellite down on all three answers — a
+  constant push, the background and not the question (45 question-target pairs on dev). The rule is in both mapping
+  prompts, and industries.answerCheck (ONE SET + ONE WAY, shared by mapBranches and companyParts.mapPart) asks such a
+  question again once, with the reason; still one way after that, it is kept and counted (`one_way`) — some are real.
 
 ## 3c. The market is the top of the same layer (Roy, 2026-12-08)
 

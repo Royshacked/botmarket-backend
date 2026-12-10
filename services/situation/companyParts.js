@@ -30,7 +30,7 @@ import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { modelFor, runsFor } from './testModel.js'
 import { latestRun, readRun } from './store.js'
-import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, targetSets, setGaps, setNote, setsWhole, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, answerCheck, targetSets, setsWhole, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
@@ -434,7 +434,7 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
     // ONE SET, as the main mapping (industries.targetSets — a set registered by code, e.g. a company's share classes).
     const sets = targetSets([...codes].map(code => ({ code })))
-    const check = sets.size ? (b, list) => { const gaps = setGaps(list, sets); return gaps.length ? setNote(gaps) : null } : null
+    const check = answerCheck(bl, sets)
     const whole = (fx) => (sets.size ? setsWhole(fx, sets).effects : fx)
     const one = () => askInBatches(bl, ask, { log: LOG, what: 'company mapping', check })
     const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
