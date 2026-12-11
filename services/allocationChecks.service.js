@@ -18,6 +18,7 @@
 // (§9 M2) compares against. Never throws: a read that fails leaves its check out, and says so.
 import { logger } from './logger.service.js'
 import { weekly, ols } from './situation/regression.js'
+import { THEME_LEVEL, kindOfCode } from './situation/entities.js'
 
 const LOG = '[allocationChecks]'
 
@@ -120,7 +121,7 @@ export function stressMoves(rows, spy, stresses = STRESSES) {
 export function themeOver(rows, share = THEME_SHARE) {
     const by = new Map()
     for (const r of rows) {
-        if (!/^T_/.test(String(r.sleeve ?? ''))) continue
+        if (kindOfCode(r.sleeve) !== THEME_LEVEL) continue
         const cur = by.get(r.sleeve) ?? { sleeve: r.sleeve, weight: 0, assets: [] }
         cur.weight += r.weight > 0 ? r.weight : 0
         cur.assets.push(r.asset)

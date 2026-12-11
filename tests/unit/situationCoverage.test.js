@@ -9,9 +9,9 @@ import { writeContract, contractPlaces, placeLines, _setIO as setGrowIO } from '
 import { limitOut, limitLine, RANK_CEILING } from '../../services/situation/treeBuild.js'
 import { tailFlags, TAIL_AT, flagsPrompt } from '../../services/situation/flags.js'
 import { scoreIndustries, shapeEffects } from '../../services/situation/industries.js'
-import { sectorTargets, withSectors, isSectorRowCode, SECTOR_ROWS } from '../../services/situation/market.js'
+import { sectorTargets, withSectors, SECTOR_ROWS } from '../../services/situation/market.js'
 import { exposureLine } from '../../services/situation/exposure.js'
-import { callsOf, sectorCallsOf } from '../../services/situation/scorecard.js'
+import { callsOf, kindCallsOf } from '../../services/situation/scorecard.js'
 import { coverageLines } from '../../services/situation/review.js'
 import { newTargets } from '../../services/situation/update.js'
 import { openers } from '../../services/situation/companyParts.js'
@@ -248,11 +248,11 @@ test('limitOut: a question that is some entity\'s ONLY path is kept BESIDE the l
     const filler = (id) => node(id, [['y', 0.5, [fx('45301020', 'up', 'small')]], ['n', 0.5, []]], { impact: 'high', layer: '45' })
     const sole = node('sole', [['y', 0.5, [fx('60101010', 'down', 'medium')]], ['n', 0.5, []]], { impact: 'low', layer: '60' })
     const nodes = [filler('f1'), filler('f2'), filler('f3'), sole]
-    const out = limitOut(nodes, { total: 2, starts: null, perStory: null, longStarts: null, sectorStarts: false, depth: 2 }, { asOf, industries: T })
+    const out = limitOut(nodes, { total: 2, depth: 2 }, { asOf, industries: T })
     assert.ok(!out.has('sole'))
     assert.deepEqual([...out.keys()], ['f3'])
     const twin = node('twin', [['y', 0.5, [fx('60101010', 'down', 'large')]], ['n', 0.5, []]], { impact: 'medium', layer: '60' })
-    const both = limitOut([...nodes, twin], { total: 2, starts: null, perStory: null, longStarts: null, sectorStarts: false, depth: 2 }, { asOf, industries: T })
+    const both = limitOut([...nodes, twin], { total: 2, depth: 2 }, { asOf, industries: T })
     assert.equal([...both.keys()].filter(id => id === 'sole' || id === 'twin').length, 1)                  // one comes back: the place keeps a path
     assert.ok(!both.has('twin'))                                                                          // the better-ranked one
 })
@@ -302,12 +302,12 @@ test('tailFlags: crisis at TAIL_AT or a rise of TAIL_RISE, upside the same; the 
 
 test('the sector rows: eleven, S_ codes, ETFs; added once; mapped with their own words; out of the industry baskets and the company parts', () => {
     assert.equal(SECTOR_ROWS.length, 11)
-    assert.deepEqual([isSectorRowCode('S_10'), isSectorRowCode('10'), sectorOf('S_10')], [true, false, null])
+    assert.deepEqual([sectorOf('S_10')], [null])
     assert.equal(withSectors(withSectors([])).length, 11)
     assert.match(exposureLine(sectorTargets()[0]), /a whole SECTOR, as its ETF XLE/)
     const rows = [{ level: 'sector', code: 'S_10', p_win: 0.7, p_lose: 0.1, open: true, held: { p_win: 0.7, p_lose: 0.1 } }, { level: 'sub_industry', code: '10102010', p_win: 0.7, p_lose: 0.1, open: true, held: { p_win: 0.7, p_lose: 0.1 } }]
     assert.deepEqual(callsOf(rows, asOf).long, ['sub_industry:10102010'])
-    assert.deepEqual(sectorCallsOf(rows, asOf).long, ['sector:S_10'])
+    assert.deepEqual(kindCallsOf(rows, asOf, 'sector').long, ['sector:S_10'])
     assert.deepEqual(openers({ industries: rows }).map(o => o.basket), ['sub_industry:10102010'])
     assert.deepEqual(newTargets([...sectorTargets().slice(0, 2), { code: '1', level: 'industry' }], ['S_10'], []).map(t => t.code), ['S_15'])
 })
@@ -328,7 +328,7 @@ test('coverageLines: the counts, the empty and quiet entities, and the market\'s
 test('limitLine: 0 while the news room has room; full, the weakest kept rank (not counting questions due soon or sole paths)', () => {
     const q = (id, p, over = {}) => node(id, [['y', p, [fx('45301020', 'up', 'small')]], ['n', 1 - p, []]], { layer: 'macro', ...over })
     const nodes = [q('strong', 0.5), q('mid', 0.8), q('weak', 0.95), q('soon', 0.99, { resolve_by: '2026-12-05' })]
-    const lim = { total: 10, starts: null, perStory: null, longStarts: null, sectorStarts: false, depth: 2 }
+    const lim = { total: 10, depth: 2 }
     assert.equal(limitLine(nodes, lim, { asOf, industries: T }), 0)                              // room
     const full = { ...lim, total: 3 }
     const line = limitLine(nodes, full, { asOf, industries: T })

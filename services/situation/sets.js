@@ -8,7 +8,8 @@
 //
 // To add a group (oil benchmarks, Treasury maturities, a company's share classes — e.g. C_GOOG / C_GOOGL): add its codes
 // under one set name below. Nothing else changes.
-import { MARKET, MARKET_LEVEL } from './market.js'
+import { MARKET } from './market.js'
+import { MARKET_LEVEL } from './entities.js'
 
 /** code → its set. */
 export const SET_OF = new Map([

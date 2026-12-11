@@ -27,7 +27,7 @@ function harness({ state = null, flags = null, spent = 0, cap = Infinity, look =
     // `scored`: today's daily score already done, so the tick goes on to the week's steps.
     const rec = scored ? { week: W, ...(state ?? {}), scored_day: '2026-12-01' } : state
     const coll = { findOne: async () => rec, updateOne: async (q, u) => { assert.equal(q._id, COMPANY_STATE_ID); saved.push(u.$set) } }
-    _setIO({ on: () => true, now: () => at('2026-12-01T10:00:00Z'), db: async () => ({ collection: () => coll }), flags: async () => flags,
+    _setIO({ on: () => true, now: () => at('2026-12-01T10:00:00Z'), db: async () => ({ collection: () => coll }), flags: async () => flags, moves: async () => { did.push('moves') },
         look: async () => { did.push('look'); return look }, flag: async () => { did.push('flag'); return { ok: true, from_below: [1], big: [], surprising: [1, 2] } },
         triage: async () => { did.push('triage'); return { ok: true, read: 2, passed: 1, cost_usd: 0.15 } }, spent: async () => spent, buildBudget: () => cap })
     return { saved, did }
@@ -144,6 +144,7 @@ test('THE DAILY SCORE: first, once a day — never held by the week\'s steps; no
     _setIO({ score: async () => ({ ok: true, parts: 3, companies: 40 }) })
     let r = await companyTick()
     assert.deepEqual([r.did, r.parts, r.companies, h.saved[0].scored_day], ['score', 3, 40, '2026-12-01'])
+    assert.deepEqual(h.did, ['moves'], 'the moves between the entities are measured with it')
     const h2 = harness({ state: { ...done, retry_day: '2026-12-01' }, flags: { _id: W, triage: {} }, scored: false })
     _setIO({ score: async () => ({ ok: false, reason: 'no network to score on' }) })
     r = await companyTick()

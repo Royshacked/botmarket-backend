@@ -16,7 +16,7 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf, modelFor } from './models.js'
 import { latestRun, readRun } from './store.js'
 import { FLAGS, readFlags, readFiling } from './companyFlags.js'
 import { ITEMS } from './companyLook.js'
@@ -30,8 +30,6 @@ export const TRIAGE_MAX = 20
 // THE MOVERS' SEARCH (Roy, 2026-11-27): a move the feed has no headline for is looked up on the web first, in ONE search
 // call for all of them (dev's first run: BellRing +38% and Enanta −22% were passed over for want of any evidence).
 export const MOVER_SEARCHES = 6, MOVER_WINDOW_DAYS = 14
-export const COMPANY_TRIAGE_MODEL = 'claude-sonnet-5-5'
-export const COMPANY_TRIAGE_EFFORT = 'low'
 export const HEADLINES = 5, EXCERPT_CHARS = 1200, NEWS_DAYS = 7
 const NEWS_GAP_MS = 450
 
@@ -96,7 +94,7 @@ export function readCauses(text, results, symbols, from, until) {
 async function explainMoves(items, asOf, onUsage) {
     const symbols = items.map(i => i.symbol), from = back(asOf, MOVER_WINDOW_DAYS)
     try {
-        const r = await _deps.search({ model: modelFor(COMPANY_TRIAGE_MODEL), systemPrompt: _deps.moversSystem(), maxUses: Math.min(MOVER_SEARCHES, symbols.length), onUsage,
+        const r = await _deps.search({ ...callOf('company_moves'), systemPrompt: _deps.moversSystem(), maxUses: Math.min(MOVER_SEARCHES, symbols.length), onUsage,
             user: [`THE WINDOW: ${from} to ${asOf}, both included.`, 'THE MOVES:', ...items.map(i => `- ${i.symbol} ${clean(i.name, 60)}: ${i.why}`), '', 'Search, then answer in lines.'].join('\n') })
         return { causes: readCauses(r.text, r.results ?? [], symbols, from, asOf) }
     } catch (err) { return { causes: new Map(), gap: `the movers' search failed: ${err.message}` } }
@@ -159,7 +157,7 @@ export async function triageWeek({ week = null, force = false } = {}) {
         }
         withEvidence.push(ev)
     }
-    let cost = 0, payer = null, model = modelFor(COMPANY_TRIAGE_MODEL)
+    let cost = 0, payer = null, model = modelFor('company_look')
     try { payer = await _deps.payer() } catch { /* unbooked */ }
     const onUsage = (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) }
     // The moves the feed said nothing about: one web search for all of them.
@@ -173,7 +171,7 @@ export async function triageWeek({ week = null, force = false } = {}) {
     const names = await _deps.names().catch(() => new Map())
     let res
     try {
-        res = await _deps.call({ model, effort: COMPANY_TRIAGE_EFFORT, systemPrompt: _deps.system(), user: triagePrompt(asOf, withEvidence, names), schema: triageSchema(),
+        res = await _deps.call({ ...callOf('company_look'), systemPrompt: _deps.system(), user: triagePrompt(asOf, withEvidence, names), schema: triageSchema(),
             onUsage: (usage, m) => { model = m; onUsage(usage, m) } })
     } catch (err) { logger.warn(LOG, 'the triage call failed', { error: err.message }); return { ok: false, reason: `the triage call failed: ${err.message}`, cost_usd: cost } }
     if (!res?.data) return { ok: false, reason: 'the triage returned no answer', cost_usd: cost }

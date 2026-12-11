@@ -14,6 +14,7 @@ import { getEngineDb } from '../engineDb.js'
 import { situationDb } from './sourceDb.js'
 import { weekKey, weekly, ols } from './regression.js'
 import { logger } from '../logger.service.js'
+import { KINDS, kindOf } from './entities.js'
 
 const LOG = '[situation.exposure]'
 
@@ -119,12 +120,9 @@ export function sensText(s) {
 
 /** One industry's evidence as a line for the mapping prompt. Pure. */
 export function exposureLine(ind) {
-    // A THEME (themes.js): no price history of its own yet; what it is and who is in it is its evidence.
-    if (ind.level === 'theme') return `${ind.code} ${ind.name}: a THEME, a group of listed companies across industries — ${ind.theme?.description ?? ''} Members: ${(ind.theme?.members ?? []).join(', ')}.`
-    // THE MARKET (market.js): an index as a whole; its direction is its own, not against the industries.
-    if (ind.level === 'market') return `${ind.code} ${ind.name}: the MARKET, an index as a whole — ${ind.market?.what ?? ''}`
-    // A SECTOR as a whole (market.js, coverage §5): only what moves the sector broadly, not one of its industries.
-    if (ind.level === 'sector') return `${ind.code} ${ind.name}: a whole SECTOR, as its ETF ${ind.sector?.symbol ?? ''} — ${ind.sector?.what ?? ''} ${sensText(ind.sens)}.`
+    // A kind with its own words (a theme, an index, a sector as a whole): entities.KINDS.
+    const { line } = KINDS[kindOf(ind)]
+    if (line) return line(ind, sensText(ind.sens))
     const parts = [sensText(ind.sens)]
     const big = (ind.reactions ?? []).filter(r => Math.abs(r.v) >= 0.02).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 5)
     if (big.length) parts.push(`reactions vs all industries: ${big.map(r => `${r.label} ${pct(r.v)}`).join('; ')}`)

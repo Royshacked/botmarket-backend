@@ -10,7 +10,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { realDate } from './model.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 
 const LOG = '[situation.webNews]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -19,7 +19,6 @@ const _prompts = {
     macro: makePromptLoader(join(__dirname, '../../prompts/situation_web_macro.md'), LOG),
 }
 
-export const WEB_MODEL = 'claude-opus-5-5'
 export const WEB_SEARCHES = 5
 
 const _io = {
@@ -65,11 +64,11 @@ export function webPrompt(sector, from, until, industries = []) {
 }
 
 /** One search call → `{ articles, gaps, cost_usd, searches, refused }`. A failure is a gap; never throws. */
-async function search(name, kind, user, { from, until, model = WEB_MODEL }) {
+async function search(name, kind, user, { from, until }) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const r = await _io.call({ model: modelFor(model), systemPrompt: _io.system(kind), user, maxUses: WEB_SEARCHES,
+        const r = await _io.call({ ...callOf('find_news'), systemPrompt: _io.system(kind), user, maxUses: WEB_SEARCHES,
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const { articles, refused } = readItems(r.text, r.results, from, until)
         logger.info(LOG, `${name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })
@@ -82,7 +81,7 @@ async function search(name, kind, user, { from, until, model = WEB_MODEL }) {
 }
 
 /** One sector's items for the window. */
-export const searchSector = (sector, { from, until, industries = [], model } = {}) => search(sector.name, 'sector', webPrompt(sector, from, until, industries), { from, until, model })
+export const searchSector = (sector, { from, until, industries = [] } = {}) => search(sector.name, 'sector', webPrompt(sector, from, until, industries), { from, until })
 
 /** The macro topics, one call each group (GNews' ten queries until 2026-11-25, its quota spent by two builds). */
 export const MACRO_TOPICS = Object.freeze([
@@ -90,8 +89,8 @@ export const MACRO_TOPICS = Object.freeze([
     ['Macro world', ['China: economy, trade and technology', 'Taiwan', 'Russia and Ukraine', 'Iran and the Middle East', 'oil, gas and OPEC', 'sanctions and export controls', 'AI and data-center spending']],
 ])
 /** The macro news for the window, every group → `{ articles, gaps, cost_usd }`. Never throws. */
-export async function searchMacro({ from, until, model } = {}) {
+export async function searchMacro({ from, until } = {}) {
     const res = await Promise.all(MACRO_TOPICS.map(([name, topics]) => search(name, 'macro',
-        [`THE TOPICS: ${topics.join('; ')}.`, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then list the items.'].join('\n'), { from, until, model })))
+        [`THE TOPICS: ${topics.join('; ')}.`, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then list the items.'].join('\n'), { from, until })))
     return { articles: res.flatMap(r => r.articles), gaps: res.flatMap(r => r.gaps), cost_usd: res.reduce((s, r) => s + r.cost_usd, 0) }
 }

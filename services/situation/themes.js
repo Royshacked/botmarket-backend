@@ -18,8 +18,10 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { realDate } from './model.js'
-import { readItems, WEB_MODEL } from './webNews.js'
-import { modelFor } from './testModel.js'
+import { readItems } from './webNews.js'
+import { callOf } from './models.js'
+import { groupLine, groupOf } from './regression.js'
+import { THEME_LEVEL, kindOfCode } from './entities.js'
 
 const LOG = '[situation.themes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -33,8 +35,6 @@ export const LIVE_GUARD = 200
 export const THEME_STATUSES = Object.freeze(['proposed', 'live', 'dropped'])
 // 'user': a user's question about a group the house does not track (the Forecast mode, Roy 2026-11-30).
 export const NAMED_BY = Object.freeze(['roy', 'finder', 'scan', 'user'])
-/** The level a theme carries among the scored rows. */
-export const THEME_LEVEL = 'theme'
 
 const _deps = {
     // Through the narrow write, read and write (on prod: dev's network, writable — a user's question adds a theme there; a
@@ -175,7 +175,7 @@ export const themeCode = (name) => {
     return `T_${slug}`
 }
 /** Is this a theme's code? Pure. */
-export const isThemeCode = (code) => /^T_[a-z0-9_]+$/.test(String(code ?? ''))
+export const isThemeCode = (code) => kindOfCode(code) === THEME_LEVEL
 
 /** A theme record, checked → `{ ok, value }` or `{ ok: false, reason }`. Pure. */
 export function checkTheme(input = {}) {
@@ -241,7 +241,7 @@ export function readProposal(text, results, from, until) {
  * Propose a theme by web search: its description, members and dated evidence → saved as PROPOSED (Roy confirms).
  * A member the listings do not know, or no longer trading, is dropped and named. → `{ ok, theme, dropped, cost_usd }`.
  */
-export async function proposeTheme({ name, note = null, named_by = 'roy', model = WEB_MODEL } = {}) {
+export async function proposeTheme({ name, note = null, named_by = 'roy' } = {}) {
     const n = text(name, 60)
     if (!n) return { ok: false, reason: 'a theme needs its name' }
     const until = _deps.now().toISOString().slice(0, 10)
@@ -250,7 +250,7 @@ export async function proposeTheme({ name, note = null, named_by = 'roy', model 
     try { payer = await _deps.payer() } catch { /* unbooked */ }
     let r
     try {
-        r = await _deps.call({ model: modelFor(model), systemPrompt: _deps.system(), maxUses: THEME_SEARCHES,
+        r = await _deps.call({ ...callOf('propose_theme'), systemPrompt: _deps.system(), maxUses: THEME_SEARCHES,
             user: [`THE THEME: ${n}.`, note ? `THE NOTE: ${text(note, 500)}` : null, `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then answer in lines.'].filter(Boolean).join('\n'),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
     } catch (err) { return { ok: false, reason: `the search failed: ${err.message}`, cost_usd: cost } }
@@ -273,8 +273,7 @@ async function listedOnly(list) {
 }
 
 // ─── the THEME FINDER (layers §8.4 way 2): a model with web search, once a month at the rebuild; proposals only ───
-/** The finder's themes a run: no cap (Roy, 2026-12-07) — FINDER_GUARD stops a runaway answer, logged. */
-export const FINDER_MAX = Infinity
+/** The finder's themes a run: no cap (Roy, 2026-12-07); this guard stops a runaway answer, logged. */
 export const FINDER_GUARD = 25
 export const FINDER_SEARCHES = 8
 
@@ -317,7 +316,7 @@ export function themeLeads(flags) {
  * live or dropped, by its code — is never proposed again. `leads` the company scan's (themeLeads), shown as leads, never
  * as evidence. Never throws. → `{ proposed: [code], skipped: [{ name, why }], gaps, cost_usd }`.
  */
-export async function findThemes({ asOf = null, model = WEB_MODEL, leads = [] } = {}) {
+export async function findThemes({ asOf = null, leads = [] } = {}) {
     const until = asOf ?? _deps.now().toISOString().slice(0, 10)
     const from = new Date(Date.parse(`${until}T00:00:00Z`) - EVIDENCE_DAYS * 86400000).toISOString().slice(0, 10)
     const out = { proposed: [], skipped: [], gaps: [], cost_usd: 0 }
@@ -327,7 +326,7 @@ export async function findThemes({ asOf = null, model = WEB_MODEL, leads = [] } 
     try { payer = await _deps.payer() } catch { /* unbooked */ }
     let r
     try {
-        r = await _deps.call({ model: modelFor(model), systemPrompt: _deps.finderSystem(), maxUses: FINDER_SEARCHES,
+        r = await _deps.call({ ...callOf('find_themes'), systemPrompt: _deps.finderSystem(), maxUses: FINDER_SEARCHES,
             user: [`THE THEMES ALREADY ON THE LIST (never propose these, in any wording): ${known.map(t => t.name).join('; ') || '(none)'}.`,
                 `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`,
                 ...(leads.length ? ['', `LEADS FROM THE HOUSE'S COMPANY SCAN (${leads.length}; companies flagged recently, across industries). When several share a topic that no theme on the list covers, it may be a new theme: search it like any other before proposing it. A lead alone is never evidence.`, ...leads.map(l => `- ${l}`)] : []),
@@ -348,12 +347,6 @@ export async function findThemes({ asOf = null, model = WEB_MODEL, leads = [] } 
     return out
 }
 
-/** The finder's record: what it proposed, what Roy made live, what he dropped (layers §8.4: its hit rate is tracked). Pure. */
-export function finderRecord(themes = []) {
-    const by = themes.filter(t => t.named_by === 'finder')
-    return { proposed: by.length, confirmed: by.filter(t => t.confirmed_on).length, dropped: by.filter(t => t.status === 'dropped').length, waiting: by.filter(t => t.status === 'proposed').length }
-}
-
 // ─── the theme index (layers §8.4: a theme is graded against a basket of its members, as an industry against its own) ───
 /**
  * Members' daily closes `Map(symbol → [{ date, close }])` → the equal-weight line `{ dates, levels }`, from 100: each day the
@@ -361,19 +354,7 @@ export function finderRecord(themes = []) {
  * them is not a bar). The industry_index's equal-weight shape, so the scorecard reads both alike. Pure.
  */
 export function themeLevels(series) {
-    const by = [...series.values()].map(rows => new Map(rows.filter(r => r.close > 0).map(r => [r.date, r.close])))
-    const dates = [...new Set(by.flatMap(m => [...m.keys()]))].sort()
-    const out = { dates: [], levels: [] }
-    let level = 100, prev = null
-    for (const d of dates) {
-        if (prev) {
-            const rs = by.filter(m => m.has(d) && m.has(prev)).map(m => m.get(d) / m.get(prev) - 1)
-            if (!rs.length) continue
-            level *= 1 + rs.reduce((s, x) => s + x, 0) / rs.length
-        }
-        out.dates.push(d); out.levels.push(level); prev = d
-    }
-    return out
+    return groupLine(groupOf(new Map([...series].map(([symbol, rows]) => [symbol, { dates: rows.map(r => r.date), levels: rows.map(r => r.close) }]))))
 }
 
 export const INDEX_FROM_DAYS = 30

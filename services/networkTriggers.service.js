@@ -22,7 +22,10 @@
 // A NOTE (`severity: 'note'`) is said in the review and never rings the doorbell. Every label is stable for its
 // condition (the doorbell's ratchet dedups on it); the figure of the day rides in `detail`. Pure.
 
-export const MARKET_CODES = Object.freeze(['M_SPY', 'M_QQQ', 'M_IWM'])
+import { MARKET } from './situation/market.js'
+import { sectorCode } from './situation/entities.js'
+
+export const MARKET_CODES = Object.freeze(MARKET.map(m => m.code))
 export const DAY_MS = 24 * 60 * 60 * 1000
 
 const pct = (p) => `${Math.round(Number(p) * 100)}%`
@@ -31,7 +34,7 @@ const up = (s) => String(s ?? '').toUpperCase().trim()
 /** A holding's part: unlabelled (a book from before the split, an adopted one) counts as TACTICAL — Roy 2026-12-02. */
 export const partOf = (h) => (h?.book?.part === 'core' ? 'core' : 'tactical')
 /** A GICS sub-industry code's sector (its first two digits) → the network's sector row code (`S_45`), or null. */
-export const sectorRow = (code) => (/^\d{2}/.test(String(code ?? '')) ? `S_${String(code).slice(0, 2)}` : null)
+export const sectorRow = (code) => (/^\d{2}/.test(String(code ?? '')) ? sectorCode(code) : null)
 const listName = (window) => (window === 'near' ? 'Swing' : 'Long term')
 
 /**

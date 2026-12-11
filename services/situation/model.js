@@ -14,12 +14,12 @@
 
 import { randomUUID } from 'node:crypto'
 import { isLayer, MACRO } from './sectors.js'
+import { THEME_LEVEL, kindOfCode } from './entities.js'
 
 // 'question' (2026-11-29, forecast-questions.md §4): a user's question added to the latest run — no news, no update.
-export const RUN_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'event', 'sectors', 'question'])
+export const RUN_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'event', 'question'])
 export const SECTIONS = Object.freeze(['regime', 'policy', 'money', 'stories', 'prices', 'calendar'])
 export const TAGS = Object.freeze(['fact', 'reading'])
-export const NODE_KINDS = Object.freeze(['open', 'settled'])
 export const NODE_STATUSES = Object.freeze(['live', 'resolved', 'dropped', 'split'])
 export const SET_BY = Object.freeze(['llm', 'roy'])
 export const CONFIDENCE = Object.freeze(['low', 'high'])
@@ -30,7 +30,6 @@ export const LASTS = Object.freeze(['weeks', 'quarters', 'years'])
 export const DROP_REASONS = Object.freeze(['low_impact', 'nearly_settled', 'duplicate', 'too_far_out', 'cap', 'story_full', 'long_full', 'starts_full', 'reworded', 'parent_resolved'])
 /** What a starting question is (trees §5.1): a DECISION, a TREND, or a trend's CAUSE (why it keeps going) or RIVAL (what could break it). */
 export const STORY_ROLES = Object.freeze(['decision', 'trend', 'cause', 'rival'])
-export const EVENT_DECISIONS = Object.freeze(['moves_option', 'new_option', 'new_question', 'resolves', 'outside'])
 
 /** A settled node has one option at or above this; below it the node is open (§3: "one option dominates"). */
 export const SETTLED_AT = 0.8
@@ -218,9 +217,6 @@ export function checkNode(input = {}) {
     // before the sector layer is macro.
     const layer = input.layer == null ? MACRO : input.layer
     if (!isLayer(layer)) return bad(`"${question.slice(0, 40)}": layer must be macro or a sector code`)
-    // Its ORIGIN: the layer it was born in (sectors.originOf) — differs from `layer` only once it was promoted.
-    const origin = input.origin == null ? layer : input.origin
-    if (!isLayer(origin)) return bad(`"${question.slice(0, 40)}": origin must be macro or a sector code`)
     // A starting question's ROLE (trees §5.1) and, for a cause or rival, the tree of the trend it is about. Null before trees.
     const role = STORY_ROLES.includes(input.role) ? input.role : null
     const role_of = (role === 'cause' || role === 'rival') ? (text(input.role_of, 40) || null) : null
@@ -231,12 +227,12 @@ export function checkNode(input = {}) {
     // running ("is there a strike on Iran?" was answered by a war 267 days old). Null on a node from before.
     const asked_on = realDate(input.asked_on) ? input.asked_on : null
     // The THEMES a story was written to decide (layers §8.4): kept whatever the mapping does, so a theme stays covered.
-    const themes = [...new Set((Array.isArray(input.themes) ? input.themes : []).map(String).filter(c => /^T_[a-z0-9_]+$/.test(c)))].slice(0, 4)
+    const themes = [...new Set((Array.isArray(input.themes) ? input.themes : []).map(String).filter(c => kindOfCode(c) === THEME_LEVEL))].slice(0, 4)
     // A USER's question (forecast-questions.md, 2026-11-29): who asked it and when it joined — it keeps its own places
-    // beside the caps (layers / treeBuild: USER_CAP), never dropped by them.
+    // beside the limits (treeBuild.limitOut), never dropped by them.
     const asked_by = input.asked_by && typeof input.asked_by === 'object' && input.asked_by.user ? { user: String(input.asked_by.user), on: realDate(input.asked_by.on) ? input.asked_by.on : null } : null
     return ok({
-        given, anchor, impact, woken, layer, origin, role, role_of, changed_on, asked_on, ...(themes.length ? { themes } : {}), ...(asked_by ? { asked_by } : {}),
+        given, anchor, impact, woken, layer, role, role_of, changed_on, asked_on, ...(themes.length ? { themes } : {}), ...(asked_by ? { asked_by } : {}),
         review,
         node_id: input.node_id ?? newId('node'), tree, question, kind, status, options,
         lag: lag.value, resolve_by: input.resolve_by ?? null, resolved,
@@ -313,7 +309,7 @@ export const CODE_MAX = 40
 
 /**
  * WHAT A RUN CARRIES from the one before when it does not make it again (one helper for every writer: an override, a reopen,
- * a user's question, an event update, a theme made live): the tree marker (update.isTreeRun), the sector layer, the targets
+ * a user's question, an event update, a theme made live): what the trees' last weekly did, the sector layer, the targets
  * mapped onto, and the coverage contract's record — its MAPPED-SMALLER places are what the next weekly holds (2026-11-30:
  * the writers carried the first three by hand and dropped the fourth, so the weekly after one would ask ~300 places again).
  * Pure.

@@ -2,10 +2,10 @@
 // targets beside the industries, out of the industry test, graded against cash; a cash grade beside every relative one.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { marketTargets, withMarket, marketIndex, isMarketCode, _setDeps, MARKET, sectorEtf } from '../../services/situation/market.js'
+import { marketTargets, withMarket, marketIndex, _setDeps, MARKET } from '../../services/situation/market.js'
 import { exposureLine } from '../../services/situation/exposure.js'
 import { shapeEffects, MAX_PER_BRANCH } from '../../services/situation/industries.js'
-import { callsOf, marketCallsOf, cashSides, sideSummary, companySeries } from '../../services/situation/scorecard.js'
+import { callsOf, kindCallsOf, cashSides, sideSummary, companySeries } from '../../services/situation/scorecard.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)
 const dates = Array.from({ length: 200 }, (_, i) => new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10))
@@ -17,8 +17,6 @@ test('the market: three targets in the shape of an industry row, added once, des
     assert.deepEqual([t[0].basket, t[0].level, t[0].market.symbol], ['market:M_SPY', 'market', 'SPY'])
     assert.equal(withMarket([{ code: 'X' }, ...t.slice(0, 1)]).length, 4, 'SPY is not added twice')
     assert.match(exposureLine(t[1]), /^M_QQQ Nasdaq-100 \(QQQ\): the MARKET, an index as a whole — the 100 largest/)
-    assert.equal(isMarketCode('M_IWM'), true)
-    assert.equal(isMarketCode('C_M'), false)
 })
 
 test('shapeEffects: the market\'s effects do not take the industries\' 8 places', () => {
@@ -30,10 +28,10 @@ test('shapeEffects: the market\'s effects do not take the industries\' 8 places'
     assert.deepEqual(got.filter(c => c.startsWith('M_')), ['M_SPY', 'M_IWM'])
 })
 
-test('the industry test leaves the market out; marketCallsOf takes it alone', () => {
+test('the industry test leaves the market out; kindCallsOf takes it alone', () => {
     const rows = [{ level: 'sub_industry', code: 'A', p_win: 0.7, p_lose: 0.1 }, { level: 'market', code: 'M_SPY', p_win: 0.1, p_lose: 0.7 }, { level: 'theme', code: 'T_q', p_win: 0.8, p_lose: 0 }]
     assert.deepEqual(callsOf(rows, 'd'), { as_of: 'd', long: ['sub_industry:A'], short: [] })
-    assert.deepEqual(marketCallsOf(rows, 'd'), { as_of: 'd', long: [], short: ['market:M_SPY'] })
+    assert.deepEqual(kindCallsOf(rows, 'd', 'market'), { as_of: 'd', long: [], short: ['market:M_SPY'] })
 })
 
 test('cashSides: the calls\' own returns, nothing subtracted; a lose call\'s is minus its return', () => {
@@ -110,13 +108,4 @@ test('scoreReady (2026-12-09, replaced the 4-industry market rule): the market k
     assert.match(s, /INDUSTRY CALLS, NEAR[^\n]*Banks wins 70%/)
     assert.doesNotMatch(s.split('\n').find(l => l.startsWith('INDUSTRY CALLS, NEAR')), /S&P/)
     assert.match(s, /THE MARKET — the chance the network's events push each index[^\n]*NOT the chance its price rises or falls[^\n]*S&P 500 \(SPY\) up 15% \/ down 61%/)
-})
-
-test("a sector name's SPDR fund (Prometheus's calls' yardstick; moved from Echo's returns, 2026-11-30)", () => {
-    assert.equal(sectorEtf('Technology'), 'XLK')
-    assert.equal(sectorEtf('Consumer Cyclical'), 'XLY')
-    assert.equal(sectorEtf(' health care '), 'XLV')
-    assert.equal(sectorEtf('Real Estate'), 'XLRE')
-    assert.equal(sectorEtf('Unknown'), null)
-    assert.equal(sectorEtf(null), null)
 })

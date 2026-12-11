@@ -21,13 +21,14 @@ import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { giveOdds, toNodes } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { sameQuestion } from './trees.js'
 import { placesOf, emptyPlaces, placeKey, heldSmaller, effectSig, SIDES, WINDOWS } from './coverage.js'
 import { isEps } from './companyEarnings.js'
-import { PART_MODEL, PART_EFFORT, COMPANY_LEVEL, companyCode, readingSchema, shapeCompanyQuestion, withWritten, mapPart, ancestors, partBranches, partLayer, partText } from './companyParts.js'
+import { readingSchema, shapeCompanyQuestion, withWritten, mapPart, ancestors, partBranches, partLayer, partText } from './companyParts.js'
+import { COMPANY_LEVEL, companyCode, symbolOf } from './entities.js'
 
 const LOG = '[situation.companyContract]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -122,7 +123,7 @@ export function readContract(data, part, { empty, own, branches, pickedSet, laye
         if (asked.length >= room) break
         // `about` as symbols: the places name companies by code, and the model may echo it (dev, 2026-12-03: every
         // question of QUBT's dry run came back about "C_QUBT" and was dropped).
-        const bare = { ...q, about: (q?.about ?? []).map(x => String(x ?? '').replace(/^C_/i, '')) }
+        const bare = { ...q, about: (q?.about ?? []).map(x => symbolOf(x)) }
         const s = shapeCompanyQuestion(bare, `${part.key}#k${i + 1}`, part, { branches: pseudo, pickedSet, layer })
         if (!s || [...own, ...asked].some(x => sameQuestion(x, s))) continue
         asked.push(s)
@@ -173,7 +174,7 @@ export async function fillCompanyContract(part, nodes, { asOf, head, companies, 
         const ownBranches = own.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, question: n.question, label: o.label, p: o.p })))
         const branches = [...ownBranches, ...partBranches(part, head)].slice(0, CONTRACT_BRANCHES)
         const pickedSet = new Set(companies.map(c => c.symbol)), layer = partLayer(part, companies)
-        const res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.system(), user: contractPrompt(part, { asOf, companies, own, branches, empty, room }), schema: contractSchema(), onUsage })
+        const res = await _deps.call({ ...callOf('ask_company'), systemPrompt: _deps.system(), user: contractPrompt(part, { asOf, companies, own, branches, empty, room }), schema: contractSchema(), onUsage })
         if (!res?.data) return { ok: false, reason: `${part.key}: the contract call gave no answer`, added, contract: record(places, keptQuiet, keptSmaller), extra_usd: 0, gaps }
         const r = readContract(res.data, part, { empty, own, branches, pickedSet, layer, room, asOf })
         const quiet = [...keptQuiet, ...r.quiet]

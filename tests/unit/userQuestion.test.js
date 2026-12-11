@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { checkNode } from '../../services/situation/model.js'
 import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryText, framePrompt, targetsOf, frameSchema } from '../../services/situation/userQuestion.js'
-import { userOut } from '../../services/situation/layers.js'
+import { limitOut } from '../../services/situation/treeBuild.js'
 import { memDb } from '../helpers/memDb.js'
 import { PARTS, CNODES, _setDeps as setParts } from '../../services/situation/companyParts.js'
 import { LOOK } from '../../services/situation/companyLook.js'
@@ -34,11 +34,10 @@ test('framePrompt and targets: the date, the user\'s date (or the house sets it)
     assert.ok(frameSchema().required.includes('refuse'))
 })
 
-test('users\' questions are never cut (one-source.md §5b); a cap passed in still takes the oldest first', () => {
+test('users\' questions are never cut (one-source.md §5b), whatever the guard', () => {
     const users = Array.from({ length: 12 }, (_, i) => node(`u${i}`, `Q${i}?`, [['yes', 0.5], ['no', 0.5]], { asked_by: { user: 'x', on: `2026-11-${String(10 + i).padStart(2, '0')}` } }))
-    assert.equal(userOut([...PREV.nodes, ...users]).size, 0)
-    const out = userOut([...PREV.nodes, ...users], 10)
-    assert.deepEqual([...out.keys()].sort(), ['u0', 'u1'])
+    const out = limitOut([...PREV.nodes, ...users], { total: 0 })
+    assert.ok(PREV.nodes.some(n => out.has(n.node_id)) && !users.some(n => out.has(n.node_id)))
     assert.equal(users[0].asked_by.on, '2026-11-10', 'checkNode keeps asked_by')
 })
 
@@ -48,7 +47,6 @@ test('applyQuestion: the question in, linked, spread and re-scored; callMoves na
     assert.ok(a.nodes.some(n => n.node_id === 'nq'))
     assert.equal(a.links.length, 1, 'a link to a node not in the run is dropped')
     assert.equal(a.industries.length, 1)
-    assert.deepEqual(a.userDrops, [])
     const moves = callMoves(PREV.industries, [{ ...PREV.industries[0], p_win: 0.5 }])
     assert.deepEqual(moves.map(m => [m.name, m.window, m.win]), [['Diversified Banks', 'near', [0.3, 0.5]]])
     assert.deepEqual(callMoves(PREV.industries, PREV.industries), [])

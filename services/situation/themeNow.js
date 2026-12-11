@@ -9,14 +9,13 @@
 // So the answer the user waits for is the theme's OWN read, built on what decides it — not only the broad drivers.
 
 import { latestRun, readRun, saveRun, getBusy, setBusy, clearBusy } from './store.js'
-import { listThemes, themeTargets, withThemes } from './themes.js'
+import { listThemes, themeTargets } from './themes.js'
 import { mapTrees } from './odds.js'
 import { linksFor } from './network.js'
 import { addEffects, wouldBeEntries } from './industries.js'
 import { fillContract, asScored } from './contract.js'
 import { growText, growWeekly } from './update.js'
 import { buildExposures } from './exposure.js'
-import { withMarket, withSectors } from './market.js'
 import { effectsFromNodes } from './build.js'
 import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
 import { storyRoots } from './trees.js'
@@ -24,6 +23,7 @@ import { carriedStats } from './model.js'
 import { longStatus } from './horizon.js'
 import { situationWriteDb } from './sourceDb.js'
 import { logger } from '../logger.service.js'
+import { allTargets, storedTargets } from './targets.js'
 
 const LOG = '[situation.themeNow]'
 
@@ -65,8 +65,8 @@ async function scoreLocked(code) {
         // Every target, as the weekly reads them (the new questions are mapped onto all of them, not the theme alone).
         const exp = await _io.exposures(new Map((prev.industries ?? []).map(r => [`${r.level}:${r.code}`, r.name])))
         const targets = exp?.industries?.length
-            ? withMarket(withSectors(withThemes(exp.industries.filter(i => !['theme', 'market', 'sector'].includes(i.level)), themes), exp.sector_sens))
-            : [...(prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level, ...(r.level === 'theme' ? { theme: r.theme } : {}) })).filter(r => r.code !== target.code), target]
+            ? allTargets(exp.industries, { themes, sens: exp.sector_sens })
+            : [...storedTargets(prev.industries).filter(r => r.code !== target.code), target]
         const names = new Map(targets.map(t => [String(t.code), t.name]))
         // 1. The network's questions mapped onto the theme alone.
         const m = await _io.map(prev.nodes.filter(n => n.status === 'live' || n.status === 'resolved'), [target], [])

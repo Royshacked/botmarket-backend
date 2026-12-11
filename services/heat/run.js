@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { makePromptLoader } from '../agentUtils.js'
 import { resolveStreamFn } from '../llmModels.js'
+import { modelFor } from '../situation/models.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { runJudge } from '../houseJudge.js'
 import { gatherGroups, gatherCompanies, groupText, companyText } from './gather.js'
@@ -20,7 +21,7 @@ const LOG = '[heat]'
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/heat.md'), LOG)
 
 /** The house's research model — the same that judges For today (Roy, 2026-12-08). */
-export const RUN_MODEL = 'gpt-6-luna'
+export const RUN_MODEL = modelFor('heating')
 export const AGENT = 'heat'
 // GUARDS on a runaway, not limits (Roy, 2026-12-07).
 export const MAX_ROUNDS = 10

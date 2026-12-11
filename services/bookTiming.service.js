@@ -36,6 +36,7 @@ import { calcCost, recordUsage } from './tokenUsage.service.js'
 import { houseLedgerUserId } from '../api/user/user.model.js'
 import { extractFirstJSON } from '../monitoring/parsers/llmReply.parser.js'
 import { networkViews, viewLine, BOOK_WINDOW } from './situation/networkView.js'
+import { plainName, wordOf } from './situation/entities.js'
 import { CALL_AT, CALL_GAP } from './situation/industries.js'
 import { profileFor } from './stockProfile.service.js'
 import { scaleOf } from './stockProfile.engine.js'
@@ -141,8 +142,8 @@ export function networkGate(view, book, origin = null) {
         ? view.themes.find(t => String(t.code) === String(origin.code)) : null
     const rows = [
         ...(view.company ? [{ on: 'company', name: view.symbol, x: view.company[w] }] : []),
-        ...(sentBy ? [{ on: 'theme', name: String(sentBy.name).replace(/ \(theme\)$/, ''), x: sentBy[w] }] : []),
-        ...view.industries.map(r => ({ on: 'industry', name: r.name, x: r[w] })),
+        ...(sentBy ? [{ on: 'theme', name: plainName(sentBy), x: sentBy[w] }] : []),
+        ...view.industries.map(r => ({ on: wordOf(r), name: plainName(r), x: r[w] })),
     ].filter(r => r.x)
     const pick = (r) => ({ on: r?.on ?? null, name: r?.name ?? null, p_win: r?.x.p_win ?? null, p_lose: r?.x.p_lose ?? null })
     const called = rows.find(r => r.x.call)
@@ -153,7 +154,7 @@ export function networkGate(view, book, origin = null) {
 /** A code verdict's read (no model): `against` or `wait_odds`. Pure. */
 export function gateRead(gate, book) {
     const window = book === 'long_term' ? 'far, 6–24 months' : 'near, 0–6 months'
-    const what = gate.on === 'company' ? gate.name : gate.on === 'theme' ? `the theme ${gate.name}` : gate.name ? `its industry ${gate.name}` : 'it'
+    const what = gate.on === 'company' ? gate.name : gate.on === 'theme' ? `the theme ${gate.name}` : gate.name ? `its ${gate.on} ${gate.name}` : 'it'
     if (gate.state === 'lose') {
         return { verdict: 'against', wait_for: null, wait_price: null, wrong_if: null,
             why: `The situation network calls ${what} to lose (${window}) — not a buy while it does.` }

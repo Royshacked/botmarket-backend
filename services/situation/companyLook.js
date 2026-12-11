@@ -22,6 +22,7 @@ import { pickExhibit, guidanceText, guidanceDirection } from '../guidance8k.serv
 import { logger } from '../logger.service.js'
 import { realDate } from './model.js'
 import { dailyRows } from '../houseScan.candidates.js'
+import { KINDS } from './entities.js'
 
 const LOG = '[situation.companyLook]'
 export const LOOK = 'situation_company_look'
@@ -40,8 +41,6 @@ export const ITEMS = Object.freeze({
     // (listingRead); unread, it claims nothing.
     '3.01': 'listing notice or transfer', '4.01': 'auditor change', '4.02': 'restatement', '5.02': 'officer or director change',
 })
-/** GICS level → the company field holding its code (the engine's gics/nodes.py FIELD). */
-const FIELD = Object.freeze({ sub_industry: 'sub_code', industry: 'industry_code', industry_group: 'group_code', sector: 'sector_code' })
 
 // THE LOOK'S FMP PACE (the 2026-11-27 backfill: ~380 companies lost their earnings and insiders to FMP 429s at five
 // workers, whose quick retries land in the same minute): one FMP call every FMP_GAP_MS, whatever the workers. 300 ms still
@@ -113,7 +112,7 @@ export function universeOf(companies, answering) {
     for (const c of companies) {
         if (c.stale === true || c.duplicate_of || !((c.market_cap ?? 0) >= MIN_CAP) || !isCommon(c)) continue
         const a = answering.get(c.sub_code)
-        if (!a || !FIELD[a.level] || c[FIELD[a.level]] !== a.code) continue
+        if (!a || !KINDS[a.level]?.field || c[KINDS[a.level].field] !== a.code) continue
         out.push({ symbol: c.symbol, name: c.name ?? c.symbol, cap: c.market_cap, basket: `${a.level}:${a.code}` })
     }
     return out

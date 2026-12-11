@@ -4,8 +4,7 @@
 // a call's own return, a lose call's minus it, at 63 and 126 trading days — its own series beside the verdict, never
 // in it. Lines from the router's daily bars (the engine keeps none for ETFs), read when a call is old enough to grade.
 
-/** The level the market targets carry among the scored rows. */
-export const MARKET_LEVEL = 'market'
+import { MARKET_LEVEL, SECTOR_LEVEL } from './entities.js'
 
 /** The three, each with what it holds and what it leans on (the mapping reads it). */
 export const MARKET = Object.freeze([
@@ -13,8 +12,6 @@ export const MARKET = Object.freeze([
     { code: 'M_QQQ', symbol: 'QQQ', name: 'Nasdaq-100 (QQQ)', what: 'the 100 largest Nasdaq companies outside finance: large tech and growth, AI spending and chips, long-duration and so rate-sensitive; about half in a few mega-caps.' },
     { code: 'M_IWM', symbol: 'IWM', name: 'Russell 2000 (IWM)', what: 'about 2,000 small US companies: domestic sales, more floating-rate and high-yield debt, sensitive to rates, credit conditions and US growth; many regional banks.' },
 ])
-
-export const isMarketCode = (code) => /^M_[A-Z]+$/.test(String(code ?? ''))
 
 /** The market as mapping and scoring targets (the shape of an industry's row). Pure. */
 export function marketTargets() {
@@ -31,7 +28,6 @@ export function withMarket(targets = []) {
 // scored like the market: mapped DIRECTLY by the mapping step (a sector-wide effect — "rates up hurts Real Estate as a
 // whole"), never summed from their industries (a sum of odds is not odds). Graded like a theme: its own series against
 // the industries' average, and against cash beside. A sector call opens no company part (its industries' do).
-export const SECTOR_LEVEL = 'sector'
 export const SECTOR_ROWS = Object.freeze([
     { code: 'S_10', gics: '10', symbol: 'XLE', name: 'Energy (sector)', what: 'oil and gas producers, refiners, pipelines and services: crude and gas prices, OPEC+, drilling budgets.' },
     { code: 'S_15', gics: '15', symbol: 'XLB', name: 'Materials (sector)', what: 'chemicals, metals and mining, construction materials, packaging: global industrial demand, China, the dollar, input costs.' },
@@ -45,20 +41,6 @@ export const SECTOR_ROWS = Object.freeze([
     { code: 'S_55', gics: '55', symbol: 'XLU', name: 'Utilities (sector)', what: 'electric, gas and water utilities, power producers: rates, power demand from data centres, regulation.' },
     { code: 'S_60', gics: '60', symbol: 'XLRE', name: 'Real Estate (sector)', what: 'REITs and real-estate services: long rates, occupancy and rents, credit for property.' },
 ])
-export const isSectorRowCode = (code) => /^S_\d{2}$/.test(String(code ?? ''))
-
-// A sector's NAME (FMP's or GICS's) → its GICS code. Moved from Echo's returns (echoReturns.service) with sectorEtf when
-// Echo was deleted (2026-11-30); the fund now comes from SECTOR_ROWS, the same GICS → SPDR table.
-const SECTOR_GICS = Object.freeze({
-    energy: '10', 'basic materials': '15', materials: '15', industrials: '20', 'consumer cyclical': '25', 'consumer discretionary': '25',
-    'consumer defensive': '30', 'consumer staples': '30', healthcare: '35', 'health care': '35', 'financial services': '40', financials: '40',
-    technology: '45', 'information technology': '45', 'communication services': '50', utilities: '55', 'real estate': '60',
-})
-/** The SPDR fund for a sector name (FMP's or GICS's), or null — Prometheus's calls' sector yardstick. Pure. */
-export function sectorEtf(sector) {
-    const gics = SECTOR_GICS[String(sector ?? '').trim().toLowerCase()]
-    return gics ? SECTOR_ROWS.find(s => s.gics === gics)?.symbol ?? null : null
-}
 
 /**
  * The sectors as mapping and scoring targets (the shape of an industry's row). `sens`: `{ S_10: sensitivities }` from
@@ -73,9 +55,6 @@ export function withSectors(targets = [], sens = {}) {
     const have = new Set(targets.map(t => t.code))
     return [...targets, ...sectorTargets(sens).filter(t => !have.has(t.code))]
 }
-
-/** A level that is an INDEX row (the market, a sector) rather than an industry basket. */
-export const isIndexLevel = (level) => level === MARKET_LEVEL || level === SECTOR_LEVEL
 
 const _deps = {
     bars: async (symbol, fromMs, toMs) => {

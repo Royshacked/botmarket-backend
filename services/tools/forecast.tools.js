@@ -100,7 +100,7 @@ export function formatIndustry(st) {
     if (!st) return null
     const called = st.companies.filter(c => c.call && (c.call.near?.call || c.call.far?.call))
     return [
-        `${st.row.name} (${st.row.level === 'theme' ? 'theme' : st.row.level.replace('_', ' ')}) — the house's forecast as of ${st.run.as_of}. A forecast in test, untested; not advice.`,
+        `${st.row.name} (${st.row.level.replace('_', ' ')}) — the house's forecast as of ${st.run.as_of}. A forecast in test, untested; not advice.`,
         `NEAR (0–6 months): ${said(st.row.near)}. FAR (6–24 months): ${said(st.row.far)}.`,
         st.paths.near.length ? `WHAT DRIVES IT, near:\n${st.paths.near.map(ifLine).join('\n')}` : null,
         st.paths.far.length ? `WHAT DRIVES IT, far:\n${st.paths.far.map(ifLine).join('\n')}` : null,

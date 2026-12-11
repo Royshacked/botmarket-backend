@@ -126,12 +126,6 @@ export async function gradeNodes(nodes, deps = _deps, { base = null } = {}) {
     }
 }
 
-/** The questions of `writer` already graded → their keys. */
-export async function gradedKeys(writer, deps = _deps) {
-    const rows = await (await deps.read()).collection(FORECASTS).find({ writer }, { projection: { _id: 0, run_id: 1 } }).toArray()
-    return new Set(rows.map(r => String(r.run_id).replace(/^q\|/, '')))
-}
-
 /** Graded rows → the scorer's card: all, per writer and per layer. Pure. */
 export function questionCard(rows) {
     const by = (f) => { const m = {}; for (const r of rows) { const k = f(r); (m[k] ??= []).push(r) } return Object.fromEntries(Object.entries(m).map(([k, xs]) => [k, nodeScores(xs).all])) }
@@ -180,13 +174,6 @@ export function callSummary(rows) {
         }
     }
     return out
-}
-
-/** Rows stored (each replaced by its id: a call's row fills in as it is graded). Throws on a failed write. */
-export async function putCallRows(rows, deps = _deps) {
-    const coll = (await deps.write()).collection(CALLS)
-    for (const r of rows) await coll.replaceOne({ _id: r._id }, r, { upsert: true })
-    return rows.length
 }
 
 /** A writer's call rows (`filter` more). */

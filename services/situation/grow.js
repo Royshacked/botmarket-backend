@@ -18,7 +18,7 @@ import { saysNotHappened, sameWords, sameQuestion } from './trees.js'
 import { CORE_TREES } from './layers.js'
 import { effectEnded } from './horizon.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { MAX_DEPTH } from './followups.js'
 
 const LOG = '[situation.grow]'
@@ -30,8 +30,8 @@ const _prompts = {
     contract: makePromptLoader(join(__dirname, '../../prompts/situation_contract.md'), LOG),
 }
 
-export const GROW_MODEL = 'claude-opus-5-5'
-export const EFFORT = Object.freeze({ stories: 'high', grow: 'high', gaps: 'medium', contract: 'medium' })
+/** Each kind of asking → its step in the model table. */
+const STEP = Object.freeze({ stories: 'ask_stories', grow: 'ask_follow_ups', gaps: 'ask_gaps', contract: 'ask_contract' })
 // The depth limit is THE ONE FOLLOW-UP RULE's (followups.js, one-source.md §2.6).
 export { MAX_DEPTH }
 /**
@@ -187,7 +187,7 @@ async function meter() {
     m.ask = async (kind, user, schema) => {
         m.calls[kind]++
         try {
-            const r = await _io.call({ model: modelFor(GROW_MODEL), effort: EFFORT[kind], systemPrompt: _io.system(kind), user, schema,
+            const r = await _io.call({ ...callOf(STEP[kind]), systemPrompt: _io.system(kind), user, schema,
                 onUsage: (usage, model) => { m.cost += calcCost(model, usage); if (payer) _io.record(payer, model, usage).catch(() => {}) } })
             return r?.data ? { data: r.data } : { reason: `no answer (${r?.stopReason ?? 'unknown'})` }
         } catch (err) { return { reason: err.message } }

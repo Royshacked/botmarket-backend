@@ -3,8 +3,7 @@
 // register for Prometheus and Proteus, a wake; their hand-ins refused while one is open.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openBranches, depthOf, FOLLOW_UP_MIN_P, MAX_DEPTH } from '../../services/situation/followups.js'
-import { FOLLOW_UP_MIN_P as OUTCOMES_MIN_P } from '../../services/situation/outcomes.js'
+import { openBranches, depthOf, MAX_DEPTH } from '../../services/situation/followups.js'
 import { MAX_DEPTH as GROW_DEPTH } from '../../services/situation/grow.js'
 import { eventRegister, prometheusWakes, proteusWakes } from '../../services/situation/events.js'
 import { checkQuestion, questionBook, writeEnds } from '../../services/prometheus/questions.js'
@@ -14,8 +13,7 @@ import { _setParams } from '../../services/situation/calibration.js'
 const TODAY = '2026-12-07'
 const n = (node_id, options, over = {}) => ({ node_id, status: 'live', question: `${node_id}?`, options: options.map(([key, p, ends]) => ({ key, label: key, p, ...(ends ? { ends } : {}) })), ...over })
 
-test('one constant each: the main network, the review and every owner read the same floor and depth', () => {
-    assert.equal(OUTCOMES_MIN_P, FOLLOW_UP_MIN_P)
+test('one constant: the main network and every owner read the same depth', () => {
     assert.equal(GROW_DEPTH, MAX_DEPTH)
 })
 

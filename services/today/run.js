@@ -8,6 +8,7 @@ import { dirname, join } from 'path'
 import { makePromptLoader } from '../agentUtils.js'
 import { runJudge } from '../houseJudge.js'
 import { resolveStreamFn } from '../llmModels.js'
+import { modelFor } from '../situation/models.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { gatherToday, marketText, blockText } from './gather.js'
 import { checkPicks } from './model.js'
@@ -19,7 +20,7 @@ const LOG = '[today]'
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/today.md'), LOG)
 
 /** The house's research model (Prometheus's and Proteus's — Luna). */
-export const RUN_MODEL = 'gpt-6-luna'
+export const RUN_MODEL = modelFor('today')
 export const AGENT = 'today'
 // GUARDS on a runaway, not limits (Roy, 2026-12-07): each refusal names one fix.
 export const MAX_ROUNDS = 10

@@ -17,6 +17,7 @@ import { isLong } from '../situation/horizon.js'
 import { isCall } from '../situation/industries.js'
 import { canSeeSituation } from '../situation/access.js'
 import { layerOf, layerName, MACRO } from '../situation/sectors.js'
+import { isOutput } from '../situation/entities.js'
 
 const LOG = '[situationTool]'
 
@@ -39,10 +40,10 @@ export function formatSummary(run) {
     const dec = (run.run.stats?.decisions ?? []).filter(d => d.applied && d.decision !== 'none').slice(0, 8)
     return [
         `SITUATION NETWORK — ${run.run.kind} run of ${run.run.as_of}${run.run.trigger ? ` (${run.run.trigger})` : ''}. A forward test, untested.`,
-        `INDUSTRY CALLS, NEAR — 0–6 months (≥ 60% over every path): ${callsIn(run.industries.filter(r => r.level !== 'market'))}`,
+        `INDUSTRY CALLS, NEAR — 0–6 months (≥ 60% over every path): ${callsIn(run.industries.filter(r => !isOutput(r)))}`,
         // THE MARKET (layers §8.7 1): the chance the network's EVENTS push an index up or down on net — never the chance
         // its price rises or falls (the network holds shocks, not the market's drift, so it leans to "down").
-        run.industries.some(r => r.level === 'market') ? `THE MARKET — the chance the network's events push each index up / down on net (NOT the chance its price rises or falls; the network leans to "down" since it holds shocks, not the usual drift — say so): ${run.industries.filter(r => r.level === 'market').map(r => `${r.name} up ${pct(r.p_win)} / down ${pct(r.p_lose)}`).join('; ')}` : null,
+        run.industries.some(isOutput) ? `THE MARKET — the chance the network's events push each index up / down on net (NOT the chance its price rises or falls; the network leans to "down" since it holds shocks, not the usual drift — say so): ${run.industries.filter(isOutput).map(r => `${r.name} up ${pct(r.p_win)} / down ${pct(r.p_lose)}`).join('; ')}` : null,
         far.length ? `INDUSTRY CALLS, FAR — effects that start 6–24 months out (≥ 60%): ${callsIn(far)}` : null,
         warn.length ? `EARLY WARNINGS (a dormant branch woke; shown beside the scores, not in them): ${warn.map(w => `${w.question} → ${w.label} (${pct(w.p)})`).join('; ')}` : null,
         `OPEN QUESTIONS (${live.filter(n => n.kind === 'open').length}):`,

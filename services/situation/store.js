@@ -8,6 +8,7 @@
 // on Render only.
 
 import { situationDb } from './sourceDb.js'
+import { modelsNow } from './models.js'
 import { checkRun, checkState, checkSectorState, checkNode, checkLink, checkDropped, checkIndustry, checkForecast, checkOutside, newId } from './model.js'
 
 export const COLLECTIONS = Object.freeze({
@@ -112,7 +113,7 @@ export function checkBundle(bundle = {}) {
 }
 
 /**
- * Write a whole run, then mark it complete. → `{ ok: true, run_id }` or `{ ok: false, reason }` (nothing written when
+ * Write a whole run, with the models its steps ran on (models.modelsNow), then mark it complete. → `{ ok: true, run_id }` or `{ ok: false, reason }` (nothing written when
  * a check fails). A write that fails part-way leaves the run INCOMPLETE, which every reader skips.
  */
 export async function saveRun(bundle, deps = _deps) {
@@ -124,7 +125,7 @@ export async function saveRun(bundle, deps = _deps) {
     const run_id = b.run.run_id
     const stamp = (docs) => docs.map(d => ({ ...d, run_id }))
     const c = (k) => db.collection(COLLECTIONS[k])
-    await c('runs').insertOne({ ...b.run, complete: false, started_at: deps.now(), finished_at: null })
+    await c('runs').insertOne({ ...b.run, models: modelsNow(), complete: false, started_at: deps.now(), finished_at: null })
     if (b.state) await c('states').insertOne({ ...b.state, run_id })
     if (b.sector_states.length) await c('sectorStates').insertMany(stamp(b.sector_states))
     if (b.nodes.length) await c('nodes').insertMany(stamp(b.nodes))
@@ -246,21 +247,6 @@ export async function lastOdds(node_id, before, deps = _deps) {
         .sort({ as_of: -1, finished_at: -1 }).limit(1).toArray()
     if (!runs.length) return null
     return Object.fromEntries(rows.filter(r => r.run_id === runs[0].run_id).map(r => [r.option, r.p]))
-}
-
-/** Set fields on one node of one run (Roy's override from the board or the card). → true when it matched. */
-export async function updateNode(run_id, node_id, set, deps = _deps) {
-    const db = await deps.db()
-    const r = await db.collection(COLLECTIONS.nodes).updateOne({ run_id, node_id }, { $set: set })
-    return r.matchedCount > 0
-}
-
-/** Insert forecasts outside a run's save (an override's numbers). */
-export async function addForecasts(rows, run_id, deps = _deps) {
-    if (!rows?.length) return 0
-    const db = await deps.db()
-    await db.collection(COLLECTIONS.forecasts).insertMany(rows.map(r => ({ ...r, run_id })))
-    return rows.length
 }
 
 /** The complete runs, newest first, headers only (the board's history). */

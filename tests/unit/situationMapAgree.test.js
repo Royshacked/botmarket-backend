@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { agreeEffects, mapBranches, _setIO, MAP_RUNS } from '../../services/situation/industries.js'
+import { agreeEffects, mapBranches, _setIO } from '../../services/situation/industries.js'
+import { STEPS } from '../../services/situation/models.js'
 
 const node = (node_id, opts) => ({ node_id, question: node_id, status: 'live', options: Object.entries(opts).map(([key, p]) => ({ key, label: key, p })) })
 
@@ -14,7 +15,7 @@ test('agreeEffects: kept only when both runs name the same industry, same direct
 })
 
 test('mapBranches: two runs agreed; one failed run → the other alone', async () => {
-    assert.equal(MAP_RUNS, 2)
+    assert.equal(STEPS.influences.runs, 2)
     const nodes = [node('iran', { strike: 0.2, calm: 0.8 })]
     const inds = [{ code: 'OIL', name: 'Oil', sens: null, reactions: [] }, { code: 'HCT', name: 'HC Tech', sens: null, reactions: [] }]
     let n = 0

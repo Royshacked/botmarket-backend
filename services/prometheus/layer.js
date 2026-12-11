@@ -27,7 +27,7 @@
 import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
 import { readHead } from '../situation/networkView.js'
 import { callSide } from '../situation/industries.js'
-import { THEME_LEVEL } from '../situation/themes.js'
+import { THEME_LEVEL, plainName } from '../situation/entities.js'
 import { industryCandidates } from '../houseScan.candidates.js'
 import { liveTrades } from './store.js'
 import { runTrade } from './run.js'
@@ -96,7 +96,7 @@ export async function planNames(head, members, perBasket = PER_BASKET) {
         let names = []
         try { names = (await members(String(r.code), r.level, c)) ?? [] } catch (err) { logger.warn(LOG, 'a basket\'s names could not be read', { code: r.code, error: err.message }); continue }
         let sent = 0
-        const subject = `${r.level === THEME_LEVEL ? 'the theme' : 'the industry'} ${String(r.name ?? r.code).replace(/ \(theme\)$/, '')}`
+        const subject = `${r.level === THEME_LEVEL ? 'the theme' : 'the industry'} ${r.level === THEME_LEVEL ? plainName(r) : r.name ?? r.code}`
         for (const s of names) {
             if (sent >= perBasket) break
             if (!out.has(up(s))) { add(s, c.p, String(r.code), `${calledText(c, subject)} ${up(s)} is one of its names.`); sent++ }

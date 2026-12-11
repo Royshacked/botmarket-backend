@@ -140,11 +140,11 @@ test('the theme line: equal-weight daily returns from 100; a member missing a da
 })
 
 test('theme calls: the theme rows alone, each side on its own line, against the INDUSTRIES\' average', async () => {
-    const { themeCallsOf, sides } = await import('../../services/situation/scorecard.js')
+    const { kindCallsOf, sides } = await import('../../services/situation/scorecard.js')
     const rows = [{ level: 'theme', code: 'T_grid_equipment', p_win: 0.7, p_lose: 0.1, held: { p_win: 0.65, p_lose: 0.1 } },
         { level: 'theme', code: 'T_quantum_computing', p_win: 0.7, p_lose: 0.1, held: { p_win: 0.5, p_lose: 0.1 } },
         { level: 'sub_industry', code: '20104010', p_win: 0.9, p_lose: 0 }]
-    const c = themeCallsOf(rows, '2026-11-02')
+    const c = kindCallsOf(rows, '2026-11-02', 'theme')
     assert.deepEqual(c, { as_of: '2026-11-02', long: ['theme:T_grid_equipment'], short: [] }, 'quantum does not hold on the open questions')
     const dates = ['2026-11-02', '2026-11-03', '2026-11-04']
     const index = Array.from({ length: 10 }, (_, i) => ({ _id: `sub_industry:${i}`, dates, levels: [100, 100, 101] }))
@@ -160,7 +160,7 @@ test('the scorecard reads open and held, so its calls follow the call rule', asy
 })
 
 test('the theme finder: blocks read apart; one on file, one without evidence skipped, every theme read (no cap since 2026-12-07); the rest PROPOSED by the finder', async () => {
-    const { findThemes, readFinder, finderRecord, FINDER_GUARD } = await import('../../services/situation/themes.js')
+    const { findThemes, readFinder, FINDER_GUARD } = await import('../../services/situation/themes.js')
     const ev = (d, u) => `EVIDENCE | ${d} | ${u} | Src | Something concrete happened.`
     const answer = [
         'Here is what I found.',
@@ -193,8 +193,6 @@ test('the theme finder: blocks read apart; one on file, one without evidence ski
     assert.ok(r.cost_usd > 0)
     _setDeps({ call: async () => { throw new Error('down') } })
     assert.deepEqual((await findThemes({ asOf: '2026-11-27' })).gaps, ["the theme finder's search failed: down"])
-    assert.deepEqual(finderRecord([{ named_by: 'finder', status: 'live', confirmed_on: '2026-11-28' }, { named_by: 'finder', status: 'proposed' }, { named_by: 'finder', status: 'dropped', confirmed_on: null }, { named_by: 'roy', status: 'live' }]),
-        { proposed: 3, confirmed: 1, dropped: 1, waiting: 1 })
 })
 
 test('themeLeads: the week\'s big events, the triage\'s passes and the themes heating up, a line each; the finder is shown them as leads, never as evidence', async () => {

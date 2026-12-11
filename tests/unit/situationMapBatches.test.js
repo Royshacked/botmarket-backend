@@ -1,4 +1,4 @@
-// THE MAPPING IN BATCHES + THE COVERAGE CHECK (industries.askInBatches, testModel.mapBatch; 2026-12-09): Luna given 719
+// THE MAPPING IN BATCHES + THE COVERAGE CHECK (industries.askInBatches, models.mapBatch; 2026-12-09): Luna given 719
 // branches in one call answered 229. Batches under the test model only (a switch); a branch left out is asked again once.
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,7 +6,7 @@ import { askInBatches, mapBranches, mapPrompt, targetSets, setGaps, setsWhole, s
 import { SET_OF } from '../../services/situation/sets.js'
 import { targetsOf } from '../../services/situation/userQuestion.js'
 import { mapPart, _setDeps as setPartDeps } from '../../services/situation/companyParts.js'
-import { mapBatch, MAP_BATCH_TEST, TEST_DB } from '../../services/situation/testModel.js'
+import { mapBatch, MAP_BATCH_TEST, TEST_DB } from '../../services/situation/models.js'
 
 const was = { m: process.env.SITUATION_TEST_MODEL, db: process.env.DB_NAME, b: process.env.SITUATION_MAP_BATCH }
 const put = (k, v) => { if (v == null) delete process.env[k]; else process.env[k] = v }

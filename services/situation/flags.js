@@ -23,9 +23,10 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { readRun, listRuns } from './store.js'
 import { callSide } from './industries.js'
+import { MARKET_LEVEL, SECTOR_LEVEL, isOutput } from './entities.js'
 
 const LOG = '[situation.flags]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -40,14 +41,13 @@ export const JUMP_AT = 0.10
 export const WIDE_AT = 4
 /** The run a week's flags compare with: the latest at least this many days before. */
 export const WEEK_GAP_DAYS = 6
-export const FLAGS_MODEL = 'claude-sonnet-5-5', FLAGS_EFFORT = 'low'
 export const FLAG_KINDS = Object.freeze(['move', 'jump', 'woken', 'heat', 'below', 'crisis', 'upside', 'building'])
 /** A tail flag (coverage §6): the chance of a large move at or past this… */
 export const TAIL_AT = 0.25
 /** …or up this much since the week before. Both provisional: set from the first dev weeks. */
 export const TAIL_RISE = 0.10
 /** The rows the tail flags read: the market and the sectors (the broad picture; an industry's tail is its own move). */
-export const TAIL_LEVELS = Object.freeze(['market', 'sector'])
+export const TAIL_LEVELS = Object.freeze([MARKET_LEVEL, SECTOR_LEVEL])
 
 const _deps = {
     db: () => situationDb(), read: (id) => readRun(id), runs: () => listRuns({ limit: 60 }),
@@ -111,6 +111,7 @@ export function moveFlags(prevRows, rows, { prevNodes = [], nodes = [], kind = '
 
 /** JUMPS: a live branch up ≥ JUMP_AT in a week that reaches wide (≥ WIDE_AT targets, or the market). Pure. */
 export function jumpFlags(prevNodes, nodes) {
+    const isIndex = (code) => isOutput({ code })
     const was = new Map(prevNodes.map(n => [n.node_id, n]))
     const out = []
     for (const n of nodes.filter(x => x.status === 'live')) {
@@ -120,8 +121,8 @@ export function jumpFlags(prevNodes, nodes) {
             const then = b.options.find(x => x.key === o.key)?.p
             if (then == null || o.p - then < JUMP_AT) continue
             const codes = (o.effects ?? []).map(e => String(e.code))
-            if (codes.length < WIDE_AT && !codes.some(c => c.startsWith('M_'))) continue
-            out.push({ kind: 'jump', node_id: n.node_id, option: o.key, question: n.question, label: o.label, from: then, to: o.p, reach: codes.length, market: codes.filter(c => c.startsWith('M_')) })
+            if (codes.length < WIDE_AT && !codes.some(isIndex)) continue
+            out.push({ kind: 'jump', node_id: n.node_id, option: o.key, question: n.question, label: o.label, from: then, to: o.p, reach: codes.length, market: codes.filter(isIndex) })
         }
     }
     return out.sort((a, b) => (b.to - b.from) - (a.to - a.from))
@@ -236,7 +237,7 @@ export async function weeklyFlags(run_id, { write = true } = {}) {
             let payer = null
             try { payer = await _deps.payer() } catch { /* unbooked */ }
             try {
-                const res = await _deps.call({ model: modelFor(FLAGS_MODEL), effort: FLAGS_EFFORT, systemPrompt: _deps.system(), user: flagsPrompt(flags, asOf), schema: flagsSchema(),
+                const res = await _deps.call({ ...callOf('risk_flags'), systemPrompt: _deps.system(), user: flagsPrompt(flags, asOf), schema: flagsSchema(),
                     onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
                 for (const l of res?.data?.lines ?? []) if (flags[l.flag - 1]) flags[l.flag - 1].line = clean(l.line, 400)
             } catch (err) { gap = `the lines were not written: ${err.message}` }

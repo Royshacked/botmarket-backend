@@ -6,7 +6,9 @@ import { checkBundle } from '../../services/situation/store.js'
 import { anchorFor } from '../../services/situation/propagate.js'
 
 // The missing-outcomes review never reaches the model from a test.
-_setIO({ outcomes: async () => ({ ok: true, data: { changes: [] }, list: [], cost_usd: 0 }), check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null })), cost_usd: 0 }) })
+_setIO({ outcomes: async () => ({ ok: true, data: { changes: [] }, list: [], cost_usd: 0 }), check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null })), cost_usd: 0 }),
+    // …and a weekly's Grow, contract and themes read nothing real.
+    grow: async () => ({ ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0 }), contract: async (o) => ({ ok: true, nodes: o.nodes, added: [], gaps: [], stats: { rounds: [] }, cost_usd: 0 }), themes: async () => [], mapTrees: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }) })
 
 // The code review's fixes (2026-11-23, Roy: "fix all").
 
@@ -117,28 +119,13 @@ test('runUpdate: if the network moved while it ran (an override), nothing is sav
     assert.deepEqual(rec.order, [])
 })
 
-test('runUpdate: a failed mapping still saves, and its new question ranks at a reach of 1, not at the bottom', async () => {
+test('runUpdate: a failed mapping still saves, its new question kept', async () => {
     const rec = { order: [] }
-    const full = Array.from({ length: 30 }, (_, i) => node(`o${i}`, { a: 0.5, b: 0.5 }, { tree: `t${i}` }))
+    const full = Array.from({ length: 3 }, (_, i) => node(`o${i}`, { a: 0.5, b: 0.5 }, { tree: `t${i}` }))
     _setIO({ ...base(rec), map: async () => ({ ok: false, reason: 'no mapping run answered', cost_usd: 0.1 }), links: async () => ({ ok: true, links: [], cost_usd: 0 }),
-        read: async () => ({ run: { run_id: 'run_1' }, state: null, nodes: full, links: [], dropped: { considered: 30, open: 30, settled: 0, dropped: [] }, industries: [] }),
+        read: async () => ({ run: { run_id: 'run_1' }, state: null, nodes: full, links: [], dropped: { considered: 3, open: 3, settled: 0, dropped: [] }, industries: [] }),
         call: async () => ({ data: { events: [ev({ decision: 'new_question', new_question: newQuestion({ tree: 'minerals' }) })], signposts_fired: [], due: [] } }) })
     const r = await runUpdate({ kind: 'event', trigger: 'x', asOf: '2025-02-04' })
     assert.equal(r.ok, true, r.reason)
-    assert.ok(rec.saved.nodes.some(n => n.question === 'Minerals?'), 'kept over a mapped question with no reach')
-    assert.equal(rec.saved.dropped.dropped.filter(d => d.reason === 'cap').length, 1)
-})
-
-test('runUpdate: the cap drops a node AND its children, and the run still saves', async () => {
-    const rec = { order: [] }
-    const many = Array.from({ length: 20 }, (_, i) => node(`o${i}`, { a: 0.5, b: 0.5 }, { impact: 'high' }))
-    const weak = node('weak', { a: 0.75, b: 0.25 }, { impact: 'low' })
-    const child = node('child', { x: 0.5, y: 0.5 }, { given: { node_id: 'weak', option: 'a' }, impact: 'high' })
-    const all = [...many, weak, child]
-    _setIO({ ...base(rec), read: async () => ({ run: { run_id: 'run_1' }, state: null, nodes: all, links: [], dropped: { considered: 22, open: 22, settled: 0, dropped: [] }, industries: [] }),
-        call: async () => ({ data: { events: [], signposts_fired: [], due: [] } }) })
-    const r = await runUpdate({ kind: 'event', trigger: 'x', asOf: '2025-02-04' })
-    assert.equal(r.ok, true, r.reason)
-    assert.ok(!rec.saved.nodes.some(n => n.node_id === 'weak' || n.node_id === 'child'))
-    assert.ok(rec.saved.dropped.dropped.some(d => d.question === 'Q child?'))
+    assert.ok(rec.saved.nodes.some(n => n.question === 'Minerals?'), 'kept')
 })

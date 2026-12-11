@@ -1,5 +1,5 @@
 // FROM WRITTEN QUESTIONS TO THE NETWORK (docs/design/situation-network-trees.md §3, steps 6–8):
-//   giveOdds  — every question's odds, whole stories a call, RUNS times (prompts/situation_odds.md): a follow-up's odds are
+//   giveOdds  — every question's odds, whole stories a call, several runs (models.js) (prompts/situation_odds.md): a follow-up's odds are
 //               CONDITIONAL on its chain. The parent comes from the writing (grow.js): the runs do not vote on it.
 //   toNodes   — the questions + their odds → checked nodes; one that fails, or is of low impact, takes what hangs under it.
 //   storyLinks — one links call; a link inside one story is dropped (the tree already says it).
@@ -10,16 +10,16 @@ import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { NETWORK_MODEL, NETWORK_EFFORT, RUNS, NO_SIGNPOST, networkSchema, combineRuns, linksFor } from './network.js'
+import { NO_SIGNPOST, oddsSchema, combineRuns, linksFor } from './network.js'
 import { mapBranches, addEffects } from './industries.js'
 import { checkNode, newId } from './model.js'
 import { anchorFor } from './propagate.js'
-import { originOf, layerOf, MACRO } from './sectors.js'
 import { isLong } from './horizon.js'
 import { storyRoots } from './trees.js'
 import { treeText, chainText } from './grow.js'
 import { logger } from '../logger.service.js'
-import { modelFor, runsFor, neededOf } from './testModel.js'
+import { callOf, runsFor, neededOf } from './models.js'
+import { THEME_LEVEL, kindOfCode } from './entities.js'
 
 const LOG = '[situation.odds]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -28,7 +28,7 @@ const _system = makePromptLoader(join(__dirname, '../../prompts/situation_odds.m
 /** Questions per odds call, and branches per mapping call: whole stories are packed up to these. */
 export const ODDS_BATCH = 30
 export const MAP_BATCH = 90
-/** Odds batches asked at the same time (each is RUNS calls). */
+/** Odds batches asked at the same time (each is several runs: models.js). */
 export const CONCURRENCY = 2
 
 const _io = {
@@ -65,13 +65,6 @@ export function stories(questions) {
     return [...out.values()]
 }
 
-/** The odds call's schema: the network's answer without its tree, duplicate and link parts; options by the batch's keys. Pure. */
-export function oddsSchema(batch = null) {
-    const node = networkSchema(batch).properties.nodes.items
-    const { given: _g, duplicate_of: _d, ...properties } = node.properties
-    return { type: 'object', additionalProperties: false, required: ['nodes'], properties: { nodes: { type: 'array', items: { ...node, required: node.required.filter(k => k !== 'given' && k !== 'duplicate_of'), properties } } } }
-}
-
 /**
  * ONE NUMBERING (2026-11-29): a question's number is its number in THE WHOLE TREE (treeText's — its place in `questions`),
  * in the list to answer too. The list used to number its batch 1…k under a tree numbered 1…N, so an answer by the tree's
@@ -105,7 +98,7 @@ export function fromTreeNumbers(run, questions, batch) {
 
 /**
  * Every question's odds → `{ ok: true, odds: Map(id → combined), gaps, cost_usd }`, or `{ ok: false, reason, gaps,
- * cost_usd }` when no question got any. A batch needs two answers of its RUNS; without them it is a gap. Never throws.
+ * cost_usd }` when no question got any. A batch needs two answers of its runs; without them it is a gap. Never throws.
  */
 export async function giveOdds({ text, questions, asOf, answeredText, only = null }) {
     let cost = 0, payer = null
@@ -116,14 +109,14 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
     const batches = pack(stories(questions).map(asked).filter(s => s.length), ODDS_BATCH)
     const run = async (batch) => {
         const user = oddsPrompt(text, questions, batch, answeredText)
-        const one = () => _io.call({ model: modelFor(NETWORK_MODEL), effort: NETWORK_EFFORT, systemPrompt: _io.system(), user, schema: oddsSchema(batch),
+        const one = () => _io.call({ ...callOf('odds'), systemPrompt: _io.system(), user, schema: oddsSchema(batch),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
             .then(r => r?.data ?? null).catch(err => { logger.warn(LOG, 'an odds run failed', { error: err.message }); return null })
         // A batch that comes back with NO odds is asked once more (dev 2026-11-27: the build's whole Information Technology
         // batch got none — "24 questions got no odds" — and the network carried a sector with one question for days).
         for (let attempt = 0; attempt < 2; attempt++) {
-            const asked = runsFor(RUNS), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))
-            const got = runs.length >= neededOf(asked) ? combineRuns(runs, batch, asOf).nodes : new Map()
+            const asked = runsFor('odds'), runs = (await Promise.all(Array.from({ length: asked }, one))).filter(Boolean).map(r => fromTreeNumbers(r, questions, batch))
+            const got = runs.length >= neededOf(asked) ? combineRuns(runs, batch, asOf) : new Map()
             if (got.size || attempt === 1) {
                 if (runs.length < neededOf(asked)) gaps.push(`${batch.length} questions got no odds: only ${runs.length} of ${asked} runs answered`)
                 for (const [n, c] of got) odds.set(batch[n - 1].id, c)
@@ -140,7 +133,7 @@ export async function giveOdds({ text, questions, asOf, answeredText, only = nul
 }
 
 /** The checked fields a layer's own may set (toNodes `extra`): a re-set node keeps when it was asked; who set the odds. */
-export const LAYER_FIELDS = new Set(['asked_on', 'changed_on', 'origin', 'set_by'])
+export const LAYER_FIELDS = new Set(['asked_on', 'changed_on', 'set_by'])
 
 /**
  * The written questions + their odds → `{ nodes, forecasts, dropped }` (dropped as model.checkDropped takes it). Parents come
@@ -172,7 +165,7 @@ export function toNodes(questions, odds, asOf, { known = new Map(), ids: keep = 
             role: q.given ? null : q.role ?? null, role_of: q.given ? null : q.role_of ?? null,
             // The themes it was WRITTEN for — a follow-up's too (grow.ownsTheme reads them next week: one dropped here made the
             // theme ask for its own story again, every weekly).
-            themes: (q.industries ?? []).filter(c => String(c).startsWith('T_')),
+            themes: (q.industries ?? []).filter(c => kindOfCode(c) === THEME_LEVEL),
         })
         if (!checked.ok) { drop(q, 'low_impact', `not usable: ${checked.reason}`); continue }
         const own = extra ? extra(q, checked.value) ?? {} : {}
@@ -186,7 +179,7 @@ export function toNodes(questions, odds, asOf, { known = new Map(), ids: keep = 
     }
     // A follow-up's odds are conditional on its branch (a question under an ANSWERED one starts again: not conditional).
     const conditional = new Set(questions.filter(q => q.given && nodes.has(q.id)).map(q => nodes.get(q.id).node_id))
-    const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: conditional.has(n.node_id) })))
+    const forecasts = kept.flatMap(n => n.options.map(o => ({ node_id: n.node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: n.layer, follow_up: conditional.has(n.node_id) })))
     // `idOf`: each kept question's id → its node id (the contract step reads which node a written question became).
     return { nodes: kept, forecasts, dropped, idOf: new Map([...nodes.entries()].map(([qid, n]) => [qid, n.node_id])) }
 }
@@ -272,6 +265,3 @@ export async function mapOntoThemes(nodes, targets, mapOne = mapTrees) {
     return { ok: failed.length < targets.length || !targets.length, nodes: out, added, failed, cost_usd: cost }
 }
 const count = (nodes, code) => nodes.reduce((s, n) => s + n.options.reduce((x, o) => x + (o.effects ?? []).filter(e => e.code === code).length, 0), 0)
-
-/** How many nodes are about the macro picture, and about a sector. Pure. */
-export const aboutCounts = (nodes) => ({ macro: nodes.filter(n => layerOf(n) === MACRO).length, sector: nodes.filter(n => layerOf(n) !== MACRO).length })

@@ -6,6 +6,7 @@ import {
     SECTIONS, SETTLED_AT,
 } from '../../services/situation/model.js'
 import { checkBundle, saveRun, latestRun, readRun, _resetIndexes, COLLECTIONS } from '../../services/situation/store.js'
+import { modelsNow } from '../../services/situation/models.js'
 
 const item = (over = {}) => ({ text: '10-year at 4.6%, rising since September', value: 4.6, as_of: '2024-12-31', source: 'FRED DGS10', tag: 'fact', ...over })
 const emptySections = () => Object.fromEntries(SECTIONS.map(s => [s, []]))
@@ -202,6 +203,7 @@ test('saveRun writes the run whole, stamps every record, then marks it complete;
     assert.equal(r.ok, true)
     const back = await readRun(r.run_id, deps)
     assert.equal(back.run.complete, true)
+    assert.deepEqual(back.run.models, modelsNow(), 'the run says what each step ran on')
     assert.equal(back.nodes.length, 2)
     assert.ok(back.nodes.every(n => n.run_id === r.run_id))
     assert.equal(back.links[0].from.node_id, 'n_q1')

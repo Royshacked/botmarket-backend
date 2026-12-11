@@ -196,7 +196,7 @@ average industry — open.
    head's 2,284 (736 of 889 answers empty) and was stopped before it saved. Measured: given the sector layer's 719
    branches in ONE call, Luna answered 229 and skipped the rest — spread through the list, a normal finish, not a cut —
    while on the macro layer's 170 it answered every one; ~5% of its codes were GICS groups not on the list (2550, 5510).
-   Fix (industries.askInBatches, shared with mapPart): batches of 100 under the test model only (testModel.mapBatch, a
+   Fix (industries.askInBatches, shared with mapPart): batches of 100 under the test model only (models.mapBatch, a
    switch — `SITUATION_MAP_BATCH` a number or `off`; Sonnet / Opus map whole), a branch left out asked again once on
    any model, and the prompt line "answer every number, only listed codes". Re-measured: 2,402 effects (1,175 up /
    1,227 down), 88 empty, 0 unanswered, $0.13 for the network.

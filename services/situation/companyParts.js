@@ -28,9 +28,9 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor, runsFor } from './testModel.js'
+import { callOf, runsFor } from './models.js'
 import { latestRun, readRun } from './store.js'
-import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, answerCheck, targetSets, setsWhole, branchList, scoreIndustries, fillDegrees, MAP_RUNS, MAP_EFFORT, MAP_MODEL } from './industries.js'
+import { isCall, callSide, mapSchema, shapeEffects, agreeEffects, askInBatches, answerCheck, targetSets, setsWhole, branchList, scoreIndustries, fillDegrees } from './industries.js'
 import { giveOdds, toNodes, storyLinks } from './odds.js'
 import { nodesAsQuestions } from './grow.js'
 import { listThemes } from './themes.js'
@@ -51,6 +51,7 @@ import { resolve } from './propagate.js'
 import { PARTS, spreadSide } from './companyNet.js'
 import { PROTEUS_BY } from './companyNetDb.js'
 import { readCompany, updateCompany, HEAVY } from './questionStore.js'
+import { COMPANY_LEVEL, companyCode, symbolOf, isBasket } from './entities.js'
 
 const LOG = '[situation.companyParts]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -63,14 +64,10 @@ export const SHORTLIST = 15, PICK = 8, PEERS = 6
 /** A part's question limit (its own, outside the network's 130). */
 // GUARDS, not caps (one-source.md §5b, Roy 2026-12-07): 10× the old 15 / 15 / 4; past one, the rest is cut and logged as an error.
 export const MAX_QUESTIONS = Object.freeze({ ind: 150, theme: 150, co: 40 })
-export const PART_MODEL = 'claude-sonnet-5-5', PART_EFFORT = 'medium'
 /** The main branches a reading is shown to hang its questions under. */
 export const BRANCHES_SHOWN = 16
-export const COMPANY_LEVEL = 'company'
 /** The source of Prometheus's own parts (services/prometheus/questions.js — the string is his; a constant here, no import cycle). */
 export const PROMETHEUS = 'prometheus'
-export const companyCode = (symbol) => `C_${String(symbol).toUpperCase()}`
-export const isCompanyCode = (code) => /^C_[A-Z0-9.-]+$/.test(String(code ?? ''))
 
 const _deps = {
     db: () => situationDb(), now: () => new Date(),
@@ -102,7 +99,7 @@ export const COMPANY_SCORES = 'situation_company_scores'
 export function scoreHistoryRows(part, asOf, rows = []) {
     const paths = (ps) => (ps ?? []).slice(0, 3).map(x => ({ question: x.question, label: x.label, weight: x.weight }))
     return rows.filter(r => r?.code).map(r => ({
-        _id: `${part}|${r.code}|${asOf}`, part, code: r.code, symbol: String(r.code).replace(/^C_/, ''), name: r.name ?? null, as_of: asOf,
+        _id: `${part}|${r.code}|${asOf}`, part, code: r.code, symbol: symbolOf(r.code), name: r.name ?? null, as_of: asOf,
         p_win: r.p_win ?? null, p_lose: r.p_lose ?? null, paths: paths(r.paths),
         far: r.far ? { p_win: r.far.p_win ?? null, p_lose: r.far.p_lose ?? null, paths: paths(r.far.paths) } : null,
     }))
@@ -124,7 +121,7 @@ const slug = (key) => clean(key, 40).replace(/[^a-zA-Z0-9]+/g, '_').toLowerCase(
 export function openers({ industries = [], flags = null, themes = [] }) {
     const out = []
     // Industries only: a theme opens its own part, the market (M_) and a sector (S_, coverage §5) none.
-    const calls = industries.filter(r => !String(r.code).startsWith('T_') && r.level !== 'market' && r.level !== 'sector' && isCall(r))
+    const calls = industries.filter(r => isBasket(r) && isCall(r))
         .map(r => ({ key: `ind:${r.level}:${r.code}`, kind: 'ind', basket: `${r.level}:${r.code}`, name: r.name, source: 'call', side: callSide(r), strength: Math.max(r.p_win, r.p_lose), paths: r.paths ?? [] }))
         .sort((a, b) => b.strength - a.strength)
     out.push(...calls)
@@ -339,7 +336,7 @@ export function ancestors(questions, head) {
 
 /**
  * Build ONE part → `{ ok, part, nodes, links, cost_usd, gaps }` (nothing saved). The reading, the network's odds (the
- * chain above each question shown), the mapping onto the picked companies (MAP_RUNS runs agreed), the links against the
+ * chain above each question shown), the mapping onto the picked companies (its runs agreed), the links against the
  * main questions it touches. A step that fails fails the part (tried again next week), its cost counted.
  */
 export async function buildPart(part, { asOf, head, looks, flags, names = new Map(), taken = new Set(), others = [] }) {
@@ -357,7 +354,7 @@ export async function buildPart(part, { asOf, head, looks, flags, names = new Ma
     }
     const branches = partBranches(part, head)
     let res
-    try { res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.readingSystem(), user: readingPrompt(part, { asOf, names, branches, companies }), schema: readingSchema(), onUsage }) } catch (err) { return { ok: false, reason: `${part.key}: the reading failed: ${err.message}`, cost_usd: cost } }
+    try { res = await _deps.call({ ...callOf('ask_company'), systemPrompt: _deps.readingSystem(), user: readingPrompt(part, { asOf, names, branches, companies }), schema: readingSchema(), onUsage }) } catch (err) { return { ok: false, reason: `${part.key}: the reading failed: ${err.message}`, cost_usd: cost } }
     const { picked, questions } = readAnswer(res?.data, part, { branches, shortlisted: list })
     if (!picked.length || !questions.length) return { ok: false, reason: `${part.key}: the reading gave ${picked.length} companies and ${questions.length} usable questions`, cost_usd: cost }
     // The part's EPS question, written by code (companyEarnings.js): the most exposed picked company reporting soon.
@@ -422,7 +419,7 @@ export function networkBranches(nodes, head, branches) {
 /**
  * The company mapping of one part (prompts/situation_company_map.md): its questions' branches and the main network's
  * branches it stands on (networkBranches), onto its picked companies as `C_` codes — every effect RELATIVE TO THE
- * COMPANY'S OWN INDUSTRY, the way its calls are graded — MAP_RUNS runs agreed. → `{ ok, nodes (effects set), network:
+ * COMPANY'S OWN INDUSTRY, the way its calls are graded — its runs agreed. → `{ ok, nodes (effects set), network:
  * [{ node_id, option, effects }] (the main branches that move a company) }` or `{ ok: false, reason }`.
  */
 export async function mapPart(nodes, targets, { head, above = [], branches = [], names = new Map(), onUsage }) {
@@ -430,14 +427,14 @@ export async function mapPart(nodes, targets, { head, above = [], branches = [],
     const net = networkBranches(nodes, head, branches)
     const bl = [...branchList(nodes, [...above, ...nodes]), ...net]
     // In batches under a cheap test model, a branch left out asked again (industries.askInBatches, 2026-12-09).
-    const ask = (chunk, notes) => _deps.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, chunk, names, notes), schema: mapSchema(), onUsage })
+    const ask = (chunk, notes) => _deps.call({ ...callOf('influences'), systemPrompt: _deps.mapSystem(), user: mapPromptFor(targets, chunk, names, notes), schema: mapSchema(), onUsage })
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null)).catch(err => { logger.warn(LOG, 'a company mapping run failed', { error: err.message }); return null })
     // ONE SET, as the main mapping (industries.targetSets — a set registered by code, e.g. a company's share classes).
     const sets = targetSets([...codes].map(code => ({ code })))
     const check = answerCheck(bl, sets)
     const whole = (fx) => (sets.size ? setsWhole(fx, sets).effects : fx)
     const one = () => askInBatches(bl, ask, { log: LOG, what: 'company mapping', check })
-    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
+    const runs = (await Promise.all(Array.from({ length: runsFor('influences') }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered' }
     const effects = whole(runs.length === 1 ? runs[0].effects : agreeEffects(whole(runs[0].effects), whole(runs[1].effects)).effects)
     return {
@@ -469,7 +466,7 @@ export function scoreParts(head, parts, cnodes, clinks, names = new Map(), chain
     const targets = parts.flatMap(p => p.picked.map(c => ({ code: companyCode(c.symbol), name: names.get(c.symbol) ?? c.symbol, level: COMPANY_LEVEL })))
     const rows = scoreIndustries(nodes, [...(head?.links ?? []), ...clinks], effects, targets, { asOf: head?.run?.as_of ?? null, chains })
     const byCode = new Map(rows.map(r => [r.code, r]))
-    return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: r.code.slice(2), call: callSide(r) }))]))
+    return new Map(parts.map(p => [p.key, p.picked.map(c => byCode.get(companyCode(c.symbol))).filter(Boolean).map(r => ({ ...r, symbol: symbolOf(r.code), call: callSide(r) }))]))
 }
 
 /** The parts' companies' chains (absolute-odds.md) → Map(C_ code → chain). Throws on a failed read: never scored without them. */
@@ -584,7 +581,7 @@ export async function reviewPart(part, nodes, { asOf, names = new Map() }) {
     const byCode = list.filter(x => isEps(x.node)).map(x => x.n)
     let res
     try {
-        res = await _deps.call({ model: modelFor(PART_MODEL), effort: PART_EFFORT, systemPrompt: _deps.updateSystem(), user: updatePrompt(asOf, since, list, articles, [], reviewHeader(part, byCode), { names }), schema: updateSchema(), onUsage })
+        res = await _deps.call({ ...callOf('read_company'), systemPrompt: _deps.updateSystem(), user: updatePrompt(asOf, since, list, articles, reviewHeader(part, byCode), { names }), schema: updateSchema(), onUsage })
     } catch (err) { return { ok: false, reason: `${part.key}: the review failed: ${err.message}`, cost_usd: cost } }
     if (!res?.data) return { ok: false, reason: `${part.key}: the review returned no answer`, cost_usd: cost }
     const skipped = (res.data.events ?? []).filter(e => !REVIEW_DECISIONS.includes(e.decision)).map(e => ({ decision: e.decision, summary: clean(e.summary, 300) }))

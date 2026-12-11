@@ -7,8 +7,7 @@ import { situationDb } from '../situation/sourceDb.js'
 import { COLLECTIONS, listRuns, readRunKept } from '../situation/store.js'
 import { windowView, pathsOf, flagLines } from '../situation/forecast.js'
 import { readNetworkFlags } from '../situation/flags.js'
-import { MARKET_LEVEL, SECTOR_LEVEL } from '../situation/market.js'
-import { THEME_LEVEL } from '../situation/themes.js'
+import { isOutput, plainName, wordOf } from '../situation/entities.js'
 import { liveTrades, tradeHistory } from '../prometheus/store.js'
 import { tradeOdds } from '../prometheus/view.js'
 import { COLLECTION as SETUPS } from '../proteus/store.js'
@@ -25,8 +24,6 @@ const fin = (x) => Number.isFinite(x)
 const r3 = (x) => (fin(x) ? Math.round(x * 1000) / 1000 : null)
 const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
 const day = (iso) => String(iso ?? '').slice(0, 10)
-const kindOf = (level) => (level === THEME_LEVEL ? 'theme' : level === SECTOR_LEVEL ? 'sector' : 'industry')
-const nameOf = (r) => String(r.name ?? r.code).replace(/ \((theme|sector)\)$/, '')
 const side = (w) => (w ? { p_win: w.p_win, p_lose: w.p_lose, call: w.call } : null)
 
 // ─── the groups ───
@@ -42,12 +39,12 @@ export function groupBlocks({ runs, rowsByRun, latest, flags = null }) {
     const fl = flagLines(flags)
     const out = []
     for (const r of rowsByRun.get(head.run_id) ?? []) {
-        if (r.level === MARKET_LEVEL) continue
+        if (isOutput(r)) continue
         const path = runs.map(run => {
             const x = (rowsByRun.get(run.run_id) ?? []).find(y => String(y.code) === String(r.code))
             return x ? { as_of: run.as_of, kind: run.kind ?? null, near: side(windowView(x)), far: side(windowView(x.far)) } : null
         }).filter(Boolean)
-        out.push({ key: String(r.code), kind: kindOf(r.level), name: nameOf(r), near: side(windowView(r)), far: side(windowView(r.far)), path,
+        out.push({ key: String(r.code), kind: wordOf(r), name: plainName(r), near: side(windowView(r)), far: side(windowView(r.far)), path,
             drivers: { near: pathsOf(r.paths, latest.nodes, r.code).slice(0, DRIVERS), far: pathsOf(r.far?.paths, latest.nodes, r.code).slice(0, DRIVERS) },
             flags: fl.filter(f => String(f.code) === String(r.code) || String(f.code) === `${r.level}:${r.code}`).map(f => f.line).filter(Boolean) })
     }

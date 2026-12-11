@@ -32,9 +32,9 @@ import { mapPart, partBranches, factLine, PARTS } from '../services/situation/co
 import { LOOK } from '../services/situation/companyLook.js'
 import { readCompany } from '../services/situation/questionStore.js'
 import { situationDb } from '../services/situation/sourceDb.js'
-import { listThemes, withThemes, themeTargets } from '../services/situation/themes.js'
+import { listThemes, themeTargets } from '../services/situation/themes.js'
 import { mapOntoThemes } from '../services/situation/odds.js'
-import { withMarket, withSectors } from '../services/situation/market.js'
+import { allTargets } from '../services/situation/targets.js'
 import { calcCost } from '../services/tokenUsage.service.js'
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null }
@@ -59,7 +59,7 @@ async function applyAll() {
         // ── 1. the main network ──
         const names = new Map(head.industries.map(r => [`${r.level}:${r.code}`, r.name]))
         const exp = await buildExposures(names)
-        const inds = withMarket(withSectors(withThemes(exp.industries, await listThemes({ status: 'live' })), exp.sector_sens))
+        const inds = allTargets(exp.industries, { themes: await listThemes({ status: 'live' }), sens: exp.sector_sens })
         const live = head.nodes.filter(n => n.status === 'live')
         const mm = await mapByLayer(live, inds)
         if (!mm.ok) { console.log(`the main mapping failed: ${mm.reason} — nothing saved`); return false }
@@ -149,7 +149,7 @@ const qs = head.nodes.filter(n => n.status === 'live' && Q_RE.test(n.question))
 const names = new Map(head.industries.map(r => [`${r.level}:${r.code}`, r.name]))
 const exp = await buildExposures(names)
 // The targets as the build sends them (treeBuild): the industries, the live themes, the sectors and the market.
-const inds = withMarket(withSectors(withThemes(exp.industries, await listThemes({ status: 'live' })), exp.sector_sens))
+const inds = allTargets(exp.industries, { themes: await listThemes({ status: 'live' }), sens: exp.sector_sens })
 const main = await mapBranches(qs, inds, { all: head.nodes })
 console.log(`\n=== MAIN NETWORK: ${qs.length} questions · ${main.ok ? '' : `FAILED ${main.reason} · `}cost $${(main.cost_usd ?? 0).toFixed(2)} ===`)
 for (const n of qs) {

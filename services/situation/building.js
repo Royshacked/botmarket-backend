@@ -23,7 +23,8 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
+import { KINDS, wordOf } from './entities.js'
 
 const LOG = '[situation.building]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -35,7 +36,6 @@ export const READINGS = 5
 export const MIN_READINGS = 3
 /** Series a call reads at most (one kind is split into calls of this many). */
 export const BATCH = 60
-export const BUILDING_MODEL = 'claude-sonnet-5-5', BUILDING_EFFORT = 'medium'
 export const UNITS = Object.freeze(['chance', '$', 'R', 'score', 'text'])
 
 // ─── The registry ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -146,7 +146,7 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * The week's building read → `{ flags, judged, dropped, gaps, cost_usd }`. Every reader's series (a failing reader is a gap,
  * the rest go on), the long-enough ones judged in batches by kind, each finding checked. Never throws.
  */
-export async function buildingFlags(ctx = {}, { model = BUILDING_MODEL } = {}) {
+export async function buildingFlags(ctx = {}) {
     if (!READERS.size) registerDefaults()
     const out = { flags: [], judged: 0, dropped: [], gaps: [], cost_usd: 0 }
     const all = []
@@ -165,7 +165,7 @@ export async function buildingFlags(ctx = {}, { model = BUILDING_MODEL } = {}) {
         for (let i = 0; i < of.length; i += BATCH) {
             const batch = of.slice(i, i + BATCH)
             try {
-                const res = await _deps.call({ model: modelFor(model), effort: BUILDING_EFFORT, systemPrompt: _deps.system(), schema: buildingSchema(), maxTokens: 16000,
+                const res = await _deps.call({ ...callOf('building'), systemPrompt: _deps.system(), schema: buildingSchema(), maxTokens: 16000,
                     user: [`AS-OF: ${ctx.asOf ?? 'this week'}. ${batch.length} ${kind} series, each with its last readings (oldest first) and the reasons recorded with them.`, '', ...batch.map((s, j) => seriesText(s, j + 1)), '', 'What is building?'].join('\n'),
                     onUsage: (usage, m) => { out.cost_usd += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
                 for (const f of res?.data?.building ?? []) {
@@ -186,7 +186,6 @@ export async function buildingFlags(ctx = {}, { model = BUILDING_MODEL } = {}) {
 const CHANCES = Object.freeze({ 'chance to win, 6m': { unit: 'chance', sense: 1 }, 'chance to lose, 6m': { unit: 'chance', sense: -1 }, 'chance to win, 6-24m': { unit: 'chance', sense: 1 }, 'chance to lose, 6-24m': { unit: 'chance', sense: -1 } })
 const chanceValues = (r) => ({ 'chance to win, 6m': r.p_win, 'chance to lose, 6m': r.p_lose, 'chance to win, 6-24m': r.far?.p_win, 'chance to lose, 6-24m': r.far?.p_lose })
 const pathWhy = (r) => [...(r.paths ?? []).slice(0, 2), ...(r.far?.paths ?? []).slice(0, 1)].map(p => `"${clean(p.question, 140)}" → ${clean(p.label, 60)} (${(p.weight ?? 0) >= 0 ? 'helps' : 'hurts'})`).join('; ')
-const LEVEL_KIND = Object.freeze({ market: 'market', sector: 'sector', theme: 'theme', industry_group: 'industry', industry: 'industry', sub_industry: 'industry' })
 
 /**
  * The network's targets (sectors, industries at every level, themes, the market): the head's line back a week at a time
@@ -196,8 +195,8 @@ export function networkSeries(runsRows) {
     const by = new Map()
     for (const { as_of, rows } of runsRows) {
         for (const r of rows ?? []) {
-            const kind = LEVEL_KIND[r.level]
-            if (!kind) continue
+            if (!KINDS[r.level]) continue
+            const kind = wordOf(r)
             const key = `${r.level}:${r.code}`
             const s = by.get(key) ?? { kind, id: r.code, name: kind === 'industry' ? `${r.name} (${String(r.level).replace('_', ' ')})` : r.name, labels: CHANCES, readings: [], why: [] }
             s.readings.push({ on: as_of, values: chanceValues(r) })

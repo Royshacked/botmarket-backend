@@ -751,8 +751,7 @@ Roy: "we don't need echo and event driven". The event analyst, his pipeline (int
 watch, grades), his loops (`echoReads`, `echoPipeline`), `/api/forecast/echo`, the Forecast view's Event driven tab and
 Mentor's Echo hand-off are gone, code and data (`scripts/delete-echo.mjs`; the history is in
 [echo-pipeline.md](docs/design/echo-pipeline.md) and [echo-desk.md](docs/design/echo-desk.md)). KEPT: the Federal
-Register, FMP news and defense-award readers (`services/situation/intake.js`, the situation network's) and `sectorEtf`
-(`services/situation/market.js`, Prometheus's calls' sector yardstick). `research_queue` keeps the `echo` source so
+Register, FMP news and defense-award readers (`services/situation/intake.js`, the situation network's). `research_queue` keeps the `echo` source so
 his old rows validate.
 
 ### The situation network — what is next, scored over every path (2026-11-23)
@@ -783,15 +782,12 @@ is deferred.
   resolved); silence accepts; an override is a new run with both numbers logged.
 - **The forward test** (`scorecard.js`, `control.js`): Brier against equal odds, calibration, industry long − short at 3
   and 6 months, the plain-question control; the pass rule declared before the start.
-- **The sector layer** ([situation-network-layers.md](docs/design/situation-network-layers.md), 2026-11-23; on with the
-  network, `SITUATION_SECTORS=off` for macro only): under the macro layer, one small state per GICS sector (`sectorState.js`:
+- **The sector layer** ([situation-network-layers.md](docs/design/situation-network-layers.md), 2026-11-23): under the macro layer, one small state per GICS sector (`sectorState.js`:
   the macro backdrop and its prices by code; its own news — two GNews topics, two Federal Register terms, FMP news on its
-  largest names — policy, calendar and 1–6 questions) grown into its own trees at 3 open questions per sector (30 across
-  sectors). ONE network: links cross layers (macro → sector, sector → sector, sector → macro); a sector question reaching 3+
-  sectors is promoted to macro. A weekly update runs the macro call and one call per sector; the triage names the layers an
+  largest names — policy and calendar). The questions are written together, as trees (`treeBuild.js`; the first, layered build was
+  deleted 2026-12-11). ONE network: links cross layers (macro → sector, sector → sector, sector → macro). A weekly update runs the macro call and one call per sector; the triage names the layers an
   event touches. Every weekly update REWRITES the descriptions (macro, then each sector) from the week's news and the live
-  questions, so the picture never lags the network. A promoted question keeps its origin: graded, and counted in
-  "macro alone", by the layer it was born in. Industries are scored over both layers and over the macro layer alone;
+  questions, so the picture never lags the network. Industries are scored over both layers and over the macro layer alone;
   the scorecard grades each layer.
   MISSING OUTCOMES (docs/design/situation-network-outcomes.md, 2026-11-24): every weekly update and rebuild runs a separate
   review that attacks each question's options (a plausible outcome missing, or two lumped that move industries differently)

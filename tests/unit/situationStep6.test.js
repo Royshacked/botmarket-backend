@@ -1,9 +1,9 @@
-// TREES STEP 6, the updates (situation-network-trees.md §6, §6.1; Roy's choices 2026-11-26): a network built as trees
-// grows on the weekly only, holds the tree limits at every update, has no promotion, keeps no link inside a story; the
-// review writes no follow-ups and leaves a question it changed alone for four weeks. A layered network is unchanged.
+// THE UPDATES (situation-network-trees.md §6, §6.1; Roy's choices 2026-11-26): the network grows on the weekly only, holds
+// the guard at every update, keeps no link inside a story; the review writes no follow-ups and leaves a question it changed
+// alone for four weeks.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { runUpdate, isTreeRun, growText, _setIO } from '../../services/situation/update.js'
+import { runUpdate, growText, _setIO } from '../../services/situation/update.js'
 import { applyOutcomes, REVIEW_QUIET_DAYS } from '../../services/situation/outcomes.js'
 import { giveOdds, toNodes, _setIO as setOddsIO } from '../../services/situation/odds.js'
 import { anchorFor } from '../../services/situation/propagate.js'
@@ -21,15 +21,15 @@ const sstate = (sector) => ({ sector, as_of: asOf, sections: { backdrop: [], pri
 const article = { url: 'u1', title: 'Chips', source: 'AP', published_at: '2025-01-10T10:00:00Z', text: '' }
 const INDS = [{ code: '45301020', name: 'Semis', level: 'industry', p_win: 0.2, p_lose: 0.1 }]
 
-/** An update over `nodes` on a network built as trees (or not). `grow` answers the weekly Grow. → { r, saved, seen }. */
-async function update({ nodes, trees = true, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null, themes = [], contract = null, prevCoverage = null }) {
+/** An update over `nodes` . `grow` answers the weekly Grow. → { r, saved, seen }. */
+async function update({ nodes, kind = 'weekly', grow = null, links = [], review = { changes: [] }, odds = null, fresh = null, themes = [], contract = null, prevCoverage = null }) {
     const ns = nodes.map(n => ({ ...n, anchor: anchorFor(nodes, [], n.node_id, asOf) }))
     const seen = { grow: 0, odds: [], links: [], review: 0, contract: [] }
     let saved = null
     _setIO({
-        sectorsOn: () => true, names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0, themes: async () => themes,
+        names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0, themes: async () => themes,
         latest: async () => ({ run_id: 'run_1', as_of: asOf }),
-        read: async () => ({ run: { run_id: 'run_1', stats: trees ? { trees: { stories: 2 }, ...(prevCoverage ? { coverage: prevCoverage } : {}) } : {} }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
+        read: async () => ({ run: { run_id: 'run_1', stats: { trees: { stories: 2 }, ...(prevCoverage ? { coverage: prevCoverage } : {}) } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
             nodes: ns, links: [], dropped: { considered: ns.length, open: ns.length, settled: 0, dropped: [] }, industries: INDS }),
         news: async () => ({ articles: [article], gaps: [] }), sectorNews: async () => ({ articles: [article], gaps: [] }),
         call: async () => ({ data: { events: [], signposts_fired: [], due: [] } }),
@@ -54,12 +54,7 @@ const followUp = (under, option = 'yes') => (o) => ({ ok: true, questions: [...o
     added: [{ id: 'g1', question: 'Then what?', tree: 'm', layer: 'macro', impact: 'high', why: 'w', options: [{ key: 'a', label: 'A', rough: 0.5, ends: null }, { key: 'b', label: 'B', rough: 0.5, ends: null }], given: { q: under, option }, industries: [], months: 2 }],
     ends: [{ node_id: under, option: 'no', ends: 'nothing further' }], stats: { grown: 1, ended: 1 }, gaps: [], cost_usd: 0.5 })
 
-test('isTreeRun: a run whose stats carry `trees`', () => {
-    assert.equal(isTreeRun({ run: { stats: { trees: {} } } }), true)
-    assert.deepEqual([isTreeRun({ run: { stats: {} } }), isTreeRun(null)], [false, false])
-})
-
-test('weekly on a tree network: the follow-up hangs under its branch with odds, effects, a link, a forecast and a card line; ends kept; the marker carried', async () => {
+test('weekly: the follow-up hangs under its branch with odds, effects, a link, a forecast and a card line; ends kept', async () => {
     const across = () => ({ link_id: 'L1', from: { node_id: 'other', option: 'yes' }, to: { node_id: 'x', option: 'a' }, shift: 0.5, lag: null, why: 'w', live: true })
     const { r, saved, seen } = await update({ nodes: [node('m'), node('other')], grow: followUp('m'), links: [(all, ids) => ({ ...across(), to: { node_id: ids[0], option: 'a' } }), (all, ids) => ({ ...across(), link_id: 'L2', from: { node_id: 'm', option: 'yes' }, to: { node_id: ids[0], option: 'a' } })] })
     assert.equal(r.ok, true, r.reason)
@@ -72,13 +67,12 @@ test('weekly on a tree network: the follow-up hangs under its branch with odds, 
     assert.ok(r.stats.review.some(x => x.why === 'follow_up' && x.node_id === f.node_id && x.parent === 'm'))
     assert.deepEqual([seen.grow, seen.odds, seen.growSectors], [1, [['g1']], ['45']])
     assert.match(seen.growText, /THIS WEEK'S NEWS, Macro \(1\)/)
-    assert.equal(r.stats.trees.built_as, 'trees')
     assert.equal(r.stats.trees.weekly.added, 1)
     assert.equal(r.stats.trees.checks.follow_ups, 1)
     assert.deepEqual([seen.growArgs.minReach, seen.growArgs.ungated instanceof Set], [0, true])   // two questions: the news room has room, no line
 })
 
-test('weekly on a tree network: the contract step runs on every target (sectors and market too); its question is linked, logged, on the card, and the coverage is in the stats', async () => {
+test('weekly: the contract step runs on every target (sectors and market too); its question is linked, logged, on the card, and the coverage is in the stats', async () => {
     const added = (o) => {
         const n = node('ct', { question: 'Do high-yield spreads pass 500bp by June 2025?', options: [
             { key: 'yes', label: 'Yes', p: 0.2, signpost: 's', dormant: false, ends: null, effects: [{ code: 'M_SPY', direction: 'down', bucket: 'large', starts: 'now', lasts: 'quarters' }, { code: '45301020', direction: 'down', bucket: 'medium', starts: 'now', lasts: 'quarters' }] },
@@ -110,23 +104,17 @@ test('weekly: the mapped-smaller places of last week are carried into the contra
     assert.deepEqual(seen.contract[0].smaller, [held])
 })
 
-test('events never run the contract step; a layered network never does', async () => {
+test('events never run the contract step', async () => {
     const ev = await update({ nodes: [node('m')], kind: 'event' })
     assert.equal(ev.r.ok, true, ev.r.reason)
-    const lay = await update({ nodes: [node('m')], trees: false })
-    assert.equal(lay.r.ok, true, lay.r.reason)
-    assert.deepEqual([ev.seen.contract.length, lay.seen.contract.length], [0, 0])
+    assert.equal(ev.seen.contract.length, 0)
 })
 
-test('events never grow; a layered network never grows and keeps its old rules', async () => {
+test('events never grow', async () => {
     const ev = await update({ nodes: [node('m')], kind: 'event', grow: followUp('m') })
     assert.equal(ev.r.ok, true, ev.r.reason)
     assert.equal(ev.seen.grow, 0)
     assert.equal(ev.r.stats.trees.weekly, null)
-    const layered = await update({ nodes: [node('m')], trees: false, grow: followUp('m') })
-    assert.equal(layered.r.ok, true, layered.r.reason)
-    assert.equal(layered.seen.grow, 0)
-    assert.equal(layered.r.stats.trees, undefined)
 })
 
 test('a failed weekly Grow leaves the network as it was and says so', async () => {
@@ -146,19 +134,16 @@ test('no content limit at an update (one-source.md §5b): 37 starting stories, t
     assert.ok(LIMITS.total >= 1300, 'the guard')
 })
 
-test('the review under trees: no follow-ups; a question it changed under four weeks ago is left alone; a change is dated', () => {
+test('the review: a question it changed under four weeks ago is left alone; a change is dated', () => {
     const n = node('m'), list = [{ n: 1, node: n }]
-    const fu = { node: 1, reasoning: 'r', verdict: 'follow_up', new_option: null, reworded: null, follow_up: { under_option: 'yes', question: 'Who?', options: [{ key: 'a', label: 'A', signpost: 's' }, { key: 'b', label: 'B', signpost: 's' }], resolve_by: '2025-03-01' }, probabilities: [{ option: 'a', value: 0.5 }, { option: 'b', value: 0.5 }] }
-    assert.equal(applyOutcomes({ changes: [fu] }, list, [n], on).followUps.length, 1)                        // the layered rule: as built
-    const off = applyOutcomes({ changes: [fu] }, list, [n], on, { followUps: false, quietDays: REVIEW_QUIET_DAYS })
-    assert.deepEqual([off.followUps.length, off.skipped[0].reason], [0, 'under trees the follow-ups come from the weekly Grow'])
-    const add = { node: 1, reasoning: 'r', verdict: 'add_option', new_option: { key: 'maybe', label: 'Maybe', signpost: 's' }, reworded: null, follow_up: null, probabilities: [{ option: 'yes', value: 0.4 }, { option: 'no', value: 0.4 }, { option: 'maybe', value: 0.2 }] }
-    const a = applyOutcomes({ changes: [add] }, list, [n], on, { quietDays: REVIEW_QUIET_DAYS })
+    const add = { node: 1, reasoning: 'r', verdict: 'add_option', new_option: { key: 'maybe', label: 'Maybe', signpost: 's' }, reworded: null, probabilities: [{ option: 'yes', value: 0.4 }, { option: 'no', value: 0.4 }, { option: 'maybe', value: 0.2 }] }
+    const a = applyOutcomes({ changes: [add] }, list, [n], on)
     assert.equal(a.nodes[0].changed_on, on)
-    const again = applyOutcomes({ changes: [add] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-04', { quietDays: REVIEW_QUIET_DAYS })
+    const again = applyOutcomes({ changes: [add] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-04')
     assert.match(again.skipped[0].reason, /changed it on 2025-01-14; it is left alone for 28 days/)
-    assert.equal(applyOutcomes({ changes: [add] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-12', { quietDays: REVIEW_QUIET_DAYS }).added.length, 0, 'the option is there already')
-    assert.equal(applyOutcomes({ changes: [{ ...add, new_option: { key: 'other', label: 'O', signpost: 's' }, probabilities: [{ option: 'yes', value: 0.3 }, { option: 'no', value: 0.3 }, { option: 'maybe', value: 0.2 }, { option: 'other', value: 0.2 }] }] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-12', { quietDays: REVIEW_QUIET_DAYS }).added.length, 1, 'after 28 days it may change again')
+    assert.equal(REVIEW_QUIET_DAYS, 28)
+    assert.equal(applyOutcomes({ changes: [add] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-12').added.length, 0, 'the option is there already')
+    assert.equal(applyOutcomes({ changes: [{ ...add, new_option: { key: 'other', label: 'O', signpost: 's' }, probabilities: [{ option: 'yes', value: 0.3 }, { option: 'no', value: 0.3 }, { option: 'maybe', value: 0.2 }, { option: 'other', value: 0.2 }] }] }, [{ n: 1, node: a.nodes[0] }], a.nodes, '2025-02-12').added.length, 1, 'after 28 days it may change again')
 })
 
 test('odds for the new questions only, the whole tree shown; a new follow-up hangs under a node already in the network', async () => {
@@ -333,7 +318,7 @@ test('reopen: the answered question is live again with its last odds, the wrong 
         const other = { ...node('m') }
         let saved = null, ungraded = null
         setReviewIO({ busy: async () => null, now: () => new Date('2026-11-27T10:00:00Z'), latest: async () => ({ run_id: 'run_1' }),
-            read: async () => ({ run: { run_id: 'run_1', stats: { trees: { built_as: 'trees' } } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [], nodes: [iran, other], links: [], dropped: { considered: 2, open: 1, settled: 0, resolved: 1, dropped: [] }, industries: [] }),
+            read: async () => ({ run: { run_id: 'run_1', stats: { mapped_targets: ['M_SPY'] } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [], nodes: [iran, other], links: [], dropped: { considered: 2, open: 1, settled: 0, resolved: 1, dropped: [] }, industries: [] }),
             save: async (b) => { saved = b; const c = checkBundle(b); return c.ok ? { ok: true, run_id: 'run_2' } : c },
             lastOdds: async (id, before) => { assert.deepEqual([id, before], ['iran', '2026-11-26']); return { yes: 0.3, no: 0.7 } },
             ungrade: async (id, on) => { ungraded = [id, on]; return 2 } })
@@ -348,14 +333,14 @@ test('reopen: the answered question is live again with its last odds, the wrong 
         assert.deepEqual(saved.forecasts.map(f => [f.option, f.p]), [['yes', 0.3], ['no', 0.7]])
         assert.match(saved.stats.reopened.reason, /war was already running/)
         assert.equal(saved.stats.reopened.was, 'yes')
-        assert.equal(saved.stats.trees.built_as, 'trees', 'the network stays a tree network')
+        assert.deepEqual(saved.stats.mapped_targets, ['M_SPY'], 'what the network is mapped onto is carried')
         // No odds before it: equal odds.
         setReviewIO({ lastOdds: async () => null })
         await reopenNode('iran', 'wrong', 'roy')
         assert.deepEqual(saved.nodes.find(x => x.node_id === 'iran').options.map(o => o.p), [0.5, 0.5])
-        // The override keeps the tree marker too (it lost it before: the next weekly ran the layered rules).
+        // The override carries it too.
         await overrideNode('m', { yes: 3, no: 1 }, 'roy')
-        assert.equal(saved.stats.trees.built_as, 'trees')
+        assert.deepEqual(saved.stats.mapped_targets, ['M_SPY'])
     } finally { if (keep === undefined) delete process.env.SITUATION_USERS; else process.env.SITUATION_USERS = keep }
 })
 

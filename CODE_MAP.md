@@ -1374,10 +1374,28 @@ services/
   echo*.service.js, echoUniverse.js  ECHO, BUILT TO THE SIMULATOR DESIGN (echo-pipeline.md, 2026-11-19) — intake, chain,
                             score, returns, check, watch, validate, levels, map jobs, pipeline, reads, echo.service
                             (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it). Kept: the intake's Federal Register / FMP news / defense readers →
-                            situation/intake.js; echoReturns.sectorEtf → situation/market.js.
+                            situation/intake.js.
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──
   ── its SECTOR LAYER (docs/design/situation-network-layers.md, 2026-11-23): a macro layer and one per GICS sector under
-     it, ONE network (links cross layers), caps per layer, promotion up, graded per layer; SITUATION_SECTORS=off for macro only ──
+     it, ONE network (links cross layers), graded per layer. Built as TREES only: the layered build was deleted 2026-12-11 ──
+  situation/entities.js     THE REGISTRY OF KINDS (network-architecture.md §7, 2026-12-11): KINDS — macro, market, sector, the GICS
+                            levels, theme, company: the layer, what its codes look like, its word, its chain, its company field, its evidence
+                            line. Nothing else reads a code's first letters: kindOf / kindOfCode, isBasket, isOutput, wordOf, plainName,
+                            chainOf, gicsOf, companyCode / symbolOf, entityOfLayer. A new kind is an entry here + its rows in targets.js
+  situation/targets.js      allTargets(industries, { themes, sens }): what a run is mapped onto and scored for, one builder
+                            (baskets, live themes, sectors, indices); storedTargets (a run's rows, when the evidence could not be read)
+  situation/moves.js        HOW MUCH ONE ENTITY MOVES WHEN ANOTHER MOVES (network-architecture.md §4a, 2026-12-11; code only): a company
+                            with its industry, its themes and the S&P; an industry or a theme with its sector; a sector with the S&P.
+                            moveRatio (daily closes → ratio, fit, days), measureMoves (every pair → `situation_moves`, one document
+                            an entity; daily, companyWatch). Plug in a kind: `movesWith` in entities.KINDS + its line in MEASURED.
+                            NOTHING READS IT YET (step 3). scripts/measure-moves.mjs: dry run, rows of names, --apply
+  situation/models.js       THE MODEL TABLE (network-architecture.md §8, step 2, 2026-12-11): STEPS — step → model, effort,
+                            runs — for every network step, the trade, the setup, the heating read and the today list. A module
+                            names no model: `callOf(step)` goes into its call, `runsFor(step)`, `modelFor(step)`; `modelsNow()`
+                            is saved on every run (store.saveRun → `models`). SITUATION_MODEL / SITUATION_TEST_MODEL move the
+                            table at once; `mapBatch()`
+  situation/records.js      THE FOUR RECORDS (network-architecture.md §2, step 1): toRecords (a run → entities, states,
+                            questions, influences) / fromRecords (back, the same scores). NOTHING RUNS ON THEM YET — the next steps do
   situation/access.js       canSeeSituation — the ONE gate (route, Axl tool, board): the SITUATION_USERS allow-list, not
                             the admin role (Roy + Marce). SITUATION_NETWORK opt-in.
   situation/model.js        the records, pure: checkState (six dated, sourced, fact/reading sections), checkNode (2–4
@@ -1387,17 +1405,15 @@ services/
                             A node's `layer` ('macro' or a sector code), kept on dropped items and forecasts; an industry's
                             `macro` chances; checkSectorState (backdrop / prices / news / policy / calendar); run kind `sectors`.
   situation/sectors.js      the 11 sectors (code, name, two GNews topics, two Federal Register terms — the network's own),
-                            sectorOf(code) by the GICS prefix, layerOf / layerName, SECTOR_CAP 3, SECTORS_TOTAL_CAP 30,
-                            PROMOTE_AT 3, topNames (each sector's largest names by market cap, gics_companies).
+                            sectorOf(code) by the GICS prefix, layerOf / layerName,
+                            topNames (each sector's largest names by market cap, gics_companies).
   situation/horizon.js      when an effect is active (starts / lasts → days; effectWindow, effectEnded, agreeTimes) —
                             situation-network-horizons.md §3.
   situation/sectorState.js  buildSectorState: the macro BACKDROP and the sector's PRICES by code + its news → ONE Opus call
                             (prompts/situation_sector_state.md, effort medium): its news, policy, calendar, 1–6 questions.
-  situation/layers.js       buildSectorStates / buildSectorLayer (each sector's state → its network at the sector cap → ONE
-                            linksFor call over every live node; a failed sector is a gap), holdCaps / capOut / capDrop (rank = impact × uncertainty × reach; macro 30, 2 places kept per core story, at most 6 a story — situation-network-horizons.md §2; each
-                            sector 3, all sectors 30; children go with parents), promote (a sector question reaching 3+
-                            sectors moves to macro, keeping its `origin`), anchorLinks (a new link counts from now),
-                            withMacroScores (questions BORN macro only; forecasts are graded by origin too).
+  situation/layers.js       buildSectorStates (every sector's state under the macro one; a failed sector is a gap), rankOf
+                            (impact × uncertainty × reach: what a model is shown first, never a cut), anchorLinks (a new link counts
+                            from now), withDescendants, withMacroScores (the macro questions alone, beside the full scores)
   situation/store.js        `situation_*` collections (runs, states, nodes, links, dropped, industries, forecasts, outside):
                             saveRun writes a run whole then marks it complete; latestRun / readRun read complete runs only.
                             `situation_sector_states`: one per run and sector, saved and read with the run.
@@ -1415,14 +1431,13 @@ services/
                             fetchSectorNews(sector): its GNews topics (not for the watcher), its Federal Register terms
                             (intake.policy takes `terms`), FMP stock news on its largest names (≤ 4 a name).
   situation/state.js        buildState(asOf): data + news → ONE structured Opus 5.5 call (prompts/situation_state.md) for
-                            the reading sections (regime readings, policy, money, stories, calendar) and 15–35 open
-                            questions; shapeAnswer (sources from cited articles, an uncited FACT dropped, dates clamped,
-                            questions tidied, ≤ MAX_QUESTIONS); checkState; cost_usd measured (first live build $0.37).
-  situation/network.js      buildNetwork(state, questions): RUNS=3 Opus calls (prompts/situation_network.md) → combineRuns
-                            (median per option, givens / duplicates / links by majority, strength → log-odds shift) →
-                            assemble (low impact + duplicates dropped, OPEN_CAP 20 by impact × entropy, settled outside the
-                            cap, children follow dropped parents, anchors, forecasts, the dropped list). First live: $1.01.
-  situation/propagate.js    the update engine, pure: reach / marginal / pathProbability / treePaths (givens = trees),
+                            the reading sections (regime readings, policy, money, stories, calendar); read only,
+                            the questions are treeBuild's; shapeAnswer (sources from cited articles, an uncited FACT dropped,
+                            dates clamped); checkState; cost_usd measured (first live build $0.37).
+  situation/network.js      the odds and links calls' shapes: oddsSchema (option = the asked keys), combineRuns (the median
+                            of the runs per option → Map(question → odds, signposts, date, confidence)), optionKey, uncertainty,
+                            linksSchema / linksPrompt / linksFor (strength → log-odds shift; a link by majority)
+  situation/propagate.js    the update engine, pure: reach / marginal (givens = trees),
                             resolve, anchorFor, propagate (a link shifts log-odds by how far its source MOVED since the
                             target's anchor; until < 1 point or 10 rounds), split (partial resolutions).
   situation/exposure.js     each industry_index basket's evidence (buildExposures): weekly beta to the S&P (FMP ^GSPC), and
@@ -1433,7 +1448,7 @@ services/
   situation/regression.js   weekKey / weekly / ols — pure, no imports (exposure.js re-exports them; allocationChecks' betas).
   situation/industries.js   mapBranches (MAP_RUNS=2 Opus calls, prompts/situation_industries.md: branch → ≤ 8 industries,
                             up/down + bucket, grounded in exposureLine; agreeEffects keeps what BOTH name, the smaller
-                            bucket; each run through askInBatches — batches of testModel.mapBatch() (100 under the dev
+                            bucket; each run through askInBatches — batches of models.mapBatch() (100 under the dev
                             test model, else whole; SITUATION_MAP_BATCH = a number | off) and a branch left OUT asked
                             again once, one still missing logged; mapPart shares it; ONE SET — a branch that moves part
                             of a set registered in sets.js is asked again in that pass (`check`: targetSets / setGaps /
@@ -1448,11 +1463,8 @@ services/
                             2026-12-09), scoreIndustries (5000 seeded samples of the network —
                             givens gate children, links make a sample a coherent path → p_win, p_lose, bucket, agreement,
                             the branches behind it), wouldBeEntries (30/50/70% crossings; the record only, no trades).
-  situation/build.js        buildFull: state → network → exposures → mapping → scores → saveRun (kind build | rebuild),
-                            effects kept on each option, cost by stage, gaps, entries. First live: $1.86 all in.
-                            With the sector layer: + buildSectorLayer, mapByLayer (one mapping per layer group), settle
-                            (promotion, caps, kept links, forecasts' final layer). buildSectors ADDS the layer to a network
-                            built before it (run kind `sectors`; the macro nodes carry over unchanged).
+  situation/build.js        what every writer of a run shares: effectsFromNodes, withEffects, mapByLayer (one mapping per layer
+                            group), carryAnswered. The build itself is treeBuild.buildTrees
   situation/outcomes.js     THE MISSING-OUTCOMES REVIEW (docs/design/situation-network-outcomes.md, 2026-11-24): a separate
                             Opus call on every weekly / rebuild over every live question (options + what each ASSUMES, its
                             effects) → add_option (≤ 4: re-set, mapped, LINKED via linksFor's newOptions) or reword (the old
@@ -1464,13 +1476,13 @@ services/
                             (prompts/situation_update.md) → a LOGGED decision per news item (moves_option / new_option /
                             new_question / resolves / outside / none), signposts fired, due questions → applyAnswer (live
                             nodes only; empty signposts / evidence said), new branches mapped (names kept), new questions
-                            LINKED (network.linksFor), capOut (layers.js, the caps per layer), re-anchor + propagate, re-score,
+                            LINKED (network.linksFor), re-anchor + propagate, re-score,
                             early warnings (woken branches, beside the scores), reviewItems (moved > 10 / drift since review
                             / new / woken / resolved; silence = accept resets the baseline); a weekly REFRESHES the code's
                             data sections (refreshSections); the head must not have moved before the save; forecasts graded
                             AFTER the save. Live: $0.16–0.18. With the layers: the macro call plus ONE call per sector (its
-                            questions, its news; `layers` limits an event update), answers applied in turn, promote +
-                            capOut, stats.layers. A WEEKLY update REWRITES the descriptions (state.rewriteState: the
+                            questions, its news; `layers` limits an event update), answers applied in turn,
+                            stats.layers. A WEEKLY update REWRITES the descriptions (state.rewriteState: the
                             macro one from the week's news + the live macro questions' reasoning; then
                             sectorState.rewriteSectorState per sector under the new backdrop); a failed rewrite keeps the
                             readings with fresh numbers and is a named gap.
@@ -1563,8 +1575,6 @@ services/
                             (marketIndex) — scorecard `market`; and `cash` beside every relative grade. THE SECTOR
                             ROWS (coverage §5, 2026-11-30): S_10…S_60 as their SPDR ETFs (withSectors, sectorIndex) —
                             mapped directly, scored, graded as a theme (scorecard `sectors`), a tile on the heat map.
-                            sectorEtf(name) — a sector's NAME (FMP / GICS) → its SPDR, off SECTOR_ROWS (Prometheus's calls'
-                            sector yardstick; moved from echoReturns, 2026-11-30).
   situation/sets.js         SET_OF (code → set): the ONE place a group of targets that are slices of one pool is declared
                             (the three indexes; add oil benchmarks, Treasury maturities, share classes here) — both
                             mappings move all of a set or none (industries.targetSets; absolute-odds.md §6).
@@ -1599,8 +1609,8 @@ services/
                             (company side, then the head), readHead / headNodes, insertCompany, replaceCompany, updateCompany
                             (guarded); HEAVY, OPTION_FIELDS. Every company-side reader and writer comes through it; the main
                             network's pipeline and run views read and save RUNS through store.js
-  situation/followups.js    FOLLOW-UPS, ONE RULE (one-source.md §2.6, step 5): FOLLOW_UP_MIN_P, MAX_DEPTH (outcomes.js and
-                            grow.js re-export them), depthOf, openBranches (a live answer at 20%+ under the depth limit with
+  situation/followups.js    FOLLOW-UPS, ONE RULE (one-source.md §2.6, step 5): FOLLOW_UP_MIN_P, MAX_DEPTH (grow.js
+                            re-exports them), depthOf, openBranches (a live answer at 20%+ under the depth limit with
                             no live follow-up and no `ends`) — read by Prometheus's book + hand-in, Proteus's check and the
                             event register (owners' gaps → follow_up_gap wakes). A parent leaving: propagate.dropOrphans on
                             every layer (companyParts.dropFallen too: a follow-up under a gone question is dropped)
@@ -1631,11 +1641,10 @@ services/
                             (gradeCalls: the engine keeps ~280 bars a company; a call whose bars rolled off is `lost`).
   situation/networkView.js  HOW THE HOUSE SEES A NAME (forecast-view.md §5) — the ONE read replacing Pythia's for every
                             reader: networkViews(symbols) → the company's own call (open part), its GICS baskets nearest
-                            first, its live themes, near + far; leadCall / stanceOf (swing = near, long term = far) /
-                            viewLine; basketView(code). Latest run kept per run_id; never throws ({} / null).
+                            first, its live themes, near + far; leadCall / viewLine. Latest run kept per run_id; never throws ({} / null).
   situation/forecast.js     THE FORECAST VIEW (forecast-view.md §2) — the network's results for EVERY user, read-only:
                             forecastView (note, flags, market, industries by sector — colour = win − lose over the open
-                            questions, themes, tableQuestions, the lists + timing record), industryStory(code),
+                            questions, themes, the lists + timing record), industryStory(code),
                             companyStory(symbol); writeNote (Opus; STORYLINES + companies in focus, shapeNote; the
                             company layer's branches ahead) → situation_forecast_notes (after each scheduled run,
                             watch.js; admin POST). Routes api/forecast (requireAuth only); prompt situation_forecast.md.

@@ -30,8 +30,6 @@ const day = (r) => String(r?.date ?? '').slice(0, 10)
 
 /** Is this node the part's code-written EPS question? Pure. */
 export const isEps = (n) => n?.earnings?.kind === 'eps'
-/** Is this node one of the part's earnings questions (either kind)? Pure. */
-export const isEarnings = (n) => Boolean(n?.earnings?.kind)
 
 /** The next report in FMP's rows after `asOf`, inside the window, with a consensus EPS → `{ date, estimate }` | null. Pure. */
 export function nextReport(rows, asOf, windowDays = EPS_WINDOW_DAYS) {

@@ -13,7 +13,7 @@
 // `by` and its answers) is the same node: his new odds re-set it (a fresh anchor) and its links are his new ones.
 //
 // The readers that show the company's questions (Prometheus's state and runs, the company page, the event register's
-// story) leave his out (NOT_PROTEUS): a price path is no driver of the company's case. The spreads keep them.
+// story) leave his out (`proteus: false`): a price path is no driver of the company's case. The spreads keep them.
 //
 //   housePicture(trade, nodes, { symbol, report })     → the house's questions on the name, named H1, H2, … (pure)
 //   houseText(picture, mine)                           → his first message's part (pure)
@@ -128,7 +128,7 @@ export function toNetwork(questions = [], { symbol, today, as_of, mine = [], hou
             const mineP = Object.fromEntries(q.answers.map(a => [a.id, a.odds]))
             const published = Object.fromEntries(node.options.map(o => [o.key, o.p]))
             return {
-                set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium', origin: was?.origin ?? layer,
+                set_by: BY, by: BY, part, about: [sym], uncertainty: 'medium',
                 asked_on: was?.asked_on ?? today, changed_on: was ? today : null, first_p: was?.first_p ?? published, p_raw: mineP,
                 proteus: { kind: q.kind, by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event ? { event: q.event } : {}), ...(q.report ? { report: true } : {}), ...(q.under ? { under: q.under } : {}), as_of, answers: q.answers.map(a => ({ id: a.id, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: a.level } : {}) })) },
             }

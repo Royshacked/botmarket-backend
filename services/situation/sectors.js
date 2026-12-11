@@ -24,11 +24,6 @@ export const SECTORS = Object.freeze([
 ])
 export const SECTOR_CODES = Object.freeze(SECTORS.map(s => s.code))
 export const MACRO = 'macro'
-/** Open questions per sector, and across every sector (§13 defaults). The macro layer keeps its own (network.OPEN_CAP). */
-export const SECTOR_CAP = 3
-export const SECTORS_TOTAL_CAP = 30
-/** A sector question whose branches move industries in this many sectors or more moves up to the macro layer (§5.1). */
-export const PROMOTE_AT = 3
 /** FMP news is read on each sector's largest names, this many. */
 export const TOP_NAMES = 8
 
@@ -41,12 +36,6 @@ export const sectorByCode = (code) => SECTORS.find(s => s.code === code) ?? null
 /** A layer is 'macro' or a sector code. Pure. */
 export const isLayer = (x) => x === MACRO || SECTOR_CODES.includes(x)
 export const layerOf = (node) => (isLayer(node?.layer) ? node.layer : MACRO)
-/**
- * Where a question was BORN: its layer, unless it was promoted — then the sector it came from. A promoted question lives
- * and updates in the macro layer, but is graded (and counted out of "macro alone") by its origin, so the comparison of
- * the layers stays clean. Pure.
- */
-export const originOf = (node) => (isLayer(node?.origin) ? node.origin : layerOf(node))
 export const layerName = (layer) => (layer === MACRO ? 'Macro' : sectorByCode(layer)?.name ?? layer)
 
 const _io = { engineDb: () => getEngineDb() }

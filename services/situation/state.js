@@ -1,9 +1,8 @@
 // THE CURRENT STATE, BUILT (docs/design/situation-network.md §2; plan step 4).
 //
 // buildState(asOf): the code's four data sections (state.data.js) + the week's dated news (news.js) → ONE structured
-// call that writes the reading sections and the open questions (prompts/situation_state.md) → a checked state
-// (model.js checkState) and the questions the network is grown from (step 5). The articles given are stored on the
-// state. The cost is measured and returned (`cost_usd`): the weekly budget cap is set from it (plan, Roy's call 4).
+// call that writes the reading sections (prompts/situation_state.md; the questions are written later, from every
+// description together: grow.js) → a checked state (model.js checkState). The articles given are stored on the state. The cost is measured and returned (`cost_usd`): the weekly budget cap is set from it (plan, Roy's call 4).
 
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
@@ -12,18 +11,15 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { buildDataSections } from './state.data.js'
 import { fetchNews, articleLines } from './news.js'
-import { checkState, SECTIONS, TAGS, KEY, snake } from './model.js'
+import { checkState, SECTIONS, TAGS } from './model.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 
 const LOG = '[situation.state]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _system = makePromptLoader(join(__dirname, '../../prompts/situation_state.md'), LOG)
 
-export const STATE_MODEL = 'claude-opus-5-5'
-export const STATE_EFFORT = 'high'
 export const LEVELS = Object.freeze(['low', 'medium', 'high'])
-export const MAX_QUESTIONS = 48
 /** The sections the model writes (regime gets its readings beside the code's facts). */
 export const WRITTEN = Object.freeze(['regime', 'policy', 'money', 'stories', 'calendar'])
 
@@ -42,7 +38,7 @@ const item = {
     properties: { text: { type: 'string' }, as_of: { type: 'string' }, cites: { type: 'array', items: { type: 'integer' } }, tag: { type: 'string', enum: [...TAGS] } },
 }
 
-/** The structured answer's schema. Pure. */
+/** The structured answer's schema, as the prompt describes it: `questions` is there for the rewrite, which sends none. Pure. */
 export function stateSchema() {
     const list = { type: 'array', items: item }
     return {
@@ -93,11 +89,10 @@ export function statePrompt(asOf, sections, articles, gaps = [], { questions = t
 
 /**
  * The model's answer → state items (sources from the cited articles; as-of clamped to the state's date and to a real
- * date) and tidy questions (2–4 options with distinct snake keys, at most MAX_QUESTIONS). Drops what cannot be fixed,
- * and says how many. Pure.
+ * date) → `{ sections, dropped }`: what cannot be fixed is dropped and counted. Pure.
  */
 export function shapeAnswer(data, asOf, articles) {
-    const dropped = { items: 0, questions: 0 }
+    const dropped = { items: 0 }
     const sourceOf = (cites) => {
         const named = [...new Set(cites ?? [])].map(n => articles[n - 1]).filter(Boolean)
         return named.length ? named.slice(0, 4).map(a => `${a.source}, ${a.published_at.slice(0, 10)}: ${a.title.slice(0, 90)}`).join(' | ') : null
@@ -117,23 +112,14 @@ export function shapeAnswer(data, asOf, articles) {
             sections[name].push({ text, value: null, as_of: d, source: src, tag: it.tag })
         }
     }
-    const questions = []
-    for (const q of data?.questions ?? []) {
-        const question = String(q?.question ?? '').trim()
-        const opts = (q?.options ?? []).map(o => ({ key: KEY.test(o?.key) ? o.key : snake(o?.key || o?.label), label: String(o?.label ?? '').trim() })).filter(o => o.key && o.label)
-        const keys = new Set(opts.map(o => o.key))
-        if (!question || opts.length < 2 || opts.length > 4 || keys.size !== opts.length || !LEVELS.includes(q.impact) || !LEVELS.includes(q.uncertainty)) { dropped.questions++; continue }
-        questions.push({ question, tree: snake(q.tree) || 'other', options: opts, impact: q.impact, uncertainty: q.uncertainty, why: String(q.why ?? '').trim() })
-    }
-    if (questions.length > MAX_QUESTIONS) { dropped.questions += questions.length - MAX_QUESTIONS; questions.length = MAX_QUESTIONS }
-    return { sections, questions, dropped }
+    return { sections, dropped }
 }
 
 /**
- * Build the state for `asOf` → `{ ok: true, state, questions, numbers, gaps, cost_usd, dropped }` or `{ ok: false,
- * reason, gaps, cost_usd }`. `questions: false` reads only (then `questions` is empty). Never throws.
+ * Build the state for `asOf` → `{ ok: true, state, numbers, gaps, cost_usd, dropped }` or `{ ok: false, reason, gaps,
+ * cost_usd }`. Never throws.
  */
-export async function buildState(asOf = new Date().toISOString().slice(0, 10), { questions = true } = {}) {
+export async function buildState(asOf = new Date().toISOString().slice(0, 10)) {
     const data = await _io.data(asOf)
     const news = await _io.news(asOf)
     const gaps = [...(data.gaps ?? []), ...(news.gaps ?? [])]
@@ -144,7 +130,7 @@ export async function buildState(asOf = new Date().toISOString().slice(0, 10), {
     let res
     try {
         res = await _io.call({
-            model: modelFor(STATE_MODEL), effort: STATE_EFFORT, systemPrompt: _io.system() + (questions ? '' : READ_NOTE), user: statePrompt(asOf, data.sections, articles, gaps, { questions }), schema: questions ? stateSchema() : readOnly(stateSchema()),
+            ...callOf('state'), systemPrompt: _io.system() + READ_NOTE, user: statePrompt(asOf, data.sections, articles, gaps, { questions: false }), schema: readOnly(stateSchema()),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) },
         })
     } catch (err) {
@@ -158,11 +144,11 @@ export async function buildState(asOf = new Date().toISOString().slice(0, 10), {
     for (const s of WRITTEN) sections[s].push(...shaped.sections[s])
     const checked = checkState({ as_of: asOf, sections, articles })
     if (!checked.ok) return { ok: false, reason: `the state did not pass its check: ${checked.reason}`, gaps, cost_usd: cost }
-    return { ok: true, state: checked.value, questions: shaped.questions, numbers: data.numbers, gaps, cost_usd: cost, dropped: shaped.dropped, model: res.model }
+    return { ok: true, state: checked.value, numbers: data.numbers, gaps, cost_usd: cost, dropped: shaped.dropped, model: res.model }
 }
 
 // ─── THE WEEKLY REWRITE (situation-network-layers.md, Roy 2026-11-23: "a real fix, not a plaster"). The description was
-// written once a month while the network moved every week: new questions from updates and promoted sector questions had
+// written once a month while the network moved every week: new questions from updates had
 // no story behind them in it. Every weekly update now rewrites the model's sections from the week's news AND the live
 // questions' own reasoning, so whatever the network treats as macro is in the macro picture. ───────────────────────────
 
@@ -186,13 +172,13 @@ export async function rewriteState(asOf, { data, articles = [], gaps = [], quest
     const user = `${statePrompt(asOf, data.sections, articles, gaps)}\n\nTHE NETWORK'S LIVE QUESTIONS (${questions.length}; describe what they rest on):\n${questionLines(questions)}`
     let res
     try {
-        res = await _io.call({ model: modelFor(STATE_MODEL), effort: STATE_EFFORT, systemPrompt: _io.system() + REWRITE_NOTE, user, schema: stateSchema(),
+        res = await _io.call({ ...callOf('state'), systemPrompt: _io.system() + REWRITE_NOTE, user, schema: stateSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
     } catch (err) {
         return { ok: false, reason: `the rewrite call failed: ${err.message}`, cost_usd: cost }
     }
     if (!res?.data) return { ok: false, reason: 'the rewrite call returned no answer', cost_usd: cost }
-    const shaped = shapeAnswer({ ...res.data, questions: [] }, asOf, articles)
+    const shaped = shapeAnswer(res.data, asOf, articles)
     const sections = Object.fromEntries(SECTIONS.map(s => [s, []]))
     for (const s of ['regime', 'prices', 'money', 'calendar']) sections[s].push(...(data.sections[s] ?? []))
     for (const s of WRITTEN) sections[s].push(...shaped.sections[s])

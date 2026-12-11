@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
-import { effectLine, outcomesPrompt, outcomesSchema, numberedLive, applyOutcomes, reviewOutcomes, FOLLOW_UP_MIN_P, checkResolutions, checkPrompt, checkSchema, MAX_CHANGES, _setIO as setOutcomesIO } from '../../services/situation/outcomes.js'
+import { effectLine, outcomesPrompt, outcomesSchema, numberedLive, applyOutcomes, reviewOutcomes, checkResolutions, checkPrompt, checkSchema, MAX_CHANGES, _setIO as setOutcomesIO } from '../../services/situation/outcomes.js'
 import { applyAnswer, numbered, runUpdate, routeOutside, withRouted, updatePrompt, updateSchema, sectorCodes, withChecks, _setIO } from '../../services/situation/update.js'
 import { linksPrompt, linksFor, _setIO as setNetworkIO } from '../../services/situation/network.js'
 import { absentRows, checkBundle } from '../../services/situation/store.js'
@@ -9,11 +10,14 @@ import { unforeseenCount } from '../../services/situation/scorecard.js'
 import { cardLines } from '../../services/situation/review.js'
 import { anchorFor, dropOrphans, resolve } from '../../services/situation/propagate.js'
 
+// A weekly's Grow, contract and themes read nothing real.
+_setIO({ grow: async () => ({ ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0 }), contract: async (o) => ({ ok: true, nodes: o.nodes, added: [], gaps: [], stats: { rounds: [] }, cost_usd: 0 }), themes: async () => [], mapTrees: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }) })
+
 // The missing-outcomes review, the resolution check, the grading of an option a forecast lacked, and the macro call's
 // outside stories routed to the sectors (docs/design/situation-network-outcomes.md).
 
 const node = (node_id, opts, over = {}) => ({
-    node_id, tree: 'tech', question: `Q ${node_id}?`, status: 'live', kind: 'open', impact: 'high', given: null, anchor: null, review: null, woken: [], layer: 'macro', origin: 'macro',
+    node_id, tree: 'tech', question: `Q ${node_id}?`, status: 'live', kind: 'open', impact: 'high', given: null, anchor: null, review: null, woken: [], layer: 'macro',
     resolve_by: '2027-03-31', options: Object.entries(opts).map(([key, p]) => ({ key, label: key, p, signpost: `sign ${key}`, dormant: false, effects: [] })), ...over,
 })
 const ev = (over) => ({ articles: [1], summary: 's', reasoning: 'r', decision: 'none', node: null, probabilities: [], new_option: null, resolution: null, new_question: null, outside: null, ...over })
@@ -50,8 +54,8 @@ test('applyOutcomes: an added option takes its share, is mapped and linked; a fu
     assert.equal(r.added[0].label, 'Huang returns')
 })
 
-test('applyOutcomes: reword replaces the question (layer, origin, tree kept; the old one dropped as reworded); not under sub-questions', () => {
-    const parent = node('p', { a: 0.5, b: 0.5 }, { layer: 'macro', origin: '45' })
+test('applyOutcomes: reword replaces the question (layer, tree kept; the old one dropped as reworded); not under sub-questions', () => {
+    const parent = node('p', { a: 0.5, b: 0.5 }, { layer: 'macro' })
     const child = node('kid', { y: 0.5, n: 0.5 }, { given: { node_id: 'p', option: 'a' } })
     const nodes = [ceo(), parent, child]
     const list = numberedLive(nodes)
@@ -63,7 +67,7 @@ test('applyOutcomes: reword replaces the question (layer, origin, tree kept; the
     assert.equal(r.nodes.find(n => n.node_id === 'ceo').status, 'dropped')
     const made = r.nodes.find(n => n.question === 'Who leads Nvidia by Q1 2027?')
     assert.equal(made.split_from, 'ceo')
-    assert.deepEqual([made.layer, made.origin, made.tree, made.resolve_by], ['macro', 'macro', 'tech', '2027-03-31'])
+    assert.deepEqual([made.layer, made.tree, made.resolve_by], ['macro', 'tech', '2027-03-31'])
     assert.deepEqual(r.created, [made.node_id])
     assert.equal(r.dropped[0].reason, 'reworded')
     assert.match(r.dropped[0].note, /as "Who leads Nvidia/)
@@ -103,7 +107,7 @@ test('the resolution check: a mismatch adds what happened and resolves to it, fl
 })
 
 test('the update prompt shows what each option assumes', () => {
-    const p = updatePrompt('2026-11-24', '2026-11-17', numbered([ceo()]), [], [], null, { names: new Map([['SOFT', 'Software'], ['SEMI', 'Semiconductors']]) })
+    const p = updatePrompt('2026-11-24', '2026-11-17', numbered([ceo()]), [], null, { names: new Map([['SOFT', 'Software'], ['SEMI', 'Semiconductors']]) })
     assert.match(p, /yes = Yes 60%; assumes: Software up, Semiconductors down/)
 })
 
@@ -121,7 +125,7 @@ test('routing: the macro call\'s outside stories go to the sectors the network h
     const dated = w.articles.map(x => ({ ...x, source: 'AP', published_at: '2026-11-23T10:00:00Z' }))
     assert.deepEqual(w.articles.map(a => a.url), ['a2', 's1', 'a1'])
     assert.deepEqual(w.routed.map(r => r.articles), [[3], [1]])
-    assert.match(updatePrompt('2026-11-24', '2026-11-17', [], dated, [], 'SECTOR', { routed: w.routed }), /ROUTED FROM THE MACRO CALL \(2\)[\s\S]*- A 10% card rate cap \(articles 3\)/)
+    assert.match(updatePrompt('2026-11-24', '2026-11-17', [], dated, 'SECTOR', { routed: w.routed }), /ROUTED FROM THE MACRO CALL \(2\)[\s\S]*- A 10% card rate cap \(articles 3\)/)
     assert.equal(routeOutside(undefined, ['40']).size, 0)
 })
 
@@ -195,7 +199,7 @@ test('runUpdate (weekly): the review adds an option, which is mapped, linked, lo
 })
 
 test('runUpdate (event): the macro call runs first and its outside story reaches the sector call, reading no feed of its own', async () => {
-    const sector = node('fin', { y: 0.5, n: 0.5 }, { layer: '40', origin: '40', tree: 'cards' })
+    const sector = node('fin', { y: 0.5, n: 0.5 }, { layer: '40', tree: 'cards' })
     const nodes = [node('m', { a: 0.5, b: 0.5 }), sector]
     const ss = { sector: '40', as_of: '2026-11-17', sections: { backdrop: [], prices: [], news: [], policy: [], calendar: [] }, articles: [] }
     const prompts = []
@@ -205,7 +209,7 @@ test('runUpdate (event): the macro call runs first and its outside story reaches
         read: async () => ({ run: { run_id: 'run_1' }, state: null, sector_states: [ss], nodes, links: [], dropped: { considered: 2, open: 2, settled: 0, dropped: [] }, industries: [] }),
         news: async () => ({ articles: [{ url: 'u1', title: 'Card rate cap proposed', source: 'AP', published_at: '2026-11-23T10:00:00Z', text: '' }], gaps: [] }),
         sectorNews: async () => { sectorFeeds++; return { articles: [], gaps: [] } }, names: async () => new Map(),
-        sectorsOn: () => true, payer: async () => null, system: () => 'S',
+        payer: async () => null, system: () => 'S',
         call: async (a) => {
             prompts.push(a.user)
             return { data: a.user.startsWith('SECTOR') ? { events: [], signposts_fired: [], due: [] }
@@ -272,36 +276,6 @@ test('checkResolutions: the prompt shows what each option assumes; answers are m
     assert.deepEqual(await checkResolutions([], '2026-11-24'), { ok: true, checks: [], cost_usd: 0 })
 })
 
-const fu = (over = {}) => ({ node: 1, reasoning: 'who leads moves the chip stocks differently', verdict: 'follow_up', new_option: null, reworded: null,
-    follow_up: { under_option: 'yes', question: 'Who becomes Nvidia CEO?', options: [{ key: 'insider', label: 'An insider', signpost: 's' }, { key: 'outsider', label: 'An outsider', signpost: 's' }], resolve_by: '2027-06-30' },
-    probabilities: P({ insider: 0.7, outsider: 0.3 }), ...over })
-
-test('applyOutcomes follow_up: hangs under the option (given), conditional odds, its own date, mapped and linked as new', () => {
-    const nodes = [ceo()]
-    const r = applyOutcomes({ changes: [fu()] }, numberedLive(nodes), nodes, '2026-11-24')
-    assert.equal(r.skipped.length, 0)
-    const child = r.nodes.find(n => n.node_id !== 'ceo')
-    assert.deepEqual([child.given, child.question, child.resolve_by, child.tree, child.layer], [{ node_id: 'ceo', option: 'yes' }, 'Who becomes Nvidia CEO?', '2027-06-30', 'tech', 'macro'])
-    assert.deepEqual(child.options.map(o => [o.key, o.p]), [['insider', 0.7], ['outsider', 0.3]])
-    assert.deepEqual(r.followUps.map(f => [f.parent, f.option]), [['ceo', 'yes']])
-    assert.deepEqual([r.created, [...r.needMap], [...r.rejudged]], [[child.node_id], [child.node_id], [child.node_id]])
-    // a date in the past falls back to the parent's
-    const r2 = applyOutcomes({ changes: [fu({ follow_up: { ...fu().follow_up, resolve_by: '2026-01-01' } })] }, numberedLive(nodes), nodes, '2026-11-24')
-    assert.equal(r2.nodes.at(-1).resolve_by, '2027-03-31')
-})
-
-test('applyOutcomes follow_up: skipped two levels down, under an unlikely option, twice under one option, or under no option', () => {
-    const base = ceo()
-    const kid = node('kid', { a: 0.5, b: 0.5 }, { given: { node_id: 'ceo', option: 'yes' } })
-    const run = (nodes, c) => applyOutcomes({ changes: [c] }, numberedLive(nodes), nodes, '2026-11-24').skipped.map(s => s.reason)
-    assert.match(run([kid, base], fu())[0], /two levels at most/)                                     // node 1 is the child
-    assert.match(run([base], fu({ follow_up: { ...fu().follow_up, under_option: 'maybe' } }))[0], /no option "maybe"/)
-    const unlikely = node('ceo', { yes: 0.1, no: 0.9 })
-    assert.match(run([unlikely], fu())[0], new RegExp(`under ${Math.round(FOLLOW_UP_MIN_P * 100)}%`))
-    assert.deepEqual(run([{ ...unlikely, woken: [{ option: 'yes', evidence: 'x' }] }], fu()), [], 'a fired signpost is enough')
-    assert.match(run([base, kid], fu())[0], /hangs under "Yes" already/)
-})
-
 test('dropOrphans: a follow-up whose parent resolved another way (or left) is dropped with what hangs under it; its own way it stands', () => {
     const parent = ceo()
     const kid = node('kid', { a: 0.5, b: 0.5 }, { given: { node_id: 'ceo', option: 'yes' } })
@@ -315,7 +289,7 @@ test('dropOrphans: a follow-up whose parent resolved another way (or left) is dr
     assert.deepEqual(dropOrphans([parent, kid]).dropped, [], 'parent live: nothing')
 })
 
-test('runUpdate: the review\'s follow-up is listed as a follow-up (not new); a resolved parent drops its other-branch follow-up as parent_resolved', async () => {
+test('runUpdate: a resolved parent drops its other-branch follow-up as parent_resolved', async () => {
     const parent = ceo()
     const kid = node('kid', { a: 0.5, b: 0.5 }, { given: { node_id: 'ceo', option: 'no' }, question: 'What does the interim CEO do?' })
     let saved = null
@@ -323,7 +297,7 @@ test('runUpdate: the review\'s follow-up is listed as a follow-up (not new); a r
         latest: async () => ({ run_id: 'r0', as_of: '2026-11-17' }),
         read: async () => ({ run: { stats: {} }, nodes: [parent, kid], links: [], industries: [], dropped: { dropped: [] }, state: null, sector_states: [] }),
         news: async () => ({ articles: [{ title: 'Huang named CEO again', url: 'u', published_at: '2026-11-23T00:00:00Z', source: 's' }], gaps: [] }),
-        payer: async () => null, sectorsOn: () => false, data: async () => ({ sections: null, gaps: [] }),
+        payer: async () => null, data: async () => ({ sections: null, gaps: [] }),
         call: async () => ({ data: { events: [ev({ decision: 'resolves', node: 1, resolution: { option: 'yes', evidence: 'Huang named' } })], signposts_fired: [], due: [] } }),
         check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null })), cost_usd: 0 }),
         outcomes: async () => ({ ok: true, data: { changes: [] }, list: [], cost_usd: 0 }),
@@ -342,5 +316,12 @@ test('the review prompt marks a follow-up with what it hangs under', () => {
     const kid = node('kid', { a: 0.5, b: 0.5 }, { given: { node_id: 'ceo', option: 'yes' }, question: 'Who becomes CEO?' })
     const p = outcomesPrompt('2026-11-24', numberedLive([ceo(), kid]))
     assert.match(p, /2\. \[Macro · tech\] Who becomes CEO\? \(follow-up of 1, if Yes\)/)
-    assert.equal(outcomesSchema().properties.changes.items.properties.verdict.enum.includes('follow_up'), true)
+})
+
+test('the review is offered only what the code takes: no follow-up, in its schema or its prompt', () => {
+    const change = outcomesSchema().properties.changes.items
+    assert.deepEqual(change.properties.verdict.enum, ['add_option', 'reword'])
+    assert.deepEqual([...change.required].sort(), Object.keys(change.properties).sort())
+    assert.equal('follow_up' in change.properties, false)
+    assert.doesNotMatch(readFileSync(new URL('../../prompts/situation_outcomes.md', import.meta.url), 'utf8'), /`follow_up`/)
 })

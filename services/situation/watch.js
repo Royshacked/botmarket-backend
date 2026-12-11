@@ -1,9 +1,9 @@
 // THE EVENT WATCHER AND THE SCHEDULE (docs/design/situation-network.md §11.2; plan step 9).
 //
 // One tick (the monitor's, every 10 minutes) decides what is due, cheapest first:
-//   · nothing built yet → the FIRST BUILD (build.js);
-//   · a build or rebuild 28+ days old → the monthly REBUILD: a fresh state whose questions reach the network as
-//     candidates through the update (node identity, and so the forecast record, carries on);
+//   · nothing built yet → the FIRST BUILD (treeBuild.js);
+//   · a build or rebuild 28+ days old → the monthly REBUILD: fresh readings, and the update's stories call writes
+//     the new questions seeing the whole network (node identity, and so the forecast record, carries on);
 //   · the last run 7+ days old → the WEEKLY update;
 //   · otherwise, once a day from WATCH_HOUR_UTC (Roy, 2026-11-25; every 3 hours before), the news since the last look (the Federal Register and FMP's general news; no
 //     GNews or web search, those are the weekly's) goes to ONE cheap triage call against the live questions and their dormant
@@ -20,7 +20,6 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb, readsElsewhere } from './sourceDb.js'
 import { intakeService } from './intake.js'
 import { toArticle, mergeArticles, articleLines, fetchSectorNews, FMP_MAX_PAGES } from './news.js'
-import { buildFull, buildSectors } from './build.js'
 import { buildSectorStates } from './layers.js'
 import { SECTORS, SECTOR_CODES, MACRO, layerOf, layerName, topNames } from './sectors.js'
 import { buildState } from './state.js'
@@ -31,22 +30,14 @@ import { postReviewCard } from './review.js'
 import { runControl } from './control.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { findThemes, themeLeads, liveFound, foundLines } from './themes.js'
 import { buildTrees } from './treeBuild.js'
 import { FLAGS, readFlags } from './companyFlags.js'
 import { weeklyFlags, NETWORK_FLAGS } from './flags.js'
 import { writeNote, NOTES as FORECAST_NOTES } from './forecast.js'
 
-/**
- * THE TREE BUILD WIRED IN (situation-network-trees.md §8): SITUATION_TREES=true makes every build a tree build (treeBuild.js);
- * its updates follow step 6 by themselves (update.isTreeRun). Unset → the layered build, as before (prod until Roy says).
- */
-export const treesOn = () => /^(1|true|yes|on)$/i.test(String(process.env.SITUATION_TREES ?? '').trim())
-
 const LOG = '[situation.watch]'
-export const TRIAGE_MODEL = 'claude-sonnet-5-5'
-export const TRIAGE_EFFORT = 'low'
 /** The daily look: after the US close and the day's releases. A look missed (a process down) is made at the next tick. */
 export const WATCH_HOUR_UTC = 22
 /** A look reads the news since the last one: at least a day, at most a week (a process that was down). */
@@ -66,9 +57,8 @@ const _io = {
     liveFound: (codes) => liveFound(codes),
     db: () => situationDb(),
     latest: () => latestRun(), read: (id) => readRun(id),
-    // A tree build reads every sector itself and keeps the answered questions (carryAnswered), as the layered one does.
-    build: (o) => (treesOn() ? buildTrees({ asOf: o.asOf, ceiling: o.ceiling ?? Infinity }) : buildFull(o)), state: (asOf, o = {}) => buildState(asOf, o), update: (o) => runUpdate(o),
-    sectors: (o) => buildSectors(o), sectorStates: (o) => buildSectorStates(o), sectorsOn: () => config.situationSectors,
+    build: (o) => buildTrees({ asOf: o.asOf, ceiling: o.ceiling ?? Infinity }), state: (asOf) => buildState(asOf), update: (o) => runUpdate(o),
+    sectorStates: (o) => buildSectorStates(o),
     // The watcher's look at each sector: its Federal Register terms and its largest names' FMP news; no web search.
     sectorNews: async (now, days = 1) => {
         const names = await topNames().catch(() => new Map())
@@ -99,13 +89,12 @@ const day = (d) => d.toISOString().slice(0, 10)
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5)
 
 /**
- * What is due → 'build' | 'sectors' | 'rebuild' | 'weekly' | 'watch'. The weekly clock runs from the last SCHEDULED run
- * (build, rebuild, weekly or sectors), never from an event update or an override — those would push the week back
- * indefinitely (code review 2026-11-23). A network with no sector layer gets one (`needsSectors`). Pure.
+ * What is due → 'build' | 'rebuild' | 'weekly' | 'watch'. The weekly clock runs from the last SCHEDULED run
+ * (build, rebuild or weekly), never from an event update or an override — those would push the week back
+ * indefinitely (code review 2026-11-23). Pure.
  */
-export function dueKind(head, lastBuildAsOf, today, lastScheduledAsOf = head?.as_of ?? null, needsSectors = false) {
+export function dueKind(head, lastBuildAsOf, today, lastScheduledAsOf = head?.as_of ?? null) {
     if (!head) return 'build'
-    if (needsSectors) return 'sectors'
     if (lastBuildAsOf && daysBetween(lastBuildAsOf, today) >= REBUILD_DAYS) return 'rebuild'
     if (daysBetween(lastScheduledAsOf ?? head.as_of, today) >= WEEKLY_DAYS) return 'weekly'
     return 'watch'
@@ -113,8 +102,6 @@ export function dueKind(head, lastBuildAsOf, today, lastScheduledAsOf = head?.as
 
 /** A scheduled job that failed waits this long before it is tried again (it costs real money every try). */
 export const RETRY_AFTER_MS = 24 * 60 * 60 * 1000
-/** The busy flag outlives a crashed process this long at most. */
-export const BUSY_MAX_MS = 30 * 60 * 1000
 
 /** Is this kind waiting after a failure? Pure. */
 export function backingOff(failed, kind, now) {
@@ -166,7 +153,7 @@ export function triagePrompt(list, articles) {
 }
 
 /** The run kinds the schedule starts: their spending is the builds' side of the week (the rest is the events'). */
-export const SCHEDULED_KINDS = Object.freeze(['build', 'rebuild', 'weekly', 'sectors'])
+export const SCHEDULED_KINDS = Object.freeze(['build', 'rebuild', 'weekly'])
 
 /**
  * What the network spent in the last seven days, on one SIDE (Roy, 2026-11-26: two ceilings). `events`: event runs, the
@@ -279,7 +266,7 @@ export async function tick() {
         const runs = db.collection(COLLECTIONS.runs)
         const latestOf = (kinds) => runs.find({ complete: true, kind: { $in: kinds } }, { projection: { as_of: 1 } }).sort({ as_of: -1 }).limit(1).next()
         const lastBuild = head ? await latestOf(['build', 'rebuild']) : null
-        const lastScheduled = head ? await latestOf(['build', 'rebuild', 'weekly', 'sectors']) : null
+        const lastScheduled = head ? await latestOf(SCHEDULED_KINDS) : null
         const w = await db.collection(WATCH).findOne({ _id: 'watch' }) ?? { _id: 'watch', last_at: null, last_event_at: null, seen: [], costs: [], failed: null }
         // A run asked for from outside the server (scripts/situation-run.mjs): taken off first, so it starts once at most.
         const asked = w.request?.kind
@@ -288,11 +275,7 @@ export async function tick() {
             const { ok, reason } = await runNow(asked)
             return { did: 'request', kind: asked, ok, reason }
         }
-        // The sector layer: on, and the head has no sector state → add it (situation-network-layers.md §13 step 7). While a
-        // failed attempt waits its day, the macro layer's schedule goes on rather than wait behind it.
-        const needsSectors = Boolean(head && _io.sectorsOn() && !treesOn() && !backingOff(w.failed, 'sectors', now)
-            && !(await db.collection(COLLECTIONS.sectorStates).countDocuments({ run_id: head.run_id }, { limit: 1 })))
-        const kind = dueKind(head, lastBuild?.as_of ?? null, today, lastScheduled?.as_of ?? null, needsSectors)
+        const kind = dueKind(head, lastBuild?.as_of ?? null, today, lastScheduled?.as_of ?? null)
         const save = (set) => db.collection(WATCH).updateOne({ _id: 'watch' }, { $set: set }, { upsert: true })
         const keepCosts = (extra) => [...(w.costs ?? []).filter(c => c.at >= new Date(now.getTime() - 8 * 864e5).toISOString()), ...extra]
         // A scheduled job, run under the busy flag (overrides wait for it), its failure recorded with its cost and backed off.
@@ -311,22 +294,19 @@ export async function tick() {
         // THE THEME FINDER, every weekly and rebuild (building.md §4, Roy 2026-12-07): its themes go LIVE at once when
         // reasonable — before the run, so the run scores them — and the run's note says what went live (Roy drops any).
         const finder = async () => {
-            if (!treesOn()) return { lines: [], gaps: [], cost_usd: 0 }
             const found = await _io.findThemes({ asOf: today }).catch(err => ({ proposed: [], gaps: [`the theme finder failed: ${err.message}`], cost_usd: 0 }))
             const made = await _io.liveFound(found.proposed ?? [])
             return { lines: foundLines(made), gaps: found.gaps ?? [], cost_usd: found.cost_usd ?? 0 }
         }
         if (kind === 'build') return scheduled('build', (ceiling) => _io.build({ asOf: today, kind: 'build', ceiling }))
-        if (kind === 'sectors') return scheduled('sectors', () => _io.sectors({ asOf: today }))
         if (kind === 'rebuild') return scheduled('rebuild', async (ceiling) => {
-            // Under trees the fresh readings write no questions: the rebuild's stories call writes the new ones, seeing the
-            // whole network (trees §6, Roy 2026-11-26 "B"). Layered: their questions reach the network as candidates.
-            const trees = treesOn()
-            const st = await _io.state(today, trees ? { questions: false } : {})
+            // The fresh readings write no questions: the rebuild's stories call writes the new ones, seeing the whole network
+            // (trees §6, Roy 2026-11-26 "B").
+            const st = await _io.state(today)
             if (!st.ok) return { ok: false, reason: st.reason, cost_usd: st.cost_usd ?? 0 }
-            const ss = _io.sectorsOn() || trees ? await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [], ...(trees ? { questions: false } : {}) }) : { sectors: [], cost_usd: 0, gaps: [] }
+            const ss = await _io.sectorStates({ asOf: today, state: st.state, rows: st.numbers?.industries ?? [] })
             const found = await finder()
-            const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd + found.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps, ...found.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state, questions: x.state.questions })) }
+            const fresh = { ...st, cost_usd: (st.cost_usd ?? 0) + ss.cost_usd + found.cost_usd, gaps: [...(st.gaps ?? []), ...ss.gaps, ...found.gaps], sectors: ss.sectors.map(x => ({ sector: x.sector.code, state: x.state.state })) }
             return _io.update({ kind: 'rebuild', asOf: today, fresh, ceiling, notes: found.lines })
         })
         if (kind === 'weekly') return scheduled('weekly', async (ceiling) => {
@@ -352,7 +332,7 @@ export async function tick() {
         if (w.last_at && lookSlot(new Date(w.last_at)) === lookSlot(now)) return { did: 'nothing' }
         const days = lookDays(w.last_at, now)
         const raw = [...(await _io.policy(now, days).catch(() => [])).map(r => toArticle(r, 'Federal Register')), ...(await _io.fmpNews(now, days).catch(() => [])).map(r => toArticle(r, 'FMP news'))]
-        const sectorRaw = _io.sectorsOn() ? await _io.sectorNews(now, days).catch(() => []) : []
+        const sectorRaw = await _io.sectorNews(now, days).catch(() => [])
         const seen = new Set(w.seen ?? [])
         // Unseen first, THEN the cap: articles already read must not take its places.
         const unseen = mergeArticles([raw, sectorRaw], today, Infinity).filter(a => !seen.has(a.url ?? a.title))
@@ -362,7 +342,7 @@ export async function tick() {
         const prev = await _io.read(head.run_id)
         let cost = 0, payer = null
         try { payer = await _io.payer() } catch { /* unbooked */ }
-        const res = await _io.call({ model: modelFor(TRIAGE_MODEL), effort: TRIAGE_EFFORT, systemPrompt: TRIAGE_SYSTEM, user: triagePrompt(numbered(prev.nodes), fresh), schema: triageSchema(),
+        const res = await _io.call({ ...callOf('daily_look'), systemPrompt: TRIAGE_SYSTEM, user: triagePrompt(numbered(prev.nodes), fresh), schema: triageSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const material = Boolean(res?.data?.material)
         const why = String(res?.data?.why ?? (res?.data ? '' : 'the triage returned no answer')).slice(0, 280)

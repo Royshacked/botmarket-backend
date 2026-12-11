@@ -1,50 +1,44 @@
 // THE BUILD WITH TREES (docs/design/situation-network-trees.md §3, §5): read (macro + every sector, no questions) → join →
 // write the trees → odds → nodes → links between stories → map → the limits → scores → one run saved whole.
 //
-// Not the live build yet: build.buildFull is, until the updates grow trees too (design §6). `save: false` is a dry build.
+// The one build: the schedule's (watch.js) and "Run now"'s. `save: false` is a dry build.
 // `cache` (`{ get(stage), put(stage, value) }`) keeps each paid stage's result, so a build that died goes on from there.
 
 import { buildState } from './state.js'
-import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores, userOut, REACH_MAX } from './layers.js'
+import { buildSectorStates, rankOf, withDescendants, anchorLinks, withMacroScores, REACH_MAX } from './layers.js'
 import { IMPACT_WEIGHT } from './network.js'
 import { buildExposures } from './exposure.js'
 import { scoreIndustries, wouldBeEntries } from './industries.js'
 import { withEffects, effectsFromNodes, carryAnswered } from './build.js'
 import { joinText } from './join.js'
-import { writeTrees, gapPlaces, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
-import { listThemes, withThemes } from './themes.js'
-import { withMarket, withSectors } from './market.js'
+import { writeTrees, MAX_DEPTH, MAX_QUESTIONS_GROWN } from './grow.js'
+import { listThemes } from './themes.js'
 import { giveOdds, toNodes, storyLinks, anchored, mapTrees } from './odds.js'
-import { treeChecks, storyRoots, depthOf } from './trees.js'
+import { treeChecks, depthOf } from './trees.js'
 import { reach } from './propagate.js'
-import { SECTORS, SECTOR_CODES, MACRO, layerOf, sectorOf } from './sectors.js'
-import { isLong, longStatus } from './horizon.js'
+import { SECTORS, layerOf } from './sectors.js'
+import { longStatus } from './horizon.js'
 import { onlyPaths, coverageSummary, placesOf } from './coverage.js'
 import { fillContract, asScored } from './contract.js'
 import { saveRun, latestRun, readRun } from './store.js'
 import { logger } from '../logger.service.js'
+import { allTargets } from './targets.js'
 
 const LOG = '[situation.treeBuild]'
 
 /**
- * The limits (design §5), set by Roy 2026-11-26 from the unlimited dry build: depth 2 (a start and one level of
- * follow-ups), at most 35 starting stories, at most 100 open questions in all. `perStory`, `longStarts` and the sector
- * places are kept from before. `null` leaves them all off.
+ * NO CONTENT LIMITS since 2026-12-07 (one-source.md §5b, Roy: "it's cutting the reality"): double counting is the scoring's
+ * (industries.scoreIndustries splits a story's weight). `total` is a GUARD on a runaway, 10× the old 130, logged as an
+ * error when it cuts (applyLimits); a question that is some entity's ONLY path for a place is kept BESIDE it, uncounted
+ * (coverage §4). `depth` is the follow-up rule's own: a start and one level of follow-ups. `null` leaves both off.
  */
-// perStory 12 and total 130 (Roy, 2026-11-27): up to 4 sharpening follow-ups under an answer need the room (the dev build
-// of that day cut 47 at 100).
-// These are the NEWS room (Roy, 2026-11-30, coverage §4): a question that is some entity's ONLY path for a place is kept
-// BESIDE them, uncounted (houseLimitOut) — the contract sets how many of those there are, not a guessed total.
-// NO CONTENT LIMITS since 2026-12-07 (one-source.md §5b, Roy: "it's cutting the reality"): no story, start, long or sector
-// places; double counting is the scoring's (industries.scoreIndustries splits a story's weight). `total` is a GUARD on a
-// runaway, 10× the old 130, logged as an error when it cuts (applyLimits). `depth` stays (the follow-up rule's own).
-export const LIMITS = Object.freeze({ total: 1300, starts: null, perStory: null, longStarts: null, sectorStarts: false, depth: 2, minWorth: 0 })
+export const LIMITS = Object.freeze({ total: 1300, depth: 2 })
 
 /** A question answered within this many days of the as-of date is kept ahead of every other under the limits. */
 export const DUE_SOON_DAYS = 14
 
 const _io = {
-    state: (asOf) => buildState(asOf, { questions: false }), sectors: (o) => buildSectorStates({ ...o, questions: false }), exposures: (names) => buildExposures(names),
+    state: (asOf) => buildState(asOf), sectors: (o) => buildSectorStates(o), exposures: (names) => buildExposures(names),
     write: (o) => writeTrees(o), odds: (o) => giveOdds(o), links: (nodes, extra) => storyLinks(nodes, extra), map: (nodes, inds, extra) => mapTrees(nodes, inds, extra),
     contract: (o) => fillContract(o),
     latest: () => latestRun(), read: (id) => readRun(id), save: (b) => saveRun(b),
@@ -56,17 +50,15 @@ export function _setIO(io) { Object.assign(_io, io) }
 /**
  * The nodes the limits move out → `Map(id → reason)`. Ranked by branch's chance × impact × uncertainty × reach; a question
  * ranks at least as high as anything under it, so it is never cut to keep its own follow-up. Only live OPEN questions are
- * counted; a cut one takes all under it. `industries` sets each sector's places for starting questions. A trend's cause and
+ * counted; a cut one takes all under it. `industries` (the targets) says which questions are an only path. A trend's cause and
  * rival (trees §5.1) rank at least as high as their trend, so they go before filler. Pure.
  */
 export function limitOut(all, limits, opts = {}) {
     if (!limits) return new Map()
-    // Users' questions (forecast-questions.md §6 1b) keep their own places beside the limits — the oldest out past USER_CAP —
-    // and the house's limits count without them (and without what hangs under them).
+    // Users' questions (forecast-questions.md §6 1b) keep their own places beside the limits, never cut: the house's count
+    // is without them (and without what hangs under them).
     const users = new Set(withDescendants(all, all.filter(n => n.asked_by).map(n => n.node_id)))
-    const out = houseLimitOut(all.filter(n => !users.has(n.node_id)), limits, opts)
-    for (const id of withDescendants(all, [...userOut(all).keys()])) out.set(id, 'cap')
-    return out
+    return houseLimitOut(all.filter(n => !users.has(n.node_id)), limits, opts)
 }
 
 /**
@@ -75,7 +67,7 @@ export function limitOut(all, limits, opts = {}) {
  * Pure.
  */
 function ranked(nodes, { asOf = null, industries = [] } = {}) {
-    const map = new Map(nodes.map(n => [n.node_id, n])), roots = storyRoots(nodes)
+    const map = new Map(nodes.map(n => [n.node_id, n]))
     const own = new Map(nodes.map(n => [n.node_id, rankOf(n) * reach(nodes, n.node_id, map)])), best = new Map(own)
     for (const n of nodes) for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); best.set(g.node_id, Math.max(best.get(g.node_id), own.get(n.node_id))) }
     const trendBest = new Map(nodes.filter(n => n.role === 'trend' && !n.given).map(n => [n.tree, best.get(n.node_id)]))
@@ -90,29 +82,17 @@ function ranked(nodes, { asOf = null, industries = [] } = {}) {
     // and the limits are the news questions' room. Two questions filling the same place are not sole: they compete here.
     const sole = industries.length ? onlyPaths(asScored(nodes), industries, asOf) : new Set()
     const order = nodes.filter(n => n.status === 'live' && n.kind === 'open' && !sole.has(n.node_id)).sort((a, b) => soon.has(b.node_id) - soon.has(a.node_id) || best.get(b.node_id) - best.get(a.node_id) || depthOf(a, map) - depthOf(b, map))
-    return { map, roots, best, soon, order }
+    return { map, best, soon, order }
 }
 
 function houseLimitOut(nodes, limits, { asOf = null, industries = [] } = {}) {
-    const { map, roots, order, best } = ranked(nodes, { asOf, industries })
-    const out = new Map(), used = { total: 0, macro: 0, starts: 0, long: 0, story: new Map(), sector: new Map() }
-    const places = new Map(SECTOR_CODES.map(c => [c, gapPlaces(industries.filter(i => sectorOf(i.code) === c).length)]))
-    const gone = (n) => { for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); if (out.has(g.node_id)) return out.get(g.node_id) } return null }
+    const { map, order, best } = ranked(nodes, { asOf, industries })
+    const out = new Map()
+    let used = 0
+    const under = (n) => { for (let g = n.given, seen = new Set(); g && map.has(g.node_id) && !seen.has(g.node_id); g = map.get(g.node_id).given) { seen.add(g.node_id); if (out.has(g.node_id)) return true } return false }
     for (const n of order) {
-        const layer = layerOf(n), root = roots.get(n.node_id), start = root === n.node_id, story = used.story.get(root) ?? 0
-        const why = gone(n) ?? (limits.perStory != null && story >= limits.perStory ? 'story_full'
-            : start && limits.starts != null && used.starts >= limits.starts ? 'starts_full'
-                : start && layer === MACRO && limits.longStarts != null && isLong(n, asOf) && used.long >= limits.longStarts ? 'long_full'
-                    : limits.total != null && used.total >= limits.total ? 'cap'
-                        : limits.macro != null && layer === MACRO && used.macro >= limits.macro ? 'cap'
-                            : start && layer !== MACRO && limits.sectorStarts && (used.sector.get(layer) ?? 0) >= places.get(layer) ? 'cap' : null)
-        if (why) { out.set(n.node_id, why); continue }
-        used.story.set(root, story + 1)
-        used.total++
-        if (start) used.starts++
-        if (layer === MACRO) used.macro++
-        if (start && layer === MACRO && isLong(n, asOf)) used.long++
-        if (start && layer !== MACRO) used.sector.set(layer, (used.sector.get(layer) ?? 0) + 1)
+        if (under(n) || (limits.total != null && used >= limits.total)) out.set(n.node_id, 'cap')
+        else used++
     }
     // NO PLACE LEFT WITHOUT A PATH (review 2026-11-30): "only path" is known before the cut, so two questions filling one
     // place were both open to it — and both could go, the place emptied and paid for again next week. After the cut, a place
@@ -149,7 +129,7 @@ export function limitLine(all, limits, opts = {}) {
     return contested.length ? Math.min(...contested) : 0
 }
 
-const NOTE = Object.freeze({ cap: 'over the limit of questions', story_full: 'its story was full', long_full: 'the places for long questions were full', starts_full: 'the places for starting stories were full' })
+const CUT_NOTE = 'over the limit of questions'
 
 /** The limits applied: kept nodes (a branch whose follow-ups all went says so in `ends`), links, forecasts, dropped. Pure. */
 export function applyLimits({ nodes, links, forecasts, dropped }, limits, opts = {}) {
@@ -161,7 +141,7 @@ export function applyLimits({ nodes, links, forecasts, dropped }, limits, opts =
         ? { ...n, options: n.options.map(o => (lost.has(`${n.node_id}|${o.key}`) && !held.has(`${n.node_id}|${o.key}`) && !o.ends ? { ...o, ends: 'Its follow-up was left out by a limit.' } : o)) } : n))
     return {
         nodes: marked, links: links.filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id)), forecasts: forecasts.filter(f => ids.has(f.node_id)),
-        dropped: [...dropped, ...nodes.filter(n => out.has(n.node_id)).map(n => ({ question: n.question, options: n.options.map(o => o.label), reason: out.get(n.node_id), note: NOTE[out.get(n.node_id)], duplicate_of: null, flagged: true, layer: layerOf(n) }))],
+        dropped: [...dropped, ...nodes.filter(n => out.has(n.node_id)).map(n => ({ question: n.question, options: n.options.map(o => o.label), reason: out.get(n.node_id), note: CUT_NOTE, duplicate_of: null, flagged: true, layer: layerOf(n) }))],
     }
 }
 
@@ -198,13 +178,13 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
         if (!exp.industries.length) return fail('exposures', `no industries: ${exp.gaps.join('; ')}`)
         const themes = await _io.themes().catch(err => { gaps.push(`the themes could not be read (${err.message}): none this run`); return [] })
         // The targets: the industries, the live themes, the sectors (coverage §5) and the market (layers §8.7 1).
-        const inds = withMarket(withSectors(withThemes(exp.industries, themes), exp.sector_sens)), names = new Map(inds.map(i => [i.code, i.name]))
+        const inds = allTargets(exp.industries, { themes, sens: exp.sector_sens }), names = new Map(inds.map(i => [i.code, i.name]))
         const unread = (err) => { gaps.push(`the run before could not be read (${err.message}); its answered questions were not carried over`); return null }
         const prevRun = await _io.latest().catch(unread)
         const prev = prevRun ? await _io.read(prevRun.run_id).catch(unread) : null
         const answered = carryAnswered(prev?.nodes, asOf)
         const text = joinText({ state: st.state, sectorStates: sec.sectors.map(s => s.state.state), codes: SECTORS.map(s => s.code), answered, names, themes })
-        const tr = await stage('trees', () => _io.write({ text, industries: inds.map(i => ({ code: i.code, name: i.name })), answered, themes: themes.map(t => ({ code: t.code, name: t.name })), maxDepth: limits?.depth ?? MAX_DEPTH, minWorth: limits?.minWorth ?? 0, maxQuestions }))
+        const tr = await stage('trees', () => _io.write({ text, industries: inds.map(i => ({ code: i.code, name: i.name })), answered, themes: themes.map(t => ({ code: t.code, name: t.name })), maxDepth: limits?.depth ?? MAX_DEPTH, maxQuestions }))
         if (!tr.ok) return fail('trees', tr.reason)
         const was = (q) => { const n = q.answered ? answered.find(a => a.node_id === q.answered.node_id) : null; return n ? `"${n.question}" → ${n.options.find(o => o.key === q.answered.option)?.label ?? q.answered.option}` : null }
         const od = await stage('odds', () => _io.odds({ text, questions: tr.questions, asOf, answeredText: was }))
@@ -238,7 +218,7 @@ export async function buildTrees({ asOf = new Date().toISOString().slice(0, 10),
             // The contract as it stands after the limits (coverage §7: Roy's card), and what the step did.
             coverage: { ...coverageSummary(nodes, inds, asOf, ct.quiet ?? [], ct.smaller ?? []), added: ct.added?.length ?? 0, rounds: ct.stats?.rounds ?? [] },
             trees: { ...tr.stats, checks: treeChecks(nodes, inds, { asOf, maxDepth: limits?.depth ?? MAX_DEPTH }) },
-            sectors: { built: sec.sectors.map(s => s.sector.code), failed: sec.failed ?? [], counts: sec.counts ?? [], promoted: [] },
+            sectors: { built: sec.sectors.map(s => s.sector.code), failed: sec.failed ?? [], counts: sec.counts ?? [] },
         }
         const bundle = {
             run: { kind: 'build', as_of: asOf, parent_run_id: prevRun?.run_id ?? null }, state: st.state, sector_states: sec.sectors.map(s => s.state.state), nodes, links: cut.links,

@@ -13,10 +13,9 @@ import { logger } from '../logger.service.js'
 import { config } from '../config.js'
 import { situationDb, situationWriteDb, readsElsewhere } from './sourceDb.js'
 import { COLLECTIONS } from './store.js'
-import { groupPaths, STORY_MODEL, STORY_EFFORT } from './companyStory.js'
-import { modelFor } from './testModel.js'
-import { MARKET_LEVEL } from './market.js'
-import { THEME_LEVEL } from './themes.js'
+import { groupPaths } from './companyStory.js'
+import { callOf } from './models.js'
+import { SECTOR_LEVEL, THEME_LEVEL, isOutput, plainName, wordOf, gicsOf } from './entities.js'
 
 const LOG = '[situation.groupStory]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -30,10 +29,9 @@ export const MAX_FAILS = 3
 
 const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const pct = (p) => (p == null ? 'n/a' : `${Math.round(p * 100)}%`)
-const nameOf = (r) => String(r.name ?? r.code).replace(/ \((theme|sector)\)$/, '')
-const kindOf = (r) => (r.level === THEME_LEVEL ? 'theme' : String(r.code).startsWith('S_') ? 'sector as a whole' : 'industry')
+const kindOf = (r) => (r.level === SECTOR_LEVEL ? 'sector as a whole' : wordOf(r))
 /** The batch a row is written in: its sector's two digits, or the themes. Pure. */
-export const batchOf = (r) => (r.level === THEME_LEVEL ? 'themes' : String(r.code).replace(/^S_/, '').slice(0, 2))
+export const batchOf = (r) => (r.level === THEME_LEVEL ? 'themes' : gicsOf(r.code).slice(0, 2))
 
 /** One batch's user turn: each group's lift / sink lines in plain words. Pure. */
 export function storyPrompt(groups, asOf) {
@@ -54,10 +52,10 @@ export function storySchema() {
 export function groupsOf(run) {
     const by = new Map()
     for (const r of run?.industries ?? []) {
-        if (r.level === MARKET_LEVEL) continue
+        if (isOutput(r)) continue
         const p = groupPaths(r.code, { headNodes: run.nodes ?? [], asOf: run.run?.as_of ?? null })
         if (!p.up.length && !p.down.length) continue
-        const g = { code: String(r.code), name: nameOf(r), kind: kindOf(r), near: { p_win: r.p_win, p_lose: r.p_lose }, far: r.far ? { p_win: r.far.p_win, p_lose: r.far.p_lose } : null, up: p.up, down: p.down }
+        const g = { code: String(r.code), name: plainName(r), kind: kindOf(r), near: { p_win: r.p_win, p_lose: r.p_lose }, far: r.far ? { p_win: r.far.p_win, p_lose: r.far.p_lose } : null, up: p.up, down: p.down }
         const b = batchOf(r)
         if (!by.has(b)) by.set(b, [])
         by.get(b).push(g)
@@ -105,12 +103,12 @@ export async function groupStoryTick(deps = _deps) {
         if (_fails.run === head.run_id && _fails.n >= MAX_FAILS) return { stopped: `${MAX_FAILS} failed batches on ${head.run_id}` }
         let payer = null
         try { payer = await deps.payer() } catch { /* unbooked */ }
-        const model = modelFor(STORY_MODEL)
+        const step = callOf('story')
         let wrote = 0, failed = 0
         for (const [batch, groups] of due) {
             try {
-                const res = await deps.call({ model, effort: STORY_EFFORT, systemPrompt: deps.system(), user: storyPrompt(groups, head.as_of), schema: storySchema(),
-                    onUsage: (u, m = model) => { if (payer) Promise.resolve(deps.record(payer, m, u)).catch(() => {}) } })
+                const res = await deps.call({ ...step, systemPrompt: deps.system(), user: storyPrompt(groups, head.as_of), schema: storySchema(),
+                    onUsage: (u, m = step.model) => { if (payer) Promise.resolve(deps.record(payer, m, u)).catch(() => {}) } })
                 const asked = new Map(groups.map(g => [g.code, g]))
                 const rows = (res?.data?.stories ?? []).map(s => ({ code: clean(s.code, 40), text: clean(s.text, 1500) }))
                     .filter(s => asked.has(s.code) && s.text)

@@ -23,14 +23,13 @@ import { storyRoots } from './trees.js'
 import { exposureLine } from './exposure.js'
 import { SET_OF } from './sets.js'
 import { logger } from '../logger.service.js'
-import { modelFor, runsFor, mapBatch } from './testModel.js'
+import { callOf, runsFor, mapBatch } from './models.js'
+import { COMPANY_LEVEL, MARKET_LEVEL, SECTOR_LEVEL, chainOf, kindOfCode, isOutput } from './entities.js'
 
 const LOG = '[situation.industries]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _system = makePromptLoader(join(__dirname, '../../prompts/situation_industries.md'), LOG)
 
-export const MAP_MODEL = 'claude-opus-5-5'
-export const MAP_EFFORT = 'high'
 export const MAX_PER_BRANCH = 8
 export const BUCKET_WEIGHT = Object.freeze({ small: 1, medium: 2, large: 3 })
 export const SAMPLES = 5000
@@ -109,19 +108,16 @@ export function shapeEffects(data, branches, codes) {
         for (const e of b.effects ?? []) {
             if (!codes.has(String(e.code)) || !['up', 'down'].includes(e.direction) || !BUCKETS.includes(e.bucket)) { dropped++; continue }
             if (effects.some(x => x.code === String(e.code))) continue
-            const market = /^(?:M_[A-Z]+|S_\d{2})$/.test(String(e.code))
-            if (!market && held >= MAX_PER_BRANCH) continue
+            const whole = [MARKET_LEVEL, SECTOR_LEVEL].includes(kindOfCode(e.code))
+            if (!whole && held >= MAX_PER_BRANCH) continue
             effects.push({ code: String(e.code), direction: e.direction, bucket: e.bucket, why: String(e.why ?? '').slice(0, 300),
                 ...(STARTS.includes(e.starts) ? { starts: e.starts } : {}), ...(LASTS.includes(e.lasts) ? { lasts: e.lasts } : {}) })
-            if (!market) held++
+            if (!whole) held++
         }
         out.set(`${br.node_id}|${br.option}`, effects)
     }
     return { effects: out, dropped }
 }
-
-/** The mapping runs: two, and an effect is kept only when both name it (Roy, 2026-11-23: "fix all"). */
-export const MAP_RUNS = 2
 
 /**
  * Two runs' effects → only those both runs name for the same branch, with the same direction; the size is the SMALLER
@@ -222,7 +218,7 @@ const branchKey = (b) => `${b.node_id}|${b.option}`
 
 /**
  * ONE MAPPING RUN over a list of branches, the shared mechanism of mapBranches and companyParts.mapPart (2026-12-09):
- *   - BATCHES of `batch` branches (testModel.mapBatch — on under the dev test model, off otherwise), asked in parallel,
+ *   - BATCHES of `batch` branches (models.mapBatch — on under the dev test model, off otherwise), asked in parallel,
  *     each numbered from 1 in its own prompt;
  *   - THE COVERAGE CHECK, on any model: a branch the answers left out (not "answered empty" — absent) is asked again,
  *     once, in its own batches; one still missing is logged and stays empty;
@@ -336,13 +332,13 @@ export function answerCheck(branches, sets) {
     }
 }
 
-/** MAP_RUNS mapping calls → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
+/** The mapping's runs (models.js: `influences`), agreed → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
 export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const branches = branchList(nodes, all)
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))
-    const ask = (chunk, notes) => _io.call({ model: modelFor(MAP_MODEL), effort: MAP_EFFORT, systemPrompt: _io.system(), user: mapPrompt(chunk, industries, notes), schema: mapSchema(),
+    const ask = (chunk, notes) => _io.call({ ...callOf('influences'), systemPrompt: _io.system(), user: mapPrompt(chunk, industries, notes), schema: mapSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null))
         .catch(err => { logger.warn(LOG, 'a mapping run failed', { error: err.message }); return null })
@@ -354,7 +350,7 @@ export async function mapBranches(nodes, industries, { all = nodes } = {}) {
     const cutKeys = new Set()
     const whole = (effects) => { if (!sets.size) return effects; const w = setsWhole(effects, sets); for (const k of w.keys) cutKeys.add(k); return w.effects }
     const one = () => askInBatches(branches, ask, { check })
-    const runs = (await Promise.all(Array.from({ length: runsFor(MAP_RUNS) }, one))).filter(Boolean)
+    const runs = (await Promise.all(Array.from({ length: runsFor('influences') }, one))).filter(Boolean)
     if (!runs.length) return { ok: false, reason: 'no mapping run answered', cost_usd: cost }
     const missing = Math.max(...runs.map(r => r.missing ?? 0))
     const done = (out) => {
@@ -403,23 +399,6 @@ export function walkOrder(nodes) {
 export const ENTITY_MARKET = 'M_SPY'
 
 /**
- * A contract's chain, most specific first → [codes]: a GICS code's own levels up to its sector (`S_xx`), a sector or a
- * theme itself; a company (`C_…`) the `chains` entry (its GICS codes, then its themes), or [] without one; a market
- * code null (it is already its own move). Pure.
- */
-export function chainOf(code, chains = null) {
-    const c = String(code)
-    if (/^M_/.test(c)) return null
-    if (/^C_/.test(c)) return chains?.get(c) ?? []
-    if (/^(?:S_|T_)/.test(c)) return [c]
-    if (/^\d{8}$/.test(c)) return [c, c.slice(0, 6), c.slice(0, 4), `S_${c.slice(0, 2)}`]
-    if (/^\d{6}$/.test(c)) return [c, c.slice(0, 4), `S_${c.slice(0, 2)}`]
-    if (/^\d{4}$/.test(c)) return [c, `S_${c.slice(0, 2)}`]
-    if (/^\d{2}$/.test(c)) return [`S_${c}`]
-    return [c]
-}
-
-/**
  * THE ENTITY'S OWN MOVE per branch → a new effects map on the `targets`' codes alone: for each branch and target, the
  * MOST SPECIFIC effect the branch mapped on the target's chain (a sector is mapped beside its industries — a summary,
  * never an extra layer), and a company's own effect (against its industry). Each a copy of its source — timing included
@@ -432,7 +411,7 @@ export function chainOf(code, chains = null) {
  */
 export function absoluteEffects(effects, targets, chains = null) {
     const out = new Map()
-    const plan = targets.map(t => ({ code: String(t.code), chain: chainOf(t.code, chains) }))
+    const plan = targets.map(t => ({ code: String(t.code), chain: chainOf(t.code, chains), company: kindOfCode(t.code) === COMPANY_LEVEL }))
     for (const [k, fx] of effects) {
         const by = new Map((fx ?? []).map(e => [String(e.code), e]))
         const list = []
@@ -441,7 +420,7 @@ export function absoluteEffects(effects, targets, chains = null) {
             if (!t.chain) { const own = by.get(t.code); if (own) list.push(own); continue }
             const basket = t.chain.map(c => by.get(c)).find(Boolean)
             if (basket) add(basket, t.code, 'basket')
-            if (/^C_/.test(t.code)) { const own = by.get(t.code); if (own) add(own, t.code, 'own') }
+            if (t.company) { const own = by.get(t.code); if (own) add(own, t.code, 'own') }
         }
         // The market itself rides along, scored as its own row's chances (`market` on each row) — never added to a row's move.
         const m = by.get(ENTITY_MARKET)
@@ -572,7 +551,7 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
     const mk = rows.find(r => r.code === ENTITY_MARKET)
     const vs = (x) => ({ p_win: x?.p_win ?? 0, p_lose: x?.p_lose ?? 0 })
     return rows.filter(r => r.code !== ENTITY_MARKET || levels.has(ENTITY_MARKET))
-        .map(r => (/^M_/.test(r.code) ? r : { ...r, market: vs(mk), ...(r.far ? { far: { ...r.far, market: vs(mk?.far) } } : {}) }))
+        .map(r => (isOutput(r) ? r : { ...r, market: vs(mk), ...(r.far ? { far: { ...r.far, market: vs(mk?.far) } } : {}) }))
         .sort((a, b) => (b.p_win - b.p_lose) - (a.p_win - a.p_lose))
 }
 

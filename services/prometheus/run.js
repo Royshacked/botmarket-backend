@@ -23,6 +23,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { makePromptLoader } from '../agentUtils.js'
 import { resolveStreamFn } from '../llmModels.js'
+import { modelFor } from '../situation/models.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { readHead, readCompany, HEAVY } from '../situation/questionStore.js'
 import { companyState, stateText } from './state.js'
@@ -42,7 +43,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/prometheus_trade.md'), LOG)
 
 /** The house's research model for his runs (Roy, 2026-12-04: Luna). */
-export const RUN_MODEL = 'gpt-6-luna'
+export const RUN_MODEL = modelFor('trade')
 /** Tool rounds a run may take (his reads, his questions, his pricing, a refused hand-in or two). */
 export const MAX_ROUNDS = 40
 /** Hand-ins a run may make before it is stopped. */

@@ -54,7 +54,6 @@ function rig({ look = { symbol: 'CVX' }, waiting = {}, ask, addTheme, written = 
         tradeText: async () => 'THE HOUSE\'S TRADE ON CVX: A TRADE — our forecasts favour it\n- to 2027-06-30: BUY · price target $180\n  · Oil holds — 60%, $190',
         addTheme: addTheme ?? (async () => ({ ok: true, live: true, theme: { name: 'Cyber security', code: 'T_cyber_security', members: [{ symbol: 'CRWD' }, { symbol: 'PANW' }] } })),
         themeRead: async () => ({ text: 'THE HOUSE\'S READ — next 6 months WIN 62%' }),
-        model: async () => 'test-model',
         call: async (args) => { calls.push(args); return { data: { text: written[Math.min(calls.length - 1, written.length - 1)] } } },
         record: async () => {},
         now: () => 1_000_000,

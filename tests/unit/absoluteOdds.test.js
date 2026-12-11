@@ -3,9 +3,10 @@
 // (Roy, 2026-12-09: "S&P is a separate output").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chainOf, absoluteEffects, callSide, scoreIndustries, ENTITY_MARKET } from '../../services/situation/industries.js'
+import { absoluteEffects, callSide, scoreIndustries, ENTITY_MARKET } from '../../services/situation/industries.js'
 import { chainFor } from '../../services/situation/networkView.js'
 import { scoreParts } from '../../services/situation/companyParts.js'
+import { chainOf } from '../../services/situation/entities.js'
 
 const e = (code, direction = 'up', bucket = 'medium', extra = {}) => ({ code, direction, bucket, starts: 'now', lasts: 'quarters', ...extra })
 const node = (id, options, extra = {}) => ({ node_id: id, question: `${id}?`, status: 'live', kind: 'open', resolve_by: '2027-03-31', options, ...extra })

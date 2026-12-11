@@ -39,7 +39,7 @@ test('tick: off unless SITUATION_NETWORK; the first build; then the weekly; each
         assert.deepEqual(await tick(), { off: true })
         process.env.SITUATION_NETWORK = 'true'
         const cards = [], did = []
-        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T12:00:00Z'), db: async () => fakeDb(), latest: async () => null, busy: async () => {}, free: async () => {},
+        _setIO({ now: () => new Date('2025-01-07T12:00:00Z'), db: async () => fakeDb(), latest: async () => null, busy: async () => {}, free: async () => {},
             build: async (o) => { did.push(o.kind); return { ok: true, run_id: 'r1' } }, card: async (id) => cards.push(id), control: async (id) => did.push(`control ${id}`) })
         assert.equal((await tick()).did, 'build')
         _setIO({ latest: async () => ({ run_id: 'r1', as_of: '2024-12-31' }), db: async () => fakeDb([{ kind: 'build', as_of: '2024-12-31', complete: true }]),
@@ -51,12 +51,11 @@ test('tick: off unless SITUATION_NETWORK; the first build; then the weekly; each
 })
 
 test('the weekly runs the THEME FINDER first (building.md §4, 2026-12-07): its themes live at once, said in the run\'s note, its spend booked on the run', async () => {
-    const keep = [process.env.SITUATION_NETWORK, process.env.SITUATION_TREES]
+    const keep = process.env.SITUATION_NETWORK
     try {
         process.env.SITUATION_NETWORK = 'true'
-        process.env.SITUATION_TREES = 'true'
         const order = [], updates = []
-        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T12:00:00Z'), busy: async () => {}, free: async () => {}, card: async () => {}, control: async () => {}, flags: async () => {}, note: async () => {},
+        _setIO({ now: () => new Date('2025-01-07T12:00:00Z'), busy: async () => {}, free: async () => {}, card: async () => {}, control: async () => {}, flags: async () => {}, note: async () => {},
             latest: async () => ({ run_id: 'r1', as_of: '2024-12-31' }), db: async () => fakeDb([{ kind: 'build', as_of: '2024-12-31', complete: true }]),
             findThemes: async () => { order.push('finder'); return { proposed: ['T_a', 'T_b'], gaps: [], cost_usd: 0.4 } },
             liveFound: async (codes) => { order.push(`live ${codes.join(',')}`); return { live: ['T_a'], held: [{ code: 'T_b', reasons: ['too few companies'] }] } },
@@ -67,7 +66,7 @@ test('the weekly runs the THEME FINDER first (building.md §4, 2026-12-07): its 
         assert.equal(updates[0].spent, 0.4)
         assert.equal(updates[0].fresh, undefined, 'a weekly carries no fresh state')
     } finally {
-        for (const [k, v] of [['SITUATION_NETWORK', keep[0]], ['SITUATION_TREES', keep[1]]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+        if (keep === undefined) delete process.env.SITUATION_NETWORK; else process.env.SITUATION_NETWORK = keep
     }
 })
 
@@ -78,7 +77,7 @@ test('tick: the watch — new articles to triage; material news is one event upd
         const db = fakeDb([{ kind: 'build', as_of: '2025-01-05', complete: true }])
         let updates = 0, triaged = 0
         _setIO({
-            sectorsOn: () => false, now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
+            now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
             read: async () => ({ nodes: [node('a', { a: 0.5, b: 0.5 })] }),
             policy: async () => [], fmpNews: async () => [{ title: 'Big tariff news', date: '2025-01-07', url: 'https://n/1' }],
             payer: async () => null, call: async () => { triaged++; return { data: { material: true, why: 'tariffs signed', articles: [1] } } },
@@ -105,7 +104,7 @@ test('tick: material news that must wait is KEPT and runs once the day has passe
         const events = []
         let verdict = { material: true, why: 'tariffs signed', articles: [1], layers: ['macro'] }
         _setIO({
-            sectorsOn: () => false, now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
+            now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
             read: async () => ({ nodes: [node('a', { a: 0.5, b: 0.5 })] }),
             policy: async () => [], fmpNews: async () => [{ title: 'Big tariff news', date: '2025-01-07', url: 'https://n/1' }],
             payer: async () => null, call: async () => ({ data: verdict }),
@@ -211,7 +210,7 @@ test('a failed scheduled job is recorded with its cost and waits a day; success 
         process.env.SITUATION_NETWORK = 'true'
         const db = fakeDb([{ kind: 'build', as_of: '2024-12-31', complete: true }])
         let tries = 0
-        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-08T12:00:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2024-12-31' }),
+        _setIO({ now: () => new Date('2025-01-08T12:00:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2024-12-31' }),
             busy: async () => {}, free: async () => {}, card: async () => {}, control: async () => {},
             update: async () => { tries++; return { ok: false, reason: 'save rejected', cost_usd: 0.5 } } })
         const r1 = await tick()
@@ -261,7 +260,7 @@ test('tick: articles already seen take no place under the cap; what the cap cuts
         const db = fakeDb([{ kind: 'build', as_of: '2025-01-05', complete: true }])
         const many = Array.from({ length: WATCH_MAX_ARTICLES + 5 }, (_, i) => ({ title: `N${i}`, date: '2025-01-07', url: `https://n/${i}` }))
         let shown = 0, days = null
-        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
+        _setIO({ now: () => new Date('2025-01-07T22:05:00Z'), db: async () => db, latest: async () => ({ run_id: 'r1', as_of: '2025-01-05' }), busy: async () => {}, free: async () => {},
             read: async () => ({ nodes: [node('a', { a: 0.5, b: 0.5 })] }), policy: async () => [], fmpNews: async (n, d) => { days = d; return many }, payer: async () => null,
             call: async (a) => { shown = (a.user.match(/N\d+/g) ?? []).length; return { data: { material: false, why: 'quiet', articles: [], layers: [] } } }, card: async () => {}, budget: () => 10 })
         await tick()
@@ -322,7 +321,7 @@ test('tick: a run asked for from outside starts once, through runNow', async () 
         const db = fakeDb([{ kind: 'build', as_of: '2025-01-06', complete: true }])
         await db.collection(WATCH).updateOne({ _id: 'watch' }, { $set: { request: { kind: 'build' }, last_at: '2025-01-07T11:00:00Z', costs: [] } })
         let builds = 0
-        _setIO({ sectorsOn: () => false, now: () => new Date('2025-01-07T12:00:00Z'), db: async () => db, latest: async () => ({ run_id: 'r0', as_of: '2025-01-06' }), isBusy: async () => null,
+        _setIO({ now: () => new Date('2025-01-07T12:00:00Z'), db: async () => db, latest: async () => ({ run_id: 'r0', as_of: '2025-01-06' }), isBusy: async () => null,
             busy: async () => {}, free: async () => {}, build: async () => { builds++; return { ok: true, run_id: 'r1' } }, card: async () => {}, control: async () => {} })
         assert.deepEqual(await tick(), { did: 'request', kind: 'build', ok: true, reason: undefined })
         while (runningKind()) await new Promise(r => setTimeout(r, 1))

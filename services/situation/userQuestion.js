@@ -2,7 +2,7 @@
 // Forecast mode's build: what its desk's turn runs (desks/forecast.desk.js) and what its Confirm saves.
 //
 // AN EVENT (§4) — the network's own steps on ONE question, nothing new:
-//   1. FRAME it (Sonnet): 2–4 answers that cover what can happen, rough odds, its layer, the industries / themes it may
+//   1. FRAME it: 2–4 answers that cover what can happen, rough odds, its layer, the industries / themes it may
 //      move, how far out — checked by grow.shapeQuestion (its refusals: "does an industry beat the market", 2–4 answers);
 //   2. ODDS the house way (odds.giveOdds, `only` it: three runs that must agree, the network's text around it);
 //   3. a NODE (odds.toNodes), its EFFECTS (odds.mapTrees) and its LINKS to the rest (network.linksFor);
@@ -41,7 +41,6 @@ import { giveOdds, toNodes, mapTrees } from './odds.js'
 import { linksFor } from './network.js'
 import { effectsFromNodes } from './build.js'
 import { wouldBeEntries } from './industries.js'
-import { userOut, withDescendants, capDrop } from './layers.js'
 import { growText } from './update.js'
 import { listThemes } from './themes.js'
 import { longStatus } from './horizon.js'
@@ -55,12 +54,12 @@ import { situationWriteDb, situationDb } from './sourceDb.js'
 import { readCompanyNet, spreadSide, scoreWithCompanies, EMPTY_NET } from './companyNet.js'
 import { writeStories } from './companyStory.js'
 import { SECTORS, MACRO } from './sectors.js'
-import { testModel } from './testModel.js'
+import { callOf } from './models.js'
 import { epsTaken } from './companyEarnings.js'
 import { logger } from '../logger.service.js'
+import { THEME_LEVEL, isOutput, plainName } from './entities.js'
 
 const LOG = '[situation.userQuestion]'
-export const FRAME_MODEL = 'claude-sonnet-5-5', FRAME_EFFORT = 'medium'
 /** A move in a call's odds the summary names (5 points). */
 export const MOVE_SHOWN = 0.05
 const LEVELS = ['low', 'medium', 'high']
@@ -115,23 +114,19 @@ export function _setDeps(d) { Object.assign(_deps, d) }
 
 /** The run's scoring targets as the scorer and the mapping take them (an override's shape, with the themes'). Pure. */
 export function targetsOf(run) {
-    return (run?.industries ?? []).map(r => ({ code: r.code, name: String(r.name).replace(/ \(theme\)$/, ''), level: r.level, ...(r.level === 'theme' ? { theme: r.theme ?? r.code } : {}) }))
+    return (run?.industries ?? []).map(r => ({ code: r.code, name: r.level === THEME_LEVEL ? plainName(r) : String(r.name), level: r.level, ...(r.level === THEME_LEVEL ? { theme: r.theme ?? r.code } : {}) }))
 }
 
 /**
- * The latest run with the user's question in it → `{ nodes, links, industries, userDrops, spread }`. The question (and
- * its links to nodes still live) added; users' questions past USER_CAP out, the oldest first, with what hangs under them;
- * the new node anchored, everything spread and re-scored on the run's date, the company questions (`co`) beside the
+ * The latest run with the user's question in it → `{ nodes, links, industries, spread }`. The question (and
+ * its links to nodes still live) added; the new node anchored, everything spread and re-scored on the run's date, the company questions (`co`) beside the
  * network as fixed sources. Pure.
  */
 export function applyQuestion(prev, draft, co = EMPTY_NET) {
     const asOf = prev.run.as_of
     let nodes = [...(prev.nodes ?? []).filter(n => n.node_id !== draft.node.node_id), draft.node]
-    const out = new Set(withDescendants(nodes, [...userOut(nodes).keys()]))
-    const userDrops = nodes.filter(n => out.has(n.node_id)).map(n => ({ ...capDrop(n, 'cap', asOf), note: `a user's question, moved out: the ${out.size > 1 ? 'users\' places' : 'users\' places'} were full on ${asOf} (the oldest goes first)` }))
-    nodes = nodes.filter(n => !out.has(n.node_id))
     const ids = new Set(nodes.map(n => n.node_id))
-    let links = [...(prev.links ?? []), ...(draft.links ?? [])].filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id))
+    const links = [...(prev.links ?? []), ...(draft.links ?? [])].filter(l => ids.has(l.from.node_id) && ids.has(l.to.node_id))
     // Spread with the company questions beside the network (`co`: companyNet.readCompanyNet's; layers §8.9).
     const spread = spreadSide(nodes, links, co.nodes, co.links, { anchorIds: ids.has(draft.node.node_id) ? [draft.node.node_id] : [], asOf })
     nodes = spread.nodes
@@ -140,7 +135,7 @@ export function applyQuestion(prev, draft, co = EMPTY_NET) {
     const prevRow = new Map((prev.industries ?? []).map(r => [String(r.code), r]))
     const industries = scoreWithCompanies(nodes, links, co, effects, inds, { asOf })
         .map(r => ({ ...r, early_warning: prevRow.get(String(r.code))?.early_warning ?? [] }))
-    return { nodes, links, industries, userDrops, spread }
+    return { nodes, links, industries, spread }
 }
 
 /** What the question changes in the calls, near and far → `[{ name, window, from, to }]`, biggest first. Pure. */
@@ -149,12 +144,12 @@ export function callMoves(before = [], after = []) {
     const moves = []
     for (const r of after) {
         const b = was.get(String(r.code))
-        if (!b || r.level === 'market') continue
+        if (!b || isOutput(r)) continue
         for (const w of ['near', 'far']) {
             const x = w === 'near' ? b : b.far, y = w === 'near' ? r : r.far
             if (!x || !y) continue
             const dw = (y.p_win ?? 0) - (x.p_win ?? 0), dl = (y.p_lose ?? 0) - (x.p_lose ?? 0)
-            if (Math.max(Math.abs(dw), Math.abs(dl)) >= MOVE_SHOWN) moves.push({ name: String(r.name).replace(/ \(theme\)$/, ' (theme)'), window: w, win: [x.p_win, y.p_win], lose: [x.p_lose, y.p_lose], by: Math.max(Math.abs(dw), Math.abs(dl)) })
+            if (Math.max(Math.abs(dw), Math.abs(dl)) >= MOVE_SHOWN) moves.push({ name: String(r.name), window: w, win: [x.p_win, y.p_win], lose: [x.p_lose, y.p_lose], by: Math.max(Math.abs(dw), Math.abs(dl)) })
         }
     }
     return moves.sort((a, b) => b.by - a.by)
@@ -180,7 +175,7 @@ async function buildEvent({ question, by, userId }, deps) {
     const targets = targetsOf(prev)
     const names = new Map(targets.map(t => [String(t.code), t.name]))
     // 1. Frame it.
-    const fr = await deps.call({ model: testModel() ?? FRAME_MODEL, effort: FRAME_EFFORT, systemPrompt: FRAME_SYSTEM, user: framePrompt(question, by, on, targets), schema: frameSchema(), onUsage })
+    const fr = await deps.call({ ...callOf('frame_question'), systemPrompt: FRAME_SYSTEM, user: framePrompt(question, by, on, targets), schema: frameSchema(), onUsage })
     const f = fr?.data
     if (!f) return { ok: false, reason: 'the question could not be framed', cost_usd: cost }
     if (f.refuse) return { ok: false, reason: String(f.refuse).slice(0, 240), cost_usd: cost }
@@ -334,7 +329,7 @@ export async function saveUserQuestion(draft, deps = _deps) {
         const live = applied.nodes.filter(n => n.status === 'live')
         const prevDropped = prev.dropped ?? {}
         const dropped = { ...prevDropped, open: live.filter(n => n.kind === 'open').length, settled: live.filter(n => n.kind === 'settled').length,
-            resolved: applied.nodes.filter(n => n.status === 'resolved').length, dropped: [...(prevDropped.dropped ?? []), ...applied.userDrops] }
+            resolved: applied.nodes.filter(n => n.status === 'resolved').length, dropped: prevDropped.dropped ?? [] }
         dropped.considered = dropped.open + dropped.settled + dropped.resolved + dropped.dropped.length
         const kept = new Set(applied.nodes.map(n => n.node_id))
         const forecasts = (draft.forecasts ?? []).filter(f => kept.has(f.node_id))
@@ -345,7 +340,7 @@ export async function saveUserQuestion(draft, deps = _deps) {
             // On Roy's review card (forecast-questions.md §6 3).
             review: [{ node_id: draft.node.node_id, why: 'user_question' }],
             entries: wouldBeEntries(prev.industries ?? [], applied.industries, asOf), long: longStatus(applied.nodes, applied.links, asOf),
-            // The network stays what it was built as (update.isTreeRun reads the marker), with its layers and targets.
+            // Its layers, targets and coverage record go on (model.carriedStats).
             ...carriedStats(p),
         }
         if ((await deps.latest())?.run_id !== head.run_id) return { ok: false, reason: 'head_moved' }

@@ -11,6 +11,7 @@
 // summary for the run's stats and Roy's card.
 
 import { windowOf } from './horizon.js'
+import { SECTOR_LEVEL, gicsOf, isBasket } from './entities.js'
 
 export const PLACE_BUCKETS = Object.freeze(['medium', 'large'])
 export const SIDES = Object.freeze([['win', 'up'], ['lose', 'down']])
@@ -123,7 +124,7 @@ export function placeGroups(empty, targets, sectorOf) {
     const groups = new Map()
     for (const p of empty) {
         const t = byCode.get(p.code)
-        const s = t?.level === 'sector' ? t.sector?.gics ?? null : t?.level === 'market' || t?.level === 'theme' ? null : sectorOf(p.code)
+        const s = t?.level === SECTOR_LEVEL ? gicsOf(t.code) : isBasket(t) ? sectorOf(p.code) : null
         const g = s ?? 'market'
         if (!groups.has(g)) groups.set(g, { group: g, sector: s, places: [] })
         groups.get(g).places.push(p)

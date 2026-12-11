@@ -2,7 +2,7 @@
 // forecast, checked against the network's LIVE questions before anything is built:
 //   1. CODE gathers the candidates — every live open question of the latest run (all layers) and of the open company
 //      parts — ranked by the words they share with the user's question (and a company's ticker / name);
-//   2. ONE small model call (Sonnet, low) reads the question against the top CANDIDATES and says what it is:
+//   2. ONE small model call reads the question against the top CANDIDATES and says what it is:
 //        same            the house asks it — answered from it now; nothing is built
 //        close           the house asks a near one (another date or threshold) — answered from it, with what differs
 //        new             the house does not track it — the Forecast mode builds it (§4)
@@ -17,11 +17,11 @@ import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { PARTS } from './companyParts.js'
 import { readCompany } from './questionStore.js'
-import { testModel } from './testModel.js'
+import { callOf } from './models.js'
 import { logger } from '../logger.service.js'
+import { isOutput } from './entities.js'
 
 const LOG = '[situation.questionCheck]'
-export const CHECK_MODEL = 'claude-sonnet-5-5', CHECK_EFFORT = 'low'
 /** The candidates the judge reads. */
 export const CANDIDATES = 25
 // 'group' (Roy, 2026-11-30): how an industry, a sector, a theme or a group of companies will do — what the network forecasts,
@@ -77,7 +77,7 @@ export function rankCandidates(text, list, k = CANDIDATES) {
 
 /** The groups the house scores, for the judge: every row but the market → `[{ code, name, level }]`. Pure. */
 export function scoredGroups(run) {
-    return (run?.industries ?? []).filter(r => r.level !== 'market').map(r => ({ code: String(r.code), name: String(r.name), level: r.level ?? 'sub_industry' }))
+    return (run?.industries ?? []).filter(r => !isOutput(r)).map(r => ({ code: String(r.code), name: String(r.name), level: r.level ?? 'sub_industry' }))
 }
 
 export function checkSchema() {
@@ -139,14 +139,14 @@ export async function checkQuestion(text, deps = _deps) {
         const head = await deps.latest()
         if (!head) return { ok: false, reason: 'the house has no forecast yet' }
         const run = await deps.read(head.run_id)
-        const names = new Map((run?.industries ?? []).map(r => [String(r.code), String(r.name).replace(/ \(theme\)$/, ' (theme)')]))
+        const names = new Map((run?.industries ?? []).map(r => [String(r.code), String(r.name)]))
         const cnodes = await Promise.resolve(deps.cnodes()).catch(() => [])
         const candidates = rankCandidates(q, liveQuestions(run, cnodes, names))
         let payer = null
         try { payer = await deps.payer() } catch { /* unbooked */ }
         let cost = 0
         const groups = scoredGroups(run), known = new Set(groups.map(g => g.code))
-        const res = await deps.call({ model: testModel() ?? CHECK_MODEL, effort: CHECK_EFFORT, systemPrompt: CHECK_SYSTEM, user: checkPrompt(q, candidates, groups), schema: checkSchema(),
+        const res = await deps.call({ ...callOf('same_question'), systemPrompt: CHECK_SYSTEM, user: checkPrompt(q, candidates, groups), schema: checkSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) deps.record(payer, m, usage).catch(() => {}) } })
         const d = res?.data ?? {}
         let verdict = VERDICTS.includes(d.verdict) ? d.verdict : 'new'

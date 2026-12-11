@@ -18,6 +18,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { makePromptLoader, makeToolHandler } from '../agentUtils.js'
 import { resolveStreamFn } from '../llmModels.js'
+import { modelFor } from '../situation/models.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { liveTrade } from '../prometheus/store.js'
 import { tradeText } from '../prometheus/view.js'
@@ -39,7 +40,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/proteus_setup.md'), LOG)
 
 /** The house's research model (§6 5: Prometheus's — Luna). */
-export const RUN_MODEL = 'gpt-6-luna'
+export const RUN_MODEL = modelFor('setup')
 // GUARDS on a runaway, not limits (Roy, 2026-12-07: no limits while developing): every refusal names one fix, and the
 // checks of 2026-12-08 add fixes a run can need (CVX: five refusals, each a different real fix, stopped at the old 4).
 export const MAX_ROUNDS = 14

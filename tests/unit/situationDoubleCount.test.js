@@ -25,10 +25,10 @@ async function update({ links, macro, sector }) {
     const nodes = [m, s].map(n => ({ ...n, anchor: anchorFor([m, s], links, n.node_id, asOf) }))
     let saved = null
     _setIO({
-        sectorsOn: () => true, names: async () => new Map(), payer: async () => null, system: () => 'S', grade: async () => 0,
+        names: async () => new Map(), payer: async () => null, themes: async () => [], system: () => 'S', grade: async () => 0,
         outcomes: async () => ({ ok: true, data: { changes: [] }, list: [], cost_usd: 0 }), check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null })), cost_usd: 0 }),
         latest: async () => ({ run_id: 'run_1', as_of: asOf }),
-        read: async () => ({ run: { run_id: 'run_1', stats: { sectors: { built: ['45'], failed: [], promoted: [] } } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
+        read: async () => ({ run: { run_id: 'run_1', stats: { sectors: { built: ['45'], failed: [] } } }, state: { as_of: asOf, sections, articles: [] }, sector_states: [sstate('45')],
             nodes, links, dropped: { considered: 2, open: 2, settled: 0, dropped: [] }, industries: [] }),
         news: async () => ({ articles: [article], gaps: [] }),
         sectorNews: async () => ({ articles: [article], gaps: [] }),

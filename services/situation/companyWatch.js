@@ -12,7 +12,8 @@
 //   6. after that, once a day, a piece for the companies whose look had a gap (they are looked at again the next day),
 //      (the feed's pick-up, feed.resumeFeed, went with it);
 //   7. THE DAILY SCORE (companyParts.scoreDaily — code only, Roy 2026-12-08), once a day BEFORE the rest: every open part on
-//      today's network read, so each company's odds move day by day (not on the day the weekly parts scored).
+//      today's network read, so each company's odds move day by day (not on the day the weekly parts scored). With it, how
+//      much every entity moves with the ones above it (moves.measureMoves — code only): a theme made live is in by the next day.
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
 import { situationDb, readsElsewhere } from './sourceDb.js'
@@ -22,6 +23,7 @@ import { lookPiece, weekStart } from './companyLook.js'
 import { flagWeek, readFlags } from './companyFlags.js'
 import { triageWeek } from './companyTriage.js'
 import { runParts, scoreDaily } from './companyParts.js'
+import { measureMoves } from './moves.js'
 import { WATCH, spentThisWeek } from './watch.js'
 import { queueFeed } from '../prometheus/layer.js'
 
@@ -38,7 +40,7 @@ const _io = {
     now: () => new Date(), on: () => config.situationNetwork && companyOn() && !readsElsewhere(),
     db: () => situationDb(),
     look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
-    parts: (o) => runParts(o), score: (o) => scoreDaily(o),
+    parts: (o) => runParts(o), score: (o) => scoreDaily(o), moves: () => measureMoves(),
     // The week's names go to the house analyst's queue (layer.queueFeed; prometheus-company-layer.md §9.6, §11), win and
     // lose; the daily pick-up is his tick's (layer.prometheusTick).
     feed: () => queueFeed(), resumeFeed: () => Promise.resolve({ outcome: 'prometheus' }),
@@ -138,6 +140,7 @@ export async function companyTick() {
             const r = await _io.score({ asOf: today })
             // Scored, or nothing to score on: today is done either way (a missing network read waits for tomorrow's).
             await save({ scored_day: today })
+            await _io.moves()
             return { did: 'score', ok: r.ok, ...(r.ok ? { parts: r.parts, companies: r.companies } : { reason: r.reason }) }
         }
         // 'retry': the companies whose look had a gap, and the feed's pick-up, once a day.

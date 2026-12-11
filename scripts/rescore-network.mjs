@@ -19,10 +19,10 @@ import { scoreDaily } from '../services/situation/companyParts.js'
 import { carriedStats } from '../services/situation/model.js'
 import { longStatus } from '../services/situation/horizon.js'
 import { buildExposures } from '../services/situation/exposure.js'
-import { listThemes, withThemes, themeTargets } from '../services/situation/themes.js'
+import { listThemes, themeTargets } from '../services/situation/themes.js'
 import { mapOntoThemes } from '../services/situation/odds.js'
 import { scoreReady } from '../services/situation/industries.js'
-import { withMarket, withSectors } from '../services/situation/market.js'
+import { allTargets } from '../services/situation/targets.js'
 
 const APPLY = process.argv.includes('--apply')
 const MAP_THEMES = process.argv.includes('--map-themes')
@@ -48,7 +48,7 @@ async function main() {
         const today = new Date().toISOString().slice(0, 10)
         const names = new Map(head.industries.map(r => [`${r.level}:${r.code}`, r.name]))
         const exp = await buildExposures(names)
-        const inds = withMarket(withSectors(withThemes(exp.industries, await listThemes({ status: 'live' })), exp.sector_sens))
+        const inds = allTargets(exp.industries, { themes: await listThemes({ status: 'live' }), sens: exp.sector_sens })
         let nodes = head.nodes, cost = 0
         if (MAP_THEMES) {
             const th = await mapOntoThemes(head.nodes, themeTargets(await listThemes({ status: 'live' })))

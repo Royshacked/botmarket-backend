@@ -57,7 +57,7 @@ two-sided spread (each side moved with the other as fixed sources): the main net
 theme and a user's question spread the main questions with the company questions beside them (UP), the weekly company
 run spreads the parts' questions with the main network beside them (DOWN), and the parts' links run company → company
 (SIDEWAYS). On dev that day the parts held 1,815 sideways links, 273 down and 182 up. The one-way rule (6, answer 2)
-is per PAIR, not per direction. layers.promote stays only for a network not built as trees (none since 2026-11-26).
+is per PAIR, not per direction. layers.promote was deleted with the layered build (2026-12-11).
 
 ### 2.6 Follow-ups — one grow rule, the owner writes
 A follow-up is a question under an ANSWER (`given`), asked before the answer is known ("if the CEO goes, who
@@ -316,8 +316,8 @@ parts either (Roy: "it's only me and my partner" — none is closed to make room
 150 / 150 / 40 (prompt: "at least 2" for a single company, no upper number); Prometheus 80 a run, 120 events, 400 a trade
 — the 400 counted with the events' questions merged (the low bug fixed); Proteus 70. DISPLAY LIMITS DROPPED (Roy, 2026-12-07: "I treat the network as context"): the grow call reads the whole tree on purpose
 — measured, 315 live questions ≈ 17k tokens (≈210 a question), ≈70k at the 1,300 guard, well inside the models' windows
-and ≈$0.02 a run on Luna; duplicates the model misses are code's (trees.sameQuestion). The layered build (SITUATION_TREES
-off, not running) keeps its old caps. STEP 8 MOVE 2 NOT NEEDED (2026-12-07): move 1's doors hide the two stores from
+and ≈$0.02 a run on Luna; duplicates the model misses are code's (trees.sameQuestion). The layered build and its caps
+were DELETED 2026-12-11. STEP 8 MOVE 2 NOT NEEDED (2026-12-07): move 1's doors hide the two stores from
 every reader; merging them would migrate data and change the per-run snapshots grading and history read, for no bug.
 
 ## 6. Questions for Roy — answered 2026-12-07

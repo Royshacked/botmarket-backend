@@ -25,6 +25,7 @@ import { realDate } from './model.js'
 import { CALL_AT, callSide } from './industries.js'
 import { themeIndex } from './themes.js'
 import { marketIndex, sectorIndex } from './market.js'
+import { MARKET_LEVEL, SECTOR_LEVEL, THEME_LEVEL, isBasket } from './entities.js'
 export { CALL_AT }
 export const HORIZONS = Object.freeze({ m3: 63, m6: 126 })
 /** The far window's grades, `{ from, to }` in trading days after the call: month 6 to 12, and month 6 to 24. */
@@ -165,20 +166,21 @@ export function testScope(runs, control, start) {
     return { started_on: start, runs: runs.filter(r => r.as_of >= start), control: control.filter(c => c.as_of >= start) }
 }
 
-/** One run's rows → its long and short baskets at CALL_AT; `pick` reads the score of a row (null: no score there). Pure. */
-export function callsOf(rows, as_of, pick = (r) => r) {
+/** The rows `of` picks → their long and short calls at CALL_AT, as `<level>:<code>`; `pick` reads a row's score. Pure. */
+function sideCalls(rows, as_of, of, pick = (r) => r) {
     // A call needs it to hold on what is still undecided (industries.callSide); a score from before the marks is as it was.
-    // THEMES are their own series (layers §8.4): never in the industry baskets the pass rule grades.
-    // ...and neither is the MARKET (layers §8.7 1): its own series, against cash; nor a SECTOR (coverage §5): its own series.
-    const side = (k) => rows.filter(r => r.level !== 'theme' && r.level !== 'market' && r.level !== 'sector' && callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
+    const side = (k) => rows.filter(r => of(r) && callSide(pick(r), CALL_AT) === k).map(r => `${r.level}:${r.code}`)
     return { as_of, long: side('win'), short: side('lose') }
 }
 
-/** One run's MARKET rows → its long and short index targets at CALL_AT, as `market:<code>` (market.marketIndex's ids). Pure. */
-export function marketCallsOf(rows, as_of) {
-    const side = (k) => rows.filter(r => r.level === 'market' && callSide(r, CALL_AT) === k).map(r => `market:${r.code}`)
-    return { as_of, long: side('win'), short: side('lose') }
-}
+/** One run's INDUSTRY BASKETS' calls: what the pass rule grades (`pick` null: no score there). Pure. */
+export const callsOf = (rows, as_of, pick) => sideCalls(rows, as_of, isBasket, pick)
+
+/**
+ * One run's calls of ONE other kind (market | sector | theme) — each kind its own series, beside the verdict, never in the
+ * baskets the pass rule grades. The ids are their lines' (market.marketIndex, market.sectorIndex, themes.themeIndex). Pure.
+ */
+export const kindCallsOf = (rows, as_of, kind) => sideCalls(rows, as_of, r => r.level === kind)
 
 /**
  * Each scored date's calls against CASH (layers §8.7, Roy 2026-11-28): `long` the mean return of its win calls' lines,
@@ -196,18 +198,6 @@ export function cashSides(calls, lines, h, from = 0) {
         out.push({ as_of: c.as_of, long: L, short: S == null ? null : -S })
     }
     return out
-}
-
-/** One run's SECTOR rows → its long and short sectors at CALL_AT, as `sector:<code>` (market.sectorIndex's ids). Pure. */
-export function sectorCallsOf(rows, as_of) {
-    const side = (k) => rows.filter(r => r.level === 'sector' && callSide(r, CALL_AT) === k).map(r => `sector:${r.code}`)
-    return { as_of, long: side('win'), short: side('lose') }
-}
-
-/** One run's THEME rows → its long and short themes at CALL_AT, as `theme:<code>` (themes.themeIndex's ids). Pure. */
-export function themeCallsOf(rows, as_of) {
-    const side = (k) => rows.filter(r => r.level === 'theme' && callSide(r, CALL_AT) === k).map(r => `theme:${r.code}`)
-    return { as_of, long: side('win'), short: side('lose') }
 }
 
 /** Forecasts by how far out their question was when they were set (`setOn`: run_id → as_of); undated ones left out. Pure. */
@@ -312,7 +302,7 @@ export async function buildScorecard() {
     const macroCalls = weekly.map(r => callsOf((byRun.get(r.run_id) ?? []).map(i => (i.macro ? { ...i, ...i.macro } : i)), r.as_of))
     const ctrl = onePerWeek(control).map(c => callsOf(c.rows ?? [], c.as_of))
     const farCalls = weekly.map(r => callsOf(byRun.get(r.run_id) ?? [], r.as_of, i => i.far))
-    const themeCalls = weekly.map(r => themeCallsOf(byRun.get(r.run_id) ?? [], r.as_of))
+    const themeCalls = weekly.map(r => kindCallsOf(byRun.get(r.run_id) ?? [], r.as_of, THEME_LEVEL))
     if (gradable && themeCalls.some(c => c.long.length || c.short.length)) {
         try { ({ lines: themeLines, gaps: themeGaps } = await _themeLines()) } catch (err) { themeGaps = [`the theme lines could not be built: ${err.message}`] }
     }
@@ -337,7 +327,7 @@ export async function buildScorecard() {
     const plain = { m3: spreadSummary(spreads(ctrl, index, HORIZONS.m3)), m6: spreadSummary(spreads(ctrl, index, HORIZONS.m6)) }
     // THE MARKET (layers §8.7 1): its calls against CASH, its own series beside the verdict; its lines read only when
     // there is something to grade.
-    const marketCalls = weekly.map(r => marketCallsOf(byRun.get(r.run_id) ?? [], r.as_of))
+    const marketCalls = weekly.map(r => kindCallsOf(byRun.get(r.run_id) ?? [], r.as_of, MARKET_LEVEL))
     let marketLines = [], marketGaps = []
     if (gradable && marketCalls.some(c => c.long.length || c.short.length)) {
         try { ({ lines: marketLines, gaps: marketGaps } = await _marketLines(addDays(oldest, -7))) } catch (err) { marketGaps = [`the market lines could not be read: ${err.message}`] }
@@ -345,7 +335,7 @@ export async function buildScorecard() {
     const market = { m3: sideSummary(cashSides(marketCalls, marketLines, HORIZONS.m3)), m6: sideSummary(cashSides(marketCalls, marketLines, HORIZONS.m6)), gaps: marketGaps }
     // THE SECTORS (coverage §5): their ETFs' calls, each side against the industries' average as a theme's — their own
     // series beside the verdict; their lines read only when there is something to grade.
-    const sectorCalls = weekly.map(r => sectorCallsOf(byRun.get(r.run_id) ?? [], r.as_of))
+    const sectorCalls = weekly.map(r => kindCallsOf(byRun.get(r.run_id) ?? [], r.as_of, SECTOR_LEVEL))
     let sectorLines = [], sectorGaps = []
     if (gradable && sectorCalls.some(c => c.long.length || c.short.length)) {
         try { ({ lines: sectorLines, gaps: sectorGaps } = await _sectorLines(addDays(oldest, -7))) } catch (err) { sectorGaps = [`the sector lines could not be read: ${err.message}`] }

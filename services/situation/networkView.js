@@ -15,17 +15,13 @@ import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { callSide } from './industries.js'
-import { MARKET_LEVEL } from './market.js'
-import { THEME_LEVEL, listThemes } from './themes.js'
+import { GICS_LEVELS, THEME_LEVEL, isOutput, companyCode, sectorCode, chainOf, plainName, wordOf } from './entities.js'
+import { listThemes } from './themes.js'
 import { PARTS } from './companyParts.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[networkView]'
 
-/** The GICS levels a name belongs to, nearest first, and the company field holding each code (the engine's FIELD). */
-export const LEVELS = Object.freeze([
-    ['sub_industry', 'sub_code'], ['industry', 'industry_code'], ['industry_group', 'group_code'], ['sector', 'sector_code'],
-])
 /** A book reads one window: swing the near score, long term the far one (forecast-view.md §1 6). */
 export const BOOK_WINDOW = Object.freeze({ swing: 'near', long_term: 'far' })
 /** How long the run's read is kept before asking for the latest run again. */
@@ -62,8 +58,9 @@ export function viewOf(symbol, company, head) {
     const sym = up(symbol)
     const co = head.companies.get(sym) ?? null
     const industries = []
-    for (const [level, field] of LEVELS) {
-        const r = company?.[field] ? head.rows.get(String(company[field])) : null
+    for (const [level, field] of GICS_LEVELS) {
+        // A row's code is its chain's first: a sector's is `S_45`, the company holds `45`.
+        const r = company?.[field] ? head.rows.get(chainOf(company[field])[0]) : null
         if (r && r.level === level) industries.push(rowView(r))
     }
     const themes = head.themes.filter(t => t.members.includes(sym)).map(t => head.rows.get(t.code)).filter(Boolean).map(rowView)
@@ -75,42 +72,31 @@ export function viewOf(symbol, company, head) {
 }
 
 /**
- * The CALL that speaks for a name on a window (near | far): the company's own call first, then its baskets nearest
- * first, then its themes → `{ on: 'company' | 'industry' | 'theme', name, call, p }` or null (nothing called). Pure.
+ * Who SPEAKS for a name on a window: the first with a call — the company itself, then its baskets nearest first (its
+ * sector last), then its themes; with no call anywhere, the company's own scores, else its nearest basket's → `{ on:
+ * 'company' | 'industry' | 'sector' | 'theme', name, code, x: the window's scores }` or null. Pure.
  */
-export function leadCall(view, window = 'near') {
+export function speaksFor(view, window = 'near') {
     if (!view) return null
-    const pick = (on, name, w) => (w?.call ? { on, name, call: w.call, p: w.call === 'win' ? w.p_win : w.p_lose } : null)
-    if (view.company) { const c = pick('company', view.symbol, view.company[window]); if (c) return c }
-    for (const r of view.industries) { const c = pick('industry', r.name, r[window]); if (c) return c }
-    for (const r of view.themes) { const c = pick('theme', r.name, r[window]); if (c) return c }
-    return null
+    const of = (r) => ({ on: wordOf(r), name: plainName(r), code: r.code, x: r[window] })
+    const own = view.company ? [{ on: 'company', name: view.symbol, code: companyCode(view.symbol), x: view.company[window] }] : []
+    const baskets = view.industries.map(of)
+    return [...own, ...baskets, ...view.themes.map(of)].find(s => s.x?.call) ?? [...own, ...baskets.slice(0, 1)].find(s => s.x) ?? null
+}
+
+/** The CALL that speaks for a name on a window (near | far) → `{ on, name, call, p }` or null (nothing called). Pure. */
+export function leadCall(view, window = 'near') {
+    const s = speaksFor(view, window)
+    return s?.x.call ? { on: s.on, name: s.name, call: s.x.call, p: s.x.call === 'win' ? s.x.p_win : s.x.p_lose } : null
 }
 
 /**
  * The network's ODDS for a name on a window, as a row shows them (Roy, 2026-11-29: "show the odds … and upside to analyst
- * target") → `{ window, on, name, call, p_win, p_lose }`: the lead call when there is one; else the company's own scores,
- * else its nearest basket's (no call) — `on` says which. Null without a view or a score. Pure.
+ * target") → `{ window, on, name, call, p_win, p_lose }`, from whoever speaks for it. Null without a view or a score. Pure.
  */
 export function forecastOf(view, window = 'near') {
-    if (!view) return null
-    const at = (on, name, w) => (w ? { window, on, name, call: w.call ?? null, p_win: w.p_win ?? null, p_lose: w.p_lose ?? null } : null)
-    const lead = leadCall(view, window)
-    if (lead) {
-        const src = lead.on === 'company' ? view.company?.[window] : [...view.industries, ...view.themes].find(r => r.name === lead.name)?.[window]
-        return at(lead.on, lead.name, src)
-    }
-    return at('company', view.symbol, view.company?.[window]) ?? at('industry', view.industries[0]?.name ?? null, view.industries[0]?.[window]) ?? null
-}
-
-/**
- * The network's STANCE for a book (swing | long_term): `with` (it calls the name, its industry or a theme of it to win
- * on the book's window), `against` (to lose), `none` (no call — or no view). Replaces Pythia's stance (pythiaStance).
- * Pure.
- */
-export function stanceOf(view, book) {
-    const c = leadCall(view, BOOK_WINDOW[book] ?? 'near')
-    return !c ? 'none' : c.call === 'win' ? 'with' : 'against'
+    const s = speaksFor(view, window)
+    return s ? { window, on: s.on, name: s.name, call: s.x.call ?? null, p_win: s.x.p_win ?? null, p_lose: s.x.p_lose ?? null } : null
 }
 
 /**
@@ -145,7 +131,7 @@ export async function readHead(deps = _deps, { fresh = false } = {}) {
         deps.db().then(db => db.collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, 'scores.rows': 1 } }).toArray()),
     ])
     if (!run) return null
-    const rows = new Map(run.industries.filter(r => r.level !== MARKET_LEVEL).map(r => [String(r.code), r]))
+    const rows = new Map(run.industries.filter(r => !isOutput(r)).map(r => [String(r.code), r]))
     const companies = new Map()
     // A company in two open parts: the part that CALLS it wins (near, then far), else the first read.
     const calls = (r) => (callSide(r) ? 2 : 0) + (callSide(r?.far) ? 1 : 0)
@@ -157,7 +143,7 @@ export async function readHead(deps = _deps, { fresh = false } = {}) {
     const head = {
         as_of: run.run.as_of, run_id: latest.run_id, rows, companies,
         // The market rows (SPY / QQQ / IWM) — never a name's call, but a book's regime read (atlas-on-network.md M4).
-        market: run.industries.filter(r => r.level === MARKET_LEVEL).map(rowView),
+        market: run.industries.filter(isOutput).map(rowView),
         themes: themes.filter(t => rows.get(t.code)?.level === THEME_LEVEL).map(t => ({ code: t.code, members: (t.members ?? []).map(m => up(m.symbol ?? m)) })),
     }
     _kept = { at: deps.now(), run_id: latest.run_id, head }
@@ -198,7 +184,7 @@ async function gicsRows(syms, deps = _deps) {
 export function chainFor(symbol, gics, themes = []) {
     const sym = up(symbol)
     const g = gics ? [gics.sub_code, gics.industry_code, gics.group_code].filter(Boolean).map(String) : []
-    if (gics?.sector_code) g.push(`S_${String(gics.sector_code)}`)
+    if (gics?.sector_code) g.push(sectorCode(gics.sector_code))
     const t = (themes ?? []).filter(x => (x.members ?? []).some(m => up(m?.symbol ?? m) === sym)).map(x => String(x.code))
     return [...g, ...t]
 }
@@ -211,7 +197,7 @@ export async function companyChains(symbols, deps = _deps) {
     const syms = [...new Set((symbols ?? []).map(up).filter(Boolean))]
     if (!syms.length) return new Map()
     const [rows, themes] = await Promise.all([gicsRows(syms, deps), deps.themes()])
-    return new Map(syms.map(s => [`C_${s}`, chainFor(s, rows.get(s) ?? null, themes)]))
+    return new Map(syms.map(s => [companyCode(s), chainFor(s, rows.get(s) ?? null, themes)]))
 }
 
 /** One symbol's view, or null. Never throws. */
@@ -233,21 +219,6 @@ export async function basketsAndMarket(codes, deps = _deps) {
         return { as_of: head.as_of, baskets, market: head.market ?? [] }
     } catch (err) {
         logger.warn(LOG, 'baskets not read', err.message)
-        return null
-    }
-}
-
-/**
- * One basket or theme by its code →`{ level, code, name, near, far, as_of }` or null — the lists' "still called" and
- * the Forecast view read an industry without a company. Never throws.
- */
-export async function basketView(code, deps = _deps) {
-    try {
-        const head = await readHead(deps)
-        const r = head?.rows.get(String(code))
-        return r ? { ...rowView(r), as_of: head.as_of } : null
-    } catch (err) {
-        logger.warn(LOG, 'basket not read', err.message)
         return null
     }
 }

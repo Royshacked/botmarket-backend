@@ -17,15 +17,15 @@ import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { windowOf } from './horizon.js'
 import { marginal } from './propagate.js'
+import { companyCode, symbolOf } from './entities.js'
 
 const LOG = '[situation.companyStory]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_company_story.md'), LOG)
 
-export const STORY_MODEL = 'claude-sonnet-5-5', STORY_EFFORT = 'low'
 /** The lines shown on each side, at most. */
 export const SIDE_SHOWN = 8
 const SIZE = Object.freeze({ small: 1, medium: 2, large: 3 })
@@ -43,7 +43,7 @@ export function _setDeps(d) { Object.assign(_deps, d) }
  * their questions; `headNodes` the main network's. Pure.
  */
 export function companyPaths(symbol, { parts = [], cnodes = [], headNodes = [], asOf = null } = {}) {
-    const sym = String(symbol ?? '').toUpperCase(), code = `C_${sym}`
+    const sym = String(symbol ?? '').toUpperCase(), code = companyCode(sym)
     const mine = parts.filter(p => (p.picked ?? []).some(c => c.symbol === sym))
     const keys = new Set(mine.map(p => p.key))
     const all = [...headNodes, ...cnodes]
@@ -129,11 +129,11 @@ export async function writeStories(part, nodes, head, asOf, { onUsage = () => {}
         const stories = (part.picked ?? []).map(c => companyPaths(c.symbol, { parts: [part], cnodes: nodes, headNodes: head?.nodes ?? [], asOf }))
             .filter(s => s.up.length || s.down.length)
         if (!stories.length) return { ok: true, stories: {} }
-        const res = await _deps.call({ model: modelFor(STORY_MODEL), effort: STORY_EFFORT, systemPrompt: _deps.system(), user: storyPrompt(part, stories, asOf), schema: storySchema(), onUsage })
+        const res = await _deps.call({ ...callOf('story'), systemPrompt: _deps.system(), user: storyPrompt(part, stories, asOf), schema: storySchema(), onUsage })
         const asked = new Set(stories.map(s => s.symbol))
         const out = {}
         for (const s of res?.data?.stories ?? []) {
-            const sym = clean(s.symbol, 12).toUpperCase().replace(/^C_/, ''), text = clean(s.text, 1500)
+            const sym = symbolOf(clean(s.symbol, 12).toUpperCase()), text = clean(s.text, 1500)
             if (asked.has(sym) && text) out[sym] = { text, on: asOf }
         }
         return { ok: Object.keys(out).length > 0, stories: out, ...(Object.keys(out).length ? {} : { reason: 'the story call gave no story' }) }

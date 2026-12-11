@@ -2,7 +2,7 @@
 // user, read-only — the view, an industry's story, a company's, and the week's note.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { windowView, sectorOf, pathsOf, tableQuestions, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, groupOddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, QUESTIONS_SHOWN, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
+import { windowView, sectorOf, pathsOf, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, groupOddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
 
 const s = (p_win, p_lose, extra = {}) => ({ p_win, p_lose, open: true, ...extra })
 const NODES = [
@@ -31,12 +31,8 @@ test('windowView: the colour is win − lose over the open questions alone (as a
     assert.deepEqual([sectorOf('40101010'), sectorOf('201010'), sectorOf('T_q'), sectorOf('M_SPY')], ['40', '20', null, null])
 })
 
-test('pathsOf: strongest first, the effect\'s why for THIS code, the resolve-by; tableQuestions: the widest open ones, dormant options left out', () => {
+test('pathsOf: strongest first, the effect\'s why for THIS code, the resolve-by', () => {
     assert.deepEqual(pathsOf(RUN.industries[0].paths, NODES, '40101010'), [{ node_id: 'n1', option: 'hike', question: 'Fed hikes?', label: 'Hikes', helps: true, why: 'wider margins', resolve_by: '2027-01-31' }])
-    const q = tableQuestions(NODES)
-    assert.deepEqual(q.map(x => [x.node_id, x.reach]), [['n1', 4], ['n2', 1]], 'resolved ones out; reach counts every option\'s targets')
-    assert.deepEqual(q[0].options.map(o => o.key), ['hike', 'hold'])
-    assert.equal(tableQuestions(Array.from({ length: 20 }, (_, i) => ({ ...NODES[1], node_id: `x${i}` }))).length, QUESTIONS_SHOWN)
     assert.deepEqual(flagLines({ flags: [{ kind: 'move', code: '40101010', name: 'Banks', line: 'Banks up', toward: 'win' }, { kind: 'below', basket: 'sub_industry:1', name: 'X' }] }),
         [{ kind: 'move', code: '40101010', name: 'Banks', line: 'Banks up', toward: 'win' }, { kind: 'below', code: 'sub_industry:1', name: 'X', line: null, toward: null }])
 })

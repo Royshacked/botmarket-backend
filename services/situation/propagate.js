@@ -40,57 +40,6 @@ export function marginal(nodes, id, key, map = byId(nodes)) {
     return n ? reach(nodes, id, map) * pOf(n, key) : 0
 }
 
-/**
- * A path's probability: the product of its steps' conditional probabilities, each step hanging under the one before
- * (the first may hang anywhere: its reach is included). → null when the steps are not a chain. Pure.
- */
-export function pathProbability(nodes, steps) {
-    const map = byId(nodes)
-    if (!steps.length) return null
-    let p = reach(nodes, steps[0].node_id, map)
-    for (let i = 0; i < steps.length; i++) {
-        const n = map.get(steps[i].node_id)
-        if (!n || !n.options.some(o => o.key === steps[i].option)) return null
-        if (i > 0 && (n.given?.node_id !== steps[i - 1].node_id || n.given?.option !== steps[i - 1].option)) return null
-        p *= pOf(n, steps[i].option)
-    }
-    return p
-}
-
-/**
- * Every end point of the tree under `rootId` → `[{ steps, p }]`. A branch with no node under it ends a path; a branch
- * with several nodes under it multiplies them (each combination is a path). Bounded by `max`. The end points of a root
- * sum to 1. Pure.
- */
-export function treePaths(nodes, rootId, { max = 2000 } = {}) {
-    const map = byId(nodes)
-    const children = new Map()
-    for (const n of nodes) if (n.given) {
-        const k = `${n.given.node_id}|${n.given.option}`
-        if (!children.has(k)) children.set(k, [])
-        children.get(k).push(n)
-    }
-    const expand = (node, depth = 0) => {
-        if (depth > 50) return [{ steps: [], p: 1 }]
-        const out = []
-        for (const o of node.options) {
-            const kids = children.get(`${node.node_id}|${o.key}`) ?? []
-            let combos = [{ steps: [{ node_id: node.node_id, option: o.key }], p: o.p }]
-            for (const kid of kids) {
-                const sub = expand(kid, depth + 1)
-                const next = []
-                for (const c of combos) for (const s of sub) { next.push({ steps: [...c.steps, ...s.steps], p: c.p * s.p }); if (next.length >= max) break }
-                combos = next
-            }
-            out.push(...combos)
-            if (out.length >= max) break
-        }
-        return out.slice(0, max)
-    }
-    const root = map.get(rootId)
-    return root ? expand(root) : []
-}
-
 /** Resolve a node to the option that happened → a new nodes array (the node 100% on it, status resolved). Pure. */
 export function resolve(nodes, id, option, { evidence = '', on = null, by = 'llm', unforeseen = false } = {}) {
     return nodes.map(n => (n.node_id !== id ? n : {

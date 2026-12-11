@@ -6,40 +6,26 @@ import { checkBundle } from '../../services/situation/store.js'
 import { SECTORS } from '../../services/situation/sectors.js'
 
 const asOf = '2025-01-07'
-const node = (node_id, over = {}) => ({ node_id, question: `${node_id}?`, tree: 't', kind: 'open', status: 'live', layer: 'macro', origin: 'macro', impact: 'high', resolve_by: '2025-03-01', given: null,
+const node = (node_id, over = {}) => ({ node_id, question: `${node_id}?`, tree: 't', kind: 'open', status: 'live', layer: 'macro', impact: 'high', resolve_by: '2025-03-01', given: null,
     options: [{ key: 'yes', label: 'Yes', p: 0.5, signpost: 's', effects: [], ends: null }, { key: 'no', label: 'No', p: 0.5, signpost: 's', effects: [], ends: null }], ...over })
 const under = (id, option = 'yes') => ({ given: { node_id: id, option } })
-const off = { macro: 99, perStory: 99, longStarts: 99, sectorStarts: false }
 
-test('limitOut: off, nothing moves; a story keeps its best, a question is never cut to keep its own follow-up', () => {
-    const ns = [node('a', { impact: 'low' }), node('b', under('a')), node('c', under('a', 'no')), node('d', under('b')), node('z')]
+test('limitOut: off, nothing moves; a question is never cut to keep its own follow-up; settled and answered do not count; a cut takes all under it', () => {
+    const ns = [node('a', { impact: 'low' }), node('b', under('a')), node('c', { impact: 'low' }), node('c1', { impact: 'low', ...under('c') }), node('z'), node('s', { kind: 'settled' }), node('r', { status: 'resolved', resolved: { option: 'yes', on: asOf } })]
     assert.equal(limitOut(ns, null).size, 0)
-    const out = limitOut(ns, { ...off, perStory: 2 }, { asOf })
-    assert.ok(!out.has('a') && !out.has('z'))
-    assert.deepEqual([...out.values()], ['story_full', 'story_full'])
-    assert.ok(out.has('d'))
-})
-
-test('limitOut: macro total, long starts, sector starts by its industries; settled and answered do not count; a cut takes all under it', () => {
-    const ns = [node('a'), node('b', { impact: 'medium' }), node('b1', under('b')), node('c', { impact: 'low' }), node('s', { kind: 'settled' }), node('r', { status: 'resolved', resolved: { option: 'yes', on: asOf } })]
-    const out = limitOut(ns, { ...off, macro: 2 }, { asOf })
-    assert.ok(out.has('c') && !out.has('a') && !out.has('s') && !out.has('r'))
-    for (const [id, n] of ns.map(n => [n.node_id, n])) if (n.given && out.has(n.given.node_id)) assert.ok(out.has(id))
-    const long = [node('l1', { resolve_by: '2026-06-01' }), node('l2', { resolve_by: '2026-06-01', impact: 'low' }), node('l3', { resolve_by: '2026-06-01', ...under('l1') })]
-    assert.deepEqual([...limitOut(long, { ...off, longStarts: 1 }, { asOf })], [['l2', 'long_full']])
-    const sec = ['s1', 's2', 's3'].map((id, i) => node(id, { layer: '55', impact: i === 2 ? 'low' : 'high' }))
-    assert.deepEqual([...limitOut(sec, { ...off, sectorStarts: true }, { asOf, industries: [{ code: '55101010' }] })], [['s3', 'cap']])
+    const out = limitOut(ns, { total: 3 }, { asOf })
+    assert.deepEqual([...out], [['c', 'cap'], ['c1', 'cap']])
 })
 
 test('applyLimits: the cut go to the dropped list with their reason; their branch says so; links and forecasts follow', () => {
     const ns = [node('a'), node('b', { ...under('a'), impact: 'low' })]
     const link = { link_id: 'L', from: { node_id: 'b', option: 'yes' }, to: { node_id: 'a', option: 'yes' }, shift: 1 }
-    const r = applyLimits({ nodes: ns, links: [link], forecasts: [{ node_id: 'a' }, { node_id: 'b' }], dropped: [{ question: 'x' }] }, { ...off, perStory: 1 }, { asOf })
+    const r = applyLimits({ nodes: ns, links: [link], forecasts: [{ node_id: 'a' }, { node_id: 'b' }], dropped: [{ question: 'x' }] }, { total: 1 }, { asOf })
     assert.deepEqual(r.nodes.map(n => n.node_id), ['a'])
     assert.deepEqual(r.nodes[0].options.map(o => o.ends), ['Its follow-up was left out by a limit.', null])
     assert.equal(ns[0].options[0].ends, null)
     assert.deepEqual([r.links.length, r.forecasts.length], [0, 1])
-    assert.deepEqual(r.dropped.map(d => d.reason), [undefined, 'story_full'])
+    assert.deepEqual(r.dropped.map(d => d.reason), [undefined, 'cap'])
 })
 
 const sections = { regime: [{ text: 'Growth slows', value: null, as_of: asOf, source: 's', tag: 'reading' }], policy: [], money: [], stories: [], prices: [], calendar: [] }
@@ -117,23 +103,21 @@ test('buildTrees: each stage failing says which; a failed links call or unreadab
     assert.match(r.stats.gaps.join(), /not linked/)
     assert.match(r.stats.gaps.join(), /not carried over/)
     // No content limits since 2026-12-07 (one-source.md §5b): only the runaway guard and the depth.
-    assert.deepEqual([LIMITS.total, LIMITS.starts, LIMITS.longStarts, LIMITS.depth, LIMITS.perStory, LIMITS.sectorStarts], [1300, null, null, 2, null, false])
+    assert.deepEqual(LIMITS, { total: 1300, depth: 2 })
 })
 
-test('limitOut: the starts and total limits; a trend\'s cause and rival rank with their trend, ahead of filler', () => {
-    const starts = ['a', 'b', 'c'].map((id, i) => node(id, { impact: i === 2 ? 'low' : 'high', tree: id }))
-    assert.deepEqual([...limitOut(starts, { ...off, starts: 2 }, { asOf })], [['c', 'starts_full']])
+test('limitOut: the total; a trend\'s cause and rival rank with their trend, ahead of filler', () => {
     const tot = [node('a'), node('a1', under('a')), node('b', { impact: 'low', tree: 'b' })]
-    assert.deepEqual([...limitOut(tot, { ...off, total: 2 }, { asOf })], [['b', 'cap']])
+    assert.deepEqual([...limitOut(tot, { total: 2 }, { asOf })], [['b', 'cap']])
     // The rival alone would rank last (low impact); with its trend's rank it beats the medium filler.
     const ns = [node('t', { tree: 'ai', role: 'trend' }), node('r', { tree: 'cheap', role: 'rival', role_of: 'ai', impact: 'low' }), node('f', { tree: 'f', impact: 'medium' })]
-    assert.deepEqual([...limitOut(ns, { ...off, total: 2 }, { asOf })], [['f', 'cap']])
-    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, role_of: null })), { ...off, total: 2 }, { asOf })], [['r', 'cap']])
+    assert.deepEqual([...limitOut(ns, { total: 2 }, { asOf })], [['f', 'cap']])
+    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, role_of: null })), { total: 2 }, { asOf })], [['r', 'cap']])
 })
 
 test('limitOut: a question due within two weeks is kept ahead of all others, with the questions above it', () => {
     // b would be cut (low impact, last); due in 10 days it stays, and so does its parent p; the better a goes instead.
     const ns = [node('a', { tree: 'a' }), node('p', { tree: 'p', impact: 'low' }), node('b', { ...under('p'), tree: 'p', impact: 'low', resolve_by: '2025-01-17' })]
-    assert.deepEqual([...limitOut(ns, { ...off, total: 2 }, { asOf })], [['a', 'cap']])
-    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, resolve_by: '2025-03-01' })), { ...off, total: 2 }, { asOf })], [['b', 'cap']])
+    assert.deepEqual([...limitOut(ns, { total: 2 }, { asOf })], [['a', 'cap']])
+    assert.deepEqual([...limitOut(ns.map(n => ({ ...n, resolve_by: '2025-03-01' })), { total: 2 }, { asOf })], [['b', 'cap']])
 })

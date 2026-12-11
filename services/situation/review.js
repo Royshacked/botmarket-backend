@@ -11,7 +11,7 @@ import { readRun, latestRun, saveRun, getBusy, ungradeForecasts, lastOdds } from
 import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
 import { wouldBeEntries, isCall } from './industries.js'
 import { effectsFromNodes } from './build.js'
-import { layerOf, originOf, layerName } from './sectors.js'
+import { layerOf, layerName } from './sectors.js'
 import { canSeeSituation } from './access.js'
 import { isFollowUp, withKind, carriedStats } from './model.js'
 import { logger } from '../logger.service.js'
@@ -37,12 +37,11 @@ const where = (n) => (layerOf(n) === 'macro' ? '' : `[${layerName(layerOf(n))}] 
 export function cardLines(run) {
     const nodes = new Map((run.nodes ?? []).map(n => [n.node_id, n]))
     const lines = []
-    if (run.run.kind === 'build' || run.run.kind === 'sectors') {
-        const sectorsOnly = run.run.kind === 'sectors'
-        for (const n of run.nodes.filter(x => x.kind === 'open' && x.status === 'live' && (!sectorsOnly || layerOf(x) !== 'macro'))) lines.push(`• ${where(n)}${n.question} — ${opts(n)}`)
-        return { title: sectorsOnly ? `The sector layer is built (${run.run.as_of}): ${lines.length} open sector questions to review` : `The situation network is built (${run.run.as_of}): ${lines.length} open questions to review`, lines }
+    if (run.run.kind === 'build') {
+        for (const n of run.nodes.filter(x => x.kind === 'open' && x.status === 'live')) lines.push(`• ${where(n)}${n.question} — ${opts(n)}`)
+        return { title: `The situation network is built (${run.run.as_of}): ${lines.length} open questions to review`, lines }
     }
-    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', promoted: 'moved up to the macro layer', reworded: 'reworded by the outcomes review', contract: "asked to fill an entity's empty place", user_question: "a user's question — drop it if it is not one the house should ask" }
+    const label = { moved: 'moved', drift: 'drifted since your last review', new: 'new', woken: 'EARLY WARNING — a dormant branch woke', resolved: 'resolved', reworded: 'reworded by the outcomes review', contract: "asked to fill an entity's empty place", user_question: "a user's question — drop it if it is not one the house should ask" }
     const unforeseen = new Set(run.run.stats?.unforeseen ?? [])
     for (const it of run.run.stats?.review ?? []) {
         const n = nodes.get(it.node_id)
@@ -144,7 +143,7 @@ export async function overrideNode(node_id, p, userId) {
     const inds = (prev.industries ?? []).map(r => ({ code: r.code, name: r.name, level: r.level }))
     const effects = effectsFromNodes(spread.nodes)
     const industries = scoreWithCompanies(spread.nodes, prev.links, co, effects, inds, { asOf })
-    const forecasts = n.options.map((o, i) => ({ node_id, option: o.key, p: xs[i] / sum, set_by: 'roy', llm_p: o.p, resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
+    const forecasts = n.options.map((o, i) => ({ node_id, option: o.key, p: xs[i] / sum, set_by: 'roy', llm_p: o.p, resolve_by: n.resolve_by, layer: layerOf(n), follow_up: isFollowUp(n, prev.nodes) }))
     // The network must still be where this override started from.
     if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and re-enter your numbers' }
     const saved = await _io.save({
@@ -152,8 +151,7 @@ export async function overrideNode(node_id, p, userId) {
         state: prev.state ? { ...prev.state, as_of: asOf } : null, sector_states: prev.sector_states ?? [], nodes: spread.nodes, links: prev.links, dropped: prev.dropped, industries, forecasts,
         stats: { cost_usd: 0, override: { node_id, by: String(userId), llm: Object.fromEntries(n.options.map(o => [o.key, o.p])) }, changes: spread.changes, rounds: spread.rounds,
             review: [], entries: wouldBeEntries(prev.industries, industries, asOf), sectors: prev.run?.stats?.sectors ?? null,
-            // A tree network stays one (update.isTreeRun; without it one override turned the next weekly layered), with its
-            // targets and its coverage record (model.carriedStats).
+            // Its targets and its coverage record go on (model.carriedStats).
             ...carriedStats(prev.run?.stats) },
     })
     return saved.ok ? { ok: true, run_id: saved.run_id, changes: spread.changes.length } : saved
@@ -193,7 +191,7 @@ export async function reopenNode(node_id, reason, userId) {
     const effects = effectsFromNodes(spread.nodes)
     const industries = scoreWithCompanies(spread.nodes, prev.links, co, effects, inds, { asOf })
     // Its odds are logged again, to be graded when it really resolves.
-    const forecasts = reopened.options.map(o => ({ node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: originOf(n), follow_up: isFollowUp(n, prev.nodes) }))
+    const forecasts = reopened.options.map(o => ({ node_id, option: o.key, p: o.p, set_by: 'llm', resolve_by: n.resolve_by, layer: layerOf(n), follow_up: isFollowUp(n, prev.nodes) }))
     if ((await _io.latest())?.run_id !== head.run_id) return { ok: false, reason: 'the network changed meanwhile — open it again and reopen it then' }
     const saved = await _io.save({
         run: { kind: 'event', as_of: asOf, trigger: 'Roy reopened a wrong answer', parent_run_id: head.run_id },

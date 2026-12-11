@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import { updateSchema, numbered, updatePrompt, fitProbabilities, reviewItems, applyAnswer, runUpdate, _setIO, REVIEW_MOVE } from '../../services/situation/update.js'
 import { checkBundle } from '../../services/situation/store.js'
-import { holdCaps } from '../../services/situation/layers.js'
 import { anchorFor } from '../../services/situation/propagate.js'
 
 // The missing-outcomes review never reaches the model from a test.
@@ -39,12 +38,6 @@ test('the schema is strict; the prompt numbers live nodes, marks DUE and dormant
 test('fitProbabilities fits a list to the keys and renormalises; nothing positive is null', () => {
     assert.deepEqual(fitProbabilities(['a', 'b'], [{ option: 'a', value: 3 }, { option: 'b', value: 1 }, { option: 'c', value: 9 }]), [0.75, 0.25])
     assert.equal(fitProbabilities(['a'], []), null)
-})
-
-test('holdCaps (the macro layer) drops the lowest impact × uncertainty open nodes; settled ones never count', () => {
-    const ns = [node('a', { x: 0.5, y: 0.5 }), node('b', { x: 0.7, y: 0.3 }, { impact: 'low' }), node('c', { x: 0.9, y: 0.1 }, { kind: 'settled' })]
-    assert.deepEqual([...holdCaps(ns, { macro: 1 }).keys()], ['b'])
-    assert.equal(holdCaps(ns, { macro: 5 }).size, 0)
 })
 
 test('reviewItems: a move over 10 points; drift since the last review; new, woken and resolved', () => {
@@ -112,7 +105,7 @@ test('runUpdate: from the latest run to a saved run that passes every check, wit
             signposts_fired: [], due: [] } } },
         exposures: async () => ({ industries: [] }), map: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }),
         // No live data or model call from a test: the weekly path's data refresh and rewrite are stubbed.
-        data: async () => ({ sections: null, gaps: [] }), rewrite: async () => ({ ok: false, reason: 'stub', cost_usd: 0 }), sectorsOn: () => false,
+        data: async () => ({ sections: null, gaps: [] }), rewrite: async () => ({ ok: false, reason: 'stub', cost_usd: 0 }), grow: async () => ({ ok: true, questions: [], added: [], ends: [], stats: {}, gaps: [], cost_usd: 0 }), contract: async (o) => ({ ok: true, nodes: o.nodes, added: [], gaps: [], stats: { rounds: [] }, cost_usd: 0 }), themes: async () => [], mapTrees: async () => ({ ok: true, effects: new Map(), cost_usd: 0 }),
         save: async (b) => { saved = b; const c = checkBundle(b); return c.ok ? { ok: true, run_id: 'run_2' } : c },
         grade: async (id, opt) => { graded.push(`${id}:${opt}`); return 1 },
     })

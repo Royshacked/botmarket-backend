@@ -42,6 +42,9 @@ test('callNow: the call the trade rides on, as it stands today, with its sector'
     assert.equal(c.sector.name, 'Information Technology')
     assert.equal(c.at_trade.near.p, 0.6, 'the call when the trade was made, kept beside')
     assert.equal(callNow(VIEW, null), null)
+    // A theme's call is found under its plain name, and under the name with its suffix an older trade saved.
+    const view = { industries: [], themes: [{ name: 'Quantum', near: { p_win: 0.7, p_lose: 0.1, call: 'win' }, far: null }], sector_rows: [] }
+    for (const name of ['Quantum', 'Quantum (theme)']) assert.deepEqual([callNow(view, { near: { on: 'theme', name } }).name, callNow(view, { near: { on: 'theme', name } }).near.call], ['Quantum', 'win'])
 })
 
 test('a block: the trade with its odds and what they were, the live plan with its distance, the days ahead', () => {

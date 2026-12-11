@@ -10,7 +10,7 @@
 //                   stands (its reach is 1).
 // Pure.
 
-/** A follow-up hangs only under an answer at least this likely (the outcomes review's own floor, outcomes.js). */
+/** A follow-up hangs only under an answer at least this likely (the weekly Grow's own floor too, grow.js). */
 export const FOLLOW_UP_MIN_P = 0.2
 /** A question and its follow-ups, at most this many levels (the main network's Grow, grow.js). */
 export const MAX_DEPTH = 4

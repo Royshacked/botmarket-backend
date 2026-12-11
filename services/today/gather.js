@@ -6,6 +6,7 @@
 import { liveTrades, tradeHistory } from '../prometheus/store.js'
 import { allLiveSetups } from '../proteus/store.js'
 import { forecastView } from '../situation/forecast.js'
+import { plainName } from '../situation/entities.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { closedRows, trackDoc } from '../proteus/track.js'
 import { tradeOdds } from '../prometheus/view.js'
@@ -31,10 +32,12 @@ export function callNow(view, nc) {
     if (!ref?.name || !view) return null
     const lists = { industry: view.industries, theme: view.themes, sector: view.sector_rows }
     const pool = lists[ref.on] ?? [...(view.industries ?? []), ...(view.themes ?? []), ...(view.sector_rows ?? [])]
-    const row = (pool ?? []).find(x => x.name === ref.name)
+    // A trade saved before 2026-12-11 holds a theme's name with its suffix ("Quantum (theme)"); the house view's is plain.
+    const name = plainName({ name: ref.name, level: ref.on })
+    const row = (pool ?? []).find(x => x.name === name)
     const side = (s) => (s ? { p_win: s.p_win ?? null, p_lose: s.p_lose ?? null, call: s.call ?? null } : null)
     const sector = row?.sector ? (view.sector_rows ?? []).find(s => s.gics === row.sector) : null
-    return { on: ref.on, name: ref.name, near: side(row?.near), far: side(row?.far), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
+    return { on: ref.on, name, near: side(row?.near), far: side(row?.far), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
         sector: sector ? { name: sector.name, near: side(sector.near), far: side(sector.far) } : null }
 }
 

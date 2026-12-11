@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { reach, marginal, pathProbability, treePaths, resolve, anchorFor, recompute, propagate, split, MAX_ROUNDS } from '../../services/situation/propagate.js'
+import { reach, marginal, resolve, anchorFor, recompute, propagate, split, MAX_ROUNDS } from '../../services/situation/propagate.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)
 const node = (node_id, opts, given = null) => ({ node_id, tree: 'T1', question: node_id, status: 'live', given, anchor: null,
@@ -17,12 +17,6 @@ const tariffTree = () => [
     node('scare', { yes: 0.55, no: 0.45 }, { node_id: 'broad_ret', option: 'yes' }),
 ]
 
-test('the 9% path: 0.85 × 0.25 × 0.75 × 0.55', () => {
-    const p = pathProbability(tariffTree(), [{ node_id: 'q1', option: 'yes' }, { node_id: 'broad', option: 'all' }, { node_id: 'broad_ret', option: 'yes' }, { node_id: 'scare', option: 'yes' }])
-    near(p, 0.85 * 0.25 * 0.75 * 0.55)
-    assert.equal(pathProbability(tariffTree(), [{ node_id: 'q1', option: 'yes' }, { node_id: 'scare', option: 'yes' }]), null, 'not a chain')
-})
-
 test('reach and marginal follow the branches above', () => {
     const n = tariffTree()
     near(reach(n, 'scare'), 0.85 * 0.25 * 0.75)
@@ -30,21 +24,12 @@ test('reach and marginal follow the branches above', () => {
     assert.equal(reach(n, 'q1'), 1)
 })
 
-test('the tree has the eight end points of the design, and they sum to 100%', () => {
-    const paths = treePaths(tariffTree(), 'q1')
-    assert.equal(paths.length, 8)
-    near(paths.reduce((s, x) => s + x.p, 0), 1)
-    const nine = paths.find(x => x.steps.map(s => s.option).join('>') === 'yes>all>yes>yes')
-    near(nine.p, 0.0877, 1e-4)
-})
-
-test('resolving a step makes it 100% and the paths after it grow: 9% → 41% once tariffs are broad', () => {
+test('resolving a step makes it 100% and what hangs under it grows: 9% → 41% once tariffs are broad', () => {
     let n = resolve(tariffTree(), 'q1', 'yes', { evidence: 'orders signed', on: '2025-02-01' })
     n = resolve(n, 'broad', 'all')
-    near(pathProbability(n, [{ node_id: 'q1', option: 'yes' }, { node_id: 'broad', option: 'all' }, { node_id: 'broad_ret', option: 'yes' }, { node_id: 'scare', option: 'yes' }]), 0.75 * 0.55)
+    near(marginal(n, 'scare', 'yes'), 0.75 * 0.55)
     assert.equal(reach(n, 'china_ret'), 0, 'the China branch died')
     assert.equal(n.find(x => x.node_id === 'q1').status, 'resolved')
-    near(treePaths(n, 'q1').reduce((s, x) => s + x.p, 0), 1)
 })
 
 // Links: an Iran strike pushes "inflation rises" (link 6 of the illustration).

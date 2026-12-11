@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { sessionService } from './session.service.js'
 import { callStructured } from './llmStructured.js'
+import { callOf } from './situation/models.js'
 import { recordUsage } from './tokenUsage.service.js'
 import { logger } from './logger.service.js'
 import { howWord, plainTrade } from './plainWords.js'
@@ -27,8 +28,6 @@ export const STALE_MS = 60 * 60_000
 /** The pulse's words. Pure. */
 export const pulseText = (title) => `Our analysis department · analysing ${title}`
 export const SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/
-/** The summary's writer — the network's model (situation/testModel: Luna on dev). */
-export const WRITER_MODEL = 'claude-sonnet-5-5', WRITER_EFFORT = 'low'
 
 const WRITER_SYSTEM = [
     "You are Axl, the app's assistant, telling the user what OUR ANALYSIS DEPARTMENT found — its first read on a company or a theme the user asked it to cover.",
@@ -50,7 +49,6 @@ const _deps = {
     tradeText: async (t) => (await import('./prometheus/view.js')).tradeText(t),
     addTheme: async (name, question) => (await import('./situation/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
     themeRead: async (name, code) => (await import('./tools/forecast.tools.js')).houseGroupRead({ group: { name, code, related: [] } }),
-    model: async () => (await import('./situation/testModel.js')).modelFor(WRITER_MODEL),
     call: (args) => callStructured(args),
     record: (userId, model, usage) => recordUsage(userId, model, usage, 'analysis'),
     now: () => Date.now(),
@@ -193,10 +191,9 @@ export function headingOwnLine(text) {
 
 /** The writer's summary, checked (never how); once more on a slip, then code's fallback. */
 async function writeSummary({ kind, title, body }, userId, deps, fallback) {
-    const model = await deps.model()
     let note = ''
     for (let attempt = 0; attempt < 2; attempt++) {
-        const r = await deps.call({ model, effort: WRITER_EFFORT, systemPrompt: WRITER_SYSTEM, maxTokens: 4000,
+        const r = await deps.call({ ...callOf('analysis_summary'), systemPrompt: WRITER_SYSTEM, maxTokens: 4000,
             user: [`THE ${kind.toUpperCase()}: ${title}`, '', "THE DEPARTMENT'S WORK (internal — say what it SEES, never how):", body, note].join('\n'),
             schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
             onUsage: (u, m) => { Promise.resolve(deps.record(userId, m, u)).catch(() => {}) } }).catch(err => ({ data: null, reason: err.message }))

@@ -1,10 +1,10 @@
 // Odds, nodes, links and mapping of the written trees (services/situation/odds.js; situation-network-trees.md §3).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pack, stories, oddsSchema, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, mapOntoThemes, MAP_BATCH, unlinkedCompanions, _setIO } from '../../services/situation/odds.js'
+import { pack, stories, oddsPrompt, giveOdds, toNodes, storyLinks, anchored, mapTrees, mapOntoThemes, MAP_BATCH, unlinkedCompanions, _setIO } from '../../services/situation/odds.js'
 import { checkBundle } from '../../services/situation/store.js'
 import { branchList, mapPrompt, scoreIndustries } from '../../services/situation/industries.js'
-import { linksPrompt } from '../../services/situation/network.js'
+import { linksPrompt, oddsSchema } from '../../services/situation/network.js'
 
 const asOf = '2025-01-07'
 const q = (id, over = {}) => ({ id, question: `${id}?`, tree: 't', layer: 'macro', impact: 'high', uncertainty: 'high', why: 'w', industries: [], given: null, answered: null,

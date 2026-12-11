@@ -2,7 +2,7 @@
 // questions as rows of one table on one scorer; every writer's calls as rows of one table on one summary.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nodeScores, questionRows, nodeRows, putQuestionRows, gradeNodes, gradedKeys, questionCard, callRow, callSummary, gradesCard, writerOf, FORECASTS, CALLS } from '../../services/situation/grades.js'
+import { nodeScores, questionRows, nodeRows, putQuestionRows, gradeNodes, questionCard, callRow, callSummary, gradesCard, writerOf, FORECASTS, CALLS } from '../../services/situation/grades.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)
 
@@ -72,7 +72,6 @@ test('putQuestionRows / gradeNodes: each row once; a second pass writes nothing;
     assert.equal(await gradeNodes([node, { ...node, node_id: 'n2', status: 'live' }], deps), 2)
     assert.equal(await gradeNodes([node], deps), 0, 'graded once')
     assert.equal(colls.get(FORECASTS).length, 2)
-    assert.deepEqual([...(await gradedKeys('prometheus', deps))], ['n1'])
     assert.equal(await gradeNodes([node], { write: async () => { throw new Error('down') } }), 0)
     assert.equal(await putQuestionRows([], deps), 0)
 })

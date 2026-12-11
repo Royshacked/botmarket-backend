@@ -7,8 +7,7 @@
 // (update.js), over every live question, and its changes go through the paths an update's own use:
 //   add_option → the question gains the option (≤ 4), its numbers re-set, the node mapped to industries, the option LINKED;
 //   reword     → the question is replaced by a better-framed one (the old one dropped as `reworded`), mapped and linked;
-//   follow_up  → a question that only matters once an option happens ("Who becomes CEO?" under "names a CEO: Yes")
-//                hangs under that option (`given`); its odds are conditional on it. Two levels at most; one per option.
+// It writes no follow-ups: those come from the weekly Grow only (trees §6).
 // What still slips through is caught at resolution (update.js: the resolution check) and counted (`unforeseen`).
 
 import { fileURLToPath } from 'url'
@@ -16,29 +15,24 @@ import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
-import { checkNode, newId, KEY, snake, realDate, fitProbabilities, withKind, MAX_OPTIONS, BUCKETS, askedOn } from './model.js'
+import { checkNode, newId, KEY, snake, fitProbabilities, withKind, MAX_OPTIONS, BUCKETS, askedOn } from './model.js'
 import { NO_SIGNPOST } from './network.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
-import { FOLLOW_UP_MIN_P } from './followups.js'
+import { callOf } from './models.js'
 
 const LOG = '[situation.outcomes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _system = makePromptLoader(join(__dirname, '../../prompts/situation_outcomes.md'), LOG)
 
-// A different vendor would share fewer blind spots; no structured-output path to one exists yet (openaiCompat has none),
-// so this is a separate Claude call with an adversarial brief. The model is the one place to swap.
-export const OUTCOMES_MODEL = 'claude-opus-5-5'
-export const OUTCOMES_EFFORT = 'high'
+// A separate call with an adversarial brief. A different vendor's model would share fewer blind spots: `review_outcomes` in
+// the model table (models.js) is the place to set it.
 /** At most this many questions changed by one review: the most consequential first. */
 export const MAX_CHANGES = 8
 /** How many of an option's effects the prompt shows (largest first). */
 export const EFFECTS_SHOWN = 3
-export const VERDICTS = Object.freeze(['add_option', 'reword', 'follow_up'])
-/** A follow-up hangs only under an option at least this likely (or one whose signpost has fired) — the one rule's floor. */
-export { FOLLOW_UP_MIN_P }
-/** Under trees, the days the review leaves a question it changed alone (trees §6.1). */
+export const VERDICTS = Object.freeze(['add_option', 'reword'])
+/** The days the review leaves a question it changed alone (trees §6.1). */
 export const REVIEW_QUIET_DAYS = 28
 
 const _io = {
@@ -64,7 +58,7 @@ export const numberedLive = (nodes) => nodes.filter(n => n.status === 'live').ma
 
 /** The review's user message. Pure. */
 export function outcomesPrompt(asOf, list, names = new Map()) {
-    // A follow-up says what it hangs under, so the review neither nests a third level nor repeats it.
+    // A follow-up says what it hangs under, so the review does not offer it as a missing answer.
     const under = (node) => {
         const p = node.given && list.find(x => x.node.node_id === node.given.node_id)
         return p ? ` (follow-up of ${p.n}, if ${p.node.options.find(o => o.key === node.given.option)?.label ?? node.given.option})` : ''
@@ -85,13 +79,11 @@ export function outcomesSchema() {
         type: 'object', additionalProperties: false, required: ['changes'],
         properties: {
             changes: { type: 'array', items: {
-                type: 'object', additionalProperties: false, required: ['node', 'reasoning', 'verdict', 'new_option', 'reworded', 'follow_up', 'probabilities'],
+                type: 'object', additionalProperties: false, required: ['node', 'reasoning', 'verdict', 'new_option', 'reworded', 'probabilities'],
                 properties: {
                     node: { type: 'integer' }, reasoning: { type: 'string' }, verdict: { type: 'string', enum: [...VERDICTS] },
                     new_option: nul(opt),
                     reworded: nul({ type: 'object', additionalProperties: false, required: ['question', 'options'], properties: { question: { type: 'string' }, options: { type: 'array', items: opt } } }),
-                    follow_up: nul({ type: 'object', additionalProperties: false, required: ['under_option', 'question', 'options', 'resolve_by'],
-                        properties: { under_option: { type: 'string' }, question: { type: 'string' }, options: { type: 'array', items: opt }, resolve_by: { type: 'string' } } }),
                     probabilities: pList,
                 },
             } },
@@ -109,7 +101,7 @@ export async function reviewOutcomes(nodes, asOf, names = new Map()) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: modelFor(OUTCOMES_MODEL), effort: OUTCOMES_EFFORT, systemPrompt: _io.system(), user: outcomesPrompt(asOf, list, names), schema: outcomesSchema(),
+        const res = await _io.call({ ...callOf('review_outcomes'), systemPrompt: _io.system(), user: outcomesPrompt(asOf, list, names), schema: outcomesSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         if (!res?.data) return { ok: false, reason: `the outcomes review returned no answer (${res?.stopReason ?? 'unknown'})`, cost_usd: cost }
         return { ok: true, data: res.data, list, cost_usd: cost }
@@ -123,7 +115,6 @@ export async function reviewOutcomes(nodes, asOf, names = new Map()) {
 // Its own small call, only when an update resolves a question: does what happened match what the chosen option ASSUMED
 // (its industry effects)? It used to be two fields on the update's own answer; that schema sits at the API's grammar
 // limit and refused them (dev run 2026-11-24). Its answer is written onto the resolutions before update.applyAnswer.
-export const CHECK_EFFORT = 'medium'
 const _checkSystem = makePromptLoader(join(__dirname, '../../prompts/situation_resolution_check.md'), LOG)
 _io.checkSystem = () => _checkSystem()
 
@@ -152,7 +143,7 @@ export async function checkResolutions(items, asOf, names = new Map()) {
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
-        const res = await _io.call({ model: modelFor(OUTCOMES_MODEL), effort: CHECK_EFFORT, systemPrompt: _io.checkSystem(), user: checkPrompt(asOf, items, names), schema: checkSchema(),
+        const res = await _io.call({ ...callOf('check_resolved'), systemPrompt: _io.checkSystem(), user: checkPrompt(asOf, items, names), schema: checkSchema(),
             onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         if (!res?.data) return { ok: false, reason: `the resolution check returned no answer (${res?.stopReason ?? 'unknown'})`, cost_usd: cost }
         const checks = items.map((_, i) => {
@@ -169,15 +160,13 @@ export async function checkResolutions(items, asOf, names = new Map()) {
 /**
  * Apply the review → `{ nodes, added, reworded, dropped, created, newOptions, needMap, rejudged, skipped }`. Pure apart
  * from new ids. A change that does not fit (a full question, probabilities that do not fit, a question with sub-questions
- * hanging under it reworded) is SKIPPED with its reason, never forced.
+ * hanging under it reworded, one the review changed less than REVIEW_QUIET_DAYS ago) is SKIPPED with its reason, never forced.
  */
-export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowUps = true, quietDays = null } = {}) {
+export function applyOutcomes(data, list, nodes, asOf) {
     let cur = nodes
-    // Under trees (trees §6, §6.1): follow-ups come from Grow only (`followUps: false`), and a question the review changed
-    // less than `quietDays` ago is left alone, so it cannot be reworded week after week.
     const at = (k) => list.find(x => x.n === k)?.node.node_id ?? null
     const get = (id) => cur.find(n => n.node_id === id)
-    const added = [], reworded = [], followUps = [], dropped = [], created = [], newOptions = [], skipped = [], needMap = new Set(), rejudged = new Set()
+    const added = [], reworded = [], dropped = [], created = [], newOptions = [], skipped = [], needMap = new Set(), rejudged = new Set()
     const done = new Set()
     for (const c of (data?.changes ?? []).slice(0, MAX_CHANGES)) {
         const id = at(c.node), n = id && get(id)
@@ -185,8 +174,7 @@ export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowU
         const skip = (reason) => skipped.push({ node_id: id, verdict: c.verdict, reason })
         if (!n || n.status !== 'live') { skip('no such live question'); continue }
         if (done.has(id)) { skip('changed once already in this review'); continue }
-        if (quietDays && n.changed_on && Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${n.changed_on}T00:00:00Z`) < quietDays * 864e5) { skip(`the review changed it on ${n.changed_on}; it is left alone for ${quietDays} days`); continue }
-        if (c.verdict === 'follow_up' && !writeFollowUps) { skip('under trees the follow-ups come from the weekly Grow'); continue }
+        if (n.changed_on && Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${n.changed_on}T00:00:00Z`) < REVIEW_QUIET_DAYS * 864e5) { skip(`the review changed it on ${n.changed_on}; it is left alone for ${REVIEW_QUIET_DAYS} days`); continue }
         if (c.verdict === 'add_option' && c.new_option) {
             const key = KEY.test(c.new_option.key) ? c.new_option.key : snake(c.new_option.key || c.new_option.label)
             if (!key || n.options.some(o => o.key === key)) { skip('the option is there already'); continue }
@@ -202,7 +190,7 @@ export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowU
             const opts = (c.reworded.options ?? []).map(o => ({ key: KEY.test(o.key) ? o.key : snake(o.key || o.label), label: o.label, signpost: signpostOr(o.signpost) }))
             const p = fitProbabilities(opts.map(o => o.key), c.probabilities)
             const checked = p ? checkNode({
-                node_id: newId('node'), asked_on: asOf, tree: n.tree, question: c.reworded.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: n.given,
+                node_id: newId('node'), asked_on: asOf, tree: n.tree, question: c.reworded.question, set_by: 'llm', layer: n.layer, given: n.given,
                 options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: n.lag, resolve_by: n.resolve_by, reasoning, split_from: id,
                 role: n.role, role_of: n.role_of, changed_on: asOf,
             }) : { ok: false, reason: 'its probabilities did not fit its options' }
@@ -212,25 +200,7 @@ export function applyOutcomes(data, list, nodes, asOf, { followUps: writeFollowU
             dropped.push({ question: n.question, options: n.options.map(o => o.label), reason: 'reworded', note: `reworded on ${asOf} as "${node.question.slice(0, 160)}"`, flagged: false, layer: layerOf(n) })
             reworded.push({ from: id, node_id: node.node_id, question: node.question, reasoning })
             created.push(node.node_id); needMap.add(node.node_id); rejudged.add(node.node_id); done.add(id)
-        } else if (c.verdict === 'follow_up' && c.follow_up?.question) {
-            const f = c.follow_up, under = n.options.find(o => o.key === f.under_option)
-            if (n.given) { skip('it hangs under another question already; follow-ups go two levels at most'); continue }
-            if (!under) { skip(`it has no option "${f.under_option}"`); continue }
-            if (!(under.p >= FOLLOW_UP_MIN_P || (n.woken ?? []).some(w => w.option === under.key))) { skip(`"${under.label}" is under ${Math.round(FOLLOW_UP_MIN_P * 100)}% and its signpost has not fired`); continue }
-            if (cur.some(x => x.status === 'live' && x.given?.node_id === id && x.given.option === under.key)) { skip(`a follow-up hangs under "${under.label}" already`); continue }
-            const opts = (f.options ?? []).map(o => ({ key: KEY.test(o.key) ? o.key : snake(o.key || o.label), label: o.label, signpost: signpostOr(o.signpost) }))
-            const p = fitProbabilities(opts.map(o => o.key), c.probabilities)
-            const by = realDate(f.resolve_by) && f.resolve_by > asOf ? f.resolve_by : n.resolve_by
-            const checked = p ? checkNode({
-                node_id: newId('node'), asked_on: asOf, tree: n.tree, question: f.question, set_by: 'llm', layer: n.layer, origin: n.origin, given: { node_id: id, option: under.key },
-                options: opts.map((o, i) => ({ ...o, p: p[i] })), lag: n.lag, resolve_by: by, reasoning,
-            }) : { ok: false, reason: 'its probabilities did not fit its options' }
-            if (!checked.ok) { skip(checked.reason); continue }
-            const node = { ...checked.value, impact: n.impact, review: null }
-            cur = cur.concat(node)
-            followUps.push({ node_id: node.node_id, parent: id, option: under.key, question: node.question, reasoning })
-            created.push(node.node_id); needMap.add(node.node_id); rejudged.add(node.node_id); done.add(id)
         } else skip('the change named no option or question')
     }
-    return { nodes: cur, added, reworded, followUps, dropped, created, newOptions, needMap, rejudged, skipped }
+    return { nodes: cur, added, reworded, dropped, created, newOptions, needMap, rejudged, skipped }
 }

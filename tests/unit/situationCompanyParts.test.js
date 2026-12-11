@@ -2,7 +2,8 @@
 // shortlist, the reading's answer checked, one part built (reading → odds → mapping → links), the company scores.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, scoreDaily, partLayer, companyCode, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
+import { openers, openerText, shortlist, factLine, partBranches, readAnswer, ancestors, scoreParts, buildPart, runParts, scoreDaily, partLayer, _setDeps, PICK, closeVerdict, reviewPart, dropFallen, CLOSE_QUIET_WEEKS, listParts, networkBranches, mapPart } from '../../services/situation/companyParts.js'
+import { companyCode } from '../../services/situation/entities.js'
 
 // The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
 _setDeps({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })

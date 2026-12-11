@@ -12,7 +12,7 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { modelFor } from './testModel.js'
+import { callOf } from './models.js'
 import { latestRun, readRun } from './store.js'
 import { resolve, dropOrphans } from './propagate.js'
 import { scoreIndustries } from './industries.js'
@@ -23,7 +23,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompt = makePromptLoader(join(__dirname, '../../prompts/situation_scenario.md'), LOG)
 
 export const SCENARIOS = 'situation_scenarios'
-export const SCENARIO_MODEL = 'claude-sonnet-5-5', SCENARIO_EFFORT = 'low'
 /** A target counts as MOVED by the scenario when its chance to win or lose shifts this much. */
 export const MOVED_AT = 0.05
 /** How many moved targets and companies the read keeps and shows the writer. */
@@ -147,7 +146,7 @@ export async function scenarioRead(node_id, option, { head = null } = {}) {
         let cost = 0, payer = null, chain = null, watch = [], gap = null
         try { payer = await _deps.payer() } catch { /* unbooked */ }
         try {
-            const res = await _deps.call({ model: modelFor(SCENARIO_MODEL), effort: SCENARIO_EFFORT, systemPrompt: _deps.system(), user: scenarioPrompt(n), schema: scenarioSchema(),
+            const res = await _deps.call({ ...callOf('scenario'), systemPrompt: _deps.system(), user: scenarioPrompt(n), schema: scenarioSchema(),
                 onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _deps.record(payer, m, usage).catch(() => {}) } })
             chain = clean(res?.data?.chain, 1500) || null
             watch = (res?.data?.watch ?? []).map(w => clean(w, 200)).filter(Boolean).slice(0, 3)
