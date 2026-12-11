@@ -1,7 +1,7 @@
 // HOW MUCH ONE ENTITY MOVES WHEN ANOTHER MOVES (docs/design/network-architecture.md §4a; Roy, 2026-12-11: "the sector move
 // goes into the state of industry, the industry move goes into the company state"). ONE service for every pair: a company
 // with its industry and its themes, an industry or a theme with its sector, a sector with the S&P 500. Code only, no model.
-// The move is ONE input of the state below it, beside that entity's own questions; NOTHING READS IT YET (step 3).
+// The move is ONE input of the state below it, beside that entity's own questions (an industry's and a theme's: groupState.js).
 //
 // The number, `ratio`: 1.4 = it moved 1.4% on a day the other moved 1%. `fit` (0 to 1): how much of its daily moves the
 // other explains; the rest is its own. Measured on DAILY closes; tested 2026-12-11 on 2,348 companies (the ratio of the
@@ -90,18 +90,30 @@ export const MEASURED = Object.freeze({
         return { code: t.code, line: groupLine(group), group, sectors }
     }),
     [COMPANY_LEVEL]: (ctx) => ctx.companies.filter(c => ctx.lines.has(c.symbol)).map(c => ({
-        code: companyCode(c.symbol), symbol: c.symbol, line: ctx.lines.get(c.symbol),
+        code: companyCode(c.symbol), symbol: c.symbol, name: c.name, cap: c.cap, line: ctx.lines.get(c.symbol),
         basket: kindCode(c.basket), themes: ctx.themes.filter(t => t.members.includes(c.symbol)).map(t => t.code),
     })),
 })
 
+/** Every entity with its price line → `Map(code → entity)`. Throws when a source could not be read. */
+export async function readEntities() {
+    const ctx = await readAll(), entities = new Map()
+    for (const [kind, list] of Object.entries(MEASURED)) {
+        const es = await list(ctx)
+        if (!es.length && kind !== THEME_LEVEL) throw new Error(`no ${kind} has a price line`)
+        for (const e of es) entities.set(e.code, e)
+    }
+    return entities
+}
+
 /**
  * Every entity's moves → `[{ _id: code, kind, moves: [{ with, ratio, fit, days }] }]`. `entities`: `Map(code → entity)`. An
- * entity it should move with that has no line is left out. Pure.
+ * entity it should move with that has no line is left out. `only`: a Set of the codes wanted. Pure.
  */
-export function movesOf(entities) {
+export function movesOf(entities, only = null) {
     const out = []
     for (const [code, e] of entities) {
+        if (only && !only.has(code)) continue
         const kind = kindOfCode(code), moves = []
         for (const other of KINDS[kind].movesWith?.(e) ?? []) {
             const o = entities.get(other)
@@ -141,12 +153,7 @@ async function readAll() {
  */
 export async function measureMoves({ save = true } = {}) {
     try {
-        const ctx = await readAll(), entities = new Map()
-        for (const [kind, list] of Object.entries(MEASURED)) {
-            const es = await list(ctx)
-            if (!es.length && kind !== THEME_LEVEL) throw new Error(`no ${kind} has a price line`)
-            for (const e of es) entities.set(e.code, e)
-        }
+        const entities = await readEntities()
         const on = _deps.now().toISOString().slice(0, 10), rows = movesOf(entities).map(r => ({ ...r, on }))
         if (save) await (await _deps.db()).collection(MOVES).bulkWrite(rows.map(r => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false })
         logger.info(LOG, 'the moves measured', { entities: rows.length, saved: save })

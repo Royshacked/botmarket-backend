@@ -4,14 +4,15 @@
 // NODES: every graded forecast (store.gradeForecasts) → the Brier score against EQUAL ODDS (1/k for a k-option node),
 // calibration per 20-point bucket, by group: the model's numbers Roy let stand, the model's numbers he overrode, his
 // overrides. A question counts once however many times its numbers were logged.
-// INDUSTRIES: at each run, "long" = chance it wins ≥ 60%, "short" = chance it loses ≥ 60%; long minus short, each
-// against the equal-weight average of every industry_index basket, at 63 and 126 trading days (3 and 6 months).
+// INDUSTRIES: at each run, the calls (industries.callSide) at 63 and 126 trading days (3 and 6 months), graded by each
+// one's OWN PRICE (`cash.industries`; Roy, 2026-12-11: a win is its value up against itself): a win call's return, a lose
+// call's minus its return. Against the average of every industry_index basket is shown beside it (`industries`), never the verdict.
 // FAR (horizons §5): the far window's calls, graded from month 6 on — to month 12 (an early read) and to month 24.
 // Each side against the average on its own. Reported beside, never in the verdict: the first full far grade comes 24 months in.
 // CONTROL: the same model asked weekly, with no network, which industries win over six months (control.js), scored the
 // same way.
 // PASS when ALL hold: (1) Brier better than equal odds on ≥ 100 resolved questions; (2) calibration within 10 points in
-// every bucket with ≥ 15; (3) industry long − short positive at 6 months with t ≥ 2; (4) the same sign in both halves;
+// every bucket with ≥ 15; (3) the industry calls' own result positive at 6 months with t ≥ 2; (4) the same sign in both halves;
 // (5) 12 months since the start at least. The control is reported beside it.
 
 import { situationDb } from './sourceDb.js'
@@ -264,7 +265,7 @@ export function verdict(nodes, m6, startedOn, today) {
     const checks = {
         '1_brier_beats_equal_odds': a.questions >= PASS.minQuestions && a.brier != null && a.brier < a.equal_odds,
         '2_calibrated': a.calibration.filter(b => b.n >= PASS.minPerBucket).every(b => Math.abs(b.said - b.happened) <= PASS.calibrationPts) && a.calibration.some(b => b.n >= PASS.minPerBucket),
-        '3_long_short_positive_t2': m6.n > 0 && m6.mean > 0 && (m6.t ?? 0) >= PASS.tMin,
+        '3_calls_positive_t2': m6.n > 0 && m6.mean > 0 && (m6.t ?? 0) >= PASS.tMin,
         '4_same_sign_both_halves': m6.first_half != null && m6.second_half != null && m6.first_half > 0 && m6.second_half > 0,
         '5_twelve_months': months >= PASS.minMonths,
     }
@@ -341,9 +342,10 @@ export async function buildScorecard() {
         try { ({ lines: sectorLines, gaps: sectorGaps } = await _sectorLines(addDays(oldest, -7))) } catch (err) { sectorGaps = [`the sector lines could not be read: ${err.message}`] }
     }
     const sectors = { m3: sideSummary(sides(sectorCalls, index, HORIZONS.m3, 0, sectorLines)), m6: sideSummary(sides(sectorCalls, index, HORIZONS.m6, 0, sectorLines)), gaps: sectorGaps }
-    // THE CASH GRADE beside every relative one (Roy, 2026-11-28): the calls' own returns — "did following them make
-    // money?". The relative grades stay the test.
+    // THE CALLS' OWN PRICE: the verdict since 2026-12-11 (one meaning of a win, network-architecture.md §5) — the control's
+    // too, which is asked the same. The relative grades are shown beside.
     const cash = {
+        control: { m3: sideSummary(cashSides(ctrl, index, HORIZONS.m3)), m6: sideSummary(cashSides(ctrl, index, HORIZONS.m6)) },
         industries: { m3: sideSummary(cashSides(calls, index, HORIZONS.m3)), m6: sideSummary(cashSides(calls, index, HORIZONS.m6)) },
         themes: { m3: sideSummary(cashSides(themeCalls, themeLines, HORIZONS.m3)), m6: sideSummary(cashSides(themeCalls, themeLines, HORIZONS.m6)) },
         sectors: { m3: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m3)), m6: sideSummary(cashSides(sectorCalls, sectorLines, HORIZONS.m6)) },
@@ -354,7 +356,7 @@ export async function buildScorecard() {
     const writers = questionCard(forecasts)
     let allCalls
     try { allCalls = callSummary(await db.collection(CALLS).find({}, P).toArray()) } catch (err) { allCalls = { error: err.message } }
-    return { as_of: today, writers, calls: allCalls, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, sectors, cash, companies, control: plain, verdict: verdict(nodes, net.m6, startedOn, today) }
+    return { as_of: today, writers, calls: allCalls, started_on: startedOn, runs: runs.length, nodes, layers, kinds, distance, unforeseen, industries: net, far, macro_only: macroOnly, themes, market, sectors, cash, companies, control: plain, verdict: verdict(nodes, cash.industries.m6, startedOn, today) }
 }
 
 /**

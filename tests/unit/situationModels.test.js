@@ -15,7 +15,7 @@ test('testModel: honoured only when set AND on the dev database; never on prod',
     assert.deepEqual([testModel(), modelFor('odds'), runsFor('odds'), runsFor('influences')], ['claude-sonnet-5-5', 'claude-sonnet-5-5', 1, 1])
     for (const [m, db] of [['claude-sonnet-5-5', 'test'], ['claude-sonnet-5-5', null], ['  ', TEST_DB], [null, TEST_DB]]) {
         set(m, db)
-        assert.deepEqual([testModel(), modelFor('odds'), runsFor('odds')], [null, 'claude-opus-5-5', 3])
+        assert.deepEqual([testModel(), modelFor('odds'), runsFor('odds')], [null, 'gpt-6-luna', 3])
     }
     assert.deepEqual([3, 2, 1].map(neededOf), [2, 2, 1])
 })
@@ -43,31 +43,35 @@ test('SITUATION_MODEL: the network model on any database, prod included, with it
     assert.deepEqual([modelFor('odds'), runsFor('odds')], ['claude-haiku-5-5', 1])
     delete process.env.SITUATION_MODEL
     set(null, 'test')
-    assert.deepEqual([modelFor('odds')], ['claude-opus-5-5'], 'unset: each call keeps its own (prod unchanged)')
+    assert.deepEqual([modelFor('odds')], ['gpt-6-luna'], 'unset: each step its own')
 })
 
-test('callOf: a step\'s model and effort; a web search has no effort and stays on a model that can search; an unknown step throws', () => {
+test('callOf: a step\'s model and effort; a web search has no effort and moves with the rest; an unknown step throws', () => {
     set(null, 'test'); delete process.env.SITUATION_MODEL
-    assert.deepEqual(callOf('odds'), { model: 'claude-opus-5-5', effort: 'high' })
-    assert.deepEqual(callOf('find_news'), { model: 'claude-opus-5-5' })
-    set('gpt-6-luna', TEST_DB)
-    assert.deepEqual([modelFor('odds'), modelFor('find_news')], ['gpt-6-luna', 'claude-sonnet-5-5'])
+    assert.deepEqual(callOf('odds'), { model: 'gpt-6-luna', effort: 'high' })
+    assert.deepEqual(callOf('find_news'), { model: 'gpt-6-luna' })
+    set('claude-haiku-5-5', TEST_DB)
+    assert.deepEqual([modelFor('odds'), modelFor('find_news')], ['claude-haiku-5-5', 'claude-haiku-5-5'])
     assert.throws(() => callOf('nope'), /no step "nope"/)
     assert.throws(() => runsFor('toString'), /no step/)
 })
 
 test('which settings move a step: the note and the user\'s question follow the test model only; a trade and a setup neither', () => {
     set(null, 'test'); process.env.SITUATION_MODEL = 'claude-sonnet-5-5'
-    assert.deepEqual([modelFor('odds'), modelFor('forecast_note'), modelFor('trade')], ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6-luna'])
+    assert.deepEqual([modelFor('odds'), modelFor('forecast_note'), modelFor('trade')], ['claude-sonnet-5-5', 'gpt-6-luna', 'gpt-6-luna'])
     set('claude-haiku-5-5', TEST_DB)
     assert.deepEqual([modelFor('odds'), modelFor('forecast_note'), modelFor('trade')], ['claude-haiku-5-5', 'claude-haiku-5-5', 'gpt-6-luna'])
+})
+
+test('Luna for all until the costs are dealt with (Roy, 2026-12-11): no step names another model', () => {
+    assert.deepEqual([...new Set(Object.values(STEPS).map(s => s.model))], ['gpt-6-luna'])
 })
 
 test('modelsNow: every network step as it runs now, the layers below left out', () => {
     set(null, 'test'); delete process.env.SITUATION_MODEL
     const m = modelsNow()
-    assert.deepEqual(m.odds, { model: 'claude-opus-5-5', effort: 'high', runs: 3 })
-    assert.deepEqual(m.find_news, { model: 'claude-opus-5-5', runs: 1 })
+    assert.deepEqual(m.odds, { model: 'gpt-6-luna', effort: 'high', runs: 3 })
+    assert.deepEqual(m.find_news, { model: 'gpt-6-luna', runs: 1 })
     assert.equal('trade' in m, false)
     assert.equal(Object.keys(m).length, Object.values(STEPS).filter(s => s.follows !== 'none').length)
 })

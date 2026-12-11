@@ -17,6 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const _prompts = {
     sector: makePromptLoader(join(__dirname, '../../prompts/situation_web_news.md'), LOG),
     macro: makePromptLoader(join(__dirname, '../../prompts/situation_web_macro.md'), LOG),
+    group: makePromptLoader(join(__dirname, '../../prompts/situation_web_group.md'), LOG),
 }
 
 export const WEB_SEARCHES = 5
@@ -82,6 +83,11 @@ async function search(name, kind, user, { from, until }) {
 
 /** One sector's items for the window. */
 export const searchSector = (sector, { from, until, industries = [] } = {}) => search(sector.name, 'sector', webPrompt(sector, from, until, industries), { from, until })
+
+/** One industry's or theme's items for the window (groupState.js): `word` industry | theme, `companies` its largest. */
+export const searchGroup = ({ name, word, about = null, companies = [] }, { from, until }) => search(name, 'group',
+    [`${word.toUpperCase()}: ${name} (US).`, about ? `WHAT IT IS: ${about}` : null, companies.length ? `ITS LARGEST COMPANIES: ${companies.join(', ')}.` : null,
+        `THE WINDOW: ${from} to ${until}, both included. Today is ${until}.`, '', 'Search, then list the items.'].filter(x => x !== null).join('\n'), { from, until })
 
 /** The macro topics, one call each group (GNews' ten queries until 2026-11-25, its quota spent by two builds). */
 export const MACRO_TOPICS = Object.freeze([

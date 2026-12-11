@@ -57,6 +57,8 @@ export const kindOf = (row) => kindOfCode(row?.code) ?? (KINDS[row?.level] ? row
 
 /** Is it an industry basket (not an index, a sector as a whole, a theme or a company)? Pure. */
 export const isBasket = (row) => KINDS[kindOf(row)].basket === true
+/** Is it a GROUP, an industry or a theme: the layer whose states and questions groupWeek.js writes? Pure. */
+export const isGroup = (row) => KINDS[kindOf(row)].layer === 2
 /** Is it an output only (the indices)? Pure. */
 export const isOutput = (row) => !KINDS[kindOf(row)].sends
 

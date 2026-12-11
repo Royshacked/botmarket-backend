@@ -7,7 +7,8 @@ Docs: base `situation-network.md` · plan `situation-network-plan.md` · layers 
 `situation-network-outcomes.md` · horizons `situation-network-horizons.md` · trees `situation-network-trees.md` · coverage
 `situation-network-coverage.md` (BUILT 2026-11-30).
 Next: `network-architecture.md` (2026-12-11): one shape for every layer. Step 1 BUILT (the kinds in one registry,
-`entities.js`; the four records, `records.js`, which nothing runs on yet). Step 2 BUILT (the model table, `models.js`). No
+`entities.js`; the four records, `records.js`, which nothing runs on yet). Step 2 BUILT (the model table, `models.js`). Step 3 BUILT beside this network, which does not read it (each industry's and
+theme's own state and questions, `groupWeek.js`). No
 rule below changed.
 
 ## Status

@@ -1,6 +1,6 @@
 # The network's architecture: one shape for every layer (2026-12-11)
 
-Status: step 1 of §9 BUILT 2026-12-11 (§13); the rest is DESIGN. The rules in force are still `situation-network-current.md`. The principles (§1)
+Status: steps 1 to 3 of §9 BUILT 2026-12-11 (§13); the rest is DESIGN. The rules in force are still `situation-network-current.md`. The principles (§1)
 are Roy's, 2026-12-11, and so are the four decisions of §11; the rest is the proposal that follows from them.
 When a step of §9 ships, its rows move to `situation-network-current.md`.
 
@@ -80,7 +80,7 @@ Measured 2026-12-11: an industry explains about a third of a typical company's d
 industry's. The rest is the entity's own, which is what its own questions are for. Tested on 2,348 companies, the ratio of
 the first 7 months against the next 7: 34% of the moves explained, against 30% when every ratio is taken as 1.
 
-Open, for step 3: the industry lines count every company the same, so the largest companies follow theirs loosely (Nvidia
+Open (Roy, 2026-12-11: "leave it for now"): the industry lines count every company the same, so the largest companies follow theirs loosely (Nvidia
 0.56, Apple 0.18).
 
 ## 5. Odds, calls and grading
@@ -165,12 +165,13 @@ models it used. Now we set only what a step NEEDS; the models are picked at the 
 | Pass, score, call | none | — | code |
 
 **Picking:** two or three models on the same saved inputs, step by step; the cheapest that does the job well. Influences
-start from `docs/mapping-test-set` (a draft). Odds need answered questions, so they take longest. Luna stays on dev while
-we build: good for checking the flow, not for judging the calls.
+start from `docs/mapping-test-set` (a draft). Odds need answered questions, so they take longest. **Luna runs every step until then**
+(Roy, 2026-12-11), web searches too: good for checking the flow, not for judging the calls.
 
-**Cost:** not priced. Before step 3 of §9 is built, the industry state is tried on a few industries to measure it. Two
-savings belong in the design from the start: the shared text is sent once and cached, and a step reads only the part of
-the network it needs.
+**Cost:** the industry states are measured (§13, step 3); the odds and the influences of the new questions are not. Savings
+are left for later (Roy, 2026-12-11): caching the shared text, which no Claude call of the network does yet and which
+matters for the odds and the influences, not for the states; batch mode at half price, for a weekly run that can wait;
+one news search for related industries.
 
 ## 9. Getting there
 
@@ -180,8 +181,8 @@ The current network keeps running until step 7. Each step is tested before the n
 |---|---|---|
 | 1 | The records and the registry, filled from today's network — **BUILT** | the same scores come out as today |
 | 2 | The model table — **BUILT** | any step's model changes in one line |
-| 3 | **The industry state** | every industry has a dated state, and its own questions or a reason for none |
-| 4 | Influences on the entity's own value; the call and the grading the same | one meaning of "win" from the prompt to the grade |
+| 3 | **The industry state** — **BUILT** (beside the live network) | every industry has a dated state, and its own questions or a reason for none |
+| 4 | Influences on the entity's own value; the call and the grading the same — **BUILT** (beside the live network); every call has a size | one meaning of "win" from the prompt to the grade |
 | 5 | The passes: no echo, one event once | the tests of §10 hold |
 | 6 | Companies on the same steps; a company's own big event opens its chain | a company needs no call above it to be asked about; and no call above it stands in for its own (`networkView.speaksFor`: an industry's, sector's or theme's call speaks for a company today) — it shows its parent's odds, marked, with no call |
 | 7 | Side by side with today's network, then the switch | Roy chooses, on the comparison |
@@ -205,10 +206,12 @@ The current network keeps running until step 7. Each step is tested before the n
 |---|---|---|
 | Can influence skip a layer? | No | §4.1 |
 | What does an "as today" answer do? | Pushes nothing | §5 |
-| How small a rise is a win? | A minimum move is needed; its size is still to be set | §5 |
+| How small a rise is a win? | No single minimum: a call is small (1), medium (2) or large (3), by the same rule at each (2026-12-11) | §5 |
+| Which model, until the costs are dealt with? | Luna, for every step, web searches too | §8 |
 | How often is a state written? | Once a week, every state | §6 |
+| What is "as today" for something already moving? | Its PACE: prices that keep rising as fast push nothing. Proposed 2026-12-11 and built so; Roy said to go on | §5, step 3 |
 
-**To watch in step 4** (measured 2026-12-10, nothing live):
+**Watched in step 4** (measured 2026-12-10, before it; what came of it is in §13):
 - The mapping trial gave 87 near calls up and 1 down BECAUSE its "as usual" answers were mapped up: it ran without this rule.
 - Leaving the "as today" links out of the live network moved far calls from 26 up / 39 down to 42 / 23, but near calls
   to 79 / 1. So the rule alone does not balance the near calls.
@@ -253,3 +256,46 @@ follow-up the code refused; a dead setting. And one found on the way: the today 
 models are picked in step 8. The trade, the setup, the heating read and the today list are in it too. Each run saves the
 models its steps were set to (`models` on the run). A test fails when a module names a model itself, or when a line of the
 table is used by nothing.
+
+**Step 3 (2026-12-11).** Every industry and theme has its own state and questions, on dev, beside the live network:
+152 states, 494 questions, $12.95 (40 searched by Sonnet, 112 all on Luna for $5.02). No failure, no empty place, no "as
+today" answer that pushes; 512 answers up and 505 down; 269 of the questions are answered past six months.
+- Doubtful: not ONE of the 608 places was answered "nothing can move it", so some questions may be forced.
+- The weekly run is on no schedule, and nothing answers these questions yet (step 5).
+
+**Step 4 (2026-12-11).** `services/situation/value.js`, tried by `scripts/value-trial.mjs` on a saved copy of the last run.
+- **Own value:** `prompts/situation_influences.md`. The old prompt (against the average industry) stays the live network's.
+- **As today** (`frame.js`, brought back from 2026-12-10): today's level, the answer that means as today, and the topic. That
+  answer is not even asked about, and pushes nothing. An ANSWERED question pushes nothing either: it is part of today.
+- **One subject counts once:** a topic's questions are averaged and drawn together.
+- **Grading:** the verdict reads the calls' own price; against the average is beside it. The control is asked the same.
+  Both apply to the live scorecard now; the forward test had not started. A call is graded right when its price moved that
+  way at all: the minimum move is in effect sizes and has no price yet.
+
+- **A call has a size** (Roy, 2026-12-11; `value.SIZES`, `callOf`): the rule (60% + 40 ahead) is read at three net moves, small
+  1, medium 2, large 3, and the call is the largest it still passes. A large up is a 60% chance of a LARGE rise. Below small is flat.
+
+| Calls (163 rows) | up small | up medium | up large | down small | down medium | down large |
+|---|---|---|---|---|---|---|
+| Near | 13 | 3 | 0 | 3 | 0 | 0 |
+| Far | 4 | 5 | 3 | 15 | 3 | 1 |
+
+Measured before the sizes, calls up / down by the least move a win needs:
+
+| A win from | Near | Far | S&P near | S&P far |
+|---|---|---|---|---|
+| today's network | 69 / 23 | 23 / 40 | — | — |
+| 0 | 19 / 4 | 13 / 21 | 23 / 75 | 24 / 75 |
+| 0.5 | 19 / 4 | 13 / 20 | 16 / 66 | 18 / 69 |
+| **1 (one small effect)** | 16 / 3 | 12 / 19 | 10 / 54 | 13 / 61 |
+| 1.5 | 4 / 0 | 8 / 6 | 5 / 42 | 8 / 52 |
+| 2 | 3 / 0 | 8 / 4 | 2 / 31 | 5 / 43 |
+| 3 | 0 / 0 | 3 / 1 | 0 / 12 | 2 / 28 |
+
+- **Today's levels decide it.** The first trial ran without them by mistake: 71 of 306 questions had an "as today" answer,
+  not 156, and the calls were 22 / 18 near, 11 / 38 far, with the S&P at 2 / 79.
+- **The questions from above lack a better side.** Of 58 that move the S&P, 29 can only push it down and 11 only up: they
+  were written without today ("above 3%", when it runs at 14.8%). Of all 306, 84 can only push down and 53 only up; 28 against
+  13 in the economy's, which carry about three quarters of the lean. The groups' own, written from today, are balanced. So the
+  economy and the sectors must be asked the same way; until then the S&P and the far calls lean down.
+- One Luna run, and the calls have no results behind them: this shows the split, not which size is right.

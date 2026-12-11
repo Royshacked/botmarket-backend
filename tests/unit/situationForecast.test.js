@@ -1,5 +1,6 @@
 // THE FORECAST VIEW (services/situation/forecast.js; forecast-view.md §2, Roy 2026-11-28): the network's results for every
 // user, read-only — the view, an industry's story, a company's, and the week's note.
+import { modelFor } from '../../services/situation/models.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { windowView, sectorOf, pathsOf, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, groupOddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'
@@ -206,13 +207,13 @@ test('shapeNote: touches linked to scored industries, names only from the compan
     assert.deepEqual(n.companies, [{ symbol: 'JPM', line: 'Called to win: Q4 NII ahead.' }])
 })
 
-test('writeNote: storylines stored per run on Opus; a reply with no storyline is no note; never throws', async () => {
+test('writeNote: storylines stored per run on the model of the table; a reply with no storyline is no note; never throws', async () => {
     let model = null
     const reply = { headline: 'H.', market: '', companies: [], storylines: [{ title: 'Rates', story: 'S.', could_go: [], watch: 'w', touches: ['Banks'], names: [] }] }
     const { d, store } = deps({ call: async (args) => { model = args.model; return { data: reply } }, parts: async () => PARTS_, cnodes: async () => CNODES_ })
     const r = await writeNote('r1', d)
     assert.equal(r.ok, true)
-    assert.equal(model, 'claude-opus-5-5')
+    assert.equal(model, modelFor('forecast_note'))
     assert.deepEqual([store.get(`${NOTES}|r1`).headline, store.get(`${NOTES}|r1`).storylines[0].touches[0].code], ['H.', '40101010'])
     assert.equal((await writeNote('r1', deps({ call: async () => ({ data: { ...reply, storylines: [] } }) }).d)).reason, 'the note came back without a storyline')
     assert.equal((await writeNote('r1', deps({ call: async () => { throw new Error('api') } }).d)).ok, false)

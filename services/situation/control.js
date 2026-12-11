@@ -20,7 +20,7 @@ const _io = {
 export function _setIO(io) { Object.assign(_io, io) }
 
 export const SYSTEM = 'You are given the current state of the world (dated, sourced) and a list of US industries. Say, for each industry you have a '
-    + 'view on, the chance it beats the average industry over the next six months (`p_win`) and the chance it trails it (`p_lose`), and '
+    + 'view on, the chance its own value rises over the next six months (`p_win`) and the chance it falls (`p_lose`) — its own price against today, never against other industries — and '
     + 'separately the same two chances from month 6 to month 24 (`far_win`, `far_lose`); each pair may not sum above 1. Use only the state. Industries you have no view on, leave out. Answer in the JSON schema.'
 
 export function controlSchema() {

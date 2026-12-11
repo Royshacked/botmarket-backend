@@ -1048,8 +1048,8 @@ services/
                             analysis.service.
   llmStructured.js          ONE STRUCTURED CALL, ANY MODEL (2026-12-07, the network on Luna on dev): callStructured routes by
                             the model (a registry candidate on OpenRouter → openaiCompat.callOpenAICompatStructured; a Claude
-                            model, listed or not → anthropic.callAnthropicStructured); callWebSearch (Anthropic's search; a
-                            non-Anthropic model runs it on SEARCH_FALLBACK_MODEL, Sonnet). Every situation module's `call`
+                            model, listed or not → anthropic.callAnthropicStructured); callWebSearch routes the
+                            same way (Anthropic's search, or openaiCompat.callOpenAICompatWebSearch: OpenRouter's, on Exa). Every situation module's `call`
   assets/stock.js           THE STOCK, the first ASSET DESCRIPTOR (one-source.md §4, step 9), pure, no imports: CLASS, idOf,
                             keyOf (`stock:AVGO`), partKey (`pro:AVGO`) / idOfPart, EVENTS (the report's answers, the event
                             kinds), PLACE (GICS basket), BENCHMARK (SPY), RUNS (network, prometheus, proteus, trading).
@@ -1388,7 +1388,24 @@ services/
                             with its industry, its themes and the S&P; an industry or a theme with its sector; a sector with the S&P.
                             moveRatio (daily closes → ratio, fit, days), measureMoves (every pair → `situation_moves`, one document
                             an entity; daily, companyWatch). Plug in a kind: `movesWith` in entities.KINDS + its line in MEASURED.
-                            NOTHING READS IT YET (step 3). scripts/measure-moves.mjs: dry run, rows of names, --apply
+                            `readEntities()`: every entity with its price line; `movesOf(entities, only)`. Read by groupWeek.
+                            scripts/measure-moves.mjs: dry run, rows of names, --apply
+  situation/groupState.js   AN INDUSTRY'S OR A THEME'S OWN STATE (network-architecture.md §3, step 3, 2026-12-11): priceFacts (its
+                            move split into its sector's share by the ratio, and its own) + its news (webNews.searchGroup) + the
+                            sector's state → one call (prompts/situation_group_state.md) → `{ now, decides, undecided, with_sector }`,
+                            dated and sourced, no odds. A new theme needs nothing here (entities.isGroup)
+  situation/ownQuestions.js askOwn: a group's own questions from its state (prompts/situation_ask_own.md). Code holds the rules
+                            (checkOwn: `as_today` is one of the answers and pushes nothing; readPlaces: win / lose × near / far, each
+                            filled or with its reason); a broken answer is asked again once
+  situation/value.js        ONE MEANING OF A WIN (network-architecture.md step 4, beside the live network): oddsOwn, ownNodes, frameLive,
+                            influenceAll (own value, prompts/situation_influences.md), scoreValue (frames; each row's call and its size, SIZES,
+                            callOf), splitOf. scripts/value-trial.mjs: the calls by size, on a saved copy of the last run
+  situation/frame.js        where each question stands: today's level, the answer that means as today, its topic
+                            (prompts/situation_frame.md, step `where_it_stands`). Only value.js reads it
+  situation/groupStore.js   `situation_group_states`, `situation_own_questions`, and THE EVENT LOG `situation_log`
+  situation/groupWeek.js    runGroupWeek: every industry and theme of the last run, state then questions; goes on where it stopped;
+                            MAX_USD guards a runaway. BESIDE the live network, which does not read it; NOT on a schedule (the
+                            switch is step 7). scripts/group-states.mjs: who is due, a paid dry run of codes, --apply
   situation/models.js       THE MODEL TABLE (network-architecture.md §8, step 2, 2026-12-11): STEPS — step → model, effort,
                             runs — for every network step, the trade, the setup, the heating read and the today list. A module
                             names no model: `callOf(step)` goes into its call, `runsFor(step)`, `modelFor(step)`; `modelsNow()`
@@ -1564,7 +1581,7 @@ services/
   situation/scorecard.js    the forward test (buildScorecard): nodeScores (Brier vs equal odds, calibration buckets; groups
                             accepted / overridden / Roy's), spreads (long ≥ 60% − short ≥ 60% vs the equal-weight basket; the ~3 MB basket
                             lines read only once a call is 88+ days old, cached 6 h —
-                            average at 63 / 126 bars; FAR calls bars 126→252 / 504, beside the verdict; byDistance), the declared verdict (5 checks). control.js: the plain question
+                            average at 63 / 126 bars; FAR calls bars 126→252 / 504, beside the verdict; byDistance), the declared verdict (5 checks; the calls' OWN price since 2026-12-11). control.js: the plain question
                             weekly, no network (`situation_control`), scored the same way. Per layer: Brier for macro and
                             for the sectors; the industry spread also for the macro layer alone (`macro_only`).
                             `companies` beside the verdict: companySeries (the company calls' weekly edge over their own

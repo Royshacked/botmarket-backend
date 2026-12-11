@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { nodeScores, spreads, spreadSummary, verdict, callsOf, sides, sideSummary, byDistance, testScope, FAR_HORIZONS, HORIZONS, PASS } from '../../services/situation/scorecard.js'
+import { buildScorecard, _setIO as setCardIO, nodeScores, spreads, spreadSummary, verdict, callsOf, sides, sideSummary, byDistance, testScope, FAR_HORIZONS, HORIZONS, PASS } from '../../services/situation/scorecard.js'
 import { runControl, controlSchema, _setIO } from '../../services/situation/control.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)
@@ -120,4 +120,19 @@ test('sides: a date with one side only is graded on it; the two apart, and toget
     const x = sideSummary([{ long: 0.1, short: null }, { long: 0.1, short: 0.3 }])
     assert.deepEqual([x.n, x.long.n, x.short.n], [2, 2, 1])
     near(x.mean, 0.15)
+})
+
+test('the verdict grades the calls by their own price; against the average is beside it (Roy, 2026-12-11)', async () => {
+    // Every industry rises; the one called rises LESS than the average: right on its own price, wrong against the others.
+    const dates = Array.from({ length: 200 }, (_, i) => new Date(Date.parse('2026-01-01T00:00:00Z') + i * 864e5).toISOString().slice(0, 10))
+    const line = (code, end) => ({ _id: `sub_industry:${code}`, dates, levels: dates.map((_, i) => 100 + (end * i) / 126) })
+    const lines = [line('10101010', 2), ...Array.from({ length: 12 }, (_, i) => line(`201010${10 + i}`, 10))]
+    const rows = { situation_runs: [{ run_id: 'r', as_of: dates[0], kind: 'weekly', complete: true }], situation_industries: [{ run_id: 'r', level: 'sub_industry', code: '10101010', p_win: 0.8, p_lose: 0.1, open: true }] }
+    const db = (all) => ({ collection: (name) => ({ find: () => { const c = { sort: () => c, toArray: async () => all[name] ?? [] }; return c } }) })
+    setCardIO({ start: () => null, db: async () => db(rows), engineDb: async () => db({ industry_index: lines }), now: () => new Date('2026-12-11T00:00:00Z') })
+    const x = await buildScorecard()
+    assert.ok(Math.abs(x.cash.industries.m6.mean - 0.02) < 1e-9)
+    assert.equal(x.verdict.checks['3_calls_positive_t2'], false, 'one date is no test')
+    assert.equal(x.industries.m6.n, 0, 'no lose call: no long minus short')
+    assert.equal(x.cash.control.m6.n, 0)
 })

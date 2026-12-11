@@ -1,27 +1,29 @@
 // THE MAPPING IN BATCHES + THE COVERAGE CHECK (industries.askInBatches, models.mapBatch; 2026-12-09): Luna given 719
-// branches in one call answered 229. Batches under the test model only (a switch); a branch left out is asked again once.
+// branches in one call answered 229. Batches on a cheap model (a switch); a branch left out is asked again once.
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { askInBatches, mapBranches, mapPrompt, targetSets, setGaps, setsWhole, setNote, oneWay, countOneWay, _setIO } from '../../services/situation/industries.js'
 import { SET_OF } from '../../services/situation/sets.js'
 import { targetsOf } from '../../services/situation/userQuestion.js'
 import { mapPart, _setDeps as setPartDeps } from '../../services/situation/companyParts.js'
-import { mapBatch, MAP_BATCH_TEST, TEST_DB } from '../../services/situation/models.js'
+import { mapBatch, MAP_BATCH_CHEAP, TEST_DB } from '../../services/situation/models.js'
 
-const was = { m: process.env.SITUATION_TEST_MODEL, db: process.env.DB_NAME, b: process.env.SITUATION_MAP_BATCH }
+const was = { m: process.env.SITUATION_TEST_MODEL, db: process.env.DB_NAME, b: process.env.SITUATION_MAP_BATCH, net: process.env.SITUATION_MODEL }
 const put = (k, v) => { if (v == null) delete process.env[k]; else process.env[k] = v }
-afterEach(() => { put('SITUATION_TEST_MODEL', was.m); put('DB_NAME', was.db); put('SITUATION_MAP_BATCH', was.b) })
+afterEach(() => { put('SITUATION_TEST_MODEL', was.m); put('DB_NAME', was.db); put('SITUATION_MAP_BATCH', was.b); put('SITUATION_MODEL', was.net) })
 
 const fx = (code) => [{ code, direction: 'up', bucket: 'small', why: 'w' }]
 const br = (n) => Array.from({ length: n }, (_, i) => ({ node_id: `n${i}`, option: 'yes' }))
 // An answer that maps every branch of its chunk except those `skip` names (by node id).
 const answer = (chunk, skip = new Set()) => ({ effects: new Map(chunk.filter(b => !skip.has(b.node_id)).map(b => [`${b.node_id}|${b.option}`, fx('X')])), dropped: 1 })
 
-test('mapBatch: on under the test model only; the override wins both ways', () => {
+test('mapBatch: on under the test model and on Luna; off on a model that maps the long list whole; the override wins both ways', () => {
     put('SITUATION_MAP_BATCH', null)
     put('SITUATION_TEST_MODEL', 'gpt-6-luna'); put('DB_NAME', TEST_DB)
-    assert.equal(mapBatch(), MAP_BATCH_TEST)
-    put('SITUATION_TEST_MODEL', null)
+    assert.equal(mapBatch(), MAP_BATCH_CHEAP)
+    put('SITUATION_TEST_MODEL', null); put('SITUATION_MODEL', null)
+    assert.equal(mapBatch(), MAP_BATCH_CHEAP, 'the table is Luna')
+    put('SITUATION_MODEL', 'claude-opus-5-5')
     assert.equal(mapBatch(), Infinity)
     put('SITUATION_TEST_MODEL', 'gpt-6-luna'); put('DB_NAME', 'test')   // never the test model off dev
     assert.equal(mapBatch(), Infinity)
@@ -30,7 +32,7 @@ test('mapBatch: on under the test model only; the override wins both ways', () =
     put('SITUATION_TEST_MODEL', 'gpt-6-luna'); put('DB_NAME', TEST_DB)
     for (const off of ['off', 'OFF', '0']) { put('SITUATION_MAP_BATCH', off); assert.equal(mapBatch(), Infinity) }
     put('SITUATION_MAP_BATCH', 'junk')
-    assert.equal(mapBatch(), MAP_BATCH_TEST)
+    assert.equal(mapBatch(), MAP_BATCH_CHEAP)
 })
 
 test('askInBatches: split into batches, every answer merged; off = one call with every branch', async () => {

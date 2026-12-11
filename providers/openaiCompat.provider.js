@@ -143,7 +143,7 @@ export function toToolMessages(results) {
 /** OpenAI usage → the Anthropic-shaped usage the ledger books (services/tokenUsage.service). */
 export function toAnthropicUsage(usage) {
     if (!usage) return null
-    const searches = Number(usage.server_tool_use?.web_search_requests ?? usage.web_search_requests ?? 0) || 0
+    const searches = Number((usage.server_tool_use ?? usage.server_tool_use_details)?.web_search_requests ?? usage.web_search_requests ?? 0) || 0
     // OpenRouter reports what the request COST (usage accounting) — tokens and its server tools' searches together,
     // at the price it charged. The ledger books that when present (tokenUsage.calcCost): the streamed usage carries
     // no search count, so a search-only estimate would have booked those searches at $0 (code review 2026-10-11).
@@ -317,6 +317,45 @@ export async function callOpenAICompatStructured({
         last = { data: null, model, stopReason: choice?.message?.content ? 'unreadable' : 'empty' }
     }
     return last
+}
+
+/** Results one search of callOpenAICompatWebSearch may bring. */
+export const SEARCH_RESULTS = 8
+/** Its output budget: a list of at most 25 lines, and the thinking before it. */
+const SEARCH_MAX_TOKENS = 32000
+
+/**
+ * ONE call that may search the web and answers in text — the compat twin of `callAnthropicWebSearch`, same answer `{ text,
+ * results: [{ url, title, page_age }], searches, model, stopReason }`. The EXA engine on purpose (2026-12-11): the model's
+ * native search returns no list of the pages it found, so a link could not be told from an invented one; and it cost $0.15 a
+ * call against $0.04. `maxUses` bounds the results of the request (its searches × SEARCH_RESULTS). An empty answer is asked
+ * again once. A transport error throws.
+ */
+export async function callOpenAICompatWebSearch({
+    endpoint = 'openrouter', wire, model, systemPrompt, user, effort = 'medium', maxUses = 5, maxTokens = SEARCH_MAX_TOKENS, onUsage, client = null,
+}) {
+    client ??= _clientFor(endpoint)
+    const results = []
+    let searches = 0, text = '', stopReason = null
+    for (let attempt = 0; attempt < 2 && !text.trim(); attempt++) {
+        const res = await client.chat.completions.create({
+            model: wire,
+            messages: [{ role: 'system', content: toSystemText(systemPrompt) }, { role: 'user', content: user }],
+            tools: [{ type: OPENROUTER_WEB_SEARCH.type, parameters: { engine: 'exa', max_results: SEARCH_RESULTS, max_total_results: maxUses * SEARCH_RESULTS } }],
+            reasoning: { effort: compatEffort(effort) },
+            max_tokens: maxTokens,
+        })
+        if (!servedModelMatches(res?.model, wire)) throw new Error(`provider served "${res?.model}" for "${wire}"`)
+        const usage = toAnthropicUsage(res?.usage), choice = res?.choices?.[0]
+        onUsage?.(usage, model)
+        searches += usage?.server_tool_use?.web_search_requests ?? 0
+        for (const a of choice?.message?.annotations ?? []) if (a?.url_citation?.url) results.push({ url: a.url_citation.url, title: a.url_citation.title ?? null, page_age: null })
+        text = choice?.message?.content ?? ''
+        stopReason = toStopReason(choice?.finish_reason ?? null, false)
+        if (stopReason === 'max_tokens') break
+    }
+    if (!text.trim()) logger.warn(LOG, `a web search on ${model} came back empty`, { stopReason })
+    return { text, results, searches, model, stopReason }
 }
 
 // ─── The desks' streaming loop ─────────────────────────────────────────────────

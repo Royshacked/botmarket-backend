@@ -29,6 +29,8 @@ import { COMPANY_LEVEL, MARKET_LEVEL, SECTOR_LEVEL, chainOf, kindOfCode, isOutpu
 const LOG = '[situation.industries]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const _system = makePromptLoader(join(__dirname, '../../prompts/situation_industries.md'), LOG)
+// The influences on each entity's OWN value (network-architecture.md §5, step 4): the new network's; the live one keeps the first until the switch.
+const _valueSystem = makePromptLoader(join(__dirname, '../../prompts/situation_influences.md'), LOG)
 
 export const MAX_PER_BRANCH = 8
 export const BUCKET_WEIGHT = Object.freeze({ small: 1, medium: 2, large: 3 })
@@ -44,7 +46,7 @@ const _io = {
     call: (args) => callStructured(args),
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
-    system: () => _system(),
+    system: () => _system(), valueSystem: () => _valueSystem(),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -75,13 +77,18 @@ export function chainAbove(node, all) {
     return parts.length ? parts.join(' ⇒ ') : null
 }
 
-/** Every branch of the live network, numbered; `all` is where the questions above them are looked up. Pure. */
+/**
+ * Every branch of the live network, numbered; `all` is where the questions above them are looked up. A question whose FRAME is
+ * known (frame.js) carries where the thing stands now, and its answer that means "as today" is left out: it pushes nothing.
+ * Pure.
+ */
 export function branchList(nodes, all = nodes) {
     const out = []
     for (const n of nodes) {
         if (n.status === 'dropped' || n.status === 'split') continue
         const after = chainAbove(n, all)
-        for (const o of n.options) out.push({ node_id: n.node_id, option: o.key, of: n.options.length, after, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null })
+        for (const o of n.options) if (o.key !== n.frame?.today) out.push({ node_id: n.node_id, option: o.key, of: n.options.length, after, question: n.question, label: o.label, p: o.p, dormant: Boolean(o.dormant), by: n.status === 'resolved' ? n.resolved?.on ?? null : n.resolve_by ?? null,
+            ...(n.frame ? { now: n.frame.now, today: n.options.find(x => x.key === n.frame.today)?.label ?? null } : {}) })
     }
     return out
 }
@@ -91,7 +98,7 @@ export function mapPrompt(branches, industries, notes = null) {
     return [
         `THE INDUSTRIES (${industries.length}; code, name, evidence):`, ...industries.map(t => `${exposureLine(t)}${SET_OF.has(String(t.code)) ? ` [ONE SET: ${SET_OF.get(String(t.code))}]` : ''}`), '',
         `THE BRANCHES (${branches.length}):`,
-        ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})${notes?.[i] ? `\n   ASKED AGAIN — ${notes[i]}` : ''}`), '',
+        ...branches.map((b, i) => `${i + 1}. ${b.after ? `[after ${b.after}] ` : ''}"${b.question}" → ${b.label} (${Math.round(b.p * 100)}%${b.dormant ? ', dormant' : ''}${b.by ? `; answered by ${b.by}` : ''})${b.now || b.today ? ` [today: ${[b.now, b.today ? `the answer "${b.today}" is as today` : null].filter(Boolean).join('; ')}]` : ''}${notes?.[i] ? `\n   ASKED AGAIN — ${notes[i]}` : ''}`), '',
         `Map every branch: answer each number from 1 to ${branches.length} once — an empty list where it moves nothing. Use only the codes listed above, exactly as written.`,
     ].join('\n')
 }
@@ -332,13 +339,14 @@ export function answerCheck(branches, sets) {
     }
 }
 
-/** The mapping's runs (models.js: `influences`), agreed → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer alone is used as it is. */
-export async function mapBranches(nodes, industries, { all = nodes } = {}) {
-    const branches = branchList(nodes, all)
+/** The mapping's runs (models.js: `influences`), agreed → `{ ok, effects, cost_usd, dropped, disagreed, runs, missing }`; one answer
+ *  alone is used as it is. `value`: the influences are on each entity's own value (step 4), not against the average industry. */
+export async function mapBranches(nodes, industries, { all = nodes, value = false } = {}) {
+    const branches = branchList(nodes, all), system = () => (value ? _io.valueSystem() : _io.system())
     let cost = 0, payer = null
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const codes = new Set(industries.map(i => i.code))
-    const ask = (chunk, notes) => _io.call({ ...callOf('influences'), systemPrompt: _io.system(), user: mapPrompt(chunk, industries, notes), schema: mapSchema(),
+    const ask = (chunk, notes) => _io.call({ ...callOf('influences'), systemPrompt: system(), user: mapPrompt(chunk, industries, notes), schema: mapSchema(),
         onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         .then(r => (r?.data ? shapeEffects(r.data, chunk, codes) : null))
         .catch(err => { logger.warn(LOG, 'a mapping run failed', { error: err.message }); return null })
@@ -375,6 +383,21 @@ export function rng(seed) {
         t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
+}
+
+/**
+ * How strongly a topic's questions move together in a sample: the share of each question's draw that is its topic's own (a
+ * one-factor Gaussian copula). Every answer keeps its own odds; only the company it keeps changes. 0: drawn apart, 1: the
+ * topic decides them all. Between 0.5 and 0.85 the calls barely move (2026-12-10), so it was not tuned.
+ */
+export const TOPIC_PULL = 0.7
+/** A standard normal draw from `rand` (Box–Muller). Pure but for `rand`. */
+export const normal = (rand) => Math.sqrt(-2 * Math.log(Math.max(1e-12, rand()))) * Math.cos(2 * Math.PI * rand())
+/** The normal distribution's cumulative share at `x` (Abramowitz–Stegun 26.2.17, error under 1e-7). Pure. */
+export function normalCdf(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x))
+    const tail = Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+    return x >= 0 ? 1 - tail : tail
 }
 
 /** Nodes in walking order: roots first, then each node after the branch it hangs under. Pure. */
@@ -436,17 +459,25 @@ export function absoluteEffects(effects, targets, chains = null) {
  * `asOf`, a resolved question's effect that has ended (horizon.js) no longer counts, and each effect counts in one window: the
  * row's own numbers are the NEAR window's (0–6 months) and `far` holds the far one's (6–24); without it all is near.
  * `absolute` (the default; absolute-odds.md): each row is the entity's OWN move — absoluteEffects; `chains` its company
- * chains. `absolute: false` scores each code on its own effects (the relative read, before 2026-12-08). Pure.
+ * chains. `absolute: false` scores each code on its own effects (the relative read, before 2026-12-08).
+ *
+ * THE NEW NETWORK'S TWO RULES (network-architecture.md §5; off for the live one, so its scores stay as they are):
+ * `frames`: the answer a question's frame calls TODAY moves nothing; its TOPIC takes the place of its story in the split, so
+ * one subject asked in several stories counts once; and a topic's questions are drawn together. `minMove`: a sample is a win
+ * or a loss only when the net reaches this size (in BUCKET_WEIGHT's units); in between it is flat. Pure.
  */
-export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null, split = true, absolute = true, chains = null } = {}) {
+export function scoreIndustries(nodes, links, effects, industries, { samples = SAMPLES, seed = SEED, asOf = null, beside = null, split = true, absolute = true, chains = null, frames = false, minMove = 0 } = {}) {
     const order = walkOrder(nodes)
     const map = new Map(nodes.map(n => [n.node_id, n]))
     // THE STORY SPLIT (one-source.md §5b; Roy 2026-12-07 — double counting is the scoring's, not the caps'): in a sample, a
     // story's drawn effects on one industry count as ONE — their mean — so a story asked ten times moves it as much as a
     // story asked once. `split: false` sums them (before the change; the dev comparison).
-    const story = storyKeys(nodes)
+    const frameOf = new Map(frames ? nodes.filter(n => n.frame).map(n => [n.node_id, n.frame]) : [])
+    const story = new Map([...storyKeys(nodes)].map(([id, k]) => [id, frameOf.get(id)?.topic ? `topic:${frameOf.get(id).topic}` : k]))
+    // A topic's questions, their answers in the topic's own order (less → more): what a shared draw needs.
+    const ordered = new Map([...frameOf].filter(([, f]) => f.topic && f.sides).map(([id, f]) => { const os = map.get(id).options; return [id, os.map((_, i) => i).sort((a, b) => (f.sides[os[a].key] ?? 0) - (f.sides[os[b].key] ?? 0) || a - b)] }))
     const fx = absolute ? absoluteEffects(effects, industries, chains) : effects
-    const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (fx.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
+    const acting = new Map(order.flatMap(n => n.options.map(o => [`${n.node_id}|${o.key}`, (frameOf.get(n.node_id)?.today === o.key ? [] : fx.get(`${n.node_id}|${o.key}`) ?? []).filter(e => !effectEnded(n, e, asOf))])))
     const marg = new Map(links.map(l => [l.link_id, marginal(nodes, l.from.node_id, l.from.option, map)]))
     const into = new Map()
     for (const l of links) if (l.live !== false) { if (!into.has(l.to.node_id)) into.set(l.to.node_id, []); into.get(l.to.node_id).push(l) }
@@ -471,12 +502,15 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
         bigWin: new Map(codes.map(c => [c, 0])), bigLose: new Map(codes.map(c => [c, 0])),     // a LARGE net move (TAIL_AT)
         contrib: new Map(codes.map(c => [c, new Map()])) })   // contrib: code → "node|option" → signed weight × count
     const sums = { near: tally(), far: tally() }
+    const wins = (v) => v > 0 && v >= minMove - 1e-9
     const rand = rng(seed)
     // `beside` (a Set of node ids): nodes drawn BESIDE the network (the company questions, companyNet.scoreWithCompanies)
     // take their own random stream, so the network's draws are the same as without them — only a link moves them.
     const randBeside = rng(seed + 7919)
+    const randTopic = rng(seed + 104729)   // the topics' own stream: a network without frames draws as it always did
     for (let s = 0; s < samples; s++) {
         const drawn = new Map()   // node_id → option
+        const lean = new Map()    // topic → how far it leans in this sample
         for (const n of order) {
             if (n.given && drawn.get(n.given.node_id) !== n.given.option) continue
             const push = new Map(n.options.map(o => [o.key, 0]))
@@ -488,8 +522,15 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
             }
             const w = n.options.map(o => Math.max(1e-9, o.p) * Math.exp(push.get(o.key)))
             const tot = w.reduce((a, b) => a + b, 0)
-            let r = (beside?.has(n.node_id) ? randBeside : rand)() * tot, pick = n.options.at(-1).key
-            for (let i = 0; i < w.length; i++) { r -= w[i]; if (r <= 0) { pick = n.options[i].key; break } }
+            const seq = ordered.get(n.node_id) ?? n.options.map((_, i) => i)
+            let u
+            if (ordered.has(n.node_id)) {
+                const t = frameOf.get(n.node_id).topic
+                if (!lean.has(t)) lean.set(t, normal(randTopic))
+                u = normalCdf(TOPIC_PULL * lean.get(t) + Math.sqrt(1 - TOPIC_PULL ** 2) * normal(randTopic))
+            } else u = (beside?.has(n.node_id) ? randBeside : rand)()
+            let r = u * tot, pick = n.options[seq.at(-1)].key
+            for (const i of seq) { r -= w[i]; if (r <= 0) { pick = n.options[i].key; break } }
             drawn.set(n.node_id, pick)
         }
         for (const w of WINDOWS) {
@@ -518,13 +559,13 @@ export function scoreIndustries(nodes, links, effects, industries, { samples = S
                 }
             }
             for (const [code, v] of net) {
-                if (v > 0) win.set(code, win.get(code) + 1)
-                else if (v < 0) lose.set(code, lose.get(code) + 1)
+                if (wins(v)) win.set(code, win.get(code) + 1)
+                else if (wins(-v)) lose.set(code, lose.get(code) + 1)
                 if (v >= TAIL_AT) bigWin.set(code, bigWin.get(code) + 1)
                 else if (v <= -TAIL_AT) bigLose.set(code, bigLose.get(code) + 1)
                 sumNet.set(code, sumNet.get(code) + v)
             }
-            for (const [code, v] of held) { if (v > 0) heldWin.set(code, heldWin.get(code) + 1); else if (v < 0) heldLose.set(code, heldLose.get(code) + 1) }
+            for (const [code, v] of held) { if (wins(v)) heldWin.set(code, heldWin.get(code) + 1); else if (wins(-v)) heldLose.set(code, heldLose.get(code) + 1) }
         }
     }
     const scoreIn = (w, code) => {
