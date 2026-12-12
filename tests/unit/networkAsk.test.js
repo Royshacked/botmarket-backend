@@ -16,7 +16,7 @@ const NOW = { happening: [{ text: 'Orders rose 9%.', as_of: '2026-12-08', tag: '
 const STATE = { entity: 'S_45', week: WEEK, now: NOW, measured: [], parent_moves: [], nothing_new_since: null, model: 'm', run: 'r' }
 const A = (key, moves, size, then = 'nothing as big comes next') => ({ key, label: key.replace(/_/g, ' '), moves, size, starts: moves === 'none' ? null : 'now', lasts: moves === 'none' ? null : 'quarters', then })
 const Q = (over = {}) => ({ text: 'Will AI capex guidance for 2027 rise above $500bn by June 2027?', driver: 'AI spending', today: '$450bn (2026-11)',
-    answers: [A('above', 'up', 'medium'), A('about_the_same', 'none', 'none', ''), A('below', 'down', 'medium')], as_today: 'about_the_same', one_sided: '', by: '2027-03-01', date: 'set', timing: false, decided_by: 'Q1 guidance calls', after: null, after_answer: null, why: 'it is their demand', ...over })
+    answers: [A('above', 'up', 'medium'), A('about_the_same', 'none', 'none', ''), A('below', 'down', 'medium')], as_today: 'about_the_same', one_sided: '', by: '2027-03-01', date: 'set', asks: 'measure', timing: false, decided_by: 'Q1 guidance calls', after: null, after_answer: null, why: 'it is their demand', ...over })
 let n = 0
 _setIO({ id: () => `q_${++n}` })
 
@@ -90,7 +90,7 @@ test('readAsked: an answer neither followed up nor said why is a gap; places nee
 
 test('set and assessed dates (Roy, 2026-12-12): an assessed outcome hangs under a timing question\'s "it happens", on its day', () => {
     assert.match(checkQuestion(Q({ date: 'someday' }), WEEK).reason, /set nor assessed/)
-    const T = (over = {}) => Q({ text: 'Will the merger close by 2027-09-30?', date: 'assessed', timing: true, by: '2027-09-30', as_today: 'no',
+    const T = (over = {}) => Q({ text: 'Will the merger close by 2027-09-30?', date: 'assessed', timing: true, asks: 'event', by: '2027-09-30', as_today: 'no',
         answers: [A('closes', 'none', 'none', ''), A('no', 'none', 'none', '')], ...over })
     assert.equal(checkQuestion(T(), WEEK).ok, true, 'a timing question may move nothing on either answer')
     assert.match(checkQuestion(T({ date: 'set' }), WEEK).reason, /assessed date/)
@@ -213,7 +213,7 @@ test('a company\'s next results (§6): one question, its own or asked above, is 
 
 test('offCentre: a range question of its own whose better or worse answer is priced over half; not a timing question, not a follow-up', () => {
     const p = (above, same, below) => ({ p: { above, about_the_same: same, below } })
-    const qs = [{ ...Q(), id: 'a' }, { ...Q(), id: 'b' }, { ...Q(), id: 't', timing: true }, { ...Q(), id: 'f', after: { question: 't', answer: 'above' } }]
+    const qs = [{ ...Q(), id: 'a' }, { ...Q(), id: 'b' }, { ...Q(), id: 't', timing: true, asks: 'event' }, { ...Q(), id: 'f', after: { question: 't', answer: 'above' } }]
     const odds = new Map([['a', p(0.68, 0.27, 0.05)], ['b', p(0.3, 0.5, 0.2)], ['t', p(0.9, 0.1, 0)], ['f', p(0.94, 0.03, 0.03)]])
     assert.deepEqual(offCentre(qs, odds).map(o => [o.q.id, o.answer.key, o.p]), [['a', 'above', 0.68]])
     assert.deepEqual(offCentre(qs, new Map()), [], 'unpriced: nothing to say')
@@ -236,4 +236,13 @@ test('askWeek recentre: the off-centre question and its follow-ups dropped, its 
     assert.match(users[0], /ASKED FOR THE FIRST TIME/)
     const [, docs] = saved.find(([rec]) => rec === 'question')
     assert.deepEqual(docs.filter(d => d.status === 'dropped').map(d => d.id).sort(), ['fu', 'off'])
+})
+
+test('asks (Roy, 2026-12-12: "good as expected should move"): a measure or an event; only a measure is centred', () => {
+    assert.match(checkQuestion(Q({ asks: undefined }), WEEK).reason, /measure or an event/)
+    assert.equal(checkQuestion(Q({ asks: 'event' }), WEEK).ok, true)
+    assert.equal(checkQuestion(Q(), WEEK).value.asks, 'measure')
+    const odds = new Map([['m', { p: { above: 0.6, about_the_same: 0.3, below: 0.1 } }], ['e', { p: { above: 0.6, about_the_same: 0.3, below: 0.1 } }]])
+    const qs = [{ ...Q(), id: 'm' }, { ...Q({ asks: 'event' }), id: 'e' }]
+    assert.deepEqual(offCentre(qs, odds).map(o => o.q.id), ['m'], 'an expected good outcome of an event stays a move')
 })

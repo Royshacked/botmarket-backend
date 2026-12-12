@@ -25,6 +25,9 @@ Marked **[Roy]**: decided by Roy. Everything else is the proposal that follows f
 **Roy's decisions (2026-12-11):**
 - Influence skips no layer.
 - An "as today" answer pushes nothing. For something already moving, "as today" is its PACE.
+- (2026-12-12) A question asks a MEASURE (its as today is its pace, centred by code) or an EVENT (its as today is "changes
+  nothing"; "good as expected should move"). The far end leaning down — normal growth is as today, risks are events — is
+  not corrected here: "that's a correction Prometheus and Proteus will do".
 - A call has a size: small, medium or large, by the same rule at each. No single minimum move.
 - Every state is written once a week, in every layer, with news or without.
 - A CALL is never passed down; a MOVE is.
@@ -722,4 +725,9 @@ lawsuits as a timing question and its outcome). Found and fixed:
    (call.js now skips it; a failed map names its runs' errors). influence.mapInBatches maps 8 at a time, the rest link targets.
 Seen, not changed: with the up moves centred, the far end of most timelines leans down (IT by 2028: win 34 / lose 61) —
 risks are asked as events, normal growth is as today and counts nothing.
+[Roy] then decided both open points: "good as expected should move" — each question now says whether it asks a MEASURE or
+an EVENT (`asks`, code-checked; a timing question is an event); only a measure is centred, and an event's as today is the
+outcome that changes nothing. And the far-end lean: "that's a correction Prometheus and Proteus will do" — the network
+leaves it. LLY and NVDA asked again under it ($0.10): the ASH readouts (56% up small), GTC (52% up small) and the
+retatrutide approval (76% up medium) move again; their measures stayed centred, none off after pricing.
 

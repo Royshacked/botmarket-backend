@@ -35,6 +35,9 @@ export const CONCURRENCY = 6
 export const PLACE_ANSWERS = Object.freeze(['new', 'existing', 'quiet'])
 /** A question's date (Roy, 2026-12-12): SET (a calendar, a law, a contract) or ASSESSED (our estimate of when it happens). */
 export const DATES = Object.freeze(['set', 'assessed'])
+/** What a question asks about: a MEASURE that is always there (growth, a price, stocks) or a one-off EVENT (a readout, a
+ * ruling, a vote, an announcement). A measure's as today is its pace; an event's expected good outcome moves ([Roy], 2026-12-12). */
+export const ASKS = Object.freeze(['measure', 'event'])
 
 // WHETHER IT RISES OR BEATS (§6): the network answers that, so a question asking it explains nothing. The clear cases only; the
 // prompt says the rest. (dev build 2026-11-27: "Do Semiconductors beat the S&P 500 by February?")
@@ -88,7 +91,7 @@ const list = (properties) => ({ type: 'array', items: obj(properties) })
 /** The answer's schema. Pure. */
 export const askSchema = () => obj({
     questions: list({ text: str, driver: str, today: str, answers: list({ key: str, label: str, moves: one(DIRECTIONS), size: one(SIZES), starts: maybeOne(STARTS), lasts: maybeOne(LASTS), then: str }),
-        as_today: str, one_sided: str, by: str, date: one(DATES), timing: { type: 'boolean' }, decided_by: str, after: maybe, after_answer: maybe, because: str, why: str }),
+        as_today: str, one_sided: str, by: str, date: one(DATES), asks: one(ASKS), timing: { type: 'boolean' }, decided_by: str, after: maybe, after_answer: maybe, because: str, why: str }),
     places: list({ side: one(PLACES), answer: one(PLACE_ANSWERS), question: maybe, why: str }),
     under: list({ entity: str, questions: { type: 'array', items: str }, why: str }),
 })
@@ -161,6 +164,9 @@ export function checkQuestion(q, week) {
     if (today.moves !== 'none') return no(`its "as today" answer ("${today.label}") moves ${today.moves}; as today moves nothing`)
     const date = q?.date, timing = q?.timing === true, one_sided = clean(q?.one_sided)
     if (!DATES.includes(date)) return no('its date is neither set nor assessed')
+    const asks = q?.asks
+    if (!ASKS.includes(asks)) return no('it does not say whether it asks a measure or an event (`asks`)')
+    if (timing && asks !== 'event') return no('a timing question asks whether an event happens: `asks` is "event"')
     if (timing) {
         // A TIMING question: does an event with no set date happen by the assessed date? "Not by then" is as today; "it
         // happens" moves nothing when its outcome question carries the move, or is the move itself (a strait closes).
@@ -173,7 +179,7 @@ export function checkQuestion(q, week) {
     if (!isDay(q?.by) || !(q.by > week)) return no(`its date ${q?.by ?? 'none'} is not a day after ${week}`)
     if (!clean(q?.today)) return no('it does not say where it stands today')
     if (!clean(q?.decided_by)) return no('it does not say what happens on its date that answers it (`decided_by`)')
-    return { ok: true, value: { text, driver: clean(q.driver, 120), today: clean(q.today), answers, as_today: today.key, one_sided, by: q.by, date, timing, decided_by: clean(q.decided_by, 200), why: clean(q.why),
+    return { ok: true, value: { text, driver: clean(q.driver, 120), today: clean(q.today), answers, as_today: today.key, one_sided, by: q.by, date, asks, timing, decided_by: clean(q.decided_by, 200), why: clean(q.why),
         after: clean(q.after, 12) || null, after_answer: clean(q.after_answer, 60) || null } }
 }
 
@@ -263,7 +269,7 @@ export function readAsked(data, week, context, material = '') {
     // A company's next results (§6): the one event every company has on a set day.
     if (results && ![...own, ...others.map(o => o.q), ...kept].some(q => q.by === results)) refused.push(`No question is answered on its next results day (${results}): ask what those results will show, answered that day.`)
     const questions = kept.map(q => ({ id: q.id, text: q.text, driver: q.driver, today: q.today, by: q.by, answers: q.answers, as_today: q.as_today,
-        one_sided: q.one_sided, date: q.date, timing: q.timing, decided_by: q.decided_by, after: q.parent, event: q.event, why: q.why }))
+        one_sided: q.one_sided, date: q.date, asks: q.asks, timing: q.timing, decided_by: q.decided_by, after: q.parent, event: q.event, why: q.why }))
     // A reference to a question that stands → { id, q } or null.
     const named = (ref) => {
         const r = clean(ref, 12)
@@ -332,13 +338,14 @@ export async function askEntity(entity, week, { state, measured = [], context, n
 }
 
 /**
- * A range question priced off its middle → `[{ q, answer, p }]`: a question of its own, not a timing question and not a
- * follow-up, whose better or worse answer is priced over half. Its as today is then not where the thing is likely to go on
- * (its pace, the usual for that time of year: §6), so a likely path would be scored as a move. An event's outcome (a court
- * denying review, 94%) is a follow-up of a timing question and is not held to this. `odds`: Map(question → { p }). Pure.
+ * A measure priced off its middle → `[{ q, answer, p }]`: a question of its own about a MEASURE (not an event, not a timing
+ * question, not a follow-up) whose better or worse answer is priced over half. Its as today is then not where the measure is
+ * likely to go on (its pace, the usual for that time of year: §6), so its likely path would be scored as a move. An EVENT's
+ * expected good outcome moves ([Roy], 2026-12-12: "good as expected should move"), so events are not held to this; a
+ * question from before `asks` was written is read as a measure. `odds`: Map(question → { p }). Pure.
  */
 export function offCentre(questions, odds) {
-    return questions.filter(q => !q.timing && !q.after).flatMap(q => {
+    return questions.filter(q => !q.timing && !q.after && q.asks !== 'event').flatMap(q => {
         const p = odds.get(q.id)?.p, a = p && q.answers.find(x => x.key !== q.as_today && x.moves !== 'none' && (p[x.key] ?? 0) > 0.5)
         return a ? [{ q, answer: a, p: p[a.key] }] : []
     })

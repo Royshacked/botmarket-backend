@@ -62,6 +62,9 @@ EACH QUESTION
   heating demand, holiday sales) has the pace of THAT TIME OF YEAR: a June question's as today is a usual June, not this
   week's winter pace. A thing not decided yet: "still not
   decided" is as today.
+  An EVENT's as today is the outcome that changes nothing (results pending or mixed, nothing announced, no ruling). An
+  expected good outcome is still its BETTER answer and moves, however likely: good as expected moves. Only a MEASURE is
+  set on its pace.
 - SET THE RANGES BY THE PAST. Where the material measures the thing (MEASURED LEVELS AND THEIR PAST), the as-today range
   is about as wide as its usual move over the same time, and the better and worse answers lie past it. Otherwise, by how
   far such a thing has moved in the past over as long.
@@ -87,6 +90,9 @@ EACH QUESTION
   A timing question is asked ONLY when there is no such certainty: never "will the data be published", "will the
   results be out", "will the meeting take place" for something on a schedule.
 - `timing`: true only for a timing question.
+- `asks`: `measure` — something always there that has a level or a pace (growth, a price, stocks, a margin, revenue, a
+  rate); or `event` — a one-off outcome (a trial readout, a ruling, a vote, an announcement, a deal's terms, whether
+  something happens). A timing question is an event.
 - `decided_by`: what happens on that day that answers it ("the Fed's June meeting", "BLS releases May payrolls", "Q2
   results"; for an assessed date, "whether it has happened by then"), in a few words.
 - `after` and `after_answer`: null for a question of its own; for a follow-up, the reference of the question it hangs

@@ -1403,7 +1403,7 @@ services/
                             question + its outcome when no date is set), follow-ups only where needed, moving answers with
                             starts / lasts; the two places (win / lose) filled or with a reason; any date after the week
                             a company's next results (nextResults, FMP) answered on its day; offCentre + askWeek `recentre`:
-                            a range question priced over half off its middle is dropped and its entity asked again once
+                            a MEASURE (asks: measure | event) priced over half off its middle is dropped, its entity asked again once
   network/odds.js           STEP 5, ODDS (prompts/network_odds.md): every open question every week, base rate first; median of runs
   network/outlook.js        §4: built by code on read — open questions with odds + influences reaching it; never stored
   network/influence.js      STEP 6, INFLUENCES (prompts/network_influence.md): a verdict for every question × neighbour with a
