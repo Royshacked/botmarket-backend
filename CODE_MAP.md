@@ -1402,16 +1402,19 @@ services/
   network/ask.js            STEP 4, ASK (prompts/network_ask.md): its questions over 24 months — set or ASSESSED dates (a timing
                             question + its outcome when no date is set), follow-ups only where needed, moving answers with
                             starts / lasts; the two places (win / lose) filled or with a reason; any date after the week
+                            a company's next results (nextResults, FMP) answered on its day; offCentre + askWeek `recentre`:
+                            a range question priced over half off its middle is dropped and its entity asked again once
   network/odds.js           STEP 5, ODDS (prompts/network_odds.md): every open question every week, base rate first; median of runs
   network/outlook.js        §4: built by code on read — open questions with odds + influences reaching it; never stored
   network/influence.js      STEP 6, INFLUENCES (prompts/network_influence.md): a verdict for every question × neighbour with a
                             value (a schema built per entity), at least small, one measure for both sides, down a ratio only
                             where it differs; links only to later questions (≥0.1). Three maps, each verdict their middle
                             (agreeInfluences). toMap: only new questions or those whose odds moved 10 points; the rest keep theirs
+                            mapInBatches: MAP_BATCH (8) questions a call, the rest link targets
   network/score.js          STEPS 7–8: 5,000 seeded worlds, links shift odds, moves down by ratio, one event once per entity;
                             each answer on its day: a TIMELINE of months, win / lose by each month and its CALL (60% and
                             40 points ahead, by size), saved on the State; readingAt reads it at any date
-  network/week.js           runWeek: steps 1–6 round by round from the top, then 7–8. scripts/network-week.mjs (--codes,
+  network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──
   ── its SECTOR LAYER (docs/design/situation-network-layers.md, 2026-11-23): a macro layer and one per GICS sector under

@@ -126,15 +126,16 @@ test('did it happen: two checks must agree; an answer settles its follow-ups und
 })
 
 test('runWeek: steps 1–6 for one round before the next round starts, then the score once', async () => {
-    const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
+    // The asking step runs twice: its questions, and after the odds those off their middle asked again (one this time, then priced again).
+    const order = [], step = (name) => async (week, { codes, recentre }) => { order.push(`${recentre ? 'recentre' : name}:${codes.join(',')}`); return { cost_usd: 0, questions: recentre && codes[0] === 'S_45' ? 1 : 0 } }
     _setWeek({ read: async (r) => (r === 'entity' ? ENTITIES.filter(e => ['macro', 'S_45', '453010'].includes(e.code)) : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} } })
     await runWeek(WEEK)
-    assert.deepEqual(order, ['read:macro', 'answered:macro', 'state:macro', 'ask:macro', 'odds:macro', 'influences:macro',
-        'read:S_45', 'answered:S_45', 'state:S_45', 'ask:S_45', 'odds:S_45', 'influences:S_45',
-        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'influences:453010', 'score'])
+    assert.deepEqual(order, ['read:macro', 'answered:macro', 'state:macro', 'ask:macro', 'odds:macro', 'recentre:macro', 'influences:macro',
+        'read:S_45', 'answered:S_45', 'state:S_45', 'ask:S_45', 'odds:S_45', 'recentre:S_45', 'odds:S_45', 'influences:S_45',
+        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'recentre:453010', 'influences:453010', 'score'])
 })
 
 test('liveQuestions: an outcome whose event happened is a root; one under an answer that did not come is left out', () => {

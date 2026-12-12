@@ -2,7 +2,7 @@
 import { _setIO as _setCall } from '../../services/network/call.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkQuestion, readAsked, askContext, askPrompt, askEntity, askWeek, aboveOf, asksPerformance, refsIn, whyNew, _setIO } from '../../services/network/ask.js'
+import { checkQuestion, readAsked, askContext, askPrompt, askEntity, askWeek, offCentre, aboveOf, asksPerformance, refsIn, whyNew, _setIO } from '../../services/network/ask.js'
 import { dayAfter, monthOf } from '../../services/network/windows.js'
 import { linkEntities, roundsOf } from '../../services/network/entities.js'
 import { RECORDS } from '../../services/network/records.js'
@@ -160,6 +160,15 @@ test('askWeek: the top layer first; only entities with a NOW; asked ones left un
         save: async (record, docs) => { saved.push([record, docs.map(d => d.status ?? d.entity), docs]); return {} } })
     const r = await askWeek(WEEK, { codes: ['macro', 'S_45', '453010'] })
     assert.deepEqual([...new Set(order)], ['ECONOMY', 'INDUSTRY'], 'the sector was asked already this week')
+    // Asked in an earlier week but with no open question left: asked as if for the first time; with one, told what is new.
+    const earlier = { ...STATE, week: '2026-12-04', asked: { places: [], under: [], gaps: [] } }, users = []
+    const twice = { ...stored, state: [...stored.state, { ...earlier, entity: 'macro' }, { ...earlier, entity: '453010' }],
+        question: [...stored.question, { ...Q(), id: 'older', entity: '453010', asked_week: '2026-12-04', status: 'open', event: 'older' }] }
+    _setIO({ read: async (record) => twice[record], call: async (a) => { users.push(a.user); return { data: good } }, save: async () => ({}) })
+    await askWeek(WEEK, { codes: ['macro', '453010'], redo: true })
+    assert.deepEqual([...new Set(users.map(u => `${u.split(':')[0]} ${/ASKED FOR THE FIRST TIME/.test(u)}`))], ['ECONOMY true', 'INDUSTRY false'])
+    _setIO({ read: async (record) => stored[record], call: async (a) => { order.push(a.user.split(':')[0]); return { data: good } },
+        save: async (record, docs) => { saved.push([record, docs.map(d => d.status ?? d.entity), docs]); return {} } })
     assert.equal(r.asked, 2)
     order.length = 0; saved.length = 0
     await askWeek(WEEK, { codes: ['453010'], redo: true })
@@ -189,3 +198,42 @@ test('whyNew: after its first week, a new question needs a NOW item that came si
     assert.match(whyNew('more coverage', at), /no reason/)
 })
 
+
+test('a company\'s next results (§6): one question, its own or asked above, is answered on that day; the prompt names it', () => {
+    const data = { questions: [Q()], places: [{ side: 'win', answer: 'new', question: 'N1', why: '' }, { side: 'lose', answer: 'new', question: 'N1', why: '' }], under: [] }
+    const ctx = { own: [], others: [], under: [], code: 'C_X', results: '2027-01-28' }
+    assert.ok(readAsked(data, WEEK, ctx).refused.some(x => /next results day \(2027-01-28\)/.test(x)), 'none on that day: refused')
+    assert.ok(!readAsked({ ...data, questions: [Q({ by: '2027-01-28' })] }, WEEK, ctx).refused.some(x => /next results/.test(x)), 'its own new one on that day')
+    const above = { ...ctx, others: [{ q: { id: 'i1', entity: '453010', text: 'Industry orders?', by: '2027-01-28', answers: Q().answers, as_today: 'about_the_same' }, from: '453010' }] }
+    assert.ok(!readAsked(data, WEEK, above).refused.some(x => /next results/.test(x)), 'one asked above on that day')
+    assert.ok(!readAsked(data, WEEK, { ...ctx, results: null }).refused.some(x => /next results/.test(x)), 'no date known: nothing required')
+    const p = askPrompt(by.get('453010'), WEEK, { state: STATE, context: { own: [], others: [], reaching: [], under: [] }, results: '2027-01-28' })
+    assert.ok(p.includes('ITS NEXT RESULTS: reported on 2027-01-28'))
+})
+
+test('offCentre: a range question of its own whose better or worse answer is priced over half; not a timing question, not a follow-up', () => {
+    const p = (above, same, below) => ({ p: { above, about_the_same: same, below } })
+    const qs = [{ ...Q(), id: 'a' }, { ...Q(), id: 'b' }, { ...Q(), id: 't', timing: true }, { ...Q(), id: 'f', after: { question: 't', answer: 'above' } }]
+    const odds = new Map([['a', p(0.68, 0.27, 0.05)], ['b', p(0.3, 0.5, 0.2)], ['t', p(0.9, 0.1, 0)], ['f', p(0.94, 0.03, 0.03)]])
+    assert.deepEqual(offCentre(qs, odds).map(o => [o.q.id, o.answer.key, o.p]), [['a', 'above', 0.68]])
+    assert.deepEqual(offCentre(qs, new Map()), [], 'unpriced: nothing to say')
+})
+
+test('askWeek recentre: the off-centre question and its follow-ups dropped, its entity asked again once with why, the rest left', async () => {
+    const off = { ...Q(), id: 'off', entity: '453010', asked_week: WEEK, status: 'open', event: 'off' }
+    const under = { ...Q({ by: '2027-06-01' }), id: 'fu', entity: '453010', asked_week: WEEK, status: 'open', event: 'off', after: { question: 'off', answer: 'above' } }
+    const fine = { ...Q(), id: 'fine', entity: 'S_45', asked_week: WEEK, status: 'open', event: 'fine' }
+    const odds = [{ question: 'off', week: WEEK, p: { above: 0.7, about_the_same: 0.2, below: 0.1 } }, { question: 'fine', week: WEEK, p: { above: 0.3, about_the_same: 0.5, below: 0.2 } }]
+    const good = { questions: [Q()], places: [{ side: 'win', answer: 'new', question: 'N1', why: '' }, { side: 'lose', answer: 'new', question: 'N1', why: '' }], under: [] }
+    const stored = { entity: ENTITIES, state: ['S_45', '453010'].map(entity => ({ ...STATE, entity, asked: { places: [], under: [], gaps: [] } })), question: [off, under, fine], influence: [], odds }
+    const users = [], saved = []
+    _setIO({ read: async (record) => stored[record], series: async () => ({ measured: new Map(), gaps: [] }), call: async (a) => { users.push(a.user); return { data: good } },
+        save: async (record, docs) => { saved.push([record, docs]); return {} } })
+    const r = await askWeek(WEEK, { recentre: true })
+    assert.equal(r.asked, 1)
+    assert.deepEqual([...new Set(users.map(u => u.split(':')[0]))], ['INDUSTRY'], 'only the entity with an off-centre question')
+    assert.match(users[0], /"Will AI capex guidance[^"]*" was dropped: its answer "above" is priced 70%/)
+    assert.match(users[0], /ASKED FOR THE FIRST TIME/)
+    const [, docs] = saved.find(([rec]) => rec === 'question')
+    assert.deepEqual(docs.filter(d => d.status === 'dropped').map(d => d.id).sort(), ['fu', 'off'])
+})

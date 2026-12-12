@@ -268,7 +268,7 @@ export function agreeInfluences(maps, runs = maps.length) {
  */
 export async function influenceEntity(entity, week, { state, context, names = new Map(), odds = new Map() }) {
     let cost = 0, model = null
-    const runs = runsFor('influence'), needed = neededOf(runs), gaps = []
+    const runs = runsFor('influence'), needed = neededOf(runs), gaps = [], failures = []
     const one = async () => {
         let best = null, why = null
         for (let turn = 0; turn < 2 && (!best || best.refused.length); turn++) {
@@ -281,17 +281,38 @@ export async function influenceEntity(entity, week, { state, context, names = ne
                 if (!best || a.refused.length < best.refused.length) best = a
             } catch (err) { cost += err.cost_usd ?? 0; why = err.message }
         }
-        if (!best) { gaps.push(`a run failed: ${why}`); return null }
+        if (!best) { failures.push(why); gaps.push(`a run failed: ${why}`); return null }
         gaps.push(...best.refused)
         return best.influences
     }
     const maps = (await Promise.all(Array.from({ length: runs }, one))).filter(Boolean)
-    if (maps.length < needed) return { ok: false, reason: gaps.at(-1) ?? 'no map', cost_usd: cost }
+    // The runs' own errors, not a rule a map that came back broke.
+    if (maps.length < needed) return { ok: false, reason: `${maps.length} of ${runs} maps came back, ${needed} needed: ${[...new Set(failures)].join('; ') || 'no map'}`, cost_usd: cost }
     const byId = new Map(context.own.map(q => [q.id, q]))
     const influences = agreeInfluences(maps, runs).map(i => ({ ...i, id: influenceId(i), event: byId.get(i.from.question).event, week, ended: null }))
     // Each map as it came, kept with what was agreed, so a verdict that turns can be traced to the maps behind it.
     const raw = maps.map(m => m.map(i => `${influenceId(i)}=${i.to.question ? i.shift : `${i.direction} ${i.size}${i.channel ? ` [${i.channel}]` : ''}`}`))
     return { ok: true, influences, maps: raw, gaps: [...new Set(gaps)], model, cost_usd: cost }
+}
+
+/** How many of an entity's questions one map covers: a company with 16 questions ran past the call's output (2026-12-12). */
+export const MAP_BATCH = 8
+
+/**
+ * One entity's questions `only` mapped MAP_BATCH at a time, in order of their date, each batch with the others as link
+ * targets → influenceEntity's answer for them all. One batch that fails fails the entity: half a map is not saved.
+ */
+export async function mapInBatches(entity, week, { state, only, mine, names, odds, contextOf }) {
+    const ids = mine.filter(q => only.has(q.id)).sort((a, b) => a.by.localeCompare(b.by)).map(q => q.id)
+    const out = { ok: true, influences: [], maps: [], gaps: [], model: null, cost_usd: 0 }
+    for (let i = 0; i < ids.length; i += MAP_BATCH) {
+        const r = await influenceEntity(entity, week, { state, context: contextOf(new Set(ids.slice(i, i + MAP_BATCH))), names, odds })
+        out.cost_usd += r.cost_usd
+        if (!r.ok) return { ...r, cost_usd: out.cost_usd }
+        out.influences.push(...r.influences); out.gaps.push(...r.gaps); out.model = r.model
+        r.maps.forEach((m, k) => { out.maps[k] = [...(out.maps[k] ?? []), ...m] })
+    }
+    return out
 }
 
 /**
@@ -323,7 +344,7 @@ export async function influenceWeek(week, { codes = null, redo = false, apply = 
                 const mine = open.filter(q => q.entity === e.code), last = lastMapped.get(e.code) ?? null
                 const neighbours = neighboursOf(e, byCode), only = toMap(mine, last, odds, neighbours, redo)
                 let r = { ok: true, influences: [], gaps: [], model: last?.model ?? null, cost_usd: 0 }
-                if (only.size) r = await influenceEntity(e, week, { state: states.get(e.code), context: mapContext(e, byCode, open, parentMoves, only), names, odds })
+                if (only.size) r = await mapInBatches(e, week, { state: states.get(e.code), only, mine, names, odds, contextOf: (ids) => mapContext(e, byCode, open, parentMoves, ids) })
                 out.cost_usd += r.cost_usd
                 if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); continue }
                 // Ended: one from a question mapped again that it no longer names, or from one no longer open (answered,

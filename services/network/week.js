@@ -39,8 +39,11 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         r.state = await _io.stateWeek(week, { codes: these, redo, apply, read: got.read })
         r.ask = await _io.askWeek(week, { codes: these, redo, apply })
         r.odds = await _io.oddsWeek(week, { codes: these, redo, apply })
+        // A range question priced off its middle is asked again once, and priced (§6).
+        r.recentred = await _io.askWeek(week, { codes: these, recentre: true, apply })
+        if (r.recentred.questions) r.reodds = await _io.oddsWeek(week, { codes: these, apply })
         r.influences = await _io.influenceWeek(week, { codes: these, redo, apply })
-        out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'odds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
+        out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'odds', 'recentred', 'reodds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
         out.rounds.push(r)
         logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
     }

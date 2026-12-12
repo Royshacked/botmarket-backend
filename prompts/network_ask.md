@@ -14,6 +14,8 @@ WHAT TO ASK
 2. Only its OWN: never what it already asks, nor what is asked above it or beside it. If one of those already asks it,
    use that one (in `places` and `under`). But where it would feel a driver asked above in ITS OWN way (memory chip
    prices for semiconductors, against total chip sales for the sector), that is its own question: ask it.
+   An EVENT asked above or beside (a deal closing, a ruling, a vote) is never asked again: not with another date, not in
+   other words. If you think its date is wrong, say so in the `why` of the place or entry that uses it.
 3. Never whether an entity, a stock or an index rises or falls, or beats another: that is what the network answers.
 4. WHAT IS UNDER IT, one by one: one entry in `under` for EVERY entity listed under it, `entity` its code: `questions`,
    the references of the questions (yours, new or already asked) that move it, and `why`; or no questions and `why` its
@@ -56,7 +58,9 @@ EACH QUESTION
   then weighs on its value: `weeks`, `quarters` or `years`. Null for an answer that moves nothing.
 - `as_today`: the key of the ONE answer that means "it goes on as today". It moves nothing (moves none, size none). Today's
   level sits inside its range, near its middle. For something already moving, today is its PACE: prices rising 10% a
-  quarter that keep rising about 10% a quarter is as today; faster or slower is not. A thing not decided yet: "still not
+  quarter that keep rising about 10% a quarter is as today; faster or slower is not. A thing with a season (fuel stocks,
+  heating demand, holiday sales) has the pace of THAT TIME OF YEAR: a June question's as today is a usual June, not this
+  week's winter pace. A thing not decided yet: "still not
   decided" is as today.
 - SET THE RANGES BY THE PAST. Where the material measures the thing (MEASURED LEVELS AND THEIR PAST), the as-today range
   is about as wide as its usual move over the same time, and the better and worse answers lie past it. Otherwise, by how

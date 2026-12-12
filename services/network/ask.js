@@ -25,6 +25,7 @@ import { readSeries } from './series.js'
 import { stateLines } from './state.js'
 import { outlookOf, outlookLines, latestOdds } from './outlook.js'
 import { neighboursOf, roundsOf } from './entities.js'
+import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
 
 const LOG = '[network.ask]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -59,6 +60,21 @@ const _io = {
     system: () => _system(),
     read: (...a) => read(...a), save: (...a) => save(...a), series: (ids, asOf) => readSeries(ids, asOf),
     id: () => `q_${randomUUID()}`,
+    results: (symbol, week) => nextResults(symbol, week),
+}
+
+/**
+ * The day a company next reports its results after `week`, from the earnings calendar → 'YYYY-MM-DD', or null when the
+ * calendar has none or cannot be read (then nothing is required of it, and the miss is logged).
+ */
+export async function nextResults(symbol, week) {
+    try {
+        const rows = await getEarningsRowsRaw(symbol, 8)
+        return rows.map(r => String(r?.date ?? '').slice(0, 10)).filter(d => isDay(d) && d > week).sort()[0] ?? null
+    } catch (err) {
+        logger.warn(LOG, `${symbol}: its next results date was not read`, { error: err.message })
+        return null
+    }
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -107,12 +123,13 @@ const askedLine = (ref, q, p = new Map(), from = '') => `${ref}. ${from}by ${q.b
  * The user message, the same for every kind. `state`: its State this week; `measured`: its series and those above it;
  * `refused`: what the first answer broke, on the second. Pure.
  */
-export function askPrompt(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), refused = [], since = null }) {
+export function askPrompt(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), refused = [], since = null, results = null }) {
     const name = (c) => names.get(c) ?? c, { own, others, reaching, under } = context
     return [`${KINDS[entity.kind].word.toUpperCase()}: ${entity.name}. THE WEEK'S DATE: ${week}. Nothing after it exists.`,
         entity.about ? `WHAT IT IS: ${entity.about}` : null,
         KINDS[entity.kind].calls ? null : 'IT HAS NO VALUE OF ITS OWN: an answer moves the value of the US companies it moves.',
         `THE TIMELINE: a question is answered on a day after ${week}, as far ahead as it is decided; its value moves on the day the answer is known.`,
+        results ? `ITS NEXT RESULTS: reported on ${results}. One question, its own or asked above, is answered on that day.` : null,
         since ? `LAST ASKED: ${since}. A new question of its own needs an item of its state dated after that, or a place none of its questions fills.` : 'ASKED FOR THE FIRST TIME.', '',
         'ITS STATE:', ...stateLines({ ...state, measured }, names), '',
         `ITS OWN QUESTIONS STILL OPEN (${own.length}):`, ...(own.length ? own.map((q, i) => askedLine(`Q${i + 1}`, q, odds)) : ['(none)']), '',
@@ -120,7 +137,7 @@ export function askPrompt(entity, week, { state, measured = [], context, names =
         'WHAT REACHES IT FROM OTHERS\' QUESTIONS:', ...(reaching.length ? outlookLines({ entity: entity.code, questions: [], reaching }, names).slice(1) : ['(none)']), '',
         `WHAT IS UNDER IT (${under.length}):`, ...(under.length ? under.map(c => `- ${c}: ${name(c)}`) : ['(nothing)']), '',
         ...(refused.length ? ['YOUR LAST ANSWER BROKE THESE RULES. Write the WHOLE answer again, with these put right:', ...refused.map(r => `- ${r}`), ''] : []),
-        'Write its new questions, its four places and what is under it.'].filter(x => x !== null).join('\n')
+        'Write its new questions, its two places and what is under it.'].filter(x => x !== null).join('\n')
 }
 
 /** One written question held to the rules that need nothing but itself → `{ ok: true, value }` or `{ ok: false, reason }`. Pure. */
@@ -194,7 +211,7 @@ export function whyNew(because, { week, since, happening = [], own = [], by = nu
  * `context`: askContext's. Pure but for the new ids.
  */
 export function readAsked(data, week, context, material = '') {
-    const refused = [], { own, others, under, since = null, happening = [] } = context
+    const refused = [], { own, others, under, since = null, happening = [], results = null } = context
     const counts = { N: Array.isArray(data?.questions) ? data.questions.length : 0, A: others.length }
     const seen = new Set([...own, ...others.map(o => o.q)].map(q => same(q.text)))
     const written = (Array.isArray(data?.questions) ? data.questions : []).map((q, i) => {
@@ -243,6 +260,8 @@ export function readAsked(data, week, context, material = '') {
     for (const q of kept) for (const a of moving(q)) {
         if (!a.then && !kept.some(f => f.after === q.ref && f.after_answer === a.key)) refused.push(`${q.name}: its answer "${a.label}" is neither followed up nor says why nothing that matters as much comes next.`)
     }
+    // A company's next results (§6): the one event every company has on a set day.
+    if (results && ![...own, ...others.map(o => o.q), ...kept].some(q => q.by === results)) refused.push(`No question is answered on its next results day (${results}): ask what those results will show, answered that day.`)
     const questions = kept.map(q => ({ id: q.id, text: q.text, driver: q.driver, today: q.today, by: q.by, answers: q.answers, as_today: q.as_today,
         one_sided: q.one_sided, date: q.date, timing: q.timing, decided_by: q.decided_by, after: q.parent, event: q.event, why: q.why }))
     // A reference to a question that stands → { id, q } or null.
@@ -291,13 +310,13 @@ function better(a, b) {
  * One entity asked → `{ ok: true, questions, asked: { places, under, gaps, model, run }, cost_usd }` (the questions ready to save)
  * or `{ ok: false, reason, cost_usd }`. An answer that broke a rule, or none, is asked again ONCE. Never throws.
  */
-export async function askEntity(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), run = null, since = null }) {
+export async function askEntity(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), run = null, since = null, results = null, told = [] }) {
     let cost = 0, best = null, why = null, model = null
-    const ctx = { ...context, code: entity.code, since, happening: state?.now?.happening ?? [] }
+    const ctx = { ...context, code: entity.code, since, results, happening: state?.now?.happening ?? [] }
     for (let turn = 0; turn < 2 && (!best || best.refused.length); turn++) {
         try {
             const r = await stepCall('ask', { system: _io.system(), schema: askSchema(), strict: true, call: _io.call,
-                user: askPrompt(entity, week, { state, measured, context, names, odds, refused: best?.refused ?? [], since }) })
+                user: askPrompt(entity, week, { state, measured, context, names, odds, refused: best?.refused ?? told, since, results }) })
             cost += r.cost_usd; model = r.model
             if (!r.data) { why = `no answer (${r.stopReason ?? 'unknown'})`; continue }
             const a = readAsked(r.data, week, ctx, JSON.stringify(state ?? {}))
@@ -313,32 +332,62 @@ export async function askEntity(entity, week, { state, measured = [], context, n
 }
 
 /**
+ * A range question priced off its middle → `[{ q, answer, p }]`: a question of its own, not a timing question and not a
+ * follow-up, whose better or worse answer is priced over half. Its as today is then not where the thing is likely to go on
+ * (its pace, the usual for that time of year: §6), so a likely path would be scored as a move. An event's outcome (a court
+ * denying review, 94%) is a follow-up of a timing question and is not held to this. `odds`: Map(question → { p }). Pure.
+ */
+export function offCentre(questions, odds) {
+    return questions.filter(q => !q.timing && !q.after).flatMap(q => {
+        const p = odds.get(q.id)?.p, a = p && q.answers.find(x => x.key !== q.as_today && x.moves !== 'none' && (p[x.key] ?? 0) > 0.5)
+        return a ? [{ q, answer: a, p: p[a.key] }] : []
+    })
+}
+
+/** Questions and every follow-up under them, at any depth → Set(id). Pure. */
+function withFollowUps(ids, questions) {
+    const out = new Set(ids)
+    for (let grew = true; grew;) {
+        grew = false
+        for (const q of questions) if (q.after && out.has(q.after.question) && !out.has(q.id)) { out.add(q.id); grew = true }
+    }
+    return out
+}
+
+/**
  * The week's asking for `codes` (default: every entity with a NOW this week), from the top down (roundsOf), so each entity
  * asks after everything above it asked and sees their questions (§9) → `{ asked, questions, failed: [{ code, reason }], gaps, cost_usd }`.
  * One already asked this week is left alone unless `redo`; then what it asked this week is dropped first. Each entity's
  * questions and what it asked are saved as soon as it is asked. `apply: false` writes nothing. Never stops on one's failure.
  */
-export async function askWeek(week, { codes = null, redo = false, apply = true, why = 'the week\'s questions' } = {}) {
+export async function askWeek(week, { codes = null, redo = false, recentre = false, apply = true, why = 'the week\'s questions' } = {}) {
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e])), names = new Map(all.map(e => [e.code, e.name]))
     const allStates = await _io.read('state', {}), states = new Map(allStates.filter(s => s.week === week).map(s => [s.entity, s]))
     // The week each entity was last asked before this one: what is new is what came since.
     const since = new Map()
     for (const s of allStates) if (s.week < week && s.asked && !(since.get(s.entity) >= s.week)) since.set(s.entity, s.week)
-    const want = all.filter(e => states.has(e.code) && (!codes || codes.includes(e.code)) && (redo || !states.get(e.code).asked))
+    const [influences, oddsAll] = await Promise.all([_io.read('influence', {}), _io.read('odds', {})])
+    const odds = latestOdds(oddsAll, week)
+    // `recentre`: once its questions are priced, an entity with a range question off its middle is asked again (offCentre).
+    const off = recentre ? Map.groupBy(offCentre((await _io.read('question', { status: 'open' })).filter(q => q.asked_week <= week), odds), o => o.q.entity) : null
+    const want = all.filter(e => states.has(e.code) && (!codes || codes.includes(e.code)) && (recentre ? off.has(e.code) : redo || !states.get(e.code).asked))
     const ids = new Map(want.map(e => [e.code, seriesOf(e, byCode)]))
     const { measured } = await _io.series([...new Set([...ids.values()].flat())], week)
-    const [influences, oddsAll] = await Promise.all([_io.read('influence', {}), _io.read('odds', {})])
-    const odds = latestOdds(oddsAll, week), run = `run_${randomUUID()}`, out = { asked: 0, questions: 0, failed: [], gaps: 0, cost_usd: 0 }
+    const run = `run_${randomUUID()}`, out = { asked: 0, questions: 0, failed: [], gaps: 0, cost_usd: 0 }
     for (const round of roundsOf(want, byCode)) {
         const queue = [...round]
         const worker = async () => {
             for (let e = queue.shift(); e; e = queue.shift()) {
                 // Read fresh for each: what was asked above, and beside it a moment ago, is seen.
                 let questions = await _io.read('question', { status: 'open' })
-                const again = redo ? questions.filter(q => q.entity === e.code && q.asked_week === week) : []
+                const mine = off?.get(e.code) ?? [], gone = withFollowUps(mine.map(o => o.q.id), questions)
+                const again = recentre ? questions.filter(q => gone.has(q.id)) : redo ? questions.filter(q => q.entity === e.code && q.asked_week === week) : []
                 questions = questions.filter(q => !again.includes(q))
                 const context = askContext(e, byCode, week, { questions, odds: oddsAll, influences })
-                const r = await askEntity(e, week, { since: since.get(e.code) ?? null, state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)), context, names, odds, run })
+                const told = mine.map(o => `"${clean(o.q.text, 160)}" was dropped: its answer "${o.answer.label}" is priced ${Math.round(o.p * 100)}%, so its as-today range is not where it is likely to go on. Ask it again with as today on the path it is most likely on (its pace, the usual for that time of year) and the better and worse answers past it.`)
+                // With no open question of its own there is nothing to pile onto, and one asked again is not new: asked as if for the first time.
+                const symbol = e.kind === 'company' ? e.facts?.symbol : null, results = symbol ? await _io.results(symbol, week) : null
+                const r = await askEntity(e, week, { results, told, since: context.own.length && !recentre ? since.get(e.code) ?? null : null, state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)), context, names, odds, run })
                 out.cost_usd += r.cost_usd
                 if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); continue }
                 if (apply) {

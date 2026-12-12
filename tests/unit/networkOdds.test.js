@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { _setIO as _setCall } from '../../services/network/call.js'
 import { readOdds, agreeOdds, chainOf, oddsPrompt, oddsEntity, oddsWeek, _setIO as _setOdds } from '../../services/network/odds.js'
-import { readInfluences, agreeInfluences, influenceId, mapContext, influencePrompt, influenceSchema, toMap, influenceEntity, influenceWeek, _setIO as _setInf } from '../../services/network/influence.js'
+import { readInfluences, agreeInfluences, influenceId, mapContext, influencePrompt, influenceSchema, toMap, influenceEntity, influenceWeek, mapInBatches, MAP_BATCH, _setIO as _setInf } from '../../services/network/influence.js'
 import { outlookOf } from '../../services/network/outlook.js'
 import { linkEntities } from '../../services/network/entities.js'
 import { RECORDS } from '../../services/network/records.js'
@@ -220,3 +220,15 @@ test('stepCall: a strict schema the provider refuses is asked once more not stri
     await assert.rejects(stepCall('influence', { system: 'S', user: 'U', schema: {}, strict: true, call: async () => { throw new Error('timeout') } }), /timeout/)
 })
 
+
+test('mapInBatches: a big entity is mapped MAP_BATCH questions at a time, in date order, the rest link targets; the batches add up', async () => {
+    const qs = Array.from({ length: MAP_BATCH + 2 }, (_, i) => Q(`q${i}`, 'S_45', { by: `2027-${String(12 - i).padStart(2, '0')}-01` }))
+    const seen = [], users = []
+    _setInf({ system: () => 'S', call: async (x) => { users.push(x.user); return { data: { questions: {} }, model: 'm' } } })
+    const r = await mapInBatches(by.get('S_45'), WEEK, { state: STATE('S_45'), only: new Set(qs.map(q => q.id)), mine: qs, names: new Map(), odds: new Map(),
+        contextOf: (ids) => { seen.push([...ids]); return mapContext(by.get('S_45'), by, qs, new Map(), ids) } })
+    assert.deepEqual(seen.map(b => b.length), [MAP_BATCH, 2])
+    assert.deepEqual(seen[1], ['q1', 'q0'], 'the latest-dated last')
+    assert.equal(r.ok, true)
+    assert.ok(users.some(u => u.includes('Question q1')) && users.some(u => u.includes('Question q9')), 'both batches asked')
+})

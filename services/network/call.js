@@ -26,7 +26,8 @@ export async function stepCall(step, { system, user, schema, strict = false, cal
     try { payer = await _io.payer() } catch { /* unbooked */ }
     const how = callOf(step)
     const once = (held) => call({ ...how, strict: held, systemPrompt: system, user, schema,
-        onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+        // A reply with no usage (an error body, an empty stream) costs nothing we can count, and must not crash the step.
+        onUsage: (usage, m) => { if (!usage) return; cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
     try {
         let r
         try { r = await once(strict) } catch (err) {

@@ -2,6 +2,7 @@
 //
 //   node scripts/network-ask.mjs --kinds economy,world,sector [--week 2026-12-11] [--redo] [--apply]
 //   node scripts/network-ask.mjs --codes macro,S_10 [--week ...] [--redo] [--apply]     PAID: one or two model calls each
+//   node scripts/network-ask.mjs --codes ... --recentre [--apply]     asks again those with a range question priced off its middle
 //   node scripts/network-ask.mjs --show CODE [--week ...]                                what it asked, as code reads it
 //
 // The week defaults to the latest week with a State.
@@ -39,6 +40,6 @@ if (arg('--show')) {
 const kinds = arg('--kinds')?.split(','), named = arg('--codes')?.split(',')
 const codes = named ?? (kinds ? all.filter(e => kinds.includes(e.kind)).map(e => e.code) : null)
 if (!codes?.length) { console.error('name the entities: --kinds a,b or --codes a,b (or --show CODE)'); process.exit(1) }
-const r = await askWeek(week, { codes, redo: args.includes('--redo'), apply })
+const r = await askWeek(week, { codes, redo: args.includes('--redo'), recentre: args.includes('--recentre'), apply })
 console.log(JSON.stringify({ week, ...r, cost_usd: +r.cost_usd.toFixed(3), applied: apply }, null, 1))
 process.exit(0)

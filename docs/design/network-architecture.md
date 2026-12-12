@@ -701,3 +701,25 @@ costs no call and writes nothing. The sample on the timeline (2026-12-12, $0.17)
 (3 new questions, the 62 of week one kept), 7 questions mapped and 60 kept, 61 entities scored. Health Care is now read at
 every month: up small by January and March (the physician payment fix), flat from June; its industries, empty near before,
 show what is decided by each month.
+
+**Companies on the sample (Part 7 begun, 2026-12-12).** [Roy]: "Let's do samples until we see all is ok" — no full run until
+every sample is sound. Five companies (SLB, VLO, NVDA, LLY, CRWD) through the whole week on the same steps: $0.40, about
+$0.08 a company; their measured ratios were in place. Their questions are their own (results on set days; deals and
+lawsuits as a timing question and its outcome). Found and fixed:
+1. A COMPANY'S NEXT RESULTS: one question, its own or asked above, is answered on the day its earnings calendar gives
+   (ask.nextResults, FMP `/earnings`; none known, nothing required). SLB had nothing in its first six months.
+2. AN EVENT ASKED ABOVE IS NEVER ASKED AGAIN, not with another date (CRWD asked the theme's Zscaler deal again: counted twice).
+3. A SEASON'S PACE: a June question's as today is a usual June, not this week's winter pace (refining's June stocks against
+   December builds, 74% "better"). Prompt only; refining asked again took the same season — but its Q1 margin question then
+   compared Q1 with Q3, so the rule alone does not hold it.
+4. CENTRING (§6: as today near the middle; [Roy]'s pace): after the odds, an entity's own range question (not timing, not a
+   follow-up) whose better or worse answer is priced over half is dropped with its follow-ups and the entity asked again
+   once, told why, then priced (ask.offCentre, askWeek `recentre`, in runWeek between odds and influences). On the sample
+   5 of 44 were off: capital goods orders, CRWD cloud ARR, Russia sanctions (their pace is to widen), NVIDIA at GTC, and
+   LLY's ASH data — all came back centred. The last is a one-off readout: centred, "good, as expected" moves nothing,
+   against the full-effect rule for an expected event; [Roy]'s call.
+5. Mapping in batches: NVIDIA's 16 questions ran past the call's 64k output, and the reply with no usage crashed the step
+   (call.js now skips it; a failed map names its runs' errors). influence.mapInBatches maps 8 at a time, the rest link targets.
+Seen, not changed: with the up moves centred, the far end of most timelines leans down (IT by 2028: win 34 / lose 61) —
+risks are asked as events, normal growth is as today and counts nothing.
+
