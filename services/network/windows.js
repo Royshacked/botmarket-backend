@@ -1,6 +1,7 @@
-// THE WINDOWS (docs/design/network-architecture.md §6, §10): NEAR, within 183 days of the week; FAR, 184 to 730 days. Nothing
-// past 730 days. A question is NEAR or FAR by the day it is answered; an effect counts in the window it starts in (part 6).
-// The ONE place these numbers live; the old network's horizon.js reads them from here.
+// THE TIMELINE (docs/design/network-architecture.md §6, §10; Roy, 2026-12-12: "we have the timings — we don't need this
+// division", and no limit on how far ahead): every answer moves its entity's value on the day it is known, counted in whole
+// MONTHS from the week; a reading at any date counts everything decided by then. The new network has no windows.
+// NEAR_DAYS / FAR_DAYS / windowOf stay for the OLD network only (situation/horizon.js reads them from here).
 
 export const NEAR_DAYS = 183
 export const FAR_DAYS = 730
@@ -18,3 +19,13 @@ export function windowOf(week, day) {
     if (!(d > 0)) return null
     return d <= NEAR_DAYS ? 'near' : d <= FAR_DAYS ? 'far' : null
 }
+
+/** A month of the timeline, in days. */
+export const MONTH_DAYS = 30.44
+
+/**
+ * The month of the timeline a day falls in, counted from the week → 1, 2, ... A day on or before the week (a question past
+ * its day and still open) is month 1: it is known from the week on. Pure.
+ */
+export const monthOf = (week, day) => Math.max(1, Math.ceil(daysBetween(week, day) / MONTH_DAYS))
+

@@ -308,7 +308,9 @@ export async function influenceWeek(week, { codes = null, redo = false, apply = 
     for (const st of [...allStates].filter(x => x.week <= week && x.mapped).sort((a, b) => a.week.localeCompare(b.week))) lastMapped.set(st.entity, st.mapped)
     const asked = await _io.read('question', {}), whose = new Map(asked.map(q => [q.id, q.entity]))
     const open = asked.filter(q => q.status === 'open' && q.asked_week <= week), openIds = new Set(open.map(q => q.id))
-    const want = all.filter(e => states.has(e.code) && (!codes || codes.includes(e.code)) && open.some(q => q.entity === e.code) && (redo || !states.get(e.code).mapped))
+    // Every entity with open questions: toMap says what is new or moved since it was last mapped (this week too), and one
+    // with nothing new costs no call and writes nothing.
+    const want = all.filter(e => states.has(e.code) && (!codes || codes.includes(e.code)) && open.some(q => q.entity === e.code))
     const odds = latestOdds(await _io.read('odds', {}), week), had = await _io.read('influence', { ended: null })
     // Each entity's latest measured ratios, this week or before: a round is mapped before the round under it writes its NOW.
     const parentMoves = new Map()
@@ -328,12 +330,13 @@ export async function influenceWeek(week, { codes = null, redo = false, apply = 
                 // dropped, asked again). Those of the questions not mapped again stay as they were.
                 const now = new Set(r.influences.map(i => i.id))
                 const ended = had.filter(i => whose.get(i.from.question) === e.code && ((only.has(i.from.question) && !now.has(i.id)) || !openIds.has(i.from.question))).map(i => ({ ...i, ended: week }))
+                if (!only.size && !ended.length) { out.kept += mine.length; continue }
                 // What was mapped, question by question: its odds when its influences were drawn.
                 const questions = Object.fromEntries(mine.map(q => [q.id, only.has(q.id) ? odds.get(q.id)?.p ?? null : last.questions[q.id]]))
                 if (apply) {
                     try {
                         if (r.influences.length || ended.length) await _io.save('influence', [...r.influences, ...ended], { why, run, model: r.model })
-                        await _io.save('state', [{ ...states.get(e.code), mapped: { gaps: r.gaps, model: r.model, run, questions, neighbours, remapped: only.size, maps: r.maps ?? last?.maps ?? [] } }], { why: 'what it mapped this week', run, model: r.model })
+                        await _io.save('state', [{ ...states.get(e.code), scored: null, mapped: { gaps: r.gaps, model: r.model, run, questions, neighbours, remapped: only.size, maps: r.maps ?? last?.maps ?? [] } }], { why: 'what it mapped this week', run, model: r.model })
                     } catch (err) { out.failed.push({ code: e.code, reason: `not saved: ${err.message}` }); continue }
                 }
                 out.mapped++; out.questions += only.size; out.kept += mine.length - only.size

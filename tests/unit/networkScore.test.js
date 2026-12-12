@@ -3,7 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { _setIO as _setCall } from '../../services/network/call.js'
-import { planOf, drawWorld, movesOf, simulate, callOf, drawOrder, effectWindow, liveQuestions, rng, scoreWeek, _setIO as _setScore } from '../../services/network/score.js'
+import { planOf, drawWorld, movesOf, simulate, callOf, drawOrder, readingAt, liveQuestions, rng, scoreWeek, _setIO as _setScore } from '../../services/network/score.js'
+import { monthOf } from '../../services/network/windows.js'
 import { readAnswers, agreeAnswers, settle, answerWeek, _setIO as _setAnswer } from '../../services/network/answered.js'
 import { runWeek, _setIO as _setWeek } from '../../services/network/week.js'
 import { linkEntities } from '../../services/network/entities.js'
@@ -18,20 +19,23 @@ const Q = (id, entity, over = {}) => ({ id, entity, text: `Q ${id}`, by: '2027-0
 const sure = (key, keys = ['up', 'same', 'down']) => ({ p: Object.fromEntries(keys.map(k => [k, k === key ? 1 : 0])) })
 const plan = (questions, odds, influences = [], ratios = new Map()) => planOf(WEEK, { entities: ENTITIES, questions, odds: new Map(Object.entries(odds)), influences, ratios })
 const once = (p) => movesOf(p, drawWorld(p, rng(1)))
-const near = (m, code) => [...(m.get(code)?.near.values() ?? [])].reduce((a, b) => a + b, 0)
-const far = (m, code) => [...(m.get(code)?.far.values() ?? [])].reduce((a, b) => a + b, 0)
+// An entity's move by a month of the timeline (every part known by then); with no month, all of it.
+const by = (m, code, month = Infinity) => [...(m.get(code)?.values() ?? [])].flat().filter(x => x.m <= month).reduce((a, x) => a + x.v, 0)
 const INF = (from, answer, to, over = {}) => ({ id: `${from}:${answer}>${to}`, from: { question: from, answer }, to: { entity: to }, direction: 'up', size: 'small', starts: 'now', lasts: 'years', event: from, week: WEEK, ended: null, ...over })
 const RATIO = new Map([['453010', [{ with: 'S_45', ratio: 2 }]]])
 
 test('an "as today" answer moves nothing; a moving one moves its own entity by its size', () => {
-    assert.equal(near(once(plan([Q('a', 'S_45')], { a: sure('same') })), 'S_45'), 0)
-    assert.equal(near(once(plan([Q('a', 'S_45')], { a: sure('down') })), 'S_45'), -2)
+    assert.equal(by(once(plan([Q('a', 'S_45')], { a: sure('same') })), 'S_45'), 0)
+    assert.equal(by(once(plan([Q('a', 'S_45')], { a: sure('down') })), 'S_45'), -2)
 })
 
-test('a parent\'s move reaches the one under it by the measured ratio; an effect counts in the window it starts in', () => {
+test('a parent\'s move reaches the one under it by the measured ratio; an answer moves the value on its day, whatever its `starts`', () => {
+    // Answered 2027-03-01: month 3 of the timeline. `next_year` describes the business effect; the value moves on the day.
     const m = once(plan([Q('a', 'S_45', { answers: [A('up', 'up', 'small', 'next_year'), A('same', 'none', 'none'), A('down', 'down', 'small')] })], { a: sure('up') }, [], RATIO))
-    assert.deepEqual([near(m, 'S_45'), far(m, 'S_45'), far(m, '453010')], [0, 1, 2])
-    assert.equal(effectWindow(WEEK, '2027-06-01', 'months'), 'far')
+    assert.equal(monthOf(WEEK, '2027-03-01'), 3)
+    assert.deepEqual([by(m, 'S_45', 2), by(m, 'S_45', 3), by(m, '453010', 2), by(m, '453010', 3)], [0, 1, 0, 2])
+    const late = once(plan([Q('b', 'S_45', { by: '2031-03-01' })], { b: sure('up') }))
+    assert.deepEqual([by(late, 'S_45', 24), by(late, 'S_45')], [0, 2], 'no limit on how far ahead: it lands in its own month')
 })
 
 test('one event by two routes counts once: its own question first, then a direct influence, then a parent\'s move', () => {
@@ -39,16 +43,16 @@ test('one event by two routes counts once: its own question first, then a direct
     // to the industry on the same event replaces the ratio's route.
     const qs = [Q('e', 'macro')], odds = { e: sure('up') }
     const viaRatio = once(plan(qs, odds, [INF('e', 'up', 'S_45')], RATIO))
-    assert.equal(near(viaRatio, '453010'), 2)
+    assert.equal(by(viaRatio, '453010'), 2)
     const direct = once(plan(qs, odds, [INF('e', 'up', 'S_45'), INF('e', 'up', '453010', { direction: 'down' })], RATIO))
-    assert.equal(near(direct, '453010'), -1)
+    assert.equal(by(direct, '453010'), -1)
 })
 
 test('nothing sent up comes back down: an entity\'s own answer sent up to its parent never returns through the ratio', () => {
-    // The industry's own answer starts later (far); its influence up starts now (near): the same event must not come back near.
-    const q = Q('i', '453010', { answers: [A('up', 'up', 'small', 'next_year'), A('same', 'none', 'none'), A('down', 'down', 'small')] })
+    // The industry's own answer is sent up to its sector by an influence; the sector's move must not bring it back by the ratio.
+    const q = Q('i', '453010', { answers: [A('up', 'up', 'small'), A('same', 'none', 'none'), A('down', 'down', 'small')] })
     const m = once(plan([q], { i: sure('up') }, [INF('i', 'up', 'S_45')], RATIO))
-    assert.deepEqual([near(m, 'S_45'), near(m, '453010'), far(m, '453010')], [1, 0, 1])
+    assert.deepEqual([by(m, 'S_45'), by(m, '453010')], [1, 1])
 })
 
 test('a follow-up is drawn only when what it hangs under was; a link shifts its target but keeps its odds over all worlds', () => {
@@ -78,8 +82,13 @@ test('the call: one side above 60% and 40 points ahead, at the largest size that
     const s = simulate(p, { samples: 2000, seed: 3, entities: ENTITIES })
     assert.deepEqual(s, simulate(p, { samples: 2000, seed: 3, entities: ENTITIES }))
     assert.equal(s.has('macro'), false, 'the economy makes no call')
-    assert.ok(Math.abs(s.get('S_45').near.win[1] - 0.7) < 0.04)
-    assert.deepEqual(s.get('S_45').near.call, { side: 'up', size: 'medium' })
+    const t = s.get('S_45').months
+    assert.equal(t.length, 3, 'the timeline runs to the last answer\'s month')
+    assert.deepEqual([t[1].win[1], t[1].call], [0, null], 'nothing is known before 2027-03-01')
+    assert.ok(Math.abs(t[2].win[1] - 0.7) < 0.04)
+    assert.deepEqual(t[2].call, { side: 'up', size: 'medium' })
+    assert.deepEqual(readingAt(s.get('S_45'), WEEK, '2030-01-01'), t[2], 'read past its end: the last month, nothing more is decided')
+    assert.deepEqual(readingAt(s.get('S_45'), WEEK, '2027-01-20'), t[1])
 })
 
 test('scoreWeek: the score is saved on the entity\'s State and holds the record\'s rules', async () => {
@@ -89,7 +98,7 @@ test('scoreWeek: the score is saved on the entity\'s State and holds the record\
     const r = await scoreWeek(WEEK, { samples: 200 })
     assert.deepEqual([r.scored, r.saved], [1, 1])
     assert.equal(RECORDS.state.check(saved[0]), null)
-    assert.deepEqual(saved[0].scored.near.call, { side: 'up', size: 'medium' })
+    assert.deepEqual(saved[0].scored.months.at(-1).call, { side: 'up', size: 'medium' })
 })
 
 test('did it happen: two checks must agree; an answer settles its follow-ups under other answers', async () => {
@@ -134,9 +143,10 @@ test('liveQuestions: an outcome whose event happened is a root; one under an ans
     assert.deepEqual(out.map(q => [q.id, q.after?.question ?? null]), [['o', null], ['r', null], ['f', 'r']])
 })
 
-test('effectWindow: a question past its day and still open counts from the day after the week', () => {
-    assert.equal(effectWindow(WEEK, '2026-12-01', 'now'), 'near')
-    assert.equal(effectWindow(WEEK, '2026-12-01', 'next_year'), 'far')
+test('the timeline: a question past its day and still open lands in month 1', () => {
+    assert.equal(monthOf(WEEK, '2026-12-01'), 1)
+    const m = once(plan([Q('o', 'S_45', { by: '2026-12-01' })], { o: sure('up') }))
+    assert.equal(by(m, 'S_45', 1), 2)
 })
 
 test('settle and the State: an answer carries the week it was recorded; a follow-up asked this week under another answer is dropped', () => {

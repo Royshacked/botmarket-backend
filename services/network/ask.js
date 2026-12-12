@@ -18,15 +18,13 @@ import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
 import { stepCall } from './call.js'
 import { KINDS } from './kinds.js'
-import { DIRECTIONS, SIZES, PLACES, STARTS, LASTS } from './records.js'
+import { DIRECTIONS, SIZES, PLACES, STARTS, LASTS, isDay } from './records.js'
 import { read, save } from './store.js'
 import { seriesOf } from './read.js'
 import { readSeries } from './series.js'
 import { stateLines } from './state.js'
 import { outlookOf, outlookLines, latestOdds } from './outlook.js'
 import { neighboursOf, roundsOf } from './entities.js'
-import { NEAR_DAYS, FAR_DAYS, windowOf, dayAfter } from './windows.js'
-import { effectWindow } from './score.js'
 
 const LOG = '[network.ask]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -64,7 +62,6 @@ const _io = {
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
-const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
 const clean = (s, n = 600) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 const same = (text) => clean(text).toLowerCase().replace(/[^a-z0-9%$ ]/g, '')
 const str = { type: 'string' }, maybe = { type: ['string', 'null'] }, one = (xs) => ({ type: 'string', enum: [...xs] })
@@ -76,7 +73,7 @@ const list = (properties) => ({ type: 'array', items: obj(properties) })
 export const askSchema = () => obj({
     questions: list({ text: str, driver: str, today: str, answers: list({ key: str, label: str, moves: one(DIRECTIONS), size: one(SIZES), starts: maybeOne(STARTS), lasts: maybeOne(LASTS), then: str }),
         as_today: str, one_sided: str, by: str, date: one(DATES), timing: { type: 'boolean' }, decided_by: str, after: maybe, after_answer: maybe, because: str, why: str }),
-    places: list({ side: one(['win', 'lose']), window: one(['near', 'far']), answer: one(PLACE_ANSWERS), question: maybe, why: str }),
+    places: list({ side: one(PLACES), answer: one(PLACE_ANSWERS), question: maybe, why: str }),
     under: list({ entity: str, questions: { type: 'array', items: str }, why: str }),
 })
 
@@ -115,7 +112,7 @@ export function askPrompt(entity, week, { state, measured = [], context, names =
     return [`${KINDS[entity.kind].word.toUpperCase()}: ${entity.name}. THE WEEK'S DATE: ${week}. Nothing after it exists.`,
         entity.about ? `WHAT IT IS: ${entity.about}` : null,
         KINDS[entity.kind].calls ? null : 'IT HAS NO VALUE OF ITS OWN: an answer moves the value of the US companies it moves.',
-        `THE WINDOWS: a NEAR question is answered by ${dayAfter(week, NEAR_DAYS)} (${NEAR_DAYS} days); a FAR one after that and by ${dayAfter(week, FAR_DAYS)} (${FAR_DAYS} days).`, '',
+        `THE TIMELINE: a question is answered on a day after ${week}, as far ahead as it is decided; its value moves on the day the answer is known.`,
         since ? `LAST ASKED: ${since}. A new question of its own needs an item of its state dated after that, or a place none of its questions fills.` : 'ASKED FOR THE FIRST TIME.', '',
         'ITS STATE:', ...stateLines({ ...state, measured }, names), '',
         `ITS OWN QUESTIONS STILL OPEN (${own.length}):`, ...(own.length ? own.map((q, i) => askedLine(`Q${i + 1}`, q, odds)) : ['(none)']), '',
@@ -156,7 +153,7 @@ export function checkQuestion(q, week) {
         if (answers.filter(a => a.moves === 'none').length > 1) return no('more than one answer moves nothing: only "as today" does')
         if (!(answers.some(a => a.moves === 'up') && answers.some(a => a.moves === 'down')) && !one_sided) return no('it has no better answer and worse answer than today, and does not say why one side cannot happen')
     }
-    if (!isDay(q?.by) || !windowOf(week, q.by)) return no(`its date ${q?.by ?? 'none'} is not after ${week} and by ${dayAfter(week, FAR_DAYS)}`)
+    if (!isDay(q?.by) || !(q.by > week)) return no(`its date ${q?.by ?? 'none'} is not a day after ${week}`)
     if (!clean(q?.today)) return no('it does not say where it stands today')
     if (!clean(q?.decided_by)) return no('it does not say what happens on its date that answers it (`decided_by`)')
     return { ok: true, value: { text, driver: clean(q.driver, 120), today: clean(q.today), answers, as_today: today.key, one_sided, by: q.by, date, timing, decided_by: clean(q.decided_by, 200), why: clean(q.why),
@@ -168,20 +165,26 @@ const moving = (q) => q.answers.filter(a => a.moves !== 'none')
 
 /**
  * Why a new question is asked now (Roy, 2026-12-12: one day of news added 28) → null, or what is wrong. `because`: the day of
- * an item of its NOW that came since it was last asked ("2026-12-12: ..."), or an empty place ("place: win far") — a side and
- * a window none of its own open questions fills. An entity never asked before (`since` null) may ask anything. Pure.
+ * an item of its NOW that came since it was last asked ("2026-12-12: ..."); a side none of its own open questions moves it to
+ * ("place: win"); or a stretch of its timeline none of them is decided in ("gap: 2027-06-30": nothing of its own before it,
+ * and this one is). An entity never asked before (`since` null) may ask anything. Pure.
  */
-export function whyNew(because, { week, since, happening = [], own = [] }) {
+export function whyNew(because, { week, since, happening = [], own = [], by = null }) {
     if (!since) return null
-    const b = clean(because, 200), day = b.match(/^(\d{4}-\d{2}-\d{2})/)?.[1], place = b.match(/^place:\s*(win|lose)\s+(near|far)/i)
+    const b = clean(because, 200), day = b.match(/^(\d{4}-\d{2}-\d{2})/)?.[1], place = b.match(/^place:\s*(win|lose)\b/i), gap = b.match(/^gap:\s*(\d{4}-\d{2}-\d{2})/i)
     if (day) return day > since && happening.some(i => i.as_of === day) ? null
         : `its reason (${day}) is no item of its NOW that came since it was last asked (${since}): ask a new question only for what is new, or to fill an empty place`
     if (place) {
-        const [side, window] = [place[1].toLowerCase(), place[2].toLowerCase()]
-        const filled = own.some(q => q.answers.some(a => a.key !== q.as_today && a.moves === (side === 'win' ? 'up' : 'down') && effectWindow(week, q.by, a.starts) === window))
-        return filled ? `the place ${side} ${window} is already filled by its own questions: ask a new question only for what is new, or to fill an empty place` : null
+        const side = place[1].toLowerCase()
+        return own.some(q => q.answers.some(a => a.key !== q.as_today && a.moves === (side === 'win' ? 'up' : 'down')))
+            ? `its own questions already have an answer that makes it ${side}: ask a new question only for what is new, or to fill an empty place` : null
     }
-    return 'it says no reason to be asked now: give the day of the NOW item that is new ("2026-12-12: ...") or the empty place it fills ("place: win far")'
+    if (gap) {
+        const until = gap[1]
+        if (own.some(q => q.by < until)) return `its own questions are not empty until ${until}: one is decided before it`
+        return by && by < until ? null : `it fills the gap until ${until} only when it is decided before ${until}`
+    }
+    return 'it says no reason to be asked now: give the day of the NOW item that is new ("2026-12-12: ..."), the side none of its questions moves ("place: win"), or the empty stretch of its timeline it fills ("gap: 2027-06-30")'
 }
 
 /**
@@ -199,7 +202,7 @@ export function readAsked(data, week, context, material = '') {
         if (!c.ok) { refused.push(`${name}: ${c.reason}.`); return null }
         const refs = refsIn(c.value.text, counts, material)
         if (refs.length) { refused.push(`${name}: its text names a reference (${refs.join(', ')}): a question is read without this list, so say what it hangs under in words.`); return null }
-        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own })
+        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own, by: c.value.by })
         if (stale) { refused.push(`${name}: ${stale}.`); return null }
         if (seen.has(same(c.value.text))) { refused.push(`${name} is already asked.`); return null }
         seen.add(same(c.value.text))
@@ -249,19 +252,18 @@ export function readAsked(data, week, context, material = '') {
         const q = byRef.get(r), s = stands.get(r)
         return q && s ? { id: s.id, q } : null
     }
-    const places = PLACES.map(([side, window]) => {
-        const p = (Array.isArray(data?.places) ? data.places : []).find(x => x?.side === side && x?.window === window), why = clean(p?.why)
-        const none = (reason) => { refused.push(`The place ${side} / ${window}: ${reason}.`); return { side, window, answer: p?.answer ?? null, question: null, why, filled: false } }
+    const places = PLACES.map((side) => {
+        const p = (Array.isArray(data?.places) ? data.places : []).find(x => x?.side === side), why = clean(p?.why)
+        const none = (reason) => { refused.push(`The place ${side}: ${reason}.`); return { side, answer: p?.answer ?? null, question: null, why, filled: false } }
         if (!p) return none('it was not answered')
-        if (p.answer === 'quiet') return why ? { side, window, answer: 'quiet', question: null, why, filled: true } : none('quiet without a reason')
+        if (p.answer === 'quiet') return why ? { side, answer: 'quiet', question: null, why, filled: true } : none('quiet without a reason')
         const hit = named(p.question), way = side === 'win' ? 'up' : 'down'
         if (!hit || (p.answer === 'new') !== /^N\d+$/.test(clean(p.question, 12))) return none(`it names no ${p.answer === 'new' ? 'new' : 'existing'} question that stands`)
-        if (windowOf(week, hit.q.by) !== window) return none(`"${clean(hit.q.text, 80)}" is answered on ${hit.q.by}, not in the ${window} window`)
         // An own question says which way its answers move it; one asked above or beside is taken at its word (its reach is mapped, §7).
         if (hit.q.entity === undefined || hit.q.entity === context.code) {
             if (!hit.q.answers.some(a => a.moves === way)) return none(`no answer of "${clean(hit.q.text, 80)}" moves it ${way}`)
         }
-        return { side, window, answer: p.answer, question: hit.id, why, filled: true }
+        return { side, answer: p.answer, question: hit.id, why, filled: true }
     })
     // An entity under it, named by its code ("5510" or "5510: Utilities"), and the questions that move it.
     const told = new Map((Array.isArray(data?.under) ? data.under : []).map(u => [clean(u?.entity, 80).split(/[:\s]/)[0], u]))
@@ -344,7 +346,7 @@ export async function askWeek(week, { codes = null, redo = false, apply = true, 
                         // Asked again (`redo`): the old ones are dropped only now that the new ones are here, in one write.
                         const replaced = again.map(q => ({ ...q, status: 'dropped' }))
                         if (r.questions.length || replaced.length) await _io.save('question', [...replaced, ...r.questions], { why, run, model: r.asked.model })
-                        await _io.save('state', [{ ...states.get(e.code), asked: r.asked }], { why: 'what it asked this week', run, model: r.asked.model })
+                        await _io.save('state', [{ ...states.get(e.code), asked: r.asked, scored: null }], { why: 'what it asked this week', run, model: r.asked.model })
                     } catch (err) { out.failed.push({ code: e.code, reason: `not saved: ${err.message}` }); continue }
                 }
                 out.asked++; out.questions += r.questions.length; out.gaps += r.asked.gaps.length

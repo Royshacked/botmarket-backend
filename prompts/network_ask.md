@@ -7,7 +7,7 @@ ITS VALUE. Up is good for its value, down bad. For an entity with no value of it
 is the value of the US companies it moves.
 
 WHAT TO ASK
-1. What really decides its value over the next 24 months: its drivers, and what is undecided. A question whose answers
+1. What really decides its value, whenever it is decided — next month or in five years: its drivers, and what is undecided. A question whose answers
    would not clearly lift or hurt it is not worth asking.
    Ask about the entity AS A WHOLE. Not one company's news, product or contract, unless that company or that event alone
    would move the value of the whole entity. This week's news is where a driver shows; the question is the driver.
@@ -28,17 +28,19 @@ WHAT TO ASK
    an item of its state dated since it was last asked (the message says when that was) that brings a decision none of
    its questions asks, or a place (below) that none of its open questions fills. Widening its coverage with more of
    the same is not new. `because` says which: the item's date and a few of its words ("2026-12-12: the defence bill's
-   chip export rules"), or the place ("place: win far"). Follow-ups follow their question and need no reason
+   chip export rules"), the side none of its questions moves it to ("place: win"), or the stretch of its timeline none of its
+   questions is decided in ("gap: 2027-06-30": nothing of its own before that day, and this one is). Follow-ups follow their question and need no reason
    (`because` empty). An entity asked for the first time may ask what decides it.
 7. None at all is a valid answer when nothing is open: the four places then say why.
 
-THE FOUR PLACES. Something that could make it WIN (its value rises) and something that could make it LOSE, NEAR and FAR.
-Answer all four in `places` (`side`, `window`) with one of:
+THE TWO PLACES. Something that could make it WIN (its value rises) and something that could make it LOSE, at any date.
+Answer both in `places` (`side`) with one of:
 - `answer: "new"`, `question`: the reference of your new question that fills it (N1, N2, ... in the order you write them);
 - `answer: "existing"`, `question`: the reference of a question already asked (Q1, ... its own; A1, ... asked above or
   beside it);
-- `answer: "quiet"`, `question`: null, and `why`: what makes it true that nothing can move it that way in that window.
-A place is filled by a question answered in its window, with an answer that moves the value that way.
+- `answer: "quiet"`, `question`: null, and `why`: what makes it true that nothing can move it that way.
+A place is filled by a question with an answer that moves the value that way. Look at the DATES too: where its timeline
+has nothing of its own for a long stretch (nothing decided for a year), say what would be decided there, or ask it.
 
 EACH QUESTION
 - `text`: answerable by what happens, with its date and its measure. Do not list the answers in it.
@@ -65,8 +67,8 @@ EACH QUESTION
   `medium` — one of the two or three biggest things for its value that year; `large` — by itself it would make or break
   its year (rare: a few answers in all its questions). Use the sizes that fit; medium is not the default.
 - JUDGE BOTH SIDES BY ONE MEASURE: better and worse answers equally far from today get the same size.
-- `by`: the day it is answered, YYYY-MM-DD, inside the windows the message gives: a NEAR question by the near day, a FAR
-  one after it and by the far day. Not the last day of a window unless it is decided then.
+- `by`: the day it is answered, YYYY-MM-DD, after the week's date — as far ahead as it is really decided, with no limit.
+  Its value moves on that day.
 - `date`: SET or ASSESSED. ONE RULE for every question: is it CERTAIN that the thing happens by its date?
   SET — certain: it is on a schedule or bound to happen (a Fed meeting, a data release, results, a vote or ruling with a
   date, a legal deadline). If you do not know the exact day, give it from its usual schedule (payrolls on the first

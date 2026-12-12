@@ -9,7 +9,6 @@
 //   event      append only: what changed, when, why, by which run and model
 
 import { KINDS, kindOf } from './kinds.js'
-import { windowOf } from './windows.js'
 
 export const DIRECTIONS = Object.freeze(['up', 'down', 'none'])
 export const SIZES = Object.freeze(['none', 'small', 'medium', 'large'])
@@ -19,8 +18,8 @@ export const LASTS = Object.freeze(['weeks', 'quarters', 'years'])
 export const QUESTION_STATUS = Object.freeze(['open', 'answered', 'dropped'])
 export const TAGS = Object.freeze(['fact', 'reading'])
 export const CHANGES = Object.freeze(['created', 'changed'])
-/** The four places of an entity (§6): which way, and when. */
-export const PLACES = Object.freeze([['win', 'near'], ['lose', 'near'], ['win', 'far'], ['lose', 'far']])
+/** The places an entity's asking accounts for: something that could make it win, and something that could make it lose. */
+export const PLACES = Object.freeze(['win', 'lose'])
 
 /** A real calendar day, YYYY-MM-DD. The one check of a day for every step. */
 export const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
@@ -57,14 +56,14 @@ export const RECORDS = Object.freeze({
             [s.model === null || isText(s.model), 'its model is not named'],
             [s.asked == null || (isList(s.asked.places) && s.asked.places.length === PLACES.length && isList(s.asked.under) && isList(s.asked.gaps)), 'what it asked is not whole'],
             [s.mapped == null || (isList(s.mapped.gaps) && (s.mapped.questions == null || typeof s.mapped.questions === 'object')), 'what it mapped is not whole'],
-            [s.scored == null || ['near', 'far'].every(w => isList(s.scored[w]?.win) && s.scored[w].win.length === 3 && isList(s.scored[w]?.lose) && s.scored[w].lose.length === 3), 'its score is not whole'],
+            [s.scored == null || (isList(s.scored.months) && s.scored.months.every(m => isDay(m.by) && isList(m.win) && m.win.length === 3 && isList(m.lose) && m.lose.length === 3)), 'its score is not a timeline of months, each with its chances at three sizes'],
         ]),
     },
     question: {
         id: (q) => q.id,
         check: (q) => firstBroken([
             [isText(q.id) && isText(q.entity) && isText(q.text), 'it has no id, entity or text'],
-            [isDay(q.by) && isDay(q.asked_week) && windowOf(q.asked_week, q.by) !== null, 'its date is not inside the near or far window of the week it was asked'],
+            [isDay(q.by) && isDay(q.asked_week) && q.by > q.asked_week, 'its date is not a day after the week it was asked'],
             [isList(q.answers) && q.answers.length >= 2 && q.answers.length <= 4, 'it needs 2 to 4 answers'],
             [q.answers?.every(a => isText(a.key) && isText(a.label) && DIRECTIONS.includes(a.moves) && SIZES.includes(a.size) && (a.moves === 'none') === (a.size === 'none')), 'an answer is not whole'],
             // An open question's moving answers say when the effect starts and how long it lasts (2026-12-12; those asked before stay as they were).

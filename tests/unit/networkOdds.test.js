@@ -184,6 +184,22 @@ test('influenceWeek, a second week: only the new question is mapped; the old one
     assert.ok(Array.isArray(st.mapped.maps) && st.mapped.maps.length >= 1, 'each map as it came is kept')
 })
 
+test('influenceWeek, the same week: a question asked after the entity was mapped is mapped; one with nothing new costs nothing', async () => {
+    const { neighboursOf } = await import('../../services/network/entities.js')
+    const mapped = { gaps: [], model: 'm', run: 'r', questions: { eco: { up: 0.3, same: 0.4, down: 0.3 } }, neighbours: neighboursOf(by.get('macro'), by) }
+    const stored = { entity: ENTITIES, state: [{ ...STATE('macro'), mapped }], question: [Q('eco', 'macro'), Q('late', 'macro', { by: '2027-04-01' })],
+        odds: [{ question: 'eco', week: WEEK, p: { up: 0.3, same: 0.4, down: 0.3 } }, { question: 'late', week: WEEK, p: { up: 0.3, same: 0.4, down: 0.3 } }], influence: [] }
+    const seen = [], saved = []
+    _setInf({ system: () => 'S', read: async (record) => stored[record], save: async (record, docs) => { saved.push([record, docs]); return {} },
+        call: async (x) => { seen.push(x.user); const q = x.schema.properties.questions.properties.Q1; return { data: { questions: { Q1: { links: [], neighbours: Object.fromEntries(q.properties.neighbours.required.map(c => [c, { effects: [], starts: null, lasts: null, one_sided: null, why: null }])) } } } } } })
+    const r = await influenceWeek(WEEK, { codes: ['macro'] })
+    assert.deepEqual([r.mapped, r.questions, r.kept, seen.length >= 1], [1, 1, 1, true], 'mapped already this week, the late one is still mapped')
+    assert.ok(/Q1\. by 2027-04-01: Question late/.test(seen[0]))
+    stored.question.pop(); seen.length = 0; saved.length = 0
+    const quiet = await influenceWeek(WEEK, { codes: ['macro'] })
+    assert.deepEqual([quiet.mapped, quiet.kept, seen.length, saved.length], [0, 1, 0, 0], 'nothing new: no call, nothing written')
+})
+
 test('influenceWeek: a child mapped later this week is shown with its latest measured ratio, from an earlier week', async () => {
     const before = '2026-12-04', seen = []
     const stored = { entity: ENTITIES, state: [STATE('S_45'), { ...STATE('453010'), week: before, parent_moves: [{ with: 'S_45', ratio: 1.2, fit: 0.5 }] }],

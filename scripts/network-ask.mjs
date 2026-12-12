@@ -29,7 +29,7 @@ if (arg('--show')) {
     const asked = state?.asked
     if (!asked) { console.log('\nnot asked this week'); process.exit(0) }
     console.log('\nPLACES:')
-    for (const p of asked.places) console.log(`  ${p.side} ${p.window}: ${p.filled ? '' : 'NOT FILLED '}${p.answer}${p.question ? ` → ${byId.get(p.question)?.text.slice(0, 80) ?? p.question}` : ''}${p.why ? ` (${p.why})` : ''}`)
+    for (const p of asked.places) console.log(`  ${p.side}: ${p.filled ? '' : 'NOT FILLED '}${p.answer}${p.question ? ` → ${byId.get(p.question)?.text.slice(0, 80) ?? p.question}` : ''}${p.why ? ` (${p.why})` : ''}`)
     console.log(`UNDER (${asked.under.length}):`)
     for (const u of asked.under) console.log(`  ${names.get(u.entity) ?? u.entity}: ${u.questions.length ? u.questions.map(id => byId.get(id)?.text.slice(0, 60) ?? id).join(' | ') : u.why}`)
     console.log(`GAPS (${asked.gaps.length}):`, ...asked.gaps.map(g => `\n  ${g}`))

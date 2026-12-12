@@ -144,7 +144,8 @@ A question belongs to ONE entity. It asks what decides that entity's value; it i
 OUTLOOK and what is already asked.
 
 **What is asked:**
-- what really decides the value of the entity over the next 24 months: its drivers, and what is undecided;
+- what really decides the value of the entity, whenever it is decided ([Roy], 2026-12-12: no limit on how far ahead — odds
+  low at first can grow strong or disappear): its drivers, and what is undecided;
 - its OWN: never what is already asked by it, by an entity above it, or by an entity beside it;
 - never whether an entity or an index rises or falls: that is what the network answers;
 - **what is under it, one by one:** every entity under it is accounted for: the question that moves it, or why its own
@@ -170,12 +171,14 @@ it happens by then (a strait closes, a merger closes) — a timing question is a
 left out: a TIMING question asks whether it happens by the assessed day ("not by then" is as today), and the
 OUTCOME question hangs under its "it happens" answer, on the same day. The odds multiply: a set date is a timing question
 answered yes for sure. "It happens" moves nothing when its outcome carries the move; when the event is itself the move, it
-moves and needs no outcome question. NEAR questions are answered within the near window, FAR ones in the far window (§10);
-the dates are given to the model as days, not months, and code refuses one outside them. A follow-up is answered later
-than what it hangs under; an outcome, on its timing question's day.
+moves and needs no outcome question. A question is answered on a day after its week, with no upper limit; code refuses
+one on or before the week. A follow-up is answered no sooner than what it hangs under; an outcome, on its timing
+question's day.
 
-**The four places:** something that could make the entity WIN and something that could make it LOSE, NEAR and FAR. Each is
-filled by a question of its own, an existing question that reaches it, or a reason that nothing can move it that way then.
+**The two places** ([Roy], 2026-12-12, replacing the four NEAR / FAR places): something that could make the entity WIN and
+something that could make it LOSE, at any date. Each is filled by a question of its own, an existing question that reaches
+it, or a reason that nothing can move it that way. The model also looks at the DATES: a long stretch of its timeline with
+nothing of its own decided is a reason to ask (`because: "gap: <day>"`).
 
 **Code holds the rules** above that it can check; a broken rule sends the whole answer back once, with what was broken; what is
 still wrong is logged as a gap.
@@ -232,7 +235,7 @@ Every step is written once, runs on any entity of any kind, and writes records a
 | 5 | Odds | its open questions, the NOW, the measured past, the neighbours' OUTLOOK | odds | model |
 | 6 | Influences | new questions, and those whose odds or NOW changed; its neighbours | influences | model; code holds the reach |
 | 7 | Pass | every influence and every measured ratio | the moves, by event | code |
-| 8 | Score and call | the moves | odds of a win and a loss at each size, near and far; the call | code |
+| 8 | Score and call | the moves | the timeline: odds of a win and a loss at each size by each month; the call | code |
 
 **Order:** steps 1–6 run layer by layer from the top: layer 1, then 2, then 3, so each entity asks after its parents asked and
 sees their questions. Steps 7–8 run once on the whole network.
@@ -253,10 +256,13 @@ answers already drawn that influence it, §7); every event happens or not, once,
    routes, only the most direct counts (its own question, then a direct influence, then a parent's move).
 4. Then it stops: a world has one pass down and one pass up; a new state starts new questions next week, never in the same run.
 
-**The windows:** NEAR, the effect starts within 183 days; FAR, it starts in 184 to 730 days. An effect counts in the window it
-starts in. Nothing past 730 days.
+**The timeline** ([Roy], 2026-12-12: "we have the timings — we don't need this division"; replacing NEAR / FAR): every answer
+moves the value on the DAY IT IS KNOWN (as decided before: the move is on the day), placed in its month from the week. An
+entity's score is its timeline: for every month up to the last answer's, the odds counting every answer known by then. A
+reader asks it at any date (score.readingAt); past its last month the reading stays, nothing more being decided. `starts`
+and `lasts` describe the business effect and do not move the day. Nothing is cut off far ahead.
 
-**The win** ([Roy]): in each window, the share of worlds where the entity's own value rises by at least a size, and falls by at
+**The win** ([Roy]): at each month of the timeline, the share of worlds where the entity's own value rises by at least a size, and falls by at
 least it — small 1, medium 2, large 3 (one large influence, or smaller ones adding up). The call is up or down when that side
 is above 60% and 40 points ahead of the other; its size is the largest at which it still holds. Below small is flat. The
 indices are scored the same and make the same calls, as an output. An entity whose entry says it makes no call (§2) is
@@ -458,7 +464,8 @@ too), and given the moves of the new measuring (`--moves`, code only).
   answer's `then`. Its check refuses a date outside the windows of the week it was asked (§15).
 - **The State record holds what it asked** (`asked`: places, under, gaps, model, run): §3 did not say where the four places
   and "why its own questions are enough" are kept; they say something about the entity that week.
-- `services/network/windows.js` — the windows (183 and 730 days), the one place; the old horizon.js reads them from here. The
+- `services/network/windows.js` — the timeline's months (monthOf); the old windows (183 and 730 days) stay only for the old
+  horizon.js, which reads them from here. The
   "beats the market" check is ask.js's (`asksBeating`); the old grow.js reads it from there and keeps asking an index's
   level, which the new network does not (`asksPerformance`).
 - The structured call on Luna can ask the provider to hold the answer to its schema (`strict: true`): without it Luna left
@@ -679,3 +686,18 @@ Result on the sample: 4 new questions (28 before), 813 influences with no rule l
 the 9 scored entities moved 0–11 points in most windows (Energy far 53/35 → 48/38; before, 21/69). Left open: Health Care's
 near window is one new question (the Medicare physician payment fix signed by 2027-03-30, ~99% likely, up small), so its
 near score is that one event at 99/0 — an entity whose near places are thin; 35202010 and 35102030 have nothing near at all.
+
+**The timeline replaces NEAR / FAR (2026-12-12).** Health Care's thin near window showed the cause: 27 influences reached it, all
+`starts: months`, so each counted 90 days after its answer — past the near window — and its near score was one question.
+The score counted a VALUE effect from when the BUSINESS effect starts, against [Roy]'s earlier "the move is on the day". [Roy]
+then dropped the division itself ("we have the timings — we don't need this division") and the cap ("even if the odds are low
+at the beginning — they can get strong in time or disappear"). Built: windows.monthOf; the score as a timeline of months
+(simulate, readingAt), each answer on its day; the State's `scored.months`; the asking with two places (win, lose), no date
+limit, and a `gap: <day>` reason; tests moved (88 network tests pass).
+Two fixes found running the sample on it: a step before scoring that rewrites a State (asking, mapping) clears its score,
+which step 8 writes again (the old near / far score failed the record's check); and the mapping step no longer skips an
+entity already mapped this week: toMap decides, so a question asked after the map is mapped, and an entity with nothing new
+costs no call and writes nothing. The sample on the timeline (2026-12-12, $0.17): 9 entities asked again under the new prompt
+(3 new questions, the 62 of week one kept), 7 questions mapped and 60 kept, 61 entities scored. Health Care is now read at
+every month: up small by January and March (the physician payment fix), flat from June; its industries, empty near before,
+show what is decided by each month.
