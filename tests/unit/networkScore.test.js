@@ -75,9 +75,15 @@ test('a world always ends: a loop of follow-ups or links is cut, and links order
     assert.equal(drawOrder([late, early], [['late', 'early'], ['early', 'late']]).length, 2)
 })
 
-test('the call: one side above 60% and 40 points ahead, at the largest size that holds; the same seed, the same score', () => {
-    assert.deepEqual(callOf([0.9, 0.7, 0.3], [0.05, 0.02, 0]), { side: 'up', size: 'medium' })
-    assert.equal(callOf([0.62, 0.3, 0.1], [0.3, 0.1, 0]), null)
+test('the call: one side above 60% or 40 points ahead (the settings), at the largest size that holds; the same seed, the same score', () => {
+    const AND = { at: 0.6, lead: 0.4, rule: 'and' }, OR = { ...AND, rule: 'or' }
+    assert.deepEqual(callOf([0.9, 0.7, 0.3], [0.05, 0.02, 0], AND), { side: 'up', size: 'medium' })
+    assert.equal(callOf([0.62, 0.3, 0.1], [0.3, 0.1, 0], AND), null, 'and: above 60% but only 32 ahead')
+    assert.deepEqual(callOf([0.62, 0.3, 0.1], [0.3, 0.1, 0], OR), { side: 'up', size: 'small' }, 'or: above 60% is enough')
+    assert.deepEqual(callOf([0.45, 0.2, 0.1], [0.04, 0.02, 0], OR), { side: 'up', size: 'small' }, 'or: 41 points ahead is enough')
+    assert.deepEqual(callOf([0.1, 0, 0], [0.55, 0.3, 0.1], OR), { side: 'down', size: 'small' })
+    assert.equal(callOf([0.5, 0.3, 0.1], [0.2, 0.1, 0], OR), null, 'neither')
+    assert.deepEqual(callOf([0.62, 0.3, 0.1], [0.3, 0.1, 0]), { side: 'up', size: 'small' }, 'the default is or (Roy, 2026-12-12)')
     const p = plan([Q('a', 'S_45')], { a: { p: { up: 0.7, same: 0.2, down: 0.1 } } }, [], RATIO)
     const s = simulate(p, { samples: 2000, seed: 3, entities: ENTITIES })
     assert.deepEqual(s, simulate(p, { samples: 2000, seed: 3, entities: ENTITIES }))

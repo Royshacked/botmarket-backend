@@ -1414,7 +1414,9 @@ services/
   network/score.js          STEPS 7–8: 5,000 seeded worlds, links shift odds, moves down by ratio, one event once per entity;
                             each answer on its day: a TIMELINE of months, win / lose by each month and its CALL (60% and
                             40 points ahead, by size), saved on the State; readingAt reads it at any date
-  network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8. scripts/network-week.mjs (--codes,
+  network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
+                            company gate (which sides, by which month); companyOpen
+  network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8; a gated round (companies) runs after scoring, only under parents with a gated call. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──
   ── its SECTOR LAYER (docs/design/situation-network-layers.md, 2026-11-23): a macro layer and one per GICS sector under

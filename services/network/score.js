@@ -21,6 +21,7 @@ import { read, save } from './store.js'
 import { latestOdds } from './outlook.js'
 import { roundsOf } from './entities.js'
 import { monthOf, dayAfter, MONTH_DAYS } from './windows.js'
+import { policy } from './policy.js'
 
 const LOG = '[network.score]'
 /** A size's weight in a move, and the sizes a call can have. */
@@ -28,10 +29,6 @@ export const SIZE_WEIGHT = Object.freeze({ small: 1, medium: 2, large: 3 })
 export const CALL_SIZES = Object.freeze(['small', 'medium', 'large'])
 /** When an effect starts, in days after its answer happens. */
 export const START_DAYS = Object.freeze({ now: 0, months: 90, next_year: 365 })
-/** The call: one side above this share… */
-export const CALL_AT = 0.6
-/** …and this far ahead of the other. */
-export const CALL_LEAD = 0.4
 export const SAMPLES = 5000
 export const SEED = 20261212
 /** Events kept on a score, largest first: why it moves. */
@@ -171,11 +168,15 @@ export function movesOf(plan, drawn) {
     return new Map([...parts].map(([code, m]) => [code, new Map([...m].map(([event, x]) => [event, x.items]))]))
 }
 
-/** The call from the chances at each size → `{ side: 'up'|'down', size }` or null (flat). Pure. */
-export function callOf(win, lose) {
+/**
+ * The call from the chances at each size → `{ side: 'up'|'down', size }` or null (flat): the largest size at which one side is
+ * above `at` and/or (`rule`) `lead` ahead of the other (policy.js; [Roy], 2026-12-12: "above 60% or above 40 diff"). Pure.
+ */
+export function callOf(win, lose, { at, lead, rule } = policy().call) {
+    const holds = (a, b) => (rule === 'and' ? a > at && a - b > lead : a > at || a - b > lead)
     for (let k = CALL_SIZES.length - 1; k >= 0; k--) {
-        if (win[k] > CALL_AT && win[k] - lose[k] > CALL_LEAD) return { side: 'up', size: CALL_SIZES[k] }
-        if (lose[k] > CALL_AT && lose[k] - win[k] > CALL_LEAD) return { side: 'down', size: CALL_SIZES[k] }
+        if (holds(win[k], lose[k])) return { side: 'up', size: CALL_SIZES[k] }
+        if (holds(lose[k], win[k])) return { side: 'down', size: CALL_SIZES[k] }
     }
     return null
 }

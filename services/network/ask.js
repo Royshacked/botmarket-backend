@@ -393,7 +393,7 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
                 const context = askContext(e, byCode, week, { questions, odds: oddsAll, influences })
                 const told = mine.map(o => `"${clean(o.q.text, 160)}" was dropped: its answer "${o.answer.label}" is priced ${Math.round(o.p * 100)}%, so its as-today range is not where it is likely to go on. Ask it again with as today on the path it is most likely on (its pace, the usual for that time of year) and the better and worse answers past it.`)
                 // With no open question of its own there is nothing to pile onto, and one asked again is not new: asked as if for the first time.
-                const symbol = e.kind === 'company' ? e.facts?.symbol : null, results = symbol ? await _io.results(symbol, week) : null
+                const symbol = KINDS[e.kind].reports ? e.facts?.symbol : null, results = symbol ? await _io.results(symbol, week) : null
                 const r = await askEntity(e, week, { results, told, since: context.own.length && !recentre ? since.get(e.code) ?? null : null, state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)), context, names, odds, run })
                 out.cost_usd += r.cost_usd
                 if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); continue }

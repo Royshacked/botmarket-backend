@@ -108,6 +108,10 @@ export const KINDS = Object.freeze({
         },
         sources: (e) => ({ news: [e.facts.symbol], series: [], price: { symbol: e.facts.symbol } }),
         hasState: true,
+        // It reports results on a calendar day, which one of its questions is answered on (ask.nextResults).
+        reports: true,
+        // It is run in a week only under a parent with a call the settings name (policy.companyOpen).
+        gated: true,
     },
     index: {
         layer: null, word: 'index', sends: false, calls: true, code: /^M_[A-Z]+$/,

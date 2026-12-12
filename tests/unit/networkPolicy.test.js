@@ -1,0 +1,53 @@
+// The network's settings (services/network/policy.js) and the company gate in the week (week.js). No network call.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { policy, companyOpen } from '../../services/network/policy.js'
+import { runWeek, _setIO as _setWeek } from '../../services/network/week.js'
+
+const KEYS = ['NETWORK_CALL_AT', 'NETWORK_CALL_LEAD', 'NETWORK_CALL_RULE', 'NETWORK_COMPANY_GATE', 'NETWORK_COMPANY_GATE_MONTHS']
+const withEnv = (vars, fn) => {
+    const old = Object.fromEntries(KEYS.map(k => [k, process.env[k]]))
+    for (const k of KEYS) delete process.env[k]
+    Object.assign(process.env, vars)
+    try { return fn() } finally { for (const k of KEYS) { if (old[k] === undefined) delete process.env[k]; else process.env[k] = old[k] } }
+}
+
+test('policy: the defaults for dev (Roy, 2026-12-12), each changed from .env', () => {
+    withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], months: 12 } }))
+    withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_MONTHS: '24' },
+        () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], months: 24 } }))
+    withEnv({ NETWORK_COMPANY_GATE: 'all', NETWORK_CALL_AT: 'x' }, () => {
+        assert.equal(policy().companies.gate, null, 'all: every company runs')
+        assert.equal(policy().call.at, 0.6, 'a value that is not a number keeps the default')
+    })
+})
+
+test('companyOpen: under an industry or a theme with a call on a gated side, by the months named', () => {
+    const month = (side) => ({ call: side ? { side, size: 'small' } : null })
+    const scored = new Map([['ind', { months: [month(null), month(null), month('up')] }], ['theme', { months: [month('down')] }]])
+    const co = (parents) => ({ code: 'C_X', parents })
+    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], months: 3 }), true)
+    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], months: 2 }), false, 'its up call is in month 3')
+    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up'], months: 12 }), false, 'a down call does not open it')
+    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up', 'down'], months: 12 }), true)
+    assert.equal(companyOpen(co(['ind', 'theme']), scored, { gate: ['up'], months: 12 }), true, 'one parent is enough')
+    assert.equal(companyOpen(co(['none']), scored, { gate: ['up'], months: 12 }), false, 'a parent not scored')
+    assert.equal(companyOpen(co([]), scored, { gate: null, months: 12 }), true, 'no gate')
+})
+
+test('runWeek: the layers above are scored before the companies, and a company under no up call is not run', async () => {
+    const E = (code, kind, layer, parents = []) => ({ code, kind, layer, name: code, parents, under: [], sources: {}, facts: {}, active_until: null })
+    const ents = [E('S_45', 'sector', 1), E('453010', 'industry', 2, ['S_45']), E('451020', 'industry', 2, ['S_45']),
+        E('C_A', 'company', 3, ['453010']), E('C_B', 'company', 3, ['451020'])]
+    ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
+    const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
+    const states = [{ entity: '453010', week: 'W', scored: { months: [{ call: { side: 'up', size: 'small' } }] } }, { entity: '451020', week: 'W', scored: { months: [{ call: null }] } }]
+    _setWeek({ read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
+        readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
+        answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
+        scoreWeek: async () => { order.push('score'); return {} } })
+    const r = await withEnv({}, () => runWeek('W'))
+    assert.deepEqual(r.closed, ['C_B'])
+    assert.ok(order.includes('read:C_A') && !order.some(x => x.includes('C_B')), 'only the company under an up call is read')
+    assert.ok(order.indexOf('score') < order.indexOf('read:C_A'), 'scored before the companies are read')
+})

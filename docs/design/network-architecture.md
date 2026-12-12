@@ -28,6 +28,10 @@ Marked **[Roy]**: decided by Roy. Everything else is the proposal that follows f
 - (2026-12-12) A question asks a MEASURE (its as today is its pace, centred by code) or an EVENT (its as today is "changes
   nothing"; "good as expected should move"). The far end leaning down — normal growth is as today, risks are events — is
   not corrected here: "that's a correction Prometheus and Proteus will do".
+- (2026-12-12) THE SETTINGS, each changed in .env as the budget grows (services/network/policy.js): the call is above 60%
+  OR 40 points ahead ("above 60% or above 40 diff"; was AND); on dev "only upsides": the company layer and its questions run
+  only for companies under an industry or theme with an UP call, by month 12 of its timeline ("company layer and questions
+  will be only from industries or themes with up calls").
 - A call has a size: small, medium or large, by the same rule at each. No single minimum move.
 - Every state is written once a week, in every layer, with news or without.
 - A CALL is never passed down; a MOVE is.
@@ -730,4 +734,12 @@ an EVENT (`asks`, code-checked; a timing question is an event); only a measure i
 outcome that changes nothing. And the far-end lean: "that's a correction Prometheus and Proteus will do" — the network
 leaves it. LLY and NVDA asked again under it ($0.10): the ASH readouts (56% up small), GTC (52% up small) and the
 retatrutide approval (76% up medium) move again; their measures stayed centred, none off after pricing.
+
+**The settings (2026-12-12).** [Roy]: "for the dev we will go only for upsides … company layer and questions will be only
+from industries or themes with up calls … above 60% or above 40 diff … parameters I can change when budget will grow".
+Built: policy.js (NETWORK_CALL_AT 0.6, NETWORK_CALL_LEAD 0.4, NETWORK_CALL_RULE or, NETWORK_COMPANY_GATE up,
+NETWORK_COMPANY_GATE_MONTHS 12); score.callOf reads it; runWeek scores the layers above (code, free) before a gated round and
+runs a company only under a parent with a call on a gated side by that month (the registry's `gated`; `reports` for the
+results question, so no step names a kind). On the sample re-scored: 20 calls (13 under AND); Health Care and Pharmaceuticals
+are up small from January, so 2 of 416 companies would run (LLY, PFE).
 

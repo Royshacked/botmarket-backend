@@ -13,6 +13,7 @@ import { askWeek } from './ask.js'
 import { oddsWeek } from './odds.js'
 import { influenceWeek } from './influence.js'
 import { scoreWeek } from './score.js'
+import { policy, companyOpen } from './policy.js'
 
 const LOG = '[network.week]'
 
@@ -29,8 +30,20 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
     const states = await _io.read('state', {}), last = lastStates(states, week)
     const done = new Set(states.filter(s => s.week === week).map(s => s.entity))
     const want = all.filter(e => KINDS[e.kind].hasState && (!codes || codes.includes(e.code)))
-    const out = { rounds: [], score: null, cost_usd: 0 }
-    for (const round of roundsOf(want, byCode)) {
+    const out = { rounds: [], score: null, closed: [], cost_usd: 0 }
+    for (let round of roundsOf(want, byCode)) {
+        // THE GATE (policy.js): a gated kind is run only under a parent with a call the settings name. The layers above are
+        // scored first (code, free), so this week's calls decide. With `apply: false` the last saved scores decide.
+        const gate = policy().companies
+        if (gate.gate && round.some(e => KINDS[e.kind].gated)) {
+            await _io.scoreWeek(week, { apply })
+            const scored = new Map((await _io.read('state', { week })).map(s => [s.entity, s.scored]))
+            const shut = round.filter(e => KINDS[e.kind].gated && !companyOpen(e, scored, gate))
+            round = round.filter(e => !shut.includes(e))
+            out.closed.push(...shut.map(e => e.code))
+            logger.info(LOG, 'the gate', { open: round.length, closed: shut.length, sides: gate.gate.join(','), months: gate.months })
+            if (!round.length) continue
+        }
         const these = round.map(e => e.code), unread = round.filter(e => redo || !done.has(e.code))
         const r = { codes: these }
         const got = unread.length ? await _io.readWeek(unread, week, { byCode, lastWeeks: new Map([...last].map(([c, s]) => [c, s.week])) }) : { read: new Map(), cost_usd: 0 }

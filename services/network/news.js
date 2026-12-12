@@ -69,7 +69,8 @@ export async function searchWeb({ name, system, user, from, until }) {
     try { payer = await _io.payer() } catch { /* unbooked */ }
     try {
         const r = await _io.call({ ...callOf('find_news'), systemPrompt: system, user, maxUses: WEB_SEARCHES,
-            onUsage: (usage, m) => { cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
+            // A reply with no usage costs nothing we can count, and must not crash the read (call.js does the same).
+            onUsage: (usage, m) => { if (!usage) return; cost += calcCost(m, usage); if (payer) _io.record(payer, m, usage).catch(() => {}) } })
         const { articles, refused } = readItems(r.text, r.results ?? [], from, until)
         logger.info(LOG, `${name}: searched`, { searches: r.searches, articles: articles.length, refused, cost_usd: cost.toFixed(2) })
         const gaps = articles.length ? [] : [`${name} web search: no usable item (${r.searches} searches, ${r.stopReason ?? 'unknown stop'})`]
