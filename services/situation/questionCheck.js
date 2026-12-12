@@ -17,7 +17,7 @@ import { situationDb } from './sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { PARTS } from './companyParts.js'
 import { readCompany } from './questionStore.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 import { logger } from '../logger.service.js'
 import { isOutput } from './entities.js'
 

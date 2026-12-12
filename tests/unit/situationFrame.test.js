@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { shapeFrames, agreeFrames, frameDue, frameNodes, framePrompt, frameFacts, _setIO, FRAME_DAYS, TOPICS } from '../../services/situation/frame.js'
 import { scoreIndustries, normalCdf } from '../../services/situation/industries.js'
-import { runsFor } from '../../services/situation/models.js'
+import { runsFor } from '../../services/network/models.js'
 
 const asOf = '2026-12-10', CODE = '60101010'
 const IND = [{ code: CODE, name: 'REITs', level: 'sub_industry' }]

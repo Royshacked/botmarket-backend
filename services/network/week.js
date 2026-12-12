@@ -1,0 +1,49 @@
+// THE WEEK (docs/design/network-architecture.md §9): steps 1–6 layer by layer from the top — each round of entities read,
+// checked for answers, its NOW written, asked, priced and mapped before the round under it starts, so each sees what was
+// just written above it — then steps 7–8 once on the whole network. Each step is its own module; this only orders them.
+
+import { logger } from '../logger.service.js'
+import { KINDS } from './kinds.js'
+import { read } from './store.js'
+import { roundsOf } from './entities.js'
+import { readWeek } from './read.js'
+import { lastStates, stateWeek } from './state.js'
+import { answerWeek } from './answered.js'
+import { askWeek } from './ask.js'
+import { oddsWeek } from './odds.js'
+import { influenceWeek } from './influence.js'
+import { scoreWeek } from './score.js'
+
+const LOG = '[network.week]'
+
+const _io = { read: (...a) => read(...a), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek }
+export function _setIO(io) { Object.assign(_io, io) }
+
+/**
+ * The week for `codes` (default: every active entity with a NOW) → `{ rounds: [{ codes, read, answered, state, ask, odds,
+ * influences }], score, cost_usd }`. An entity whose State for the week is written is not read again unless `redo`; every
+ * step leaves alone what it already did this week unless `redo`. `apply: false` writes nothing (the steps still run and pay).
+ */
+export async function runWeek(week, { codes = null, redo = false, apply = true } = {}) {
+    const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e]))
+    const states = await _io.read('state', {}), last = lastStates(states, week)
+    const done = new Set(states.filter(s => s.week === week).map(s => s.entity))
+    const want = all.filter(e => KINDS[e.kind].hasState && (!codes || codes.includes(e.code)))
+    const out = { rounds: [], score: null, cost_usd: 0 }
+    for (const round of roundsOf(want, byCode)) {
+        const these = round.map(e => e.code), unread = round.filter(e => redo || !done.has(e.code))
+        const r = { codes: these }
+        const got = unread.length ? await _io.readWeek(unread, week, { byCode, lastWeeks: new Map([...last].map(([c, s]) => [c, s.week])) }) : { read: new Map(), cost_usd: 0 }
+        r.read = { entities: unread.length, cost_usd: got.cost_usd }
+        r.answered = await _io.answerWeek(week, { codes: these, read: got.read, apply })
+        r.state = await _io.stateWeek(week, { codes: these, redo, apply, read: got.read })
+        r.ask = await _io.askWeek(week, { codes: these, redo, apply })
+        r.odds = await _io.oddsWeek(week, { codes: these, redo, apply })
+        r.influences = await _io.influenceWeek(week, { codes: these, redo, apply })
+        out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'odds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
+        out.rounds.push(r)
+        logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
+    }
+    out.score = await _io.scoreWeek(week, { apply })
+    return out
+}

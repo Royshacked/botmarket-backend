@@ -12,7 +12,7 @@ import { fetchSeries } from '../../providers/fred.provider.js'
 import { getFmpCandles } from '../../providers/fmp.price.provider.js'
 import { getEngineDb } from '../engineDb.js'
 import { situationDb } from './sourceDb.js'
-import { weekKey, weekly, ols } from './regression.js'
+import { weekKey, weekly, ols } from '../network/regression.js'
 import { logger } from '../logger.service.js'
 import { KINDS, kindOf } from './entities.js'
 

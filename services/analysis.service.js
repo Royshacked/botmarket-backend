@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { sessionService } from './session.service.js'
 import { callStructured } from './llmStructured.js'
-import { callOf } from './situation/models.js'
+import { callOf } from './network/models.js'
 import { recordUsage } from './tokenUsage.service.js'
 import { logger } from './logger.service.js'
 import { howWord, plainTrade } from './plainWords.js'

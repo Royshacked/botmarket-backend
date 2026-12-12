@@ -15,7 +15,7 @@ import { checkSectorState, SECTOR_SECTIONS } from './model.js'
 import { shapeAnswer, stateSchema, questionLines, REWRITE_NOTE, READ_NOTE, readOnly } from './state.js'
 import { sectorOf } from './sectors.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 
 const LOG = '[situation.sector]'
 const __dirname = dirname(fileURLToPath(import.meta.url))

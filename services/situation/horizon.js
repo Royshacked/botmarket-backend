@@ -48,9 +48,9 @@ export function effectEnded(node, effect, asOf) {
     return w != null && w.to <= 0
 }
 
-/** The two windows, in days from the run (Roy, 2026-11-25): near = 0–6 months, far = 6–24 months. */
-export const NEAR_DAYS = 183
-export const FAR_DAYS = 730
+/** The two windows, in days from the run (Roy, 2026-11-25): near = 0–6 months, far = 6–24 months. The network's own (network/windows.js). */
+import { NEAR_DAYS, FAR_DAYS } from '../network/windows.js'
+export { NEAR_DAYS, FAR_DAYS }
 /** A question is LONG past this many days: past the near window, so a May or June question does not take a long place. */
 export const LONG_DAYS = 240
 

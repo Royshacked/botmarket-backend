@@ -271,8 +271,8 @@ export async function callOpenAICompatOnce({
     return String(res?.choices?.[0]?.message?.content ?? '')
 }
 
-/** The reasoning effort a compat call asks for (OpenRouter's `reasoning.effort`): 'off' floors to low, as on Anthropic. */
-export const compatEffort = (effort) => (effort === 'medium' || effort === 'high' ? effort : 'low')
+/** The reasoning effort a compat call asks for (OpenRouter's `reasoning.effort`): 'off' floors to low, as on Anthropic; xhigh passes. */
+export const compatEffort = (effort) => (['medium', 'high', 'xhigh'].includes(effort) ? effort : 'low')
 
 /**
  * The text of a structured answer → the parsed object, or null. A model that wraps its JSON in a code fence or writes a
@@ -288,18 +288,19 @@ export function readJsonAnswer(text) {
 
 /**
  * ONE structured call — the compat twin of `callAnthropicStructured`, same answer `{ data, model, stopReason }`: the
- * schema as OpenAI's `json_schema` response format (not strict: the network's schemas are written for Anthropic), the
+ * schema as OpenAI's `json_schema` response format (not strict by default: the network's schemas are written for Anthropic;
+ * `strict: true` for a schema written strict, every field required — Luna leaves out fields a loose schema lets it), the
  * effort as `reasoning.effort`. An empty or unreadable answer is retried once (Luna's empty replies, 2026-11-01), then
  * `data: null`. A transport error throws, as the Anthropic one does.
  */
 export async function callOpenAICompatStructured({
-    endpoint = 'openrouter', wire, model, systemPrompt, user, schema, effort = 'high', maxTokens = 64000, onUsage, client = null,
+    endpoint = 'openrouter', wire, model, systemPrompt, user, schema, effort = 'high', maxTokens = 64000, onUsage, client = null, strict = false,
 }) {
     client ??= _clientFor(endpoint)
     const ask = () => client.chat.completions.create({
         model: wire,
         messages: [{ role: 'system', content: toSystemText(systemPrompt) }, { role: 'user', content: user }],
-        response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: false, schema } },
+        response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: Boolean(strict), schema } },
         reasoning: { effort: compatEffort(effort) },
         max_tokens: maxTokens,
     })

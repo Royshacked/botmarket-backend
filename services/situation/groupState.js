@@ -15,7 +15,7 @@ import { searchGroup } from './webNews.js'
 import { articleLines, isNoise } from './news.js'
 import { realDate, TAGS } from './model.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 
 const LOG = '[situation.groupState]'
 const __dirname = dirname(fileURLToPath(import.meta.url))

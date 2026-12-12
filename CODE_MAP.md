@@ -1375,6 +1375,42 @@ services/
                             score, returns, check, watch, validate, levels, map jobs, pipeline, reads, echo.service
                             (DELETED 2026-11-30 with Echo — Roy: "we don't need echo and event driven"; git history has it). Kept: the intake's Federal Register / FMP news / defense readers →
                             situation/intake.js.
+  ── THE NETWORK, REBUILT (docs/design/network-architecture.md, Roy's six principles, 2026-12-11; parts 1–6 built on an
+     11-entity SAMPLE, not on a schedule, the live forecast still reads situation/). One mechanism per job, every kind the same ──
+  network/kinds.js          THE KINDS (§2): the ONE list — economy, world, index, sector, industry, theme, company — each with its
+                            layer, its parents, its sources, whether it has a NOW and a call (`calls`). A new kind = one entry
+  network/entities.js       the Entity records from the kinds: who is above, what is under (neighboursOf), roundsOf (top-down)
+  network/records.js        THE SIX RECORDS (§3): entity, state, question, odds, influence, event — each an id and a check
+  network/store.js          ONE writer and reader (`network_*` collections): a write is checked; a change writes its EVENT
+  network/models.js         THE MODEL TABLE (§8): step → model, effort, runs (callOf / runsFor / modelFor / neededOf). Dev's
+                            SITUATION_TEST_MODEL gives one run; NETWORK_FULL_RUNS=1 keeps the design's runs (odds 3, influence 3)
+  network/call.js           ONE model call for every step: stepCall(step, …) → data + cost, booked to the house ledger
+  network/refs.js           how an answer names a list: refOf ("Q1. By…" is Q1), answerOf (key or label)
+  network/windows.js        NEAR ≤183 days, FAR 184–730: the one place (situation/horizon.js reads them)
+  network/universe.js       the companies that count in a group's move (cap, volume, common shares); companyLook reads it
+  network/moves.js          §7a: ratio + fit of each entity with its parents and the indices, from daily closes (members' prices
+                            for industries and themes). situation/moves.js and regression users take the formula from here
+  network/regression.js     weekKey / weekly / ols (moved from situation/)
+  network/news.js           step 1: an entity's news by web search; code keeps only returned URLs dated inside the week
+  network/series.js         §5: measured series with today, 12-month average and their past (five shares since 1985)
+  network/read.js           STEP 1, READ: news + series for each entity, its parents' series too; fetched once each
+  network/answered.js       STEP 2, DID IT HAPPEN?: due / settled-early questions checked twice (prompts/network_answer.md);
+                            an answered one settles, follow-ups under its other answers are dropped
+  network/state.js          STEP 3, THE NOW (prompts/network_state.md): what is happening, what decides it, undecided; levels and
+                            parent moves added by code
+  network/ask.js            STEP 4, ASK (prompts/network_ask.md): its questions over 24 months — set or ASSESSED dates (a timing
+                            question + its outcome when no date is set), follow-ups only where needed, moving answers with
+                            starts / lasts; the four places (win / lose × near / far) filled or with a reason
+  network/odds.js           STEP 5, ODDS (prompts/network_odds.md): every open question every week, base rate first; median of runs
+  network/outlook.js        §4: built by code on read — open questions with odds + influences reaching it; never stored
+  network/influence.js      STEP 6, INFLUENCES (prompts/network_influence.md): a verdict for every question × neighbour with a
+                            value (a schema built per entity), at least small, one measure for both sides, down a ratio only
+                            where it differs; links only to later questions (≥0.1). Three maps, each verdict their middle
+                            (agreeInfluences). toMap: only new questions or those whose odds moved 10 points; the rest keep theirs
+  network/score.js          STEPS 7–8: 5,000 seeded worlds, links shift odds, moves down by ratio, one event once per entity;
+                            win / lose × near / far and the CALL (60% and 40 points ahead, by size) saved on the State
+  network/week.js           runWeek: steps 1–6 round by round from the top, then 7–8. scripts/network-week.mjs (--codes,
+                            --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──
   ── its SECTOR LAYER (docs/design/situation-network-layers.md, 2026-11-23): a macro layer and one per GICS sector under
      it, ONE network (links cross layers), graded per layer. Built as TREES only: the layered build was deleted 2026-12-11 ──
@@ -1406,11 +1442,6 @@ services/
   situation/groupWeek.js    runGroupWeek: every industry and theme of the last run, state then questions; goes on where it stopped;
                             MAX_USD guards a runaway. BESIDE the live network, which does not read it; NOT on a schedule (the
                             switch is step 7). scripts/group-states.mjs: who is due, a paid dry run of codes, --apply
-  situation/models.js       THE MODEL TABLE (network-architecture.md §8, step 2, 2026-12-11): STEPS — step → model, effort,
-                            runs — for every network step, the trade, the setup, the heating read and the today list. A module
-                            names no model: `callOf(step)` goes into its call, `runsFor(step)`, `modelFor(step)`; `modelsNow()`
-                            is saved on every run (store.saveRun → `models`). SITUATION_MODEL / SITUATION_TEST_MODEL move the
-                            table at once; `mapBatch()`
   situation/records.js      THE FOUR RECORDS (network-architecture.md §2, step 1): toRecords (a run → entities, states,
                             questions, influences) / fromRecords (back, the same scores). NOTHING RUNS ON THEM YET — the next steps do
   situation/access.js       canSeeSituation — the ONE gate (route, Axl tool, board): the SITUATION_USERS allow-list, not
@@ -1462,7 +1493,6 @@ services/
                             DAILY_EVENTS (declared in the plan) and the monthly `industry_reactions` (aether
                             seed_industry_reactions.py, 2007–2025, survivors only); exposureLine for the prompt. The last
                             read is KEPT in `situation_exposures` (_id latest; readExposures) — a book's sensitivities.
-  situation/regression.js   weekKey / weekly / ols — pure, no imports (exposure.js re-exports them; allocationChecks' betas).
   situation/industries.js   mapBranches (MAP_RUNS=2 Opus calls, prompts/situation_industries.md: branch → ≤ 8 industries,
                             up/down + bucket, grounded in exposureLine; agreeEffects keeps what BOTH name, the smaller
                             bucket; each run through askInBatches — batches of models.mapBatch() (100 under the dev

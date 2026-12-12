@@ -8,7 +8,7 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { situationDb } from './sourceDb.js'
 import { CONTROL } from './scorecard.js'
 import { logger } from '../logger.service.js'
-import { callOf, modelFor } from './models.js'
+import { callOf, modelFor } from '../network/models.js'
 
 const LOG = '[situation.control]'
 

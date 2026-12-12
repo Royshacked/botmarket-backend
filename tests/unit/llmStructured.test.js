@@ -48,6 +48,9 @@ test('callOpenAICompatStructured: the schema as json_schema, the effort as reaso
     const cut = await callOpenAICompatStructured({ wire: 'openai/gpt-6-luna', model: 'gpt-6-luna', systemPrompt: 'S', user: 'U', schema: {}, client: fakeClient([reply('{"a"', 'length')]) })
     assert.deepEqual([cut.data, cut.stopReason], [null, 'max_tokens'])
     await assert.rejects(callOpenAICompatStructured({ wire: 'openai/gpt-6-luna', model: 'gpt-6-luna', systemPrompt: 'S', user: 'U', schema: {}, client: fakeClient([{ ...reply('{}'), model: 'other/model' }]) }), /provider served/)
+    const strict = []
+    await callOpenAICompatStructured({ wire: 'openai/gpt-6-luna', model: 'gpt-6-luna', systemPrompt: 'S', user: 'U', schema: {}, strict: true, client: fakeClient([reply('{}')], strict) })
+    assert.equal(strict[0].response_format.json_schema.strict, true, 'a schema written strict is sent strict')
 })
 
 test('callOpenAICompatWebSearch: the pages found come back beside the text; the searches and the charged cost are booked; an empty answer is asked once more', async () => {

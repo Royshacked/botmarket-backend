@@ -17,7 +17,7 @@
 // Each holding also gets its CALL AT ENTRY, from the house's forecast on the book's window — what the review's ratchet
 // (§9 M2) compares against. Never throws: a read that fails leaves its check out, and says so.
 import { logger } from './logger.service.js'
-import { weekly, ols } from './situation/regression.js'
+import { weekly, ols } from './network/regression.js'
 import { THEME_LEVEL, kindOfCode } from './situation/entities.js'
 
 const LOG = '[allocationChecks]'

@@ -1,8 +1,8 @@
-// The model table (services/situation/models.js): step → model, effort, runs; the two settings that move it at once.
+// The model table (services/network/models.js): step → model, effort, runs; the two settings that move it at once.
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { STEPS, callOf, testModel, modelFor, modelsNow, runsFor, neededOf, TEST_DB } from '../../services/situation/models.js'
+import { STEPS, callOf, testModel, modelFor, modelsNow, runsFor, neededOf, TEST_DB } from '../../services/network/models.js'
 import { giveOdds, _setIO } from '../../services/situation/odds.js'
 import { calcCost } from '../../services/tokenUsage.service.js'
 
@@ -78,7 +78,7 @@ test('modelsNow: every network step as it runs now, the layers below left out', 
 
 test('the table is the only place: no network module names a model, and every step in it is used', () => {
     const dir = new URL('../../services/', import.meta.url)
-    const files = ['situation', 'prometheus', 'proteus', 'heat', 'today'].flatMap(d => readdirSync(new URL(`${d}/`, dir)).filter(f => f.endsWith('.js') && f !== 'models.js').map(f => `${d}/${f}`)).concat('analysis.service.js')
+    const files = ['situation', 'network', 'prometheus', 'proteus', 'heat', 'today'].flatMap(d => readdirSync(new URL(`${d}/`, dir)).filter(f => f.endsWith('.js') && f !== 'models.js').map(f => `${d}/${f}`)).concat('analysis.service.js')
     const all = files.map(f => [f, readFileSync(new URL(f, dir), 'utf8')])
     assert.deepEqual(all.filter(([, t]) => /['"](claude-|gpt-)/.test(t)).map(([f]) => f), [])
     const text = all.map(([, t]) => t).join('\n')

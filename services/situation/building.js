@@ -23,7 +23,7 @@ import { situationDb } from './sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 import { KINDS, wordOf } from './entities.js'
 
 const LOG = '[situation.building]'

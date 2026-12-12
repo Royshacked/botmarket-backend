@@ -13,7 +13,7 @@ import { buildDataSections } from './state.data.js'
 import { fetchNews, articleLines } from './news.js'
 import { checkState, SECTIONS, TAGS } from './model.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 
 const LOG = '[situation.state]'
 const __dirname = dirname(fileURLToPath(import.meta.url))

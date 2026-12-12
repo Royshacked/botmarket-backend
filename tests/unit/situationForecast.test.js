@@ -1,6 +1,6 @@
 // THE FORECAST VIEW (services/situation/forecast.js; forecast-view.md §2, Roy 2026-11-28): the network's results for every
 // user, read-only — the view, an industry's story, a company's, and the week's note.
-import { modelFor } from '../../services/situation/models.js'
+import { modelFor } from '../../services/network/models.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { windowView, sectorOf, pathsOf, flagLines, forecastView, forecastLists, industryStory, companyStory, oddsSeries, oddsPath, groupOddsPath, notePrompt, writeNote, noteSchema, shapeNote, askedByUsers, keptBook, NOTES, SECTOR_NAMES, _resetKept } from '../../services/situation/forecast.js'

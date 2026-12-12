@@ -15,7 +15,10 @@
 import { situationDb } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { KINDS, MARKET_LEVEL, SECTOR_LEVEL, THEME_LEVEL, COMPANY_LEVEL, companyCode, kindOfCode, sectorCode } from './entities.js'
-import { groupLine, groupOf, ols } from './regression.js'
+import { groupLine, groupOf } from '../network/regression.js'
+// The ratio is measured one way for both networks until the switch (network/moves.js).
+import { moveRatio, USUAL_SPREAD } from '../network/moves.js'
+export { moveRatio, USUAL_SPREAD }
 import { marketIndex, sectorIndex } from './market.js'
 import { listThemes } from './themes.js'
 import { readUniverse, dollarVolume, MIN_DOLLAR_VOLUME } from './companyLook.js'
@@ -24,11 +27,6 @@ import { logger } from '../logger.service.js'
 
 const LOG = '[situation.moves]'
 export const MOVES = 'situation_moves'
-/**
- * How far a ratio usually sits from 1 (the test: 0.3 between companies, 0.2 between industries). A measurement less sure
- * than this is pulled toward 1: a company listed three weeks ago reads near 1 until its own prices say otherwise.
- */
-export const USUAL_SPREAD = 0.3
 /** A theme moves with a sector holding at least this share of its members. */
 export const THEME_SECTOR_SHARE = 1 / 3
 
@@ -38,28 +36,6 @@ const _deps = {
     market: (from) => marketIndex(from), sectors: (from) => sectorIndex(from),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
-
-const r3 = (x) => Math.round(x * 1000) / 1000
-
-/**
- * How `line` moves with `other` (both `{ dates, levels }`), on the days both have → `{ ratio, fit, days }`; with too few
- * days to measure, `{ ratio: 1, fit: null, days }`. Pure.
- */
-export function moveRatio(line, other) {
-    const at = new Map(other.dates.map((d, i) => [d, other.levels[i]]))
-    const x = [], y = []
-    let prev = null
-    for (let i = 0; i < line.dates.length; i++) {
-        const own = line.levels[i], its = at.get(line.dates[i])
-        if (!(own > 0 && its > 0)) continue
-        if (prev) { y.push(own / prev.own - 1); x.push(its / prev.its - 1) }
-        prev = { own, its }
-    }
-    const m = ols(x, y)
-    if (!m) return { ratio: 1, fit: null, days: x.length }
-    const sure = USUAL_SPREAD ** 2 / (USUAL_SPREAD ** 2 + m.se ** 2)
-    return { ratio: r3(1 + sure * (m.slope - 1)), fit: r3(m.r2), days: x.length }
-}
 
 /** An industry or a theme as the companies in it → its entity fields: the group a member is measured without. Pure. */
 const groupFrom = (symbols, lines) => groupOf(new Map(symbols.filter(s => lines.has(s)).map(s => [s, lines.get(s)])))

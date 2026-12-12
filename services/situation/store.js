@@ -8,7 +8,7 @@
 // on Render only.
 
 import { situationDb } from './sourceDb.js'
-import { modelsNow } from './models.js'
+import { modelsNow } from '../network/models.js'
 import { checkRun, checkState, checkSectorState, checkNode, checkLink, checkDropped, checkIndustry, checkForecast, checkOutside, newId } from './model.js'
 
 export const COLLECTIONS = Object.freeze({

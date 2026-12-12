@@ -18,6 +18,7 @@ import { getEngineDb } from '../engineDb.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { readMoneyLeaders, readAllFlows } from '../../api/strategy/industryData.service.js'
 import { logger } from '../logger.service.js'
+import { pointsOf } from '../network/series.js'
 
 const LOG = '[situation.data]'
 
@@ -136,18 +137,7 @@ export function stretchPercentile(close, { ma = BARS.ma50, window = BARS.m12, mi
  */
 export function seriesReading(spec, obs) {
     if (!Array.isArray(obs) || !obs.length) return null
-    let pts = obs
-    if (spec.yoy) {
-        const byMonth = new Map(obs.map(o => [o.date.slice(0, 7), o.value]))
-        pts = obs.map(o => {
-            const prev = byMonth.get(`${Number(o.date.slice(0, 4)) - 1}${o.date.slice(4, 7)}`)
-            return prev ? { date: o.date, value: (o.value / prev - 1) * 100 } : null
-        }).filter(Boolean)
-    } else if (spec.qoqAnnualized) {
-        pts = obs.slice(1).map((o, i) => ({ date: o.date, value: ((o.value / obs[i].value) ** 4 - 1) * 100 }))
-    } else if (spec.monthlyChange) {
-        pts = obs.slice(1).map((o, i) => ({ date: o.date, value: o.value - obs[i].value }))
-    }
+    const pts = pointsOf(spec.yoy ? 'yoy' : spec.qoqAnnualized ? 'qoq' : spec.monthlyChange ? 'change' : 'level', obs)
     if (!pts.length) return null
     const last = pts.at(-1)
     const cutoff = _addDays(last.date, -90)

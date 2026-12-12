@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { oddsOwn, ownNodes, influenceAll, scoreValue, callOf, splitOf, SIZES } from '../../services/situation/value.js'
 import { branchList, mapPrompt, mapBranches, scoreIndustries, _setIO as setMapIO } from '../../services/situation/industries.js'
-import { runsFor } from '../../services/situation/models.js'
+import { runsFor } from '../../services/network/models.js'
 import { saveOdds, _setDeps as setStore, _resetIndexes, OWN_QUESTIONS, EVENT_LOG } from '../../services/situation/groupStore.js'
 
 const asOf = '2026-12-11', BANKS = '40101015', SPY = 'M_SPY'

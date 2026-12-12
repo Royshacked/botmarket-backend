@@ -1,301 +1,681 @@
-# The network's architecture: one shape for every layer (2026-12-11)
+# The network: one design for every entity (rewritten 2026-12-11)
 
-Status: steps 1 to 3 of §9 BUILT 2026-12-11 (§13); the rest is DESIGN. The rules in force are still `situation-network-current.md`. The principles (§1)
-are Roy's, 2026-12-11, and so are the four decisions of §11; the rest is the proposal that follows from them.
-When a step of §9 ships, its rows move to `situation-network-current.md`.
+Status: DESIGN, written again from the beginning (Roy, 2026-12-11: "do the design all over again from the beginning … only at
+the end, when it's complete, we will check what is wrong"). Nothing in this document is built yet in its final shape. The live
+network keeps running on `situation-network-current.md` until the switch (§13, part 7); then that network's code and its
+design text are deleted.
 
-Why: the review of 2026-12-11 found that industries have no state of their own, that "win" means one thing in the mapping
-and the grading and another on screen, and that each layer is its own code, so a new aspect means changing many files.
+How it is built: this document first, complete. Then the parts of §13 in order. Each part is checked against this document and
+the principles (§1) before the next starts (§14); RESULTS (calls, counts, odds) are not judged until every part is built.
 
-## 1. The principles (Roy)
+Marked **[Roy]**: decided by Roy. Everything else is the proposal that follows from them.
 
-1. **The layers:** macro + geopolitics + sectors → industries / sub-industries / themes → companies → trades → setups.
+## 1. Principles
+
+**Roy's six (2026-12-11):**
+1. **Layers:** macro + geopolitics + sectors → industries / sub-industries / themes → companies → trades → setups.
 2. **Each layer has a state.**
 3. **A state is influenced** by the questions above it, or by its own possible futures.
-4. **A win, for now, in every contract:** above 60%, and more than 40 points between win and lose. The odds are the
-   chance the entity's value rises compared to ITSELF, never against an average or a parent.
-5. **Plug and play:** a new aspect is added with as little change as possible.
+4. **A win, in every contract:** above 60%, and more than 40 points between win and lose. The odds are the chance the
+   entity's value rises compared to ITSELF, never against an average or a parent.
+5. **Plug and play:** a new kind, a new entity or a new source is added with as little change as possible.
 6. **A question's possible results can influence** other chains in the same layer, the state they came from, the next
    layer's states, and the layers above.
 
-Still standing from before: the indices are an output, never an input; nothing is argued from "priced in"; no limits
-while developing, only guards that log.
+**Roy's decisions (2026-12-11):**
+- Influence skips no layer.
+- An "as today" answer pushes nothing. For something already moving, "as today" is its PACE.
+- A call has a size: small, medium or large, by the same rule at each. No single minimum move.
+- Every state is written once a week, in every layer, with news or without.
+- A CALL is never passed down; a MOVE is.
+- Geopolitics is its own entity in the macro layer, beside the economy, with no call (2026-12-11, §2).
+- Luna runs every step until the costs are dealt with; the models are picked at the end, by test.
+- The UI comes last.
+- The largest companies inside an industry's line: left for now.
+- Clean code: one mechanism per job, shared by every entity; what is replaced is deleted, not left beside.
 
-## 2. The building blocks
+**Standing from before:** the indices are an output, never an input; nothing is argued from "priced in"; while developing there
+are no limits, only guards that log; a fact is never stated past its source's date.
 
-Four records, the same for every network layer. Trades and setups keep their own records (`prometheus-company-layer.md`,
-`proteus-setup-layer.md`) and read the company's state.
+**What follows for the code (the test of every part, §14):**
+- **No step knows a kind.** A step takes an entity and its kind's entry (§2) and does the same thing for all. If a step has to
+  ask "is this the economy?" or "is this a sector?", the design is broken there.
+- **One mechanism, one place.** Reading news, reading a series, writing a state, asking, giving odds, mapping influences,
+  passing, scoring, grading: each is one module, used by every entity.
+- **One shape of data** (§3) from the first step to the score. No step converts to an older shape.
+
+## 2. Kinds and entities: the registry
+
+ONE list says what the network's kinds are. Each kind is one entry of the same shape; adding a kind is adding an entry, its
+sources and its state prompt. Nothing else changes.
+
+| Kind | Layer | How many | Its parent (above it) | What is under it | Sends influence | Makes a call |
+|---|---|---|---|---|---|---|
+| economy | 1 | one: the US economy | none | the sectors | yes | no |
+| geopolitics | 1 | one: "the world" [Roy] | none | the sectors | yes | no |
+| sector | 1 | 11 (GICS) | the economy and the world (the same layer, above it in role) | its industries and themes | yes | yes |
+| industry | 2 | the GICS baskets the network covers, kept by hand | its sector | its companies | yes | yes |
+| theme | 2 | the live themes | the sectors holding at least a third of its members | its members | yes | yes |
+| company | 3 | the covered companies (Prometheus's live trades) | its most specific industry basket, and its themes | its trades (outside this network) | yes | yes |
+| index | output | S&P 500, Nasdaq-100, Russell 2000 | — | — | no: it only receives | yes, as an output |
+
+**The economy and geopolitics** ([Roy], 2026-12-11) are the macro layer's state, as two entities: each has its own NOW, its own
+sources (the economy official statistics, geopolitics the news of wars, sanctions, trade and diplomacy) and its own questions,
+so neither crowds the other out. Neither has a value of its own, so neither makes a call: their answers move the sectors and,
+sideways, each other ("the strait closes" → "Brent above $115"). Each open conflict or dispute is an item of the world's
+state with its own questions; if one grows too big, it becomes an entity of its own by a registry entry, with no step changed.
+
+Trades and setups (layers 4 and 5) keep their own records (`prometheus-company-layer.md`, `proteus-setup-layer.md`) and read
+the company's state; this network ends at the company.
+
+**Same layer** means the entities of one layer: the economy, geopolitics and the sectors are layer 1; industries and themes
+layer 2; companies layer 3. **Neighbours** of an entity: its parents, what is under it, and the others of its layer.
+
+**An entry holds:**
+
+| Field | What it is |
+|---|---|
+| `kind`, `layer`, `word` | its name, its layer, what a reader is told it is |
+| `sends` | false for an output only |
+| `calls` | false for an entity with no value of its own (the economy, geopolitics) |
+| `entities()` | which ones exist now (the themes come and go; a new one needs nothing else) |
+| `find(facts)` | its entities now; none for a kind kept by hand (the industries) |
+| `parents(e)` | who is above it, as entity codes; what is UNDER an entity is the other way round, worked out once for all kinds |
+| `sources(e)` | what it reads: news topics, measured series (§5), filings, its price line |
+| `hasState` | whether it has a NOW (§4): every kind but the index; one prompt for all |
+
+Each entity carries its `about` (what it is, in a sentence, for every prompt) and its price in `sources` (a symbol or its
+basket's line), used for grading and for the measured moves (§7a).
+
+## 3. The records
+
+Six records, the same for every kind. Each is stored in its own collection, and every change to one is written to the event
+log.
 
 | Record | Holds |
 |---|---|
-| **Entity** | code, name, kind, layer, parents, its sources, how it is graded |
-| **State** | the entity, a date, the NOW and the OUTLOOK (§3) |
-| **Question** | the entity it belongs to, today's level, its possible results with odds and which one means "as today", its date, the result it hangs under (if any) |
-| **Influence** | from one possible result → to a question's result or to an entity; direction, size, when it starts, how long it lasts, why, and the event it began with |
+| **Entity** | code, kind, name, parents, under, about, sources, active since / until |
+| **State** | entity, week (as of), NOW (§4), measured levels at that date, the model and run that wrote it; and what it ASKED that week (§6): its four places, what is under it, the gaps left (2026-12-12, part 4); and what it MAPPED (§7): the gaps left, the model and run (part 5) |
+| **Question** | entity (whose it is), the text, its date (`by`), today's level, its answers (§6: each with what it does to the entity's own value — direction, size, when it starts, how long it lasts), which answer is "as today", the answer it hangs under (if any), its status (open, answered, dropped), the week it was asked |
+| **Odds** | question, week, the chance of each answer, the base rate written first (§8), the model and run |
+| **Influence** | from (a question's answer) → to (an entity, or another question's answer); direction, size, when it starts, how long it lasts, why, the EVENT it began with (§7), the week it was mapped; ENDED (a week) when a later mapping of its entity no longer names it — never deleted |
+| **Event** | append only: what changed (which record), when, why, the run and the model that did it |
 
-Everything that changes one of them is written to an **event log**: what changed, when, why, and the run and model that
-did it. The log answers "why did this call change?" and lets a past run be replayed.
+The OUTLOOK (§4) is not a record: code builds it from these when it is read.
 
-## 3. The state: now and outlook
+## 4. The state: NOW and OUTLOOK
 
-- **NOW** — what is true today, dated and sourced. Only something that HAPPENED changes it.
-- **OUTLOOK** — what could happen: the entity's open questions and the influences that reach it, with their odds. Code
-  puts it together; no model writes it. It changes whenever an odds changes, here or in a layer that reaches it.
+**NOW** (written by step 3, §9): what is true today, dated and sourced, never an odds.
+- what is happening: short dated items, each a fact or a reading, each with its source;
+- what decides it: the drivers, each with where it stands today, and what would push it up or down;
+- what is undecided, with the date it should be decided;
+- the measured levels of its own series at this date (§5), by code;
+- the move of its parent, by code (§7a): "it moves about 1.4% for each 1% its sector moves; that explains a third of its moves".
 
-Example: "the Fed hikes, 62%" sits in the banks' outlook. When the Fed hikes, it moves to their NOW, and the next run can
-ask new questions from there.
+The same shape for every kind; only the prompt's words about what the kind is come from its entry. An entity with no news still
+gets a state that week ("nothing new since …").
 
-**An industry's state** is the new piece. It is short and answers three things: what is happening now, what decides this
-industry, what is undecided. "Nothing open now" is a valid answer, with its reason.
+**OUTLOOK** (built by code, never written by a model): the entity's open questions with their odds, and the influences that
+reach it from its neighbours' questions, with their odds.
 
-**The circle guard.** The rule today is that the description carries no odds, so the model never reads its own numbers
-back as evidence. It stays: the step that sets an entity's odds reads its NOW and the outlook of OTHERS, never its own.
+**The circle guard:** the step that gives an entity's odds reads its NOW and the OUTLOOK of OTHERS, never its own; no model ever
+reads its own numbers back as evidence.
 
-## 4. How influence moves
+## 5. Measured series and their past
 
-1. **Both ways, one layer at a time.** Down: macro and sectors → industries and themes → companies. Up: the same in
-   reverse. Sideways inside a layer. **No layer is skipped** (Roy): macro reaches a company through its industry or
-   theme. A company exposed in its own way (an exporter to a tariff) has that in its own state, as its own question.
-   Today macro questions are also mapped straight onto companies; that ends at step 6 of §9.
-2. **No echo.** What a layer sends up never includes what it received from above. Without this, macro moves
-   semiconductors, they move Nvidia, and Nvidia sends the same news back as if it were new.
-3. **One event counts once per entity.** Every influence carries the event it began with. If one event reaches an entity
-   by several routes, only the most direct one counts.
-4. **One pass up, one pass down, then stop.** A new state starts new questions in the NEXT run, never in the same one.
-5. **The move counts, not the level** (as today, `propagate.js`): an odds already set with a source in view moves only by
-   what changed since.
-6. **Output-only entities** (the S&P 500, Nasdaq-100, Russell 2000) receive influences and send none.
+A source of an entity can be a measured series (an official statistic, a price, a count). For each, code keeps:
+- today's level, with its date, and its average over the last 12 months;
+- how far it moved over 3, 6, 12 and 18 months in the past (since 1985 where it exists), as five shares of the past cases;
+- for a pace that comes back to its usual level (growth, inflation, a monthly change), its past read from a level like today's,
+  and its usual level.
 
-### 4a. The move of the layer above (Roy, 2026-12-11)
+ONE service reads every series and writes these lines; every kind lists its own series in `sources`. **An entity reads its own
+series and those of every entity above it** (2026-12-11, part 2): what the economy measures reaches every sector and industry;
+a series given to a sector reaches its industries. The asking step (§6)
+sets its ranges by them and the odds step (§8) starts from them. A question about a measured series is answered by code when
+its date comes (§9, step 2).
 
-The sector's move goes into the industry's state, and the industry's move into the company's. **A call is never passed
-down; a move is.** It is ONE input of the state, beside the entity's own questions: those are asked exactly as before, and
-the two together change what the state is predicted to be. An index is a fact about an entity ("moves 1.5% when the S&P
-moves 1%"), never an influence.
+Why code: asked to recall them, Luna missed the past badly (core inflation staying in range: 45% given, 73% measured), and
+more effort did not change that (2026-12-11).
 
-**How much** is measured by code (`moves.js`): each entity's daily moves against the others' → a ratio, and how much of its
-moves that explains. One service; a new kind is one entry in the registry and its price line; a new theme needs nothing.
+## 6. Questions
 
-Measured 2026-12-11: an industry explains about a third of a typical company's daily moves, a sector about half of an
-industry's. The rest is the entity's own, which is what its own questions are for. Tested on 2,348 companies, the ratio of
-the first 7 months against the next 7: 34% of the moves explained, against 30% when every ratio is taken as 1.
+A question belongs to ONE entity. It asks what decides that entity's value; it is written in step 4 (§9) from the NOW, the
+OUTLOOK and what is already asked.
 
-Open (Roy, 2026-12-11: "leave it for now"): the industry lines count every company the same, so the largest companies follow theirs loosely (Nvidia
-0.56, Apple 0.18).
+**What is asked:**
+- what really decides the value of the entity over the next 24 months: its drivers, and what is undecided;
+- its OWN: never what is already asked by it, by an entity above it, or by an entity beside it;
+- never whether an entity or an index rises or falls: that is what the network answers;
+- **what is under it, one by one:** every entity under it is accounted for: the question that moves it, or why its own
+  questions are enough;
+- **follow-ups, only where needed** ([Roy], 2026-12-12): for every answer better or worse than today, whether it opens a
+  DIFFERENT decision, on a later date, that matters as much. If so, it is asked, hanging under that answer; the same
+  measure read again later is not a follow-up; an answer with none says why;
+- none, when nothing is open: the four places (below) then say why.
 
-## 5. Odds, calls and grading
+**Its answers:** 2 to 4, excluding each other and covering what can happen.
+- exactly one is "as today" ([Roy] it pushes nothing); today's level is inside its range, near its middle; its range is set by
+  how far the thing moved in the past over the same time (§5);
+- there is a clearly better answer and a clearly worse one than today, or the question says why one side cannot happen;
+- each answer says what it does to the entity's own value: up, down or none, and its size (small, medium, large). Better and
+  worse answers equally far from today get the same size;
+- a follow-up's "as today" is the world right after the answer it hangs under, and its moves are what it ADDS.
 
-- **The score** stays a simulation: in each simulated world every event happens or does not, once, for everyone.
-- **An influence on an entity is on its own value.** "The Fed hikes" says what it does to banks' value, not to banks
-  against the average industry. In a broad fall most industries may lean down together; that is a result, not an error.
-- **An "as today" answer pushes nothing** (Roy): an answer that says nothing changes has no influence on any entity.
-- **A win needs a minimum move** (Roy): a simulated world counts as a win or a loss only past a minimum size, so many
-  small influences cannot make a call by themselves. In between is "flat". The size is set in step 4 of §9, by test.
-- **The call** is principle 4, in one place in the code, for every kind of entity.
-- **Borrowed odds are marked.** An entity no question reaches shows its parent's odds as its parent's, and makes no call.
-- **"No effect" is not cover.** A place (win / lose, near / far) counts as asked only if a question really moves the
-  entity, or a reason says why nothing can. On 2026-12-11, 100 of 255 "mapped smaller" places had no effect at all.
-- **Grading follows the meaning:** event odds by what happened; calls by the entity's own price. Against the average
-  industry is shown beside it, never as the verdict.
+**Its date:** the day it is answered, and what happens that day (a meeting, a release, a ruling); not a window's last day
+unless it is decided then. **A date is SET or ASSESSED** ([Roy], 2026-12-12), one rule for every question of every layer: is it
+certain that the thing happens by its date? SET: certain — on a schedule or bound to happen (a meeting, a data release,
+results, a ruling with a date), its day from its schedule if not known exactly — one question. ASSESSED: not certain WHETHER
+it happens by then (a strait closes, a merger closes) — a timing question is asked ONLY then, and such an event is never
+left out: a TIMING question asks whether it happens by the assessed day ("not by then" is as today), and the
+OUTCOME question hangs under its "it happens" answer, on the same day. The odds multiply: a set date is a timing question
+answered yes for sure. "It happens" moves nothing when its outcome carries the move; when the event is itself the move, it
+moves and needs no outcome question. NEAR questions are answered within the near window, FAR ones in the far window (§10);
+the dates are given to the model as days, not months, and code refuses one outside them. A follow-up is answered later
+than what it hangs under; an outcome, on its timing question's day.
 
-## 6. The steps of a run
+**The four places:** something that could make the entity WIN and something that could make it LOSE, NEAR and FAR. Each is
+filled by a question of its own, an existing question that reaches it, or a reason that nothing can move it that way then.
 
-Each step is written once and runs on any entity of any network layer.
+**Code holds the rules** above that it can check; a broken rule sends the whole answer back once, with what was broken; what is
+still wrong is logged as a gap.
 
-| # | Step | In | Out |
-|---|---|---|---|
-| 1 | Read | the entity's sources | dated news and measured levels |
-| 2 | Did it happen? | open questions, the news | answered questions |
-| 3 | State | the old NOW, the news, the answers | the new NOW |
-| 4 | Ask | the NOW, the outlook, what is already asked | new questions |
-| 5 | Odds | the questions, the NOW, others' outlook | odds on every open question |
-| 6 | Influences | new or changed questions, the entities in reach | influences |
-| 7 | Pass | all influences | one pass up, one pass down (code) |
-| 8 | Score and call | the whole network | win / lose odds, near and far (code) |
+## 7. Influence
 
-Two changes of order from today: **the state is written before the questions**, not at the end of the run, and **every
-open question gets fresh odds each week**, not only those the news touched. Both the odds and the influences steps see
-today's measured levels.
+An influence goes from ONE answer of a question to:
+- **an entity's value** — direction and size on its OWN value (§1.4), when it starts and how long it lasts;
+- **another question's answer** — that answer becomes more or less likely if this one happens (a chain across entities).
 
-**Every state is written once a week** (Roy), in every layer, with news or without, so a quiet industry is not missed.
-The daily look stays as today: cheap, and between weeklies it runs the steps only for the entities the news touches.
+**Where it may go ([Roy]: no layer is skipped):**
+- the question's own entity: written with the question (§6), not mapped again;
+- the neighbours (§2): the layer above, the layer below, the same layer.
+- **down a layer, by what is measured** (2026-12-12, part 5): where code measured how the one below moves with this one
+  (§7a), that ratio already carries this entity's move down, so an influence is mapped only where an answer hits it in its
+  own way (more or less than the ratio, or the other way). Where nothing was measured (no price line above, as the economy
+  and the world; or none yet below), an influence is the only route, and every clear one is mapped. The prompt shows each
+  one below with its measured link or none — the rule follows the data, not the kind.
+An influence never jumps over a layer: the economy reaches a company through its industry and its themes. A company exposed in
+its own way (an exporter to a tariff) has that as its own question.
 
-## 7. The patterns in code
+**An "as today" answer has no influence** ([Roy]). An answered question becomes part of the NOW and influences through it.
 
-| Pattern | Where |
-|---|---|
-| **Registry** | one list of kinds; each kind one entry of the same shape |
-| **Pipeline** | the eight steps of §6, none of which knows the kind it runs on |
-| **Belief network** | the passes of §4 (pure code, no model) |
-| **Event log** | §2; append only |
+**Every influence carries its EVENT:** the question its chain began with (a follow-up's event is the first question above it).
 
-A kind's entry, as a sketch:
+### 7a. The move of the layer above ([Roy]: "a call is never passed down; a move is")
 
-```js
-{
-  kind: 'industry',
-  layer: 2,
-  entities: () => [...],            // which ones exist
-  parents:  (entity) => [...],      // who is above it
-  sources:  (entity) => [...],      // what it reads: web topics, measured series, filings
-  statePrompt: 'network_state_industry.md',
-  priceOf:  (entity, date) => ...,  // how its calls are graded
-  sends: true,                      // false: an output only (the indices)
-}
-```
+Code measures, for each entity and its parent, how much it moves when the parent moves (a ratio) and how much of its moves that
+explains (`fit`), from daily closes. ONE service for every pair; a new kind is its price line. The ratio is a fact in the NOW
+(§4), and in the score (§10) the parent's simulated move reaches the entity through it. The indices are measured too, as facts
+about an entity, never as influences.
 
-**The test of "plug and play":** adding the US dollar is one entry, its source, its parents and one state prompt. If a
-step has to ask "is this a currency?", the design is broken there.
+## 8. Odds
 
-## 8. The models: one table
+Every open question gets fresh odds every week (step 5, §9), not only those the news touched.
+- The model reads the question, the entity's NOW, the measured levels and their past (§5), and the OUTLOOK of the neighbours;
+  never its own (§4).
+- For each question, first the BASE RATE: how often such a thing happened over a stretch as long as from today to its date —
+  from the measured past when the series is measured, else from what is known of the past. Then today's news, as a change
+  from the base rate.
+- A follow-up's odds assume what it hangs under happened.
+- No "priced in". The odds of each answer add up to 1.
 
-One table replaces the settings now spread over about 15 files: step → model, effort, number of runs. Each run saves the
-models it used. Now we set only what a step NEEDS; the models are picked at the end, by test.
+## 9. The steps of a week
 
-| Step | Judgement | What matters | Starting level |
-|---|---|---|---|
-| Find the news | low–medium | web search, true dates and sources | middle |
-| The daily look | low | cheap, every day | cheap |
-| State | medium | accurate, invents nothing | middle |
-| Ask | high | finds what really decides | strong |
-| **Odds** | **high** | calibrated numbers | **strong** |
-| **Influences** | **high** | right direction and size, the whole list covered | **strong** |
-| Did it happen? | medium | a wrong "yes" does real damage | middle, checked twice |
-| Stories and notes | low | clear writing | cheap or middle |
-| Pass, score, call | none | — | code |
+Every step is written once, runs on any entity of any kind, and writes records and events.
 
-**Picking:** two or three models on the same saved inputs, step by step; the cheapest that does the job well. Influences
-start from `docs/mapping-test-set` (a draft). Odds need answered questions, so they take longest. **Luna runs every step until then**
-(Roy, 2026-12-11), web searches too: good for checking the flow, not for judging the calls.
-
-**Cost:** the industry states are measured (§13, step 3); the odds and the influences of the new questions are not. Savings
-are left for later (Roy, 2026-12-11): caching the shared text, which no Claude call of the network does yet and which
-matters for the odds and the influences, not for the states; batch mode at half price, for a weekly run that can wait;
-one news search for related industries.
-
-## 9. Getting there
-
-The current network keeps running until step 7. Each step is tested before the next.
-
-| # | Step | Done when |
-|---|---|---|
-| 1 | The records and the registry, filled from today's network — **BUILT** | the same scores come out as today |
-| 2 | The model table — **BUILT** | any step's model changes in one line |
-| 3 | **The industry state** — **BUILT** (beside the live network) | every industry has a dated state, and its own questions or a reason for none |
-| 4 | Influences on the entity's own value; the call and the grading the same — **BUILT** (beside the live network); every call has a size | one meaning of "win" from the prompt to the grade |
-| 5 | The passes: no echo, one event once | the tests of §10 hold |
-| 6 | Companies on the same steps; a company's own big event opens its chain | a company needs no call above it to be asked about; and no call above it stands in for its own (`networkView.speaksFor`: an industry's, sector's or theme's call speaks for a company today) — it shows its parent's odds, marked, with no call |
-| 7 | Side by side with today's network, then the switch | Roy chooses, on the comparison |
-| 8 | Pick the models (§8) | the table is filled from tests |
-| 9 | Freeze the rules, start the forward test | a start date is written down |
-| 10 | **The UI** (§12) | — |
-
-## 10. How we know it works
-
-- **Code tests:** one event by two routes counts once; nothing sent up comes from above; a run always ends; a new kind
-  runs with no change to a step.
-- **Stability:** the same world run twice gives nearly the same calls.
-- **The odds:** against what happened, and against equal odds. Ten questions were graded by 2026-12-11, far too few.
-- **The calls:** against the entity's own price at 3 and 6 months, and against the plain question asked with no network
-  (`control.js`, which must ask with the same meaning of "win").
-- A rule changed after the freeze starts the count again.
-
-## 11. Decided by Roy, 2026-12-11
-
-| Question | Decision | Where |
-|---|---|---|
-| Can influence skip a layer? | No | §4.1 |
-| What does an "as today" answer do? | Pushes nothing | §5 |
-| How small a rise is a win? | No single minimum: a call is small (1), medium (2) or large (3), by the same rule at each (2026-12-11) | §5 |
-| Which model, until the costs are dealt with? | Luna, for every step, web searches too | §8 |
-| How often is a state written? | Once a week, every state | §6 |
-| What is "as today" for something already moving? | Its PACE: prices that keep rising as fast push nothing. Proposed 2026-12-11 and built so; Roy said to go on | §5, step 3 |
-
-**Watched in step 4** (measured 2026-12-10, before it; what came of it is in §13):
-- The mapping trial gave 87 near calls up and 1 down BECAUSE its "as usual" answers were mapped up: it ran without this rule.
-- Leaving the "as today" links out of the live network moved far calls from 26 up / 39 down to 42 / 23, but near calls
-  to 79 / 1. So the rule alone does not balance the near calls.
-- A no-clear-move zone of 1 barely changed the trial's calls, so a minimum move may have to be larger than that.
-- The rule needs each question to store TODAY'S LEVEL and which answer means "as today". Luna could name that answer for
-  98 of 320 questions, so it is set when the question is written, not guessed afterwards.
-- Several questions on one theme (the Fed, inflation, tariffs) still add up as if independent. §4.3 covers one event by
-  several routes, not several questions on one theme; step 4 has to settle this too.
-
-Both rules are tested together on one saved network, and the split of calls is shown to Roy before anything goes live.
-
-## 12. The UI — last
-
-Not designed here. We go through it at the end, when the records it shows are settled. It will have at least these to
-place: an industry's state (now and outlook), borrowed odds marked as borrowed, what influenced an entity from above, from
-below and from the side, and why a call changed (the event log).
-
-## 13. Built
-
-**Step 1 (2026-12-11).** On the live run of that week, the old and the new code give the same scores, lists, flags, pages
-and prompts; and the run read as records and back gives the same network and the same scores.
-
-- `services/situation/entities.js` — the registry: macro, the indices, sectors, the GICS levels, themes, companies. The
-  checks on a code's first letters, spread over about 20 files, read it now.
-- `services/situation/targets.js` — one list of what a run is scored for.
-- `services/situation/records.js` — the four records, both ways. **Nothing runs on them yet.**
-- Deleted: the layered build (its caps, its promotion, its prompt, its setting) and the exports nothing used.
-
-Left for later, on purpose:
-- **The event log** — it records changes, and nothing writes these records yet: step 3.
-- **`today` and `as_today` on a question** are empty: they are set when a question is written (§11), step 3.
-- **The registry holds what today's code needs.** The state prompt, the sources and the price (§7) join it with the steps
-  that use them.
-- **The state prompts still describe questions** they no longer write: step 3 rewrites them.
-
-**Three bugs step 1 found, fixed (2026-12-11):** a company never got its SECTOR's call (the row is `S_45`, the company
-holds `45`) — the sector now speaks after the nearer baskets and before the themes; the outcomes review was offered a
-follow-up the code refused; a dead setting. And one found on the way: the today list never found a THEME's call, saved as
-"Quantum (theme)" and looked up as "Quantum".
-
-**Step 2 (2026-12-11).** `services/situation/models.js`: one line a step — model, effort, runs. No value changed: the
-models are picked in step 8. The trade, the setup, the heating read and the today list are in it too. Each run saves the
-models its steps were set to (`models` on the run). A test fails when a module names a model itself, or when a line of the
-table is used by nothing.
-
-**Step 3 (2026-12-11).** Every industry and theme has its own state and questions, on dev, beside the live network:
-152 states, 494 questions, $12.95 (40 searched by Sonnet, 112 all on Luna for $5.02). No failure, no empty place, no "as
-today" answer that pushes; 512 answers up and 505 down; 269 of the questions are answered past six months.
-- Doubtful: not ONE of the 608 places was answered "nothing can move it", so some questions may be forced.
-- The weekly run is on no schedule, and nothing answers these questions yet (step 5).
-
-**Step 4 (2026-12-11).** `services/situation/value.js`, tried by `scripts/value-trial.mjs` on a saved copy of the last run.
-- **Own value:** `prompts/situation_influences.md`. The old prompt (against the average industry) stays the live network's.
-- **As today** (`frame.js`, brought back from 2026-12-10): today's level, the answer that means as today, and the topic. That
-  answer is not even asked about, and pushes nothing. An ANSWERED question pushes nothing either: it is part of today.
-- **One subject counts once:** a topic's questions are averaged and drawn together.
-- **Grading:** the verdict reads the calls' own price; against the average is beside it. The control is asked the same.
-  Both apply to the live scorecard now; the forward test had not started. A call is graded right when its price moved that
-  way at all: the minimum move is in effect sizes and has no price yet.
-
-- **A call has a size** (Roy, 2026-12-11; `value.SIZES`, `callOf`): the rule (60% + 40 ahead) is read at three net moves, small
-  1, medium 2, large 3, and the call is the largest it still passes. A large up is a 60% chance of a LARGE rise. Below small is flat.
-
-| Calls (163 rows) | up small | up medium | up large | down small | down medium | down large |
-|---|---|---|---|---|---|---|
-| Near | 13 | 3 | 0 | 3 | 0 | 0 |
-| Far | 4 | 5 | 3 | 15 | 3 | 1 |
-
-Measured before the sizes, calls up / down by the least move a win needs:
-
-| A win from | Near | Far | S&P near | S&P far |
+| # | Step | Reads | Writes | Who |
 |---|---|---|---|---|
-| today's network | 69 / 23 | 23 / 40 | — | — |
-| 0 | 19 / 4 | 13 / 21 | 23 / 75 | 24 / 75 |
-| 0.5 | 19 / 4 | 13 / 20 | 16 / 66 | 18 / 69 |
-| **1 (one small effect)** | 16 / 3 | 12 / 19 | 10 / 54 | 13 / 61 |
-| 1.5 | 4 / 0 | 8 / 6 | 5 / 42 | 8 / 52 |
-| 2 | 3 / 0 | 8 / 4 | 2 / 31 | 5 / 43 |
-| 3 | 0 / 0 | 3 / 1 | 0 / 12 | 2 / 28 |
+| 1 | Read | the entity's sources | dated news; measured levels | code + news search |
+| 2 | Did it happen? | its open questions whose date came, or that the news may answer | answered questions | code for a measured series; a model, checked twice, for the rest |
+| 3 | State | the last NOW, the news, what was answered | the new NOW | model |
+| 4 | Ask | the NOW, the OUTLOOK, what is already asked above and beside it, what is under it | new questions | model; code holds the rules |
+| 5 | Odds | its open questions, the NOW, the measured past, the neighbours' OUTLOOK | odds | model |
+| 6 | Influences | new questions, and those whose odds or NOW changed; its neighbours | influences | model; code holds the reach |
+| 7 | Pass | every influence and every measured ratio | the moves, by event | code |
+| 8 | Score and call | the moves | odds of a win and a loss at each size, near and far; the call | code |
 
-- **Today's levels decide it.** The first trial ran without them by mistake: 71 of 306 questions had an "as today" answer,
-  not 156, and the calls were 22 / 18 near, 11 / 38 far, with the S&P at 2 / 79.
-- **The questions from above lack a better side.** Of 58 that move the S&P, 29 can only push it down and 11 only up: they
-  were written without today ("above 3%", when it runs at 14.8%). Of all 306, 84 can only push down and 53 only up; 28 against
-  13 in the economy's, which carry about three quarters of the lean. The groups' own, written from today, are balanced. So the
-  economy and the sectors must be asked the same way; until then the S&P and the far calls lean down.
-- One Luna run, and the calls have no results behind them: this shows the split, not which size is right.
+**Order:** steps 1–6 run layer by layer from the top: layer 1, then 2, then 3, so each entity asks after its parents asked and
+sees their questions. Steps 7–8 run once on the whole network.
+
+**When:** the whole week once a week, for every entity ([Roy]). Between weeklies, a daily look runs steps 1–2 for every entity,
+and 3–6 only for those whose news or answered questions changed something; then 7–8.
+
+## 10. The pass, the score, the call
+
+**The score is a simulation:** in each simulated world, every open question gets one answer, drawn by its odds (shifted by the
+answers already drawn that influence it, §7); every event happens or not, once, for everyone.
+
+**In each world, the moves (the pass):**
+1. **Down, once:** layer 1, then 2, then 3. An entity's move = its own questions' answers + the influences that reach it from
+   its neighbours' answers + its parent's move × the measured ratio (§7a).
+2. **Up, once:** what an entity's answers send up is only its OWN — never what reached it from above ([Roy]'s "no echo").
+3. **One event counts once per entity:** every part of a move carries its event; when one event reaches an entity by several
+   routes, only the most direct counts (its own question, then a direct influence, then a parent's move).
+4. Then it stops: a world has one pass down and one pass up; a new state starts new questions next week, never in the same run.
+
+**The windows:** NEAR, the effect starts within 183 days; FAR, it starts in 184 to 730 days. An effect counts in the window it
+starts in. Nothing past 730 days.
+
+**The win** ([Roy]): in each window, the share of worlds where the entity's own value rises by at least a size, and falls by at
+least it — small 1, medium 2, large 3 (one large influence, or smaller ones adding up). The call is up or down when that side
+is above 60% and 40 points ahead of the other; its size is the largest at which it still holds. Below small is flat. The
+indices are scored the same and make the same calls, as an output. An entity whose entry says it makes no call (§2) is
+not scored.
+
+**Several questions on one subject** (the Fed, inflation) are not added as if independent: they are linked (§7), so a world
+draws them together.
+
+## 11. Grading
+
+- **Odds** by what happened: each answered question against the odds it had.
+- **Calls** by the entity's own price over the window (§2 `price`); against the average is shown beside, never as the verdict.
+- **The control:** the same question asked plainly, with no network, with the same meaning of a win.
+- **Plain for now** ([Roy], 2026-12-11): a call is right when the entity's price moved its way over the window. The sizes get a
+  price later, if needed (fixed percents or the entity's own σ).
+- **Stability:** the same week run twice gives nearly the same calls.
+
+## 12. Models
+
+ONE table: step → model, effort, runs (`services/situation/models.js` today; it moves with the code). Luna for every step
+until costs are dealt with ([Roy]). At the end, two or three models on the same saved week, step by step; the cheapest that
+does the job well. Measured 2026-12-11: Luna's effort (low / medium / high) did not change the odds' accuracy; the history
+numbers given by code are what helps (§5).
+
+## 13. Building it
+
+The new network is built in its own folder, `services/network/`, beside the live one, so the old folder is deleted whole at the
+switch; the new code imports nothing from the old. Parts in order; each
+starts only when the one before is checked (§14).
+
+**On a sample first** ([Roy], 2026-12-12: "advance in steps — each time run a sample and only at the end when all complete
+and sound run the full one"): from part 4 on, each part is built and run on ONE SAMPLE, a slice from the top down — the
+economy, the world, Energy, Information Technology, Health Care, Oil & Gas Equipment & Services, Oil & Gas Refining &
+Marketing, Semiconductors, Pharmaceuticals, Managed Health Care and the cyber-security theme — checked and fixed there. The
+whole network is run once, at the end, when every part is sound (with `--redo`: what was asked outside the sample before was
+dropped, with its events, and those entities are asked again). A part's "done when" (below) holds for the sample until then.
+
+| Part | What | Done when |
+|---|---|---|
+| 1 | The registry (§2) with every kind's entry; the records and their store (§3); the event log | every entity of today's network is an Entity record, with its parents, under and sources; a write makes an event |
+| 2 | Read (§9.1) and the measured series and their past (§5) | every entity has its news and its series' lines for a week |
+| 3 | State (§4, §9.3) and the OUTLOOK | every entity has a NOW for the week; the OUTLOOK is built by code |
+| 4 | Ask (§6, §9.4) | every entity is asked, from the top down; the rules held by code |
+| 5 | Odds (§8, §9.5) and Influences (§7, §9.6) | every open question has odds; every new question its influences, within its reach |
+| 6 | Pass, score, call (§10) and Did it happen (§9.2) | the tests of §15 hold; a week runs end to end |
+| 7 | One saved week on Luna, beside the live network; then companies on the same steps | Roy compares and decides the switch |
+| 8 | Grading (§11); models picked (§12); rules frozen and the forward test started | a start date is written down |
+| 9 | The UI | — |
+
+**What happens to today's code:**
+- The live network (`services/situation/`) runs until the switch; then its code, its collections' writers and its design text
+  are deleted.
+- Kept and moved into the new folder where they already do what this design says: the registry (`entities.js`), the model
+  table (`models.js`), the measured moves (`moves.js`), the windows (`horizon.js`), the simulation's sampler.
+- The work of steps 3 and 4 of the old plan (the groups' states and questions, `groupState.js`, `ownQuestions.js`,
+  `groupWeek.js`, `groupStore.js`, `value.js`, `frame.js`, `records.js`) is replaced by parts 1–6 and deleted then. The groups'
+  states already in dev (152) are read once into State records.
+- The work of 2026-12-11 after step 4 was set aside in git (`stash` "step5-wrong-shape"): built outside this design. What it
+  taught is in §5, §6 and §12.
+
+## 14. The check after each part
+
+Before the next part starts, the part is read against this list and the answer written under the part in §17:
+1. Does every step it adds run on any kind, with no step asking which kind it is?
+2. Is each mechanism in one place, used by all, with nothing old left beside it?
+3. Does the data keep the records' shape (§3) from end to end?
+4. Which principles (§1) and which sections of this document does it carry out, and is any of it missing?
+5. Are its tests written (§15), and does the whole suite pass?
+Results (counts, odds, calls) are NOT judged here. They are judged at part 7, all together.
+
+## 15. Tests
+
+- **Code:** a new kind runs with no change to a step; one event by two routes counts once; nothing sent up came from above; a
+  world always ends; an "as today" answer moves nothing; no influence skips a layer; the odds step never reads its own
+  entity's OUTLOOK; a question dated outside its window is refused.
+- **Stability:** the same week twice gives nearly the same calls.
+- **Odds:** against what happened, and against equal odds.
+- **Calls:** against the entity's own price, and against the control.
+
+## 16. Open (Roy decides)
+
+Nothing open.
+
+## 17. Built
+
+Each part's check (§14) is written here when it is done.
+
+### Part 1: kinds, records, store, entities (2026-12-11)
+
+- `services/network/kinds.js` — the seven kinds (§2), each one entry of the same shape. The sectors' and indices' facts are
+  copied from the old network's `sectors.js` and `market.js`; those copies go with the old network at the switch.
+- `services/network/records.js` — the six records (§3), each with its `id` and the rules it is checked by.
+- `services/network/store.js` — ONE `save` for every record: checked, written only when new or changed, an event for each
+  write; and ONE `read`. Collections `network_*` on dev.
+- `services/network/entities.js` — every kind's entities found the same way, parents from the kind, `under` the other way round
+  for all; an entity no longer found is ended, never deleted. `scripts/network-entities.mjs` runs it.
+- On dev: 584 entities (the economy, the world, 11 sectors, 144 industries recorded once from the live network, 8 themes, 416
+  companies, 3 indices); a second refresh changed nothing.
+
+The check:
+1. No step asks a kind: `entities.js` and `store.js` read only the kinds' entries; a new kind is an entry.
+2. One mechanism each: one store, one way to find and link entities. Nothing old is left beside it; the new code imports nothing
+   from the old (only the one-time `--from-live-run` of the script reads the live run).
+3. The records' shape: every entity written is an Entity record and passes its check.
+4. Carries out §2 (kinds, parents, under, sources, calls), §3 (the six records and the event log), principles 1 and 5, and
+   Roy's geopolitics decision. Not yet: the entities' price lines (part 2) and the state prompt file (part 3).
+5. Tests: `tests/unit/networkEntities.test.js`, 6.
+
+Found, for part 7 (companies): 25 covered companies have no industry, so nothing above can reach them: 22 have no GICS record
+at all (mostly foreign listings: MELI, SHOP, AZN, YPF…) and 3 only a stale one (GOOG, ABR, SHOE). Their industry needs another
+source; until then they are entities with no parent.
+
+### Part 2: read, and the measured series (2026-12-11)
+
+- `services/network/series.js` — the catalogue of measured series (26 FRED series, the economy's), each read the same way
+  (§5): today's level, its last 12 months, its past over 3 to 18 months since 1985. The old network's `state.data.js` reads its
+  series through this file's `pointsOf` now (one transform, not two).
+- `services/network/news.js` — ONE news search for every entity: the same message for every kind (what it is, its topics, what
+  is under it) and one prompt (`prompts/network_news.md`); code keeps an item only from a URL the searches returned and inside
+  the window. The old network's searches (`situation/webNews.js`) call this search now, keeping only their own prompts.
+- `services/network/read.js` — step 1 for any set of entities: each its news over its window (from its last state, or 45 days
+  back) and its measured series; an entity reads its own series and those above it; every series fetched once.
+- `services/network/models.js` — the model table, MOVED here from the old folder (Prometheus, Proteus, the heat and today reads
+  use it too, and it outlives the old network); every user imports it from here.
+- On dev: the 26 series all measured; five entities read (the economy, the world, Energy, Regional Banks, Cyber security):
+  5 to 11 dated, sourced articles each, $0.20. The full news run comes with part 3's first week (the news feeds the state; read
+  twice would be paid twice).
+
+The check:
+1. No step asks a kind: the news message, the series and the read are the same for every entity; a kind's words come from its
+   entry.
+2. One mechanism each: one search (the old network's now calls it), one series transform (the old one calls it), one model
+   table. The sectors' and indices' facts and the series' labels are still copied in the old folder; they go with it.
+3. The records' shape: read stores nothing; what it returns (articles, measures) is what the State record will hold.
+4. Carries out §5 and §9 step 1. Added to §5: an entity reads the series above it.
+5. Tests: `tests/unit/networkRead.test.js`, 9.
+
+Open, for later: only the economy names series. A sector or an industry with a measure of its own (rig counts, bank margins,
+box office) needs a source for it, then one line in the catalogue and one in its sources.
+
+### Part 3: the state and the OUTLOOK (2026-12-11)
+
+- `services/network/state.js` — step 3 for any entity: its NOW written by one prompt for every kind
+  (`prompts/network_state.md`) from its last NOW, its news and what was answered; its own measured levels and its moves added by
+  code. No news and nothing answered: its last NOW is kept by code (`nothing_new_since`), no model asked. The week runs layer by
+  layer from the top; a kind with no NOW (`hasState: false`, the index) is skipped.
+- `services/network/outlook.js` — the OUTLOOK, built by code from the records: an entity's open questions with their latest
+  odds, and what reaches it. `neighboursOutlook` is the circle guard: the neighbours' outlooks, never its own, and without what
+  reaches them from its own questions.
+- `services/network/moves.js` — the measured moves (§7a), MOVED here as §13 says and rebuilt on the registry: every entity
+  against each parent and each index, its line from its price source (`{ symbol }` its own price, `{ group: true }` the
+  equal-weight move of its members, `members` on the kind's entry); against a group it is in, the group without it. Saved to
+  `network_moves`. With it: `regression.js` (moved) and `universe.js` (which companies count: common shares, cap and trading,
+  moved out of the old company look). The old network measures with this file's formula and uses these rules from here.
+  On dev, against the old network's ratios: 989 pairs in both, the middle one the same, 9 in 10 within 0.07.
+- `basketOf` in kinds.js: the one rule for which industry a company is in (its parents and the industry's members).
+- `entities.js` gained `neighboursOf` (§7): above, below and beside (the same layer sharing a parent, or both with none).
+- The noise filter and the article lines moved to `network/news.js`; the old `situation/news.js` uses them from there.
+- The State record holds `nothing_new_since` and the `model` that wrote it.
+- On dev: the live run's 152 group states read once into State records (`scripts/network-states.mjs --import-groups`); the
+  economy, the world and the 11 sectors written by the new step. Every entity of layers 1 and 2 has a NOW for 2026-12-11.
+
+The check:
+1. No step asks a kind: one prompt, one message; the kind gives its word and whether it has a NOW.
+2. One mechanism each: one news search, one noise filter, one article format, one ratio and one measuring of moves, one rule
+   for which companies count; the OUTLOOK is one function.
+3. The records' shape: the State record is what the step writes and what `stateLines` gives the next steps; the imported ones
+   were made into the same shape.
+4. Carries out §4 and §9 step 3. The state does not read the NOW of what is above it (§9's table): what is above reaches it
+   through the OUTLOOK and its questions (principle 3).
+5. Tests: `tests/unit/networkState.test.js`, 8; `tests/unit/networkMoves.test.js`, 5.
+
+What went wrong on the way: the first `--week` run took every entity with a NOW, companies included, and ran OpenRouter's
+credits out after about 400 company searches ($7.31; one company state saved, C_W). The script now runs only the entities named
+(`--kinds` or `--codes`), and each state is saved as soon as it is written, so a run that stops keeps what it paid for.
+With credits back, every state of layers 1 and 2 was rewritten by the new step and the fixed prompt (the 152 imported ones
+too), and given the moves of the new measuring (`--moves`, code only).
+
+### Part 4: ask (2026-12-12)
+
+- `services/network/ask.js` — step 4 for any entity with a NOW this week: its new questions, from one prompt for every kind
+  (`prompts/network_ask.md`). It reads its NOW, its measured series and those above it with their past (§5), its own open
+  questions, those open ABOVE it (every entity up, so nothing asked higher is asked again) and BESIDE it, what reaches it
+  from others' questions (its OUTLOOK), and what is under it. The windows are given as days.
+- Code holds the rules it can check (§6): 2 to 4 answers; one "as today" that moves nothing; every moving answer has a size;
+  a better and a worse answer, or why one side cannot happen; a date inside the windows, what happens that day
+  (`decided_by`), and whether it is SET or ASSESSED — an assessed one is a TIMING question's (two answers: it happens by
+  then, or not), its outcome hanging under "it happens" on the same day; not asking whether something rises, falls or beats
+  another; no reference of the answer's list (N1, A2) in a question's text; not asked already (the same words); a follow-up
+  hangs under a better or worse answer of its own question, answered later (an outcome: on its timing question's day), and
+  carries the first question's event (§7); every better or worse answer is followed up or says why not; the four places
+  filled by a question in their window whose answer moves it that way (one asked above or beside is taken at its word, its
+  reach is mapped in part 5), or quiet with a reason; every entity under it accounted for, by the questions that move it or
+  why its own are enough. A broken rule sends the whole answer back once with what was broken; the better answer is kept
+  and what is still wrong is a gap.
+- The order (§9): each entity after everything above it (`roundsOf` in entities.js): the economy and the world, then the
+  sectors, then the industries and themes. Inside a round six at a time, each reading the questions fresh.
+- The Question record keeps its driver, today's level, why, the one-sided reason, `date`, `timing`, `decided_by` and each
+  answer's `then`. Its check refuses a date outside the windows of the week it was asked (§15).
+- **The State record holds what it asked** (`asked`: places, under, gaps, model, run): §3 did not say where the four places
+  and "why its own questions are enough" are kept; they say something about the entity that week.
+- `services/network/windows.js` — the windows (183 and 730 days), the one place; the old horizon.js reads them from here. The
+  "beats the market" check is ask.js's (`asksBeating`); the old grow.js reads it from there and keeps asking an index's
+  level, which the new network does not (`asksPerformance`).
+- The structured call on Luna can ask the provider to hold the answer to its schema (`strict: true`): without it Luna left
+  out the fields a rule needs on every sector.
+- `scripts/network-ask.mjs` — `--kinds` or `--codes` (named every time), `--redo` (what it asked this week is dropped first,
+  with an event), `--apply`; `--show CODE`.
+
+How the prompt was put right, on the sample (Roy, 2026-12-12), each round about $0.20:
+1. The first full pass of layers 1 and 2 dated 90% of its questions on a window's last day, put nearly every answer at
+   medium, followed up every answer (490 follow-ups for 264 questions, many the same measure a month later) and asked
+   industries about one company's news. Stopped; asked again on the sample.
+2. Follow-ups only where needed (a different decision, later); questions about the entity as a whole; the day something is
+   published or decided. Sizes are left to the model's judgement (Roy: "large is large and medium is medium — let's not
+   invent").
+3. With every date tied to a scheduled event, the world dropped what has no date (Hormuz, Taiwan). Roy: such an event is
+   asked as a timing question and its outcome; a set date is a timing question answered yes for sure.
+4. Luna then made timing questions of scheduled data ("will the data be available"). Roy: one rule for all — a timing
+   question only when it is not certain the thing happens by then.
+The last round: 71 questions on 11 entities, 46 of their own and 25 follow-ups; scheduled things on their days, the world's
+risks as timing questions; 4 timing questions still about data that will surely exist (a price on a day, an official
+figure) — left as the model's error, they get odds near 1 and their outcome carries the move; 43 gaps, nearly all an answer
+that neither has a follow-up nor says why. Sizes: 82 medium, 17 small, 2 large.
+
+The check:
+1. No step asks a kind: one prompt, one message, one rule for dates; the kind gives its word and whether it has a value of
+   its own (`calls`).
+2. One mechanism each: one asking step, one rule set, one place for the windows and for the "beats the market" check.
+3. The records' shape: questions are Question records from the step to the store; follow-ups and outcomes point at an
+   answer (`after: { question, answer }`) and carry their event.
+4. Carries out §6 and §9 step 4. Not checked by code (the prompt says them): that better and worse answers equally far from
+   today get the same size; that today sits near the middle of the as-today range; that a range is as wide as the past move;
+   whether a date is truly set or assessed.
+5. Tests: `tests/unit/networkAsk.test.js`, 11.
+
+Closed (Roy, 2026-12-12: "add starts and lasts"): every moving answer carries `starts` and `lasts` for its effect on its
+own entity, as an influence does (§7); code refuses a moving answer without them. Questions asked before stay as they were
+(the record checks it on open questions only).
+
+### Part 5: odds and influences (2026-12-12)
+
+Built on the sample (§13):
+- `services/network/call.js` — ONE model call for every step: its model from the table, its usage on the house ledger, its
+  cost. The state and the asking step moved onto it; the odds and the influences use it.
+- `services/network/refs.js` — how a model's answer names what it was shown: "Q1. By 2027…" is Q1; an answer by its key or
+  its exact label. Luna wrote whole question texts as references in one run and every odd was lost; now read as meant.
+- `services/network/odds.js` + `prompts/network_odds.md` (step 5, §8) — one call per entity over all its open questions: its
+  NOW, its measured levels and their past, its neighbours' OUTLOOK, never its own. Base rate first (from the measured past's
+  five numbers where measured), then the week. A follow-up shows the chain it hangs under and assumes it. Code holds one
+  chance per answer, adding to 1 (a sum within 0.05 is scaled), a base rate, every question priced; asked again once;
+  `runsFor('odds')` runs agreed by the median of each answer. Run from the top down (`roundsOf`).
+- `services/network/influence.js` + `prompts/network_influence.md` (step 6, §7) — one call per entity: from a non-as-today
+  answer of its own questions to a neighbour's value (direction, size, starts, lasts) or to an answer of its own or a
+  neighbour's open question (a shift, -1 to 1). Code holds the reach: only neighbours, never itself, never from as today,
+  never past a layer; each carries its event. Runs agreed: kept when `neededOf` maps name it. Its id is where it goes from
+  and to, so mapping again replaces it; one no longer named is ENDED, kept; the OUTLOOK leaves ended ones out.
+- `scripts/network-odds.mjs` — `--odds` / `--influences` on `--codes` or `--kinds`, `--redo`, `--apply`; `--show CODE`.
+
+On the sample (Luna): 76 questions, all priced ($0.03 a pass). Influences: the first map sent 303 of 414 value influences
+down a layer, mostly "the industry weaker, so each company weaker", which the measured ratio already carries; the rule above
+(down a layer, by what is measured) took it to the economy and the world reaching every sector they move (no ratio there),
+sectors reaching only the industries hit in their own way (Energy 8, E&P "beyond the sector-wide move"), and industries
+reaching their companies, which have no measured link until part 7 writes their States. Last map: 475 influences (373 to a
+value, 102 to another question's answer: GDP with payrolls, inflation with the 10-year), $0.07; 329 ended over the three maps.
+
+The check:
+1. No step asks a kind: one prompt and one message each; the down-layer rule reads the measured links, not the kind.
+2. One mechanism each: one model call (`call.js`), one reading of references (`refs.js`), one odds step, one influence step;
+   the old network's odds and influence steps are untouched and go at the switch.
+3. The records' shape: Odds and Influence records from the step to the store; the influence's end is a field, not a delete.
+4. Carries out §7, §8, §9 steps 5–6. Not yet: the ORDER of §9 (steps 1–6 for a layer before the next layer's) — each step
+   runs from the top down on its own; the week's runner that runs them layer by layer is part 6 ("a week runs end to end").
+   On the sample the odds were passed again after the influences, so they see what reaches them. Step 6 maps every open
+   question of an entity weekly; mapping only "new, or whose odds or NOW changed" belongs to the daily look (§9 When).
+5. Tests: `tests/unit/networkOdds.test.js`, 8; answer timing in `networkAsk.test.js` and `networkEntities.test.js`. The whole
+   suite: 5,698 pass.
+
+### Part 6: the pass, the score, the call, did it happen, the week (2026-12-12)
+
+Built on the sample (§13):
+- `services/network/score.js` (steps 7–8, §10) — the simulation: 5,000 worlds, seeded (the generator moved from the old
+  sampler, which reads it from here now). In a world each open question with odds is drawn; a follow-up only when what it hangs
+  under was; a link moves its target's chance when its source is drawn first, shifted so that over all worlds the target keeps
+  its odds. The draws are ordered by what follow-ups hang under, then by links where a loop does not stop it (a loop is broken
+  at the earliest date: 7 of 102 links in the sample sit in loops and act one way), then by date. The moves: own answers and
+  influences, then each parent's move × the ratio on the entity's State, from the top down. One event once per entity,
+  across BOTH windows: its own question, then a direct influence, then a parent's move (two parents carrying one event: the
+  larger counts). An effect counts in the window it starts in: its answer's day + `starts` (now 0, months 90, next_year 365
+  days). The score per window: the chance of rising and of falling by at least small, medium and large (1, 2, 3); the call
+  by §10; the expected move and the events that move it most. Saved on the State (`scored`); an entity with no State this
+  week (a company, until part 7) is scored but not saved.
+- `services/network/answered.js` + `prompts/network_answer.md` (step 2, §9) — each entity's open questions against the
+  week's news and its measured levels: a due one answered when the material shows it, one not due only when it settled early,
+  a due timing question that did not happen answered "not by then". Two calls must give the same answer, else it stays open.
+  An answer drops the follow-ups under its other answers (and theirs). Checked only where there is news or a due question.
+- `services/network/week.js` — §9's order: for each round from the top, read → did it happen → NOW → ask → odds → influences;
+  then the score once. The state step takes the read from it (one read for steps 2 and 3).
+- Influences from a question no longer open (answered, dropped, asked again) are ended when its entity is mapped (found on
+  the end-to-end run: a re-ask had left 475 of them live; the score skipped them, the store carried them).
+- `scripts/network-week.mjs` — the week (`--codes`, `--redo`, `--apply`), the score alone (`--score`), `--show CODE`.
+
+On the sample: the score alone, over part 5's network: 182 entities scored (161 with a State), 32 calls. The whole week end to
+end (`--redo`): every round in order, nothing failed, $0.71; the fresh questions were fewer (62; Information Technology asked
+2 of its own) and the calls went to 0, then 4 after the influences were mapped again. Not judged here (§14) — but it is §15's
+stability test failing, and on dev every step runs ONCE (`runsFor` under the test model): the odds' median of three and the
+influences' two-must-agree are off. In a normal week questions stay open across weeks; a re-ask of the same week is the
+worst case.
+
+The check:
+1. No step asks a kind: the score reads `calls` and `layer` from the kind's entry (the economy and the world make no call;
+   the index has no layer); the parent route reads the ratios on the State, whatever the kind.
+2. One mechanism each: one simulation, one answering step, one runner that only orders the steps; the generator moved, not
+   copied; the old sampler stays with the old network until the switch.
+3. The records' shape: questions answered and dropped are Question records (`answered`, `dropped`); the score is a field
+   of the State, like what was asked and mapped.
+4. Carries out §9 (steps 2, 7, 8 and the order), §10, §15's code tests. Not done, or differently:
+   - §5 and §9: a question about a measured series is answered by CODE. Built: a model, checked twice, for every question —
+     a question does not say which series and which numbers its answers mean, so code cannot read it. For code, the asking
+     step would have to give each such question its series and each answer its range (for Roy).
+   - The indices are scored "as an output" (§10): nothing reaches them (they are no one's neighbour and have no ratio from
+     below), so they are not scored yet (for Roy: their move from the sectors' — weighted how?).
+   - `lasts` is kept on every effect but the score does not use it: an effect counts in the window it starts in (§10).
+   - The ratio's `fit` is not used: a parent's move passes by the ratio alone.
+   - The daily look (§9 When) is not built: the week runs whole.
+5. Tests: `tests/unit/networkScore.test.js`, 10 (as today moves nothing; the ratio and the windows; one event by two routes
+   once; nothing sent up comes back; follow-ups and links; a world always ends; the call and a fixed seed; the saved score;
+   did it happen; the week's order); the whole suite: 5,708 pass.
+
+Stability on the sample, same questions, full runs on (`NETWORK_FULL_RUNS=1`: odds the median of 3, influences 2 maps that
+must agree), 161 scores × 2 windows:
+| Re-run | Chances moved: half by at most / 1 in 10 by over | Calls |
+|---|---|---|
+| odds and influences | 3 points / 16 | 2 → 0 (Energy far: win 71%, lose 17% → 35%, 48%) |
+| odds alone | 1 point / 5 | 0 → 13 |
+| influences alone | 5 points / 14 | 13 → 0 |
+The odds hold; the influence map does not. And many scores sit at the call's edge, so a move of a point or two makes or
+breaks a call.
+
+The influence step reworked (Roy: "go through influence prompt and rules"; 2026-12-12). What was wrong, and what it is now:
+1. A free list: what the model did not think of was simply absent. Now a VERDICT for every question and every neighbour with
+   a value, each a required field of a schema built for the entity (none is a verdict: an empty list).
+2. "Really carries" was no test. Now ONE MEASURE: an answer reaches a neighbour when its effect there is at least small on
+   the size scale; the size is that judgement.
+3. "Its own way" against a ratio it could not see. Now the message shows what the ratio carries down, size by size; code
+   refuses an influence down a ratio that only repeats it.
+4. Each answer judged alone. Now answers equally far from today reach a neighbour the opposite ways at one size, or say why
+   not (`one_sided`); code holds it.
+5. Links both ways, in loops. Now only to a question decided LATER, by at least 0.1, and never from "as today" (the schema
+   names only the answers that are not).
+6. Influences to the economy and the world moved nothing. Now a value influence only to a neighbour with a value (its
+   kind's `calls` and layer).
+7. The shift's meaning: the prompt says "the change in its chance if this happens"; the simulation now applies that, and
+   the opposite way by as much as keeps the target's odds.
+8. Maps agreed by "both must name it" made borderline influences flip (one named in 60% of maps survives 36% of passes).
+   Now three maps (`influence` in the model table; the old network's `influences` line is untouched), each verdict the
+   MIDDLE of the three, a map that did not name it counting as nothing.
+
+Mapped twice, same input: Energy 25% → 75% of influences in both maps (28 of 30 with the same direction, size and start);
+the world 57% either way, its maps now covering every sector. The sample's scores over two whole passes (three maps each):
+half moved by at most 8 points — but the second pass lost maps to an exhausted model account (402 at OpenRouter). Run
+again with the account topped up (two whole passes, three maps each, $0.33): the SAMPLE's 9 scored entities — those with
+their own questions this week — moved by 2.8 points at the middle, 6.6 at the 90th, and no call changed. The other 152
+(industries and themes whose questions were dropped for the sample, and companies) moved by 7.4 / 19 points and 20 changed a
+call: with no question of their own, all they have is what reaches them, borderline verdict by borderline verdict. They are
+not what the full run will be: there every one asks its own. Health Care's near window comes only from the
+economy's and the world's influences (its one question is far): what reaches a sector from above decides its near score.
+
+Step 6 maps only what changed (§9: "new questions, and those whose odds or NOW changed"; Roy: "is it helping — if so, build
+it", 2026-12-12). A question is mapped again when it is new, when the odds of one of its answers moved 10 points or more
+since it was mapped, or — all of an entity's questions — when its neighbours changed; the others keep their influences. The
+reading of "NOW changed": every NOW is written again each week, so taken literally it would map everything weekly; what in
+the NOW matters to a question moves its odds (the odds step reads the NOW), so the odds stand for it. What was mapped is
+kept on the State (`mapped.questions`: each question's odds when its influences were drawn; `mapped.neighbours`). A question
+not mapped this time is a link target (T..) for those that are. Not yet: a link from an old question to a NEW later one is
+not drawn (a link is mapped from its source).
+
+QA / code review of parts 1–6 (2026-12-12; Roy: "fix all"). Eleven findings, each fixed with a test:
+1. A round was mapped before the round under it wrote its NOW, so a sector saw no measured ratio for its industries: the
+   influence step (and the score) now read each entity's LATEST measured ratios.
+2. `redo` dropped an entity's questions before asking again; a failed call left it with none. Now the old are dropped and
+   the new saved in one write, only once the new are in.
+3. One malformed answer day threw the whole week after the calls were paid: one day check for every step (records.isDay),
+   and a refused save is a failure, as in every other step.
+4. An outcome question whose timing question was answered "it happens" was never drawn: the score now treats it as a root
+   (score.liveQuestions).
+5. With a map failed, one map's verdict of two kept an influence: the middle is now taken over the maps ASKED FOR.
+6. An answer recorded a week after the day it happened never reached a NOW: an answer now carries the week it was recorded.
+7. A question past its day and still open counted nowhere: its effects count from the day after the week.
+8. A follow-up asked this week under an answer that did not come was not dropped: settling reads every open question.
+9. The reference check refused TSMC's N2 and Apple's A18: only a token naming an item of the lists, and not a name in the
+   entity's material, is a reference.
+10. "Trail the Consumer Price Index" was refused as beating the market: a benchmark is the S&P, Nasdaq, Dow, Russell, SPY,
+    QQQ or the market, not the word "index" (the old network's asking reads the same rule).
+11. A strict schema a provider refuses (too many fields or enum values) is asked once more not strict; each step's own
+    check still reads every field.
+CODE_MAP.md has the network's section.
+
+Influences reason first (Roy: "the problematic mapping was made without reasoning", 2026-12-12). Week two's map turned
+Russia sanctions → Energy around (wider sanctions down) with a reason that named no direction ("can affect energy trade"),
+like every reason, right or wrong. Not reproduced since (22 maps, high or xhigh effort, alone or in the world's whole call,
+with the re-asks: all right); effort is not the lever. Now each question's CHANNELS come first — what each answer changes
+first, a measurable thing and which way, the chain with its direction — and every effect names the channel it travels
+through. Code refuses an effect through no channel, a channel that opposite answers move the same way, an effect that goes
+one way along its channel for one answer and the other for another, and an effect through a channel another question
+decided later asks (a link to it instead). Six hard cases, 3 maps each, before → after: the same directions (all right
+before too), sizes steadier, every reason a chain with its direction; the 10-year → Financials is no longer forced (two of
+three maps found no channel of its own, so the middle drops it — honest for an effect that goes both ways); +34% cost.
+
+Week two again (2026-12-12, one day of news; Roy: "I prefer to proceed"), with three changes:
+1. Each map's verdicts are kept as they came, beside the agreed ones (State `mapped.maps`), so a verdict that turns can be
+   traced to the maps behind it.
+2. ONLY WHAT IS NEW (§6): after its first week, an entity's new question names its reason — the day of an item of its NOW
+   that came since it was last asked, or an empty place (a side and window none of its open questions fills); code checks
+   both (ask.whyNew). Follow-ups need none. The message says when it was last asked.
+3. Through a channel a later question asks: the direct effect is left out only when the answer also LINKS to that question
+   (else it counted twice); without the link it stands. (First built as a refusal: Luna marked "Q1 2027 GDP" as asked by
+   "Q3 2028 GDP" and 20 good effects were lost; the prompt now says the same thing over the same time.)
+Result on the sample: 4 new questions (28 before), 813 influences with no rule left broken, $1.16 in all. Against week one,
+the 9 scored entities moved 0–11 points in most windows (Energy far 53/35 → 48/38; before, 21/69). Left open: Health Care's
+near window is one new question (the Medicare physician payment fix signed by 2027-03-30, ~99% likely, up small), so its
+near score is that one event at 99/0 — an entity whose near places are thin; 35202010 and 35102030 have nothing near at all.

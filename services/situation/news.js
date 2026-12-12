@@ -7,10 +7,14 @@
 // Every article is dated, deduped (by URL, else by title), and nothing after `asOf` is kept — the hindsight rule. The
 // articles a state is built from are stored on it (model.js checkState's `articles`), so any week can be audited.
 
+import { isNoise, articleLines } from '../network/news.js'
 import { intakeService } from './intake.js'
 import { fetchStockNews } from '../../providers/fmp.provider.js'
 import { searchSector, searchMacro } from './webNews.js'
 import { logger } from '../logger.service.js'
+
+// The noise filter and the article lines are the new network's (network/news.js), one for both until the switch.
+export { isNoise, articleLines }
 
 const LOG = '[situation.news]'
 
@@ -45,16 +49,6 @@ export function toArticle(r, source) {
     }
 }
 
-/**
- * NOISE by its title (Roy, 2026-11-25: half of a sector's feed was it): a member of Congress's stock trade, a list of
- * dividend stocks, a law firm looking for shareholders. Nothing else: a wrong match hides real news from the model. Pure.
- */
-const NOISE = Object.freeze([
-    /\b(?:rep|sen)\. .*\b(?:shares|stock)\b|\b(?:shares|stock)\b.*\b(?:by|from) (?:rep|sen)\. /i,
-    /\bdividend (?:stocks?|kings?|aristocrats?|champions?|growth (?:stocks?|leaders|etfs?))\b/i,
-    /\b(?:shareholder|investor)s? (?:alert|notice|reminder)\b|\binvestors: contact\b|\b(?:llp|law firm|law offices)\b.*\b(?:investors|shareholders|securities|class action)\b|\binsiders breach\b|\bclass action\b.*\b(?:lead plaintiff|investors? (?:who|with)|deadline)\b/i,
-])
-export const isNoise = (title) => NOISE.some(re => re.test(String(title ?? '')))
 
 /**
  * Dedupe (URL, else lowercased title), drop noise, drop anything undated or dated after `asOf`, newest first, at most `max`. Pure.
@@ -84,10 +78,6 @@ export function capPerDay(articles, n = FMP_PER_DAY) {
     })
 }
 
-/** The articles as numbered lines for a prompt (the number is how the model cites one). Pure. */
-export function articleLines(articles) {
-    return articles.map((a, i) => `[${i + 1}] ${a.published_at.slice(0, 10)} · ${a.source} · ${a.title}${a.text ? ` — ${a.text}` : ''}`).join('\n')
-}
 
 /**
  * The feed for the `days` up to `asOf` → `{ articles, gaps, cost_usd }`. A source that fails is a named gap; never throws.

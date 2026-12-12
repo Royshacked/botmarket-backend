@@ -15,7 +15,7 @@ import { realDate, newId } from './model.js'
 import { NEAR_MONTHS, asksPerformance } from './grow.js'
 import { groupHeader, stateLines } from './groupState.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 
 const LOG = '[situation.ownQuestions]'
 const __dirname = dirname(fileURLToPath(import.meta.url))

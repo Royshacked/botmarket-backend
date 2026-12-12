@@ -23,8 +23,9 @@ import { storyRoots } from './trees.js'
 import { exposureLine } from './exposure.js'
 import { SET_OF } from './sets.js'
 import { logger } from '../logger.service.js'
-import { callOf, runsFor, mapBatch } from './models.js'
+import { callOf, runsFor, mapBatch } from '../network/models.js'
 import { COMPANY_LEVEL, MARKET_LEVEL, SECTOR_LEVEL, chainOf, kindOfCode, isOutput } from './entities.js'
+import { rng } from '../network/score.js'
 
 const LOG = '[situation.industries]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -373,17 +374,8 @@ export async function mapBranches(nodes, industries, { all = nodes, value = fals
     return done({ ok: true, effects: whole(agreed.effects), dropped: runs[0].dropped + runs[1].dropped, disagreed: agreed.disagreed, runs: 2 })
 }
 
-/** A small seeded random generator (mulberry32). Pure. */
-export function rng(seed) {
-    let a = seed >>> 0
-    return () => {
-        a = (a + 0x6D2B79F5) >>> 0
-        let t = a
-        t = Math.imul(t ^ (t >>> 15), t | 1)
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-    }
-}
+// The seeded random generator moved to the new network (network-architecture.md §13); read from there.
+export { rng }
 
 /**
  * How strongly a topic's questions move together in a sample: the share of each question's draw that is its topic's own (a

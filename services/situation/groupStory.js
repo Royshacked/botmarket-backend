@@ -14,7 +14,7 @@ import { config } from '../config.js'
 import { situationDb, situationWriteDb, readsElsewhere } from './sourceDb.js'
 import { COLLECTIONS } from './store.js'
 import { groupPaths } from './companyStory.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 import { SECTOR_LEVEL, THEME_LEVEL, isOutput, plainName, wordOf, gicsOf } from './entities.js'
 
 const LOG = '[situation.groupStory]'

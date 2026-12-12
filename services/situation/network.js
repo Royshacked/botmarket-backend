@@ -8,7 +8,7 @@ import { newId, realDate } from './model.js'
 import { checkLinks } from './links.js'
 import { layerOf, layerName } from './sectors.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 
 const LOG = '[situation.network]'
 

@@ -30,7 +30,8 @@ export const STEPS = Object.freeze({
     state:            { model: LUNA, effort: 'high' },
     sector_state:     { model: LUNA, effort: 'medium' },
     group_state:      { model: LUNA, effort: 'medium' },
-    // Ask.
+    // Ask. `ask`: the network's one asking step (network/ask.js); the others are the old network's.
+    ask:              { model: LUNA, effort: 'high' },
     ask_stories:      { model: LUNA, effort: 'high' },
     ask_follow_ups:   { model: LUNA, effort: 'high' },
     ask_gaps:         { model: LUNA, effort: 'medium' },
@@ -47,10 +48,15 @@ export const STEPS = Object.freeze({
     // The influences: on the rows below (two answers, an effect kept only when both name it: Roy, 2026-11-23; the
     // agreement reads two, a third would be paid for and ignored), and between the questions.
     influences:       { model: LUNA, effort: 'high', runs: 2 },
+    // `influence`: the network's one influence step (network/influence.js): three maps, each verdict the middle of the three,
+    // a map that did not name it counting as nothing (2026-12-12: two that must both name it made borderline ones flip).
+    influence:        { model: LUNA, effort: 'high', runs: 3 },
     links:            { model: LUNA, effort: 'medium' },
     // Did it happen? The week's news against the questions, then each resolution checked again.
     read_news:        { model: LUNA, effort: 'high' },
     check_resolved:   { model: LUNA, effort: 'medium' },
+    // `answer`: the network's one "did it happen" step (network/answered.js); checked twice there, by two calls.
+    answer:           { model: LUNA, effort: 'high' },
     read_company:     { model: LUNA, effort: 'medium' },
     // Stories, flags and notes.
     story:            { model: LUNA, effort: 'low' },
@@ -100,10 +106,10 @@ export function callOf(step) {
     return { model: modelFor(step), ...(effort ? { effort } : {}) }
 }
 
-/** How many independent runs a step makes: one under the test model. */
+/** How many independent runs a step makes: one under the test model, unless `NETWORK_FULL_RUNS` keeps them (a stability test). */
 export function runsFor(step) {
     const { runs = 1 } = stepOf(step)
-    return testModel() ? 1 : runs
+    return testModel() && !process.env.NETWORK_FULL_RUNS ? 1 : runs
 }
 
 /** How many of those runs must answer: two of three normally, the one under the test model. */

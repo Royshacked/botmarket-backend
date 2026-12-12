@@ -6,7 +6,7 @@ import {
     SECTIONS, SETTLED_AT,
 } from '../../services/situation/model.js'
 import { checkBundle, saveRun, latestRun, readRun, _resetIndexes, COLLECTIONS } from '../../services/situation/store.js'
-import { modelsNow } from '../../services/situation/models.js'
+import { modelsNow } from '../../services/network/models.js'
 
 const item = (over = {}) => ({ text: '10-year at 4.6%, rising since September', value: 4.6, as_of: '2024-12-31', source: 'FRED DGS10', tag: 'fact', ...over })
 const emptySections = () => Object.fromEntries(SECTIONS.map(s => [s, []]))

@@ -18,7 +18,7 @@ import { isLong } from './horizon.js'
 import { storyRoots } from './trees.js'
 import { treeText, chainText } from './grow.js'
 import { logger } from '../logger.service.js'
-import { callOf, runsFor, neededOf } from './models.js'
+import { callOf, runsFor, neededOf } from '../network/models.js'
 import { THEME_LEVEL, kindOfCode } from './entities.js'
 
 const LOG = '[situation.odds]'

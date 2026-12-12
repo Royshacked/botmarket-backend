@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { agreeEffects, mapBranches, _setIO } from '../../services/situation/industries.js'
-import { STEPS } from '../../services/situation/models.js'
+import { STEPS } from '../../services/network/models.js'
 
 const node = (node_id, opts) => ({ node_id, question: node_id, status: 'live', options: Object.entries(opts).map(([key, p]) => ({ key, label: key, p })) })
 

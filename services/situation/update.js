@@ -41,7 +41,7 @@ import { MACRO, SECTORS, SECTOR_CODES, layerOf, layerName, topNames } from './se
 import { buildDataSections } from './state.data.js'
 import { saveRun, latestRun, readRun, gradeForecasts } from './store.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 import { allTargets, storedTargets } from './targets.js'
 import { isBasket } from './entities.js'
 

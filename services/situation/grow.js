@@ -18,7 +18,7 @@ import { saysNotHappened, sameWords, sameQuestion } from './trees.js'
 import { CORE_TREES } from './layers.js'
 import { effectEnded } from './horizon.js'
 import { logger } from '../logger.service.js'
-import { callOf } from './models.js'
+import { callOf } from '../network/models.js'
 import { MAX_DEPTH } from './followups.js'
 
 const LOG = '[situation.grow]'
@@ -120,11 +120,10 @@ export function extendsBranch(x, shown = []) {
     return t && option ? { q: t, option } : null
 }
 
-// AN INDUSTRY'S OWN PERFORMANCE (dev build 2026-11-27: "Do Semiconductors beat the S&P 500 by February?"): the network
-// forecasts it, so a question about it explains nothing. The clear cases only; the prompts say the rest.
-const PERFORMANCE = /\b(?:beat|beats|outperform\w*|underperform\w*|trail|trails|lag|lags)\b[^?]*\b(?:S&P|the market|market index|benchmark|index|Nasdaq|Dow|Russell)\b/i
-/** Does the question ask whether an industry or group beats the market? Pure. */
-export const asksPerformance = (question) => PERFORMANCE.test(String(question ?? ''))
+// AN INDUSTRY'S OWN PERFORMANCE: whether it beats the market, the network's check (network/ask.js). The new network also
+// refuses asking whether an index rises or falls; this one still asks an index's level.
+import { asksBeating as asksPerformance } from '../network/ask.js'
+export { asksPerformance }
 
 /** Is it answered inside the near window? A question with no `months` is not counted as near. Pure. */
 export const isNearQ = (q) => q.months != null && q.months <= NEAR_MONTHS

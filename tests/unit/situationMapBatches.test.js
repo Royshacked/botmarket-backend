@@ -6,7 +6,7 @@ import { askInBatches, mapBranches, mapPrompt, targetSets, setGaps, setsWhole, s
 import { SET_OF } from '../../services/situation/sets.js'
 import { targetsOf } from '../../services/situation/userQuestion.js'
 import { mapPart, _setDeps as setPartDeps } from '../../services/situation/companyParts.js'
-import { mapBatch, MAP_BATCH_CHEAP, TEST_DB } from '../../services/situation/models.js'
+import { mapBatch, MAP_BATCH_CHEAP, TEST_DB } from '../../services/network/models.js'
 
 const was = { m: process.env.SITUATION_TEST_MODEL, db: process.env.DB_NAME, b: process.env.SITUATION_MAP_BATCH, net: process.env.SITUATION_MODEL }
 const put = (k, v) => { if (v == null) delete process.env[k]; else process.env[k] = v }

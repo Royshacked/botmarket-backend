@@ -21,7 +21,7 @@ import { joinText } from './join.js'
 import { seriesReading, regimeItem } from './state.data.js'
 import { fetchSeries } from '../../providers/fred.provider.js'
 import { logger } from '../logger.service.js'
-import { callOf, runsFor } from './models.js'
+import { callOf, runsFor } from '../network/models.js'
 
 const LOG = '[situation.frame]'
 const __dirname = dirname(fileURLToPath(import.meta.url))

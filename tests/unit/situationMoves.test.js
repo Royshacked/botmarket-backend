@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { moveRatio, movesOf, measureMoves, MEASURED, MOVES, _setDeps } from '../../services/situation/moves.js'
-import { groupLine, groupOf } from '../../services/situation/regression.js'
+import { groupLine, groupOf } from '../../services/network/regression.js'
 import { KINDS } from '../../services/situation/entities.js'
 import { rng } from '../../services/situation/industries.js'
 

@@ -13,7 +13,7 @@ import { layerOf, layerName, MACRO } from './sectors.js'
 import { buildGroupState, priceFacts } from './groupState.js'
 import { askOwn } from './ownQuestions.js'
 import { lastStates, openQuestions, saveState, saveAsked } from './groupStore.js'
-import { modelsNow } from './models.js'
+import { modelsNow } from '../network/models.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.groupWeek]'
