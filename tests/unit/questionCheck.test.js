@@ -68,27 +68,32 @@ test('checkQuestion: same / close point at a candidate (no candidate → new); c
     assert.equal((await checkQuestion('Will the Fed hike in January?', deps({}, { call: async () => { throw new Error('api') } }))).ok, false)
 })
 
-test('ask_forecast: the house\'s answer from a match, a near one with what differs, a company\'s read, or plainly not tracked', async () => {
-    const m = liveQuestions(RUN, [], new Map(RUN.industries.map(r => [r.code, r.name])))[0]
-    assert.match(matchText(m), /Does the Fed hike again at the January 2027 meeting\? — decided by 2027-01-28\n {2}• Hikes: 40% → moves Diversified Banks ↑, Mortgage REITs ↓\n {2}• Holds: 60%\n {2}why: Core PCE/)
-    const base = { ok: true, as_of: '2026-11-28', match: m, differs: '', reason: 'r' }
-    assert.match(askText({ ...base, verdict: 'same' }), /^THE HOUSE'S FORECAST \(as of 2026-11-28\)[\s\S]*The house tracks this:/)
-    assert.match(askText({ ...base, verdict: 'close', differs: 'January, not June' }), /a NEAR question — January, not June:/)
+test('ask_forecast (the new network, 2026-12-13): the house\'s answer from a match, a near one with what differs, a company\'s page, a group\'s, or plainly not tracked', async () => {
+    const { matchText: newMatch } = await import('../../services/network/userQuestion.js')
+    const m = { text: 'Does the Fed cut at the January 2027 meeting?', by: '2027-01-28', date: 'set', entity_name: 'The economy', after: null,
+        answers: [{ label: 'Cuts', p: 0.4, moves: 'up', size: 'small' }, { label: 'Holds', p: 0.6, moves: 'none', size: 'none' }] }
+    assert.equal(newMatch(m), 'Does the Fed cut at the January 2027 meeting? — decided on 2027-01-28 (asked at The economy)\n  • Cuts: 40% → moves The economy up (small)\n  • Holds: 60%')
+    const base = { ok: true, as_of: '2026-12-11', match: m, differs: '', reason: 'r' }
+    assert.match(askText({ ...base, verdict: 'same' }, { match: 'M' }), /^THE HOUSE'S FORECAST \(the network of 2026-12-11\)[\s\S]*The house tracks this:\nM/)
+    assert.match(askText({ ...base, verdict: 'close', differs: 'January, not June' }, { match: 'M' }), /a NEAR question — January, not June:\nM/)
     assert.match(askText({ ...base, verdict: 'new', match: null }), /does not track this question yet[\s\S]*never guess the odds/)
     assert.match(askText({ ...base, verdict: 'not_a_question' }), /never whether to buy or sell/)
     assert.match(askText({ ok: false, reason: 'down' }), /Could not check the question[\s\S]*\(down\)/)
-    // The tool itself reads the NEW network since 2026-12-13 (network/story.searchQuestions).
-    const net = (r) => async () => ({ searchQuestions: async () => r })
-    const h = makeForecastHandlers({ net: net({ found: true, text: '- Will the Fed cut? — decided on 2027-01-27: Yes 60% / No 40% [asked at The economy]' }) })
-    assert.match(await h.ask_forecast({ question: 'Does the Fed cut in January?' }), /questions it tracks nearest the user's[\s\S]*Yes 60% \/ No 40%/)
-    assert.match(await h.ask_forecast({}), /Pass `question`/)
-    assert.match(await makeForecastHandlers({ net: net({ found: false, error: 'not read' }) }).ask_forecast({ question: 'x y z' }), /Could not check the question/)
+    const uq = (c) => async () => ({ checkUserQuestion: async () => c, matchText: () => 'M' })
+    const net = async () => ({ networkReads: { entity: async (code) => (code === 'C_QUBT' ? 'QUBT (company) page' : null) } })
+    assert.equal(await makeForecastHandlers({ uq: uq({ ...base, verdict: 'company', company: 'QUBT', match: null }), net }).ask_forecast({ question: 'Is QUBT good?' }), 'QUBT (company) page')
+    assert.match(await makeForecastHandlers({ uq: uq({ ...base, verdict: 'company', company: 'ZZZ', match: null }), net }).ask_forecast({ question: 'Is ZZZ good?' }), /does not follow ZZZ yet\. OFFER our analysis department/)
+    assert.match(await makeForecastHandlers({ uq: uq({ ...base, verdict: 'same' }), net }).ask_forecast({ question: 'Does the Fed cut in January?' }), /The house tracks this:\nM/)
+    assert.match(await makeForecastHandlers({}).ask_forecast({}), /Pass `question`/)
 })
 
-test('ask_forecast with nothing tracked: said plainly, never guessed; a group the house does not follow is OFFERED (start_analysis on a yes)', async () => {
-    const h = makeForecastHandlers({ net: async () => ({ searchQuestions: async () => ({ found: false }) }) })
+test('ask_forecast on a group the house does not follow: OFFERED (start_analysis on a yes), never added from Axl\'s turn (axl-analysis-offer.md §3, 2026-12-07)', async () => {
+    let added = 0
+    const h = makeForecastHandlers({ uq: async () => ({ checkUserQuestion: async () => ({ ok: true, as_of: 'w', verdict: 'group', group: { name: 'Cyber security', code: null, related: [] }, match: null }) }),
+        net: async () => ({ groupRead: async (g, o) => { if (o.addTheme) added++; return { text: `${g.name} is not a group the house follows.` } } }), addTheme: async () => { added++ } })
     const t = await h.ask_forecast({ question: 'how is cyber security?' })
-    assert.match(t, /does not track this question[\s\S]*never guess the odds[\s\S]*OFFER our analysis department \(start_analysis/)
+    assert.match(t, /NOT FOLLOWED AS A THEME[\s\S]*start_analysis with theme "Cyber security" on the user's yes/)
+    assert.equal(added, 0)
 })
 
 test('the check: a GROUP — its name, the row that IS it (a code the house scores only), the nearest rows; nothing to read is new; the groups are in the prompt', async () => {
@@ -117,27 +122,25 @@ test('a group text: IN SHORT first in plain words, then the detail; a theme just
     const t = groupText({ name: 'Nuclear power', tracked: false, read: { as_of: '2026-11-30', rows: [ipp] }, added: { ok: true, live: false, reasons: ['the search found too little dated evidence that it is a real group now'] } })
     assert.match(t, /IN SHORT:\n- Independent Power Producers: the next 6 months favourable \(called, 76%\), with a 54% chance of a large rise; 6–24 months out leaning unfavourable\.\n\nIN DETAIL:\nThe house does not read Nuclear power as a group of its own yet\. Where its companies sit, it reads:\n- Independent Power Producers: next 6 months called to win, 76%, large fall 4%, large rise 54%; 6–24 months no call — up 16%, down 31%\.\n {2}Power demand from data centres\./)
     assert.match(t, /Nuclear power is proposed as a theme but not added: the search found too little/)
-    const theme = { code: 'T_nuclear_power', name: 'Nuclear power (theme)', near: { p_win: 0.6, p_lose: 0.2, call: 'win' }, far: { p_win: 0.5, p_lose: 0.2, call: null }, tail: { near: null, far: null }, flags: [] }
-    const adds = []
+    // houseGroupRead on the NEW network since 2026-12-13 (network/story.groupRead): its own page, or the nearest groups'.
+    const { groupRead } = await import('../../services/network/story.js')
+    const tl = Array.from({ length: 24 }, () => ({ by: 'x', p_win: 0.6, p_lose: 0.2, call: { side: 'up', size: 'small' } }))
+    const pages = { T_nuclear_power: { code: 'T_nuclear_power', name: 'Nuclear power', kind: 'theme', week: 'w', timeline: tl, parents: [] },
+        55105010: { code: '55105010', name: 'Independent Power Producers', kind: 'industry', week: 'w', timeline: tl, parents: [] } }
     let unscored = false
-    const d = { group: async (codes) => ({ as_of: 'd', rows: codes.filter(c => !(unscored && c === theme.code)).map(c => (c === theme.code ? theme : { ...ipp, code: c })) }),
-        addTheme: async (o) => { adds.push(o); return { ok: true, live: true, theme: { code: theme.code, members: [{ symbol: 'CEG' }, { symbol: 'VST' }, { symbol: 'CCJ' }] }, scored: { ok: true } } },
-    }
+    const adds = []
+    const d = { net: async () => ({ groupRead: (g, o) => groupRead(g, o, { page: async (c) => (unscored && c === 'T_nuclear_power' ? { ...pages[c], timeline: [] } : pages[c] ?? null) }) }),
+        addTheme: async (o) => { adds.push(o); return { ok: true, live: true, theme: { code: 'T_nuclear_power' } } } }
     const now = await houseGroupText({ group: { name: 'Nuclear power', code: null, related: ['55105010'] } }, { question: 'Q?', propose: true }, d)
     assert.deepEqual(adds, [{ name: 'Nuclear power', question: 'Q?' }])
-    assert.match(now, /IN SHORT:\n- Nuclear power \(theme\): the next 6 months favourable \(called, 60%\); 6–24 months out leaning favourable\.\n- Independent Power Producers/)
-    assert.doesNotMatch(now, /does not read/)
-    assert.match(now, /Nuclear power is now a THEME the house tracks \(3 companies: CEG, VST, CCJ\), scored just now — the read above is its own\./)
-    // Live but not in the read yet: said as where its companies sit, never as its own read.
+    assert.match(now, /Nuclear power \(theme\)[\s\S]*By 6 months: called UP small/)
     unscored = true
-    const notYet = await houseGroupText({ group: { name: 'Old', code: theme.code, related: ['55105010'] } }, {}, d)
-    assert.match(notYet, /The house does not read Old as a group of its own yet\. Where its companies sit/)
-    unscored = false
-    assert.equal(adds.length, 1)                                                                             // only the mode's own (propose: true) adds
-    const own = await houseGroupText({ group: { name: 'Banks', code: '40101010', related: [] } }, { propose: true }, d)
-    assert.equal(adds.length, 1, 'a group the house tracks is never added')
-    assert.match(own, /^THE HOUSE'S READ \(as of d\)[\s\S]*IN SHORT:/)
-    assert.equal(askText({ ok: true, verdict: 'group', group: { name: 'Banks' } }, null, 'TEXT'), 'TEXT')
+    const notYet = await houseGroupText({ group: { name: 'Old', code: 'T_nuclear_power', related: ['55105010'] } }, {}, d)
+    assert.match(notYet, /Old: followed by the house, but not read yet[\s\S]*- Independent Power Producers \(industry\): by 6 months called UP small/)
+    assert.equal(adds.length, 1, 'only the mode\'s own (propose: true) adds')
+    const none = await houseGroupText({ group: { name: 'Shipping', code: null, related: [] } }, {}, d)
+    assert.match(none, /Shipping is not a group the house follows/)
+    assert.equal(askText({ ok: true, verdict: 'group', group: { name: 'Banks', code: '40101010' } }, { group: 'TEXT' }), 'THE HOUSE\'S FORECAST (the network of undefined) — a forecast in test, untested; not advice.\nTEXT')
     assert.match(askText({ ok: true, verdict: 'refused', reason: 'r' }), /It forecasts what could happen and what it would move/)
 })
 

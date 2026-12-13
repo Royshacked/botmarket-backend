@@ -38,12 +38,11 @@ test('the mode: a builder with no desk key (no <route> names it), not routable, 
     assert.ok(!PIPELINE_KEYS.includes('forecast'))
 })
 
-test('forecastPath: new, a near one built anyway, a company with no part of its OWN → build; what the house can answer → answer; no check → failed', () => {
+test('forecastPath: new or a near one built anyway → build; a company → the company layer; what the house can answer → answer; no check → failed', () => {
     assert.equal(forecastPath({ ok: true, verdict: 'new' }), 'build')
     assert.equal(forecastPath({ ok: true, verdict: 'close' }, { near: SHOW_HOUSE }), 'answer')
     assert.equal(forecastPath({ ok: true, verdict: 'close' }, { near: BUILD_MINE }), 'build')
-    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { ownPart: true }), 'answer')
-    assert.equal(forecastPath({ ok: true, verdict: 'company' }, { ownPart: false }), 'build', 'a member row in a theme\'s part is not its own read (QUBT, 2026-11-29)')
+    assert.equal(forecastPath({ ok: true, verdict: 'company', company: 'QUBT' }), 'company')
     for (const v of ['same', 'not_a_question', 'refused']) assert.equal(forecastPath({ ok: true, verdict: v }, { near: BUILD_MINE }), 'answer', v)
     assert.equal(forecastPath({ ok: false }), 'failed')
     assert.match(weekUsedLine('2026-12-07T00:00:00.000Z'), /the next one opens on Monday, Dec 7/)
@@ -113,7 +112,7 @@ test('the turn: a new question spends the week (recorded, built) → READY to Co
     const { d, log } = deskDeps({ ok: true, verdict: 'new' })
     const r = await turn(d, { text: 'Will the US go into recession in 2027?', by: 'Within a year', near: SHOW_HOUSE })
     assert.deepEqual([r.reply, r.draft.kind, r.question.recordId], ['The house would track it.', 'event', 'fq_9'])
-    assert.deepEqual([log.records[0].userId, log.records[0].verdict, log.builds[0].by, log.builds[0].userId], ['u1', 'new', 'Within a year', 'u1'])
+    assert.deepEqual([log.records[0].userId, log.records[0].verdict, log.builds[0].by, log.builds[0].question], ['u1', 'new', 'Within a year', 'Will the US go into recession in 2027?'])
     assert.deepEqual(log.marks, [['fq_9', 'ready']])
     const near = deskDeps({ ok: true, verdict: 'close', match: { question: 'by Dec?' } })
     await turn(near.d, { text: 'Will the Fed cut by June?', near: BUILD_MINE })
@@ -137,12 +136,10 @@ test('the turn: NOT BUILT with why — the week used (nothing recorded), the bui
 test('Confirm saves a built question and clears the table; an ANSWER has nothing to confirm', async () => {
     const q = { text: 'Will the Fed cut by June?', recordId: 'fq_1' }
     const saved = []
-    const reviewed = []
-    const actions = makeForecastActions({ save: async (d) => ({ ok: true, run_id: 'r2', draft: d }), mark: async (id, set) => { saved.push([id, set]) }, review: async (id) => { reviewed.push(id) } })
-    const r = await actions.generate({ state: { draft: { x: 1 }, question: q } })
-    assert.deepEqual([r.result.saved, r.result.run_id, r.seal, r.after], [true, 'r2', null, {}])
-    assert.deepEqual(saved, [['fq_1', { status: 'saved', run_id: 'r2' }]])
-    assert.deepEqual(reviewed, ['r2'], "on Roy's review card")
+    const actions = makeForecastActions({ save: async () => ({ ok: true, question: 'q_1', entity: 'macro' }), mark: async (id, set) => { saved.push([id, set]) } })
+    const r = await actions.generate({ state: { draft: { kind: 'question' }, question: q } })
+    assert.deepEqual([r.result.saved, r.result.question, r.seal, r.after], [true, 'q_1', null, {}])
+    assert.deepEqual(saved, [['fq_1', { status: 'saved', question: 'q_1', entity: 'macro' }]])
     assert.equal((await actions.generate({ state: {} })).reason, 'nothing_to_commit')
     assert.equal((await actions.generate({ state: { draft: { kind: 'answer' } } })).reason, 'nothing_to_commit')
     assert.equal((await makeForecastActions({ save: async () => ({ ok: false, reason: 'head_moved' }) }).generate({ state: { draft: {} } })).reason, 'head_moved')

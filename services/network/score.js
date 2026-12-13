@@ -222,6 +222,27 @@ export function readingAt(scored, week, date) {
     return months.length ? months[Math.min(months.length, monthOf(week, date)) - 1] : null
 }
 
+/** The week's records as the score reads them, with `extra` (`{ questions, odds, influences }`, not saved) added. */
+async function gather(week, extra = {}) {
+    const entities = await _io.read('entity', { active_until: null })
+    const states = new Map((await _io.read('state', { week })).map(s => [s.entity, s]))
+    const questions = liveQuestions([...(await _io.read('question', { status: 'open' })), ...(extra.questions ?? [])].filter(q => q.asked_week <= week),
+        await _io.read('question', { status: 'answered' }))
+    const odds = latestOdds([...(await _io.read('odds', {})), ...(extra.odds ?? [])], week)
+    const influences = [...(await _io.read('influence', { ended: null })), ...(extra.influences ?? [])].filter(i => i.week <= week)
+    const ratios = new Map([...states].map(([c, s]) => [c, s.parent_moves ?? []]))
+    return { entities, states, questions, plan: planOf(week, { entities, questions, odds, influences, ratios }) }
+}
+
+/**
+ * What the week's score WOULD be with `extra` records added (a user's question before it is confirmed) → Map(code → score).
+ * Nothing is saved. The same seed as the week's own score, so what differs is the records.
+ */
+export async function previewScores(week, extra = {}, { samples = SAMPLES, seed = SEED } = {}) {
+    const { entities, plan } = await gather(week, extra)
+    return simulate(plan, { samples, seed, entities })
+}
+
 /**
  * The week scored → `{ scored, called, saved, unsaved, gaps, run }`: the simulation over every open question with odds and
  * every live influence; each score saved on its entity's State (`scored`). A step before this one that rewrites a State (asking, mapping)
@@ -229,14 +250,7 @@ export function readingAt(scored, week, date) {
  * not saved (`unsaved`). `apply: false` writes nothing.
  */
 export async function scoreWeek(week, { apply = true, final = false, samples = SAMPLES, seed = SEED, why = 'the week\'s score' } = {}) {
-    const entities = await _io.read('entity', { active_until: null })
-    const states = new Map((await _io.read('state', { week })).map(s => [s.entity, s]))
-    const questions = liveQuestions((await _io.read('question', { status: 'open' })).filter(q => q.asked_week <= week),
-        await _io.read('question', { status: 'answered' }))
-    const odds = latestOdds(await _io.read('odds', {}), week)
-    const influences = (await _io.read('influence', { ended: null })).filter(i => i.week <= week)
-    const ratios = new Map([...states].map(([c, s]) => [c, s.parent_moves ?? []]))
-    const plan = planOf(week, { entities, questions, odds, influences, ratios })
+    const { entities, states, questions, plan } = await gather(week)
     const scores = simulate(plan, { samples, seed, entities })
     const run = `run_${randomUUID()}`, docs = [], unsaved = []
     const kept = []

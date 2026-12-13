@@ -84,15 +84,28 @@ export function entityChanges(linked, recorded, day) {
 }
 
 /**
+ * The rows touching one entity → its own, those it is a parent of, and every parent of those (whose `under` it changes). The
+ * rest are left as recorded. Pure.
+ */
+export function touching(rows, code) {
+    const near = rows.filter(r => r.code === code || r.parents?.includes(code))
+    const codes = new Set([...near.map(r => r.code), ...near.flatMap(r => r.parents ?? [])])
+    return rows.filter(r => codes.has(r.code))
+}
+
+/**
  * The entities brought up to date → `{ created, changed, same, by_kind }`. `add`: entities to record that their kind keeps
  * by hand (the industries), `[{ code, name, about? }]`. `apply` false: nothing is written; the counts are what it would do.
+ * `only`: one entity's rows alone (touching): a theme a user asked for, added in the middle of a week without ending or
+ * changing anything else.
  */
-export async function refreshEntities({ day, add = [], apply = false, why = 'the weekly refresh of the entities' } = {}) {
+export async function refreshEntities({ day, add = [], apply = false, only = null, why = 'the weekly refresh of the entities' } = {}) {
     const recorded = await read('entity')
     const manual = add.map(a => ({ code: a.code, kind: kindOf(a.code), name: a.name, about: a.about ?? '', facts: a.facts ?? {} }))
     for (const m of manual) if (!m.kind || KINDS[m.kind].find) throw new Error(`${m.code}: only an entity its kind keeps by hand is added`)
     const kept = [...recorded.filter(r => !manual.some(m => m.code === r.code)), ...manual]
-    const rows = entityChanges(linkEntities(await readFacts(), kept), recorded, day)
+    const all = entityChanges(linkEntities(await readFacts(), kept), recorded, day)
+    const rows = only ? touching(all, only) : all
     const by_kind = Object.fromEntries(Object.keys(KINDS).map(k => [k, rows.filter(e => e.kind === k && !e.active_until).length]))
     if (!apply) {
         const was = new Map(recorded.map(e => [e.code, e]))

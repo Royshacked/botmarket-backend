@@ -1443,6 +1443,11 @@ services/
   network/schedule.js       THE WEEKLY JOB: networkTick — Friday after the US close (22:30 UTC), the week named by its Friday, run
                             once whole (runWeek), logged in `network_runs`, a failure tried again up to MAX_TRIES. Its loop:
                             monitoring/network.monitor.service.js (every 10 minutes; NETWORK_WEEKLY opt-in; never on a reader)
+  network/userQuestion.js   THE FORECAST MODE ON THE NEW NETWORK: checkUserQuestion (does the house track it — one small call over
+                            the open questions; also ask_forecast's), buildUserQuestion (a new one framed on ONE entity, held
+                            to ask.checkQuestion, priced and mapped alone, previewed with score.previewScores — nothing saved),
+                            saveUserQuestion (Confirm: question, odds, influences), runNewTheme (a user's theme recorded alone
+                            — entities.refreshEntities `only` — and run in the latest week)
   network/story.js          THE NEW NETWORK IN WORDS FOR AXL: summaryText / entityText (get_forecast summary, industry, company),
                             companyOutlook (get_company_view's forecast), searchQuestions (ask_forecast: the open questions
                             whose words match the user's, with their odds)

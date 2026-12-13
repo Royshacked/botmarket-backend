@@ -125,3 +125,29 @@ export const networkReads = {
     entity: async (code) => entityText(await entityPage(code)),
     rows: async () => { const v = await networkView(); return [...(v.sectors ?? []), ...(v.industries ?? []), ...(v.themes ?? []).map(t => ({ ...t, theme: true }))] },
 }
+
+/**
+ * A GROUP a user asked about (the Forecast mode, the analysis department) → `{ text, added }`. The group the network scores:
+ * its own page. One it does not follow: proposed as a theme when `addTheme` is given (made live and run into the network by
+ * situation/themes.addUserTheme → userQuestion.runNewTheme), then its page; else, or while it is not read yet, the nearest
+ * groups' readings, said as theirs. Never throws.
+ */
+export async function groupRead(group, { question = null, addTheme = null } = {}, deps = { page: (c) => entityPage(c) }) {
+    if (!group) return null
+    try {
+        let own = group.code ?? null, added = null
+        if (!own && addTheme) {
+            added = await Promise.resolve(addTheme({ name: group.name, question })).catch(err => ({ ok: false, live: false, reason: err.message }))
+            if (added?.live && added.theme?.code) own = added.theme.code
+        }
+        const page = own ? await deps.page(own) : null
+        if (page?.timeline?.length) return { text: entityText(page), added }
+        const near = (await Promise.all((group.related ?? []).map(c => deps.page(c)))).filter(Boolean)
+        const head = own ? `${group.name}: followed by the house, but not read yet — what the nearest groups it sits in say:` : `${group.name} is not a group the house follows${added?.reasons?.length ? ` (${added.reasons.join('; ')})` : ''}. The nearest groups it follows:`
+        const lines = near.map(p => `- ${p.name} (${p.kind}): by ${NEAR_MONTHS} months ${callWords(p.timeline?.[NEAR_MONTHS - 1])}; by ${FAR_MONTHS} months ${callWords(p.timeline?.[FAR_MONTHS - 1])}`)
+        return { text: [head, ...(lines.length ? lines : ['(none named)'])].join('\n'), added }
+    } catch (err) {
+        logger.warn(LOG, 'a group not read', { group: group.name, error: err.message })
+        return { text: null, added: null }
+    }
+}

@@ -46,12 +46,7 @@ const _deps = {
     },
     // A name the house does not cover joins its company layer first — the user's pick (network/picks.js; network-ui.md 10):
     // the network reads it, then the house analyst models it. No cap on a user's analysis (§2 1): the daily ceiling does not refuse it.
-    ask: async (sym, question, userId) => {
-        const picked = await (await import('./network/picks.js')).pickCompany({ symbol: sym, user_id: userId ? String(userId) : null, wait: true })
-        if (!picked?.ok) return { ok: false, reason: 'not_in_network', detail: picked?.reason ?? null }
-        const l = await import('./prometheus/layer.js')
-        return l.askCompany(sym, question, undefined, { ceiling: false })
-    },
+    ask: async (sym, question, userId) => (await import('./network/picks.js')).readThenAsk({ symbol: sym, question, userId, ceiling: false }),
     tradeText: async (t) => (await import('./prometheus/view.js')).tradeText(t),
     addTheme: async (name, question) => (await import('./situation/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
     themeRead: async (name, code) => (await import('./tools/forecast.tools.js')).houseGroupRead({ group: { name, code, related: [] } }),

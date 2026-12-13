@@ -45,7 +45,8 @@ const _deps = {
     record: (payer, model, usage) => recordUsage(payer, model, usage, 'situation', { monitor: true }),
     payer: async () => { const { houseLedgerUserId } = await import('../../api/user/user.model.js'); return houseLedgerUserId() },
     // Roy's notice of a theme a user's question made live (or left proposed, and why).
-    scoreNow: async (code) => (await import('./themeNow.js')).scoreThemeNow(code),
+    // Into the NEW network since 2026-12-13: its entity and companies recorded, its week run (network/userQuestion.runNewTheme).
+    scoreNow: async (code) => (await import('../network/userQuestion.js')).runNewTheme(code),
     tellRoy: async (content, payload) => {
         const [{ postCard }, { houseLedgerUserId }] = await Promise.all([import('../notifyCard.js'), import('../../api/user/user.model.js')])
         const userId = await houseLedgerUserId()

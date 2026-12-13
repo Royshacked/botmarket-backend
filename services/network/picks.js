@@ -82,3 +82,15 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
     }).catch(err => logger.warn(LOG, 'a picked company not run', { code, error: err.message }))
     return { ok: true, code, week, status: 'running' }
 }
+
+/**
+ * A company read into the network, then worked up by Prometheus — the one path the analysis department and the Forecast mode
+ * share → askCompany's answer, or `{ ok: false, reason: 'not_in_network', detail }` when the network cannot hold it.
+ * `ceiling` false: the analysis department's (no daily ceiling).
+ */
+export async function readThenAsk({ symbol, question = null, userId = null, ceiling = true }) {
+    const picked = await pickCompany({ symbol, user_id: userId ? String(userId) : null, wait: true })
+    if (!picked?.ok) return { ok: false, reason: 'not_in_network', detail: picked?.reason ?? null }
+    const l = await import('../prometheus/layer.js')
+    return ceiling ? l.askCompany(symbol, question) : l.askCompany(symbol, question, undefined, { ceiling: false })
+}

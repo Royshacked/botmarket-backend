@@ -13,7 +13,6 @@ import { makeToolHandler } from '../agentUtils.js'
 import { forecastView, forecastLists, industryStory, companyStory, groupRead, bookRead } from '../situation/forecast.js'
 import { networkViews, leadCall, forecastOf } from '../situation/networkView.js'
 import { sensText } from '../situation/exposure.js'
-import { checkQuestion, matchText } from '../situation/questionCheck.js'
 import { heatView, heatText } from '../heat/view.js'
 
 const LOG = '[forecast.tools]'
@@ -126,7 +125,7 @@ export function formatCompany(st, list = null) {
     ].filter(Boolean).join('\n')
 }
 
-const _deps = { net: () => import('../network/story.js'), book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
+const _deps = { net: () => import('../network/story.js'), uq: () => import('../network/userQuestion.js'), book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s),
     group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
     heat: async () => (await import('../heat/store.js')).latestHeat() }
 
@@ -201,16 +200,8 @@ export async function houseGroupRead(check, opts = {}, deps = _deps) {
     const g = check?.group
     if (!g) return null
     const { question = null, propose = false } = opts
-    let own = g.code, added = null
-    if (!own && propose === true) {
-        added = await Promise.resolve(deps.addTheme({ name: g.name, question })).catch(err => ({ ok: false, live: false, reason: err.message }))
-        if (added?.live && added.theme?.code) own = added.theme.code
-    }
-    const read = await Promise.resolve(deps.group(own ? [own, ...g.related] : g.related)).catch(() => null)
-    // TRACKED only when the read holds the group's OWN row: a theme live but not scored yet is read from where its companies
-    // sit, and said so — never shown as its own read.
-    const tracked = Boolean(own && (read?.rows ?? []).some(r => r.code === own))
-    return { text: groupText({ name: g.name ?? 'this group', tracked, read, added }), added }
+    // On the new network since 2026-12-13 (network/story.groupRead): its own page, or the nearest groups' readings.
+    return (await deps.net()).groupRead(g, { question, addTheme: propose === true ? (a) => deps.addTheme(a) : null })
 }
 
 /** houseGroupRead's text alone (Axl's ask_forecast). Never throws. */
@@ -314,29 +305,35 @@ export async function bookNames(symbols, window, deps = _deps) {
 }
 
 /** The check's answer as the tool's text. `company` the company's text (formatCompany) when the question was one. Pure. */
-export function askText(r, company = null, group = null) {
+export function askText(r, { match = null, company = null, group = null } = {}) {
     if (!r?.ok) return `Could not check the question against the house's forecast just now${r?.reason ? ` (${r.reason})` : ''}.`
-    const head = `THE HOUSE'S FORECAST (as of ${r.as_of}) — a forecast in test, untested; not advice.`
-    if (r.verdict === 'same') return [head, 'The house tracks this:', matchText(r.match)].join('\n')
-    if (r.verdict === 'close') return [head, `The house tracks a NEAR question — ${r.differs || 'not quite the same'}:`, matchText(r.match),
+    const head = `THE HOUSE'S FORECAST (the network of ${r.as_of}) — a forecast in test, untested; not advice.`
+    if (r.verdict === 'same') return [head, 'The house tracks this:', match].join('\n')
+    if (r.verdict === 'close') return [head, `The house tracks a NEAR question — ${r.differs || 'not quite the same'}:`, match,
         'Say how it differs from what the user asked; the house does not track their exact question.'].join('\n')
-    if (r.verdict === 'company') return company ?? `${head}\nThe house's forecast says nothing on ${r.company} yet: no call on it, its industry or a theme of it.`
-    if (r.verdict === 'group') return group ?? `${head}\nThe house could not read ${r.group?.name ?? 'that group'} just now.`
+    if (r.verdict === 'company') return company ?? `${head}\nThe house's forecast does not follow ${r.company} yet. OFFER our analysis department (start_analysis with the company on the user's yes).`
+    if (r.verdict === 'group') {
+        const offer = r.group?.code ? '' : `\nNOT FOLLOWED AS A THEME: OFFER our analysis department — call start_analysis with theme "${r.group?.name ?? 'it'}" on the user's yes; never add it yourself.`
+        return `${head}\n${group ?? `The house could not read ${r.group?.name ?? 'that group'} just now.`}${offer}`
+    }
     if (r.verdict === 'not_a_question') return `Not a question the forecast answers (${r.reason}). It forecasts what could happen — events, and what they would move — never whether to buy or sell.`
-    if (r.verdict === 'refused') return `Not a question the forecast asks (${r.reason}). It forecasts what could happen and what it would move — events, industries, themes and companies.`
-    return `${head}\nThe house does not track this question yet (${r.reason}). Say so plainly — never guess the odds yourself.`
+    if (r.verdict === 'refused') return `Not a question the forecast asks (${r.reason}). It forecasts what could happen and what it would move — events, sectors, industries, themes and companies.`
+    return `${head}\nThe house does not track this question yet (${r.reason}). Say so plainly — never guess the odds yourself. The user can build it in the Forecast mode.`
 }
 
 /** @returns {{ ask_forecast: Function, get_forecast: Function }} */
 export function makeForecastHandlers(deps = _deps) {
     return {
-        // On the new network since 2026-12-13: the open questions whose words match the user's, with the house's odds.
+        // On the new network since 2026-12-13: the Forecast mode's own check (network/userQuestion.checkUserQuestion).
         ask_forecast: makeToolHandler('ask_forecast', async ({ question } = {}) => {
             if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
-            const r = await (await deps.net()).searchQuestions(String(question))
-            if (r.error) return "Could not check the question against the house's forecast just now."
-            if (!r.found) return "The house's forecast does not track this question (no open question on it). Say so plainly — never guess the odds yourself. A company? get_company_view. A group the house does not follow? OFFER our analysis department (start_analysis on the user's yes)."
-            return [`THE HOUSE'S FORECAST — the questions it tracks nearest the user's (a forecast in test, untested; not advice). Say how each differs from what the user asked:`, r.text].join('\n')
+            const uq = await deps.uq()
+            const c = await uq.checkUserQuestion(String(question))
+            return askText(c, {
+                match: c.match ? uq.matchText(c.match) : null,
+                company: c.verdict === 'company' && c.company ? await (await deps.net()).networkReads.entity(`C_${c.company}`) : null,
+                group: c.verdict === 'group' ? (await houseGroupRead(c, { question }, deps))?.text ?? null : null,
+            })
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol, window, symbols } = {}) => {
             // Heating up · Cooling down (heating-cooling.md §5): whose case is getting stronger or weaker.

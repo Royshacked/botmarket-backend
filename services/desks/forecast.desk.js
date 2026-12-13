@@ -10,7 +10,6 @@
 //      ends READY with its summary to Confirm — or NOT BUILT with why (the week used, the build's own refusal).
 // Working state: `{ question: { text, by, near, verdict, company, recordId }, draft }`.
 
-import { buildUserQuestion } from '../situation/userQuestion.js'
 import { canAsk, recordQuestion, markQuestion } from '../forecastQuestions.service.js'
 import { BUILD_MINE } from './questions.js'
 import { forecastActions, FORECAST_REASONS } from './actions/forecast.actions.js'
@@ -19,37 +18,30 @@ const LOG = '[forecast:desk]'
 /** The line a build that ends with nothing starts with (builds.declineReason reads it). */
 export const NOT_BUILT = 'NOT BUILT —'
 
+// ON THE NEW NETWORK since 2026-12-13 (network/userQuestion.js; Roy: "I want to keep it").
 const _deps = {
-    check: async (q) => (await import('../situation/questionCheck.js')).checkQuestion(q),
-    // A part of the company's OWN (`co:SYM`) — a member row in a theme's or an industry's part is not the house's read on it
-    // (dev, 2026-11-29: QUBT, a member of the quantum theme's part, was "tracked already" with no call of its own).
-    ownPart: async (sym) => {
-        const [{ situationDb }, { PARTS }] = await Promise.all([import('../situation/sourceDb.js'), import('../situation/companyParts.js')])
-        return Boolean(await (await situationDb()).collection(PARTS).findOne({ key: `co:${String(sym).toUpperCase()}`, status: 'open' }, { projection: { _id: 0, key: 1 } }))
-    },
-    // The house's forecast on the name as text — one helper, shared with ask_forecast and the analyst's turns.
-    company: async (sym) => (await import('../tools/forecast.tools.js')).houseForecastText(sym),
-    // A GROUP's read (Roy, 2026-11-30); one the house does not track is proposed as a theme first — this lane waits for it.
+    check: async (q) => (await import('../network/userQuestion.js')).checkUserQuestion(q),
+    // A GROUP's read (Roy, 2026-11-30); one the house does not follow is proposed as a theme first — this lane waits for it.
     group: async (check, question) => (await import('../tools/forecast.tools.js')).houseGroupRead(check, { question, propose: true }),
-    matchText: async (m) => (await import('../situation/questionCheck.js')).matchText(m),
+    matchText: async (m) => (await import('../network/userQuestion.js')).matchText(m),
     canAsk: (userId) => canAsk(userId), record: (row) => recordQuestion(row),
-    build: (args) => buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),
-    // THE HOUSE ANALYST IS THE COMPANY LAYER (prometheus-company-layer.md §9.6, §11): a company question is a run of his
-    // (his trade under 7 days old answers it) — no one-company part, and the week's question is not spent.
-    ask: async (sym, question) => (await import('../prometheus/layer.js')).askCompany(sym, question),
+    build: async (args) => (await import('../network/userQuestion.js')).buildUserQuestion(args), mark: (id, set) => markQuestion(id, set),
+    // THE COMPANY LAYER, then Prometheus (the analysis department's own path — analysis.service.js): the company is read in the
+    // network first (a pick, run now), then worked up; the week's question is not spent.
+    ask: async (sym, question, userId) => (await import('../network/picks.js')).readThenAsk({ symbol: sym, question, userId }),
     tradeText: async (t) => (await import('../prometheus/view.js')).tradeText(t),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
  * What the check leads to → 'answer' (from what the house tracks — nothing built) · 'build' (a new question, a near one
- * the user wants built anyway, a company with no part of its own) · 'failed' (the check did not run). Pure.
+ * the user wants built anyway) · 'company' (the company layer, then Prometheus) · 'failed' (the check did not run). Pure.
  */
-export function forecastPath(check, { near = null, ownPart = false } = {}) {
+export function forecastPath(check, { near = null } = {}) {
     if (!check?.ok) return 'failed'
     if (check.verdict === 'new') return 'build'
     if (check.verdict === 'close') return near === BUILD_MINE ? 'build' : 'answer'
-    if (check.verdict === 'company') return ownPart ? 'answer' : 'build'
+    if (check.verdict === 'company') return check.company ? 'company' : 'build'
     return 'answer'
 }
 
@@ -92,23 +84,21 @@ async function run({ state, common }, deps = _deps) {
     const userId = common?.userId ?? null
     // 1. The check.
     const check = await deps.check(q.text).catch(() => ({ ok: false }))
-    const own = check?.verdict === 'company' && check.company ? await deps.ownPart(check.company).catch(() => false) : false
-    const path = forecastPath(check, { near: q.near ?? null, ownPart: own })
+    const path = forecastPath(check, { near: q.near ?? null })
     const asked = { ...q, verdict: check?.verdict ?? null, company: check?.company ?? null }
     if (path === 'failed') return { reply: `${NOT_BUILT} the check against the forecast could not run just now — try again.`, question: asked }
     // 1b. A company, with Prometheus as the company layer: his trade.
-    if (check.verdict === 'company' && check.company) {
-        const r = await deps.ask(check.company, q.text).catch(err => ({ ok: false, reason: err.message }))
+    if (path === 'company') {
+        const r = await deps.ask(check.company, q.text, userId).catch(err => ({ ok: false, reason: err.message }))
         // Refused by the layer's guards (askCompany): said in the user's words, never as a code.
-        const why = { busy: ' — he is on it already; ask again in a few minutes', ceiling: " — he has done the day's work-ups; ask again tomorrow", off: ' — he is not taking new names just now' }
+        const why = { busy: ' — he is on it already; ask again in a few minutes', ceiling: " — he has done the day's work-ups; ask again tomorrow", off: ' — he is not taking new names just now', not_in_network: ' — it has no industry or theme of ours to follow it under yet' }
         if (!r?.ok) return { reply: `${NOT_BUILT} the house's analyst could not work ${check.company} up just now${why[r?.reason] ?? (r?.reason ? ` (${r.reason})` : '')}.`, question: asked }
         const head = r.fresh ? `**The house's trade on ${check.company}** — from its latest look.` : `**The house's analyst has worked ${check.company} up just now.**`
         return { reply: [head, '', await deps.tradeText(r.trade)].join('\n'), draft: { kind: 'answer', verdict: 'company', trade: r.trade.id }, question: asked }
     }
     // 2. Answered from what the house tracks.
     if (path === 'answer') {
-        const body = check.verdict === 'company' ? await deps.company(check.company).catch(() => null)
-            : check.verdict === 'group' ? await deps.group(check, q.text).catch(() => null)
+        const body = check.verdict === 'group' ? await deps.group(check, q.text).catch(() => null)
             : check.match ? await deps.matchText(check.match) : null
         // A group's read comes with what became of its theme; the rest are text.
         const text = body && typeof body === 'object' ? body.text : body
@@ -118,7 +108,7 @@ async function run({ state, common }, deps = _deps) {
     const allowed = await Promise.resolve(deps.canAsk(userId)).catch(() => ({ ok: true }))
     if (!allowed.ok) return { reply: `${NOT_BUILT} ${weekUsedLine(allowed.next)}.`, question: asked }
     const recordId = await Promise.resolve(deps.record({ userId, question: q.text, by: q.by ?? null, verdict: check.verdict, near: check.match?.question ?? null, company: check.company ?? null })).catch(() => null)
-    const r = await deps.build({ question: q.text, by: q.by ?? null, check, userId })
+    const r = await deps.build({ question: q.text, by: q.by ?? null })
     if (!r?.ok) {
         await Promise.resolve(deps.mark(recordId, { status: 'declined', reason: r?.reason ?? null })).catch(() => {})
         return { reply: `${NOT_BUILT} ${r?.reason ?? 'it could not be built'}.`, question: { ...asked, recordId } }
