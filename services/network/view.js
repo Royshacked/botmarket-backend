@@ -192,7 +192,18 @@ export async function houseList({ today = new Date().toISOString().slice(0, 10) 
                     pt: h.pt ?? null, implied_pct: h.implied_pct ?? null, odds: tradeOdds(h), made_at: t.modeled_at ?? t.made_at ?? null })
             }
         }
-        return rows.sort((a, b) => String(a.ends_on ?? '9').localeCompare(String(b.ends_on ?? '9')) || (b.odds ?? 0) - (a.odds ?? 0))
+        rows.sort((a, b) => String(a.ends_on ?? '9').localeCompare(String(b.ends_on ?? '9')) || (b.odds ?? 0) - (a.odds ?? 0))
+        // ONE ROW A NAME A TERM (Roy, 2026-12-13): its horizons in that term together on it, nearest first; the row's own
+        // fields are its nearest horizon's (its place in the list).
+        const out = [], at = new Map()
+        for (const r of rows) {
+            const k = `${String(r.symbol).toUpperCase()}|${r.term}`
+            const { symbol, term, made_at, ...h } = r
+            if (at.has(k)) { at.get(k).horizons.push(h); continue }
+            const row = { ...r, horizons: [h] }
+            at.set(k, row); out.push(row)
+        }
+        return out
     } catch (err) {
         logger.warn(LOG, 'the list was not read', err.message)
         return []

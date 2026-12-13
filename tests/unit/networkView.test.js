@@ -75,6 +75,13 @@ test('houseList: only companies the network read in its latest week (OLD was rea
     assert.equal(rows[1].odds, 0.7)
     assert.deepEqual(rows.map(r => r.term), ['swing', 'long_term', 'long_term'], 'swing: ending within the near window (6 months)')
     assert.equal(rows[2].fill, 1, 'longer than two years fills it')
+    assert.deepEqual(rows.map(r => r.horizons.length), [1, 1, 1])
+    // One row a name a term: two long-term horizons on one row, nearest first.
+    _setIO({ trades: async () => [{ symbol: 'NVDA', horizons: [{ verdict: 'buy', ends_on: '2027-02-24', pt: 145 }, { verdict: 'buy', ends_on: '2027-06-30', pt: 155 }, { verdict: 'buy', ends_on: '2027-12-31', pt: 149 }] }],
+        read: async (kind) => kind === 'state' ? [{ entity: 'C_NVDA', week: '2026-12-11' }] : [] })
+    const nv = await houseList({ today: '2026-12-13' })
+    assert.deepEqual(nv.map(r => [r.term, r.ends_on, r.horizons.map(h => h.ends_on)]), [['swing', '2027-02-24', ['2027-02-24']], ['long_term', '2027-06-30', ['2027-06-30', '2027-12-31']]])
+    assert.equal(nv[1].horizons[1].pt, 149)
     assert.ok(rows[0].fill > 0.24 && rows[0].fill < 0.26)
     assert.equal(monthsTo('2027-12-13', '2026-12-13'), 12)
     assert.equal(monthsTo(null), null)

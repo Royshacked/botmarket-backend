@@ -265,7 +265,8 @@ measured from today; **when to get in is Proteus's**.
   event and little before it → close to it; a run-up → now or the first dip; priced in or two-sided → after it; nothing
   dated → the levels decide. He says why.
 - **The page's headline** (frontend houseTrade.utils entryHead) follows his plan worth most (bestPlan: EV × fill): "Buy now." only at today's price;
-  "Buy on a dip to $X"; "Buy on a close above $X"; "Buy from Jan 20, 2027, on a dip to $X, before the results on Feb 10,
-  2027". A HOLD before the BUY with his plan on the longer horizon: his entry decides, the short hold said as no gain; with
+  a plan that waits is watched from now, with the day it lapses — "Watching now: buy on a dip to $X, until Mar 31, 2027";
+  "Watching now: buy on a close above $X, until …"; one that starts on a day "From Jan 20, 2027: buy on a dip to $X,
+  until Feb 9, 2027 — before the results on Feb 10, 2027". A HOLD before the BUY with his plan on the longer horizon: his entry decides, the short hold said as no gain; with
   no plan, the wait the horizons show, as before.
 - Live setups drawn before this keep their dates until his next redraw.

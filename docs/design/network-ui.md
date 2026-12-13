@@ -7,8 +7,9 @@ every change there is driven in a browser before it is handed back.
 ## Decided
 
 1. **Swing and Long term** (back on 2026-12-13 — "we should go back to near / far, it makes things easier"; it was one
-   list for a day). A row a horizon of the house's trade: **Swing** when it ends within the near window (6 months),
-   **Long term** after. Each row keeps the diagonal of item 6.
+   list for a day). Each horizon of the house's trade is **Swing** when it ends within the near window (6 months),
+   **Long term** after. **One row a name a term** (2026-12-13: "if there are few horizons in one of them show them in one
+   row"): its horizons in that term on the row, nearest first, each with the diagonal of item 6.
 2. **Heating up / cooling down stays** (heating-cooling.md).
 3. **The heat map stays.**
 4. **Covered companies stays for now.**
