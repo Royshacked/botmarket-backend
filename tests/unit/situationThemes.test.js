@@ -1,9 +1,9 @@
-// THEMES (services/situation/themes.js; situation-network-layers.md §8.4; Roy, 2026-11-27): a named group of listed
+// THEMES (services/house/themes.js; situation-network-layers.md §8.4; Roy, 2026-11-27): a named group of listed
 // companies across industries, a unit parallel to an industry — mapped, scored and called like one, decided by stories,
 // kept out of the industry series. Proposed, then live only when Roy confirms; at most MAX_LIVE live.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkTheme, themeCode, isThemeCode, themeTargets, withThemes, themeLines, proposeThemeRecord, confirmTheme, dropTheme, listThemes, MAX_LIVE, LIVE_GUARD, _setDeps } from '../../services/situation/themes.js'
+import { checkTheme, themeCode, isThemeCode, themeTargets, withThemes, themeLines, proposeThemeRecord, confirmTheme, dropTheme, listThemes, MAX_LIVE, LIVE_GUARD, _setDeps } from '../../services/house/themes.js'
 import { exposureLine } from '../../services/situation/exposure.js'
 import { joinText } from '../../services/situation/join.js'
 import { writeTrees, _setIO as setGrowIO } from '../../services/situation/grow.js'
@@ -106,7 +106,7 @@ test('a story keeps the themes it was written for, so a weekly sees the theme co
 })
 
 test('the proposer: members checked against the listings, evidence only from the searches inside the window, saved as proposed', async () => {
-    const { proposeTheme, readProposal } = await import('../../services/situation/themes.js')
+    const { proposeTheme, readProposal } = await import('../../services/house/themes.js')
     const saved = []
     const answer = ['DESCRIPTION | Quantum computers move from labs to contracts. Real if paid contracts grow.',
         'EVIDENCE | 2026-11-10 | https://www.example.com/rigetti?x=1 | HPCwire | Rigetti signs a $100M Commerce award.',
@@ -129,7 +129,7 @@ test('the proposer: members checked against the listings, evidence only from the
 })
 
 test('the theme line: equal-weight daily returns from 100; a member missing a day sits it out', async () => {
-    const { themeLevels } = await import('../../services/situation/themes.js')
+    const { themeLevels } = await import('../../services/house/themes.js')
     const l = themeLevels(new Map([
         ['A', [{ date: '2026-11-02', close: 10 }, { date: '2026-11-03', close: 11 }, { date: '2026-11-04', close: 11 }]],
         ['B', [{ date: '2026-11-02', close: 20 }, { date: '2026-11-04', close: 18 }]],
@@ -160,7 +160,7 @@ test('the scorecard reads open and held, so its calls follow the call rule', asy
 })
 
 test('the theme finder: blocks read apart; one on file, one without evidence skipped, every theme read (no cap since 2026-12-07); the rest PROPOSED by the finder', async () => {
-    const { findThemes, readFinder, FINDER_GUARD } = await import('../../services/situation/themes.js')
+    const { findThemes, readFinder, FINDER_GUARD } = await import('../../services/house/themes.js')
     const ev = (d, u) => `EVIDENCE | ${d} | ${u} | Src | Something concrete happened.`
     const answer = [
         'Here is what I found.',
@@ -196,7 +196,7 @@ test('the theme finder: blocks read apart; one on file, one without evidence ski
 })
 
 test('themeLeads: the week\'s big events, the triage\'s passes and the themes heating up, a line each; the finder is shown them as leads, never as evidence', async () => {
-    const { themeLeads, findThemes } = await import('../../services/situation/themes.js')
+    const { themeLeads, findThemes } = await import('../../services/house/themes.js')
     const flags = { big: [{ symbol: 'CRWD', name: 'CrowdStrike', why: 'agreed to be bought' }],
         surprising: [{ symbol: 'IONQ', name: 'IonQ', kind: 'insider_first', day: 'd', why: 'first insider buy in years' }, { symbol: 'X', name: 'X', kind: 'move', day: 'd', why: 'a move' }],
         triage: { verdicts: [{ symbol: 'IONQ', kind: 'insider_first', day: 'd', pass: true }, { symbol: 'X', kind: 'move', day: 'd', pass: false }] },
@@ -211,7 +211,7 @@ test('themeLeads: the week\'s big events, the triage\'s passes and the themes he
 
 
 test('themeChecks: enough listed members and dated evidence, not mostly a live theme, and no cap on how many are live (a runaway guard only)', async () => {
-    const { themeChecks, THEME_MIN_MEMBERS } = await import('../../services/situation/themes.js')
+    const { themeChecks, THEME_MIN_MEMBERS } = await import('../../services/house/themes.js')
     const m = (...xs) => xs.map(symbol => ({ symbol }))
     const ok = { code: 'T_n', members: m('CEG', 'VST', 'CCJ', 'GEV'), evidence: [{ text: 'a' }, { text: 'b' }] }
     const grid = { code: 'T_grid', name: 'Grid equipment', members: m('GEV', 'ETN') }
@@ -241,7 +241,7 @@ function fakeDb(themes = []) {
 }
 
 test('addUserTheme: a reasonable USER proposal goes live and is scored now, one notice; one that fails the checks stays proposed; on file is not searched again; a dropped one, or one waiting for Roy, is never made live by a question', async () => {
-    const { addUserTheme } = await import('../../services/situation/themes.js')
+    const { addUserTheme } = await import('../../services/house/themes.js')
     const answer = ['DESCRIPTION | Nuclear plant owners and fuel suppliers.', 'EVIDENCE | 2026-11-20 | https://example.com/a | A | NRC permit.', 'EVIDENCE | 2026-11-21 | https://example.com/b | B | Fuel deal.',
         'MEMBER | CEG | Constellation | fleet', 'MEMBER | VST | Vistra | fleet', 'MEMBER | CCJ | Cameco | fuel'].join('\n')
     const results = [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }]
@@ -288,7 +288,7 @@ test('addUserTheme: a reasonable USER proposal goes live and is scored now, one 
 })
 
 test('addUserTheme for a user\'s ANALYSIS (axl-analysis-offer.md §2 1 + 3): never capped (the day still counted); one waiting for Roy goes live too', async () => {
-    const { addUserTheme } = await import('../../services/situation/themes.js')
+    const { addUserTheme } = await import('../../services/house/themes.js')
     const answer = ['DESCRIPTION | Uranium miners.', 'EVIDENCE | 2026-11-20 | https://example.com/a | A | x.', 'EVIDENCE | 2026-11-21 | https://example.com/b | B | y.',
         'MEMBER | CCJ | Cameco | m', 'MEMBER | UEC | Uranium Energy | m', 'MEMBER | NXE | NexGen | m'].join('\n')
     const scored = []
@@ -307,7 +307,7 @@ test('addUserTheme for a user\'s ANALYSIS (axl-analysis-offer.md §2 1 + 3): nev
 })
 
 test('liveFound: the finder\'s themes made live at once when reasonable; one that fails the checks stays proposed, with why; foundLines says both', async () => {
-    const { liveFound, foundLines } = await import('../../services/situation/themes.js')
+    const { liveFound, foundLines } = await import('../../services/house/themes.js')
     const ev = [{ url: 'https://e/a' }, { url: 'https://e/b' }]
     const f = fakeDb([
         { code: 'T_good', name: 'Good', status: 'proposed', named_by: 'finder', created_on: '2026-12-01', members: [{ symbol: 'A' }, { symbol: 'B' }, { symbol: 'C' }], evidence: ev },

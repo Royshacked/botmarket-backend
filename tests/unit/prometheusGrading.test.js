@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { gradeHorizon, questionRows, horizonSummary, gradePass, entryDay, GRADES } from '../../services/prometheus/grading.js'
-import { nodeRows } from '../../services/situation/grades.js'
+import { nodeRows } from '../../services/house/grades.js'
 
 // His grades (prometheus-company-layer.md §8; step 8).
 

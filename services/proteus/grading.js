@@ -19,14 +19,14 @@
 // is graded once, on the first doc that asked it (the forecast made furthest from its answer). His calibration ended with
 // the old network (2026-12-13): his odds are graded against the blind base rate.
 
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
 import { trackScenario, rowsOf, weekClosed, cancelAlternatives, closedOnly } from './track.js'
 import { firstCloseAfter, nextWeekday } from './model.js'
 import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
-import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
+import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../house/grades.js'
 import { networkNodes } from '../network/company.js'
 import { logger } from '../logger.service.js'
 

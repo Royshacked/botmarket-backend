@@ -41,14 +41,14 @@ const WRITER_SYSTEM = [
 const _deps = {
     sessions: sessionService,
     look: async (sym) => {
-        const [{ situationDb }, { LOOK }] = await Promise.all([import('./situation/sourceDb.js'), import('./situation/companyLook.js')])
+        const [{ situationDb }, { LOOK }] = await Promise.all([import('./house/sourceDb.js'), import('./house/companyLook.js')])
         return (await situationDb()).collection(LOOK).findOne({ symbol: sym }, { projection: { _id: 0, symbol: 1, name: 1, illiquid: 1 } })
     },
     // A name the house does not cover joins its company layer first — the user's pick (network/picks.js; network-ui.md 10):
     // the network reads it, then the house analyst models it. No cap on a user's analysis (§2 1): the daily ceiling does not refuse it.
     ask: async (sym, question, userId) => (await import('./network/picks.js')).readThenAsk({ symbol: sym, question, userId, ceiling: false }),
     tradeText: async (t) => (await import('./prometheus/view.js')).tradeText(t),
-    addTheme: async (name, question) => (await import('./situation/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
+    addTheme: async (name, question) => (await import('./house/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
     themeRead: async (name, code) => (await import('./tools/forecast.tools.js')).houseGroupRead({ group: { name, code, related: [] } }),
     call: (args) => callStructured(args),
     record: (userId, model, usage) => recordUsage(userId, model, usage, 'analysis'),

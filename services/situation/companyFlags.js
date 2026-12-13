@@ -13,11 +13,11 @@
 //     after 2+ years of none, an earnings surprise beyond 3σ of its own past ones, a move from 3σ to 4σ (ranked last).
 // One document a week in `situation_company_flags`. Signals say where to LOOK, never what will happen (§8.2).
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { get8kFilings, filingText } from '../../providers/sec.provider.js'
 import { logger } from '../logger.service.js'
-import { LOOK, HISTORY_YEARS, ITEMS, weekStart, readUniverse } from './companyLook.js'
+import { LOOK, HISTORY_YEARS, ITEMS, weekStart, readUniverse } from '../house/companyLook.js'
 
 const LOG = '[situation.companyFlags]'
 export const FLAGS = 'situation_company_flags'
@@ -53,7 +53,7 @@ const _deps = {
     db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(),
     k8: (symbol, since) => get8kFilings(symbol, { since }),
     text: (url) => filingText(url),
-    themes: async () => (await import('./themes.js')).listThemes({ status: 'live' }),
+    themes: async () => (await import('../house/themes.js')).listThemes({ status: 'live' }),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 

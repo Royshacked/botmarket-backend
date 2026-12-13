@@ -18,7 +18,7 @@ const flush = () => new Promise(r => setImmediate(r))
 
 test('pickCompany: kept, run in the latest week, then queued for Prometheus with the waiting build', async () => {
     const db = fakeDb(), calls = []
-    _setIO({ held: async () => [], db: async () => db, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => (c === 'C_ACME' ? { code: c } : null), weeks: async () => ['2026-12-11', '2026-12-12'],
+    _setIO({ held: async () => [], db: async () => db, writeDb: async () => db, reader: () => false, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => (c === 'C_ACME' ? { code: c } : null), weeks: async () => ['2026-12-11', '2026-12-12'],
         runWeek: async (w, o) => { calls.push(['run', w, o.codes]); return { cost_usd: 0.08 } }, queue: async (s, ctx, who) => { calls.push(['queue', s, who.sessionId]); return { ok: true } } })
     assert.deepEqual(await pickCompany({ symbol: 'acme', user_id: 'u1', sessionId: 's1' }), { ok: true, code: 'C_ACME', week: '2026-12-12', status: 'running' })
     await flush(); await flush()
@@ -32,7 +32,7 @@ test('pickCompany: kept, run in the latest week, then queued for Prometheus with
 
 test('livePicks: a user\'s open setup on a house plan keeps its company live past the pick\'s days; a failed read leaves the picks', async () => {
     const db = fakeDb()
-    _setIO({ db: async () => db, held: async () => ['NSC'] })
+    _setIO({ db: async () => db, writeDb: async () => db, reader: () => false, held: async () => ['NSC'] })
     assert.deepEqual([...await livePicks(new Date('2027-06-01T00:00:00Z'))], ['C_NSC'])
     _setIO({ held: async () => { throw new Error('down') } })
     assert.deepEqual([...await livePicks(new Date('2027-06-01T00:00:00Z'))], [])
@@ -40,9 +40,20 @@ test('livePicks: a user\'s open setup on a house plan keeps its company live pas
 
 test('pickCompany with wait (the analysis department): the company is read before it returns, and nothing is queued — the caller runs Prometheus', async () => {
     const db = fakeDb(), calls = []
-    _setIO({ held: async () => [], db: async () => db, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => ({ code: c }), weeks: async () => ['2026-12-12'],
+    _setIO({ held: async () => [], db: async () => db, writeDb: async () => db, reader: () => false, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => ({ code: c }), weeks: async () => ['2026-12-12'],
         runWeek: async (w, o) => { calls.push(['run', w, o.codes]); return { cost_usd: 0.08 } }, queue: async () => { calls.push(['queue']); return { ok: true } } })
     assert.deepEqual(await pickCompany({ symbol: 'ACME', user_id: 'u1', wait: true }), { ok: true, code: 'C_ACME', week: '2026-12-12', status: 'read' })
     await flush(); await flush()
     assert.deepEqual(calls, [['run', '2026-12-12', ['C_ACME']]])
+})
+
+test('pickCompany on a READER (prod on dev\'s network): the pick is kept on the source, nothing is run or queued', async () => {
+    const db = fakeDb(), calls = []
+    _setIO({ held: async () => [], db: async () => db, writeDb: async () => db, reader: () => true, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => ({ code: c }),
+        weeks: async () => ['2026-12-11'], runWeek: async () => { calls.push('run') }, queue: async () => { calls.push('queue') } })
+    assert.deepEqual(await pickCompany({ symbol: 'ACME', user_id: 'u1' }), { ok: true, code: 'C_ACME', week: '2026-12-11', status: 'kept' })
+    assert.deepEqual(await pickCompany({ symbol: 'ACME', wait: true }), { ok: false, reason: 'the house reads it in its next weekly run' })
+    await flush()
+    assert.deepEqual([calls, db.rows.has('C_ACME')], [[], true])
+    _setIO({ reader: () => false })
 })

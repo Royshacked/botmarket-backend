@@ -1424,7 +1424,7 @@ services/
   network/score.js          STEPS 7–8: 5,000 seeded worlds, links shift odds, moves down by ratio, one event once per entity;
                             each answer on its day: a TIMELINE of months, win / lose by each month and its CALL (60% and
                             40 points ahead, by size), saved on the State; readingAt reads it at any date
-  network/grade.js          PART 8: grades what came due through situation/grades.js (writer `forecast`): odds rows, call rows
+  network/grade.js          PART 8: grades what came due through house/grades.js (writer `forecast`): odds rows, call rows
                             against the entity's own price line (SPY beside); FORWARD_FROM / frozen / refuseRedo re-exported
   network/company.js        A COMPANY AS THE LAYERS BELOW READ IT (Prometheus now, Proteus next): companyView(symbol) — its
                             entity, parents, latest State, own open questions, every answer reaching it from above (its
@@ -1586,14 +1586,14 @@ services/
                             update runs under the store's BUSY flag; an override waits for it. After each run, Roy's card.
                             A head with no sector state → a `sectors` run first. The watch also reads each sector's terms
                             and largest names; the triage names the LAYERS the news touches (eventLayers).
-  situation/themes.js       THEMES (layers §8.4): T_ rows beside the industries, proposed by web search, live on Roy's
+  house/themes.js       THEMES (layers §8.4): T_ rows beside the industries, proposed by web search, live on Roy's
                             confirm (no cap since 2026-12-07; LIVE_GUARD a runaway), an equal-weight member line, their own scorecard series; the finder every weekly and rebuild, its themes live at once
                             when reasonable (liveFound — building.md §4, 2026-12-07; foundLines for the run's note).
                             From a user's question (2026-11-30): addUserTheme — proposed (≤3 a day), live with no confirm
                             when themeChecks pass, scored at once (themeNow.js), a notice card to Roy.
   situation/themeNow.js     A THEME MADE LIVE, SCORED NOW: the questions mapped onto it, its own story (growWeekly
                             themesOnly), its coverage places, links, every target scored → a new run (kind event).
-  situation/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
+  house/companyLook.js  THE CHEAP LOOK (layers §8.5, step 1): every common share in the engine's liquid universe, weekly,
                             code only — price vs its basket (z), EPS surprise (dated), guidance from the release, 5 years of
                             8-K items, insiders (FMP feed) → situation_company_look; in pieces (lookPiece), FMP paced 450 ms.
                             dollarVolume(px, asOf): how much it trades from its OWN bars (2026-12-08: a new listing past its basket line read
@@ -1685,7 +1685,7 @@ services/
                             its `tail`, ≥ 25% or +10 pts; coverage §6) — a line each (one Sonnet call) → situation_network_flags;
                             GET /api/situation/flags. companyFlags.themeHeat = a theme heating up (§8.7 3).
                             moveBase(part): a company's move measured from the week's weekly score (scores_week) while the daily score moves on.
-  situation/calibration.js  A WRITER'S OWN ODDS CALIBRATED — ONE STEP (one-source.md §2.2, step 6; moved from prometheus/):
+  house/calibration.js  A WRITER'S OWN ODDS CALIBRATED — ONE STEP (one-source.md §2.2, step 6; moved from prometheus/):
                             Platt scaling on the writer's resolved questions' raw odds (`p_raw`, situation_forecasts by
                             `writer`), recent weighing more, shrunk by n/(n+60), applied from 40 resolved questions; WRITERS
                             prometheus + proteus, one document each in `situation_calibration` (`_id` the writer; the one
@@ -1721,7 +1721,7 @@ services/
                             PASS (each theme mapped alone over the live / resolved questions, replacing its effects) — after a
                             bulk re-map (remap-both-sides, rescore-network --map-themes; absolute-odds.md §3b).
                             industries.answerCheck: what every mapping asks again — ONE SET and ONE WAY (oneWay)
-  situation/grades.js       ONE GRADING SYSTEM (one-source.md §2.8, step 1): QUESTIONS — every layer's answered question as rows
+  house/grades.js       ONE GRADING SYSTEM (one-source.md §2.8, step 1): QUESTIONS — every layer's answered question as rows
                             of situation_forecasts (questionRows; nodeRows for the company side: writer company / prometheus /
                             proteus, first odds as published, p_raw and a base rate beside), gradeNodes (runParts, once a row),
                             THE ONE SCORER nodeScores (Brier vs equal odds, calibration, vs a base rate), questionCard (per writer,
@@ -1756,9 +1756,13 @@ services/
                             weekly / build run, one call a sector (themes one; prompts/situation_group_story.md), stored
                             by code in `situation_group_stories`; its own loop on the network's gate, a fails guard.
                             forecast.industryStory returns `story` { text, written_on, up, down, questions }.
-  situation/sourceDb.js     WHERE THE NETWORK'S DATA LIVES (forecast-view.md §8b): situationDb() for every situation module;
-                            SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* on that database READ-ONLY, the rest
-                            here; readsElsewhere() keeps the network's loops off; companyWatch.readerFeedTick feeds here.
+  house/sourceDb.js         WHERE THE HOUSE'S DATA LIVES (forecast-view.md §8b; moved out of situation/ 2026-12-13): situationDb()
+                            for every module of the house's work; SITUATION_SOURCE_DB set (prod: axl_dev) → situation_* AND
+                            network_* (isHouse) on that database READ-ONLY, the rest here; situationWriteDb() the named writes
+                            to the source (a user's confirmed question, a pick); readsElsewhere() keeps the loops off.
+  house/dates.js            realDate, KEY, etToday — the small shared rules (the old network's modules re-export them).
+  house/                    the house's shared pieces out of the old network's folder (2026-12-13): sourceDb, dates, grades,
+                            calibration, companyLook (its lookTick on monitoring/houseLayers), themes.
   tools/longRunReturns.tools.js  get_long_run_returns (Atlas): longRunReturns.service formatted, each block shown, what is
                             left out said.
   tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):

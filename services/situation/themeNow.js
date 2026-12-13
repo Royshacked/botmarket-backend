@@ -9,7 +9,7 @@
 // So the answer the user waits for is the theme's OWN read, built on what decides it — not only the broad drivers.
 
 import { latestRun, readRun, saveRun, getBusy, setBusy, clearBusy } from './store.js'
-import { listThemes, themeTargets } from './themes.js'
+import { listThemes, themeTargets } from '../house/themes.js'
 import { mapTrees } from './odds.js'
 import { linksFor } from './network.js'
 import { addEffects, wouldBeEntries } from './industries.js'
@@ -21,7 +21,7 @@ import { readCompanyNet, spreadSide, scoreWithCompanies } from './companyNet.js'
 import { storyRoots } from './trees.js'
 import { carriedStats } from './model.js'
 import { longStatus } from './horizon.js'
-import { situationWriteDb } from './sourceDb.js'
+import { situationWriteDb } from '../house/sourceDb.js'
 import { logger } from '../logger.service.js'
 import { allTargets, storedTargets } from './targets.js'
 

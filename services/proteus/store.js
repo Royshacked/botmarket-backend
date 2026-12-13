@@ -1,9 +1,9 @@
 // THE HOUSE'S SETUPS (docs/design/proteus-setup-layer.md §7 step 4) — `situation_setups`, on the network's database rule
-// (situation/sourceDb.js: prod reads dev's). One LIVE doc a name: Proteus's setups on its live trade, a horizon each;
+// (house/sourceDb.js: prod reads dev's). One LIVE doc a name: Proteus's setups on its live trade, a horizon each;
 // a new run supersedes the name's live doc. A doc: { id, symbol, trade_id, trade_made_at, made_at, model, trigger,
 // close, as_of, horizons: [checkSetups' horizon], status: live | superseded, superseded_at }.
 
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { stripId } from '../../providers/mongodb.provider.js'
 import { logger } from '../logger.service.js'
 

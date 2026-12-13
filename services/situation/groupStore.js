@@ -6,7 +6,7 @@
 //
 // They stand BESIDE the live network, which does not read them: the switch is step 7.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 
 export const GROUP_STATES = 'situation_group_states'
 export const OWN_QUESTIONS = 'situation_own_questions'

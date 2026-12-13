@@ -3,7 +3,7 @@
 //   node scripts/situation-propose-themes.mjs "Grid equipment" "Quantum" ...
 import 'dotenv/config'
 import { getDbName, closeDb } from '../providers/mongodb.provider.js'
-import { proposeTheme } from '../services/situation/themes.js'
+import { proposeTheme } from '../services/house/themes.js'
 
 const names = process.argv.slice(2)
 if (!names.length) { console.error('name at least one theme'); process.exit(1) }

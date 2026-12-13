@@ -2,10 +2,11 @@
 // record's rules (records.js); a record that is new or different is written, and the EVENT saying so with it. A record that
 // is the same is not written again and makes no event. Events are only ever added.
 //
-// The network runs on dev only until the switch (§13, part 7); the reader switch of the old network (situation/sourceDb.js)
-// moves here then.
+// THE READER RULE (house/sourceDb.js, since 2026-12-13): prod reads the network from dev (SITUATION_SOURCE_DB) — its
+// collections are opened on the source, READ-ONLY. One write goes to the source from a reader, asked for by name
+// (`toSource`): a user's question confirmed there (userQuestion.saveUserQuestion). Every other write on a reader throws.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { frozen } from './windows.js'
 import { RECORDS } from './records.js'
 
@@ -14,7 +15,7 @@ export const COLLECTIONS = Object.freeze({
     odds: 'network_odds', influence: 'network_influences', event: 'network_events',
 })
 
-const _deps = { db: () => getDb(), now: () => new Date().toISOString() }
+const _deps = { db: () => situationDb(), writeDb: () => situationWriteDb(), now: () => new Date().toISOString() }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /** The fields two versions of a record differ in, `id` and the store's own left out. Pure. */
@@ -31,7 +32,7 @@ export function changedFields(before, after) {
  * written, and the next write of that record sees it still old and writes it again, with its own event. A change is never
  * left without its event. (No transaction: the app uses none.)
  */
-export async function save(record, docs, { why, run = null, model = null } = {}) {
+export async function save(record, docs, { why, run = null, model = null, toSource = false } = {}) {
     const def = RECORDS[record]
     if (!def || record === 'event') throw new Error(`no such record: ${record}`)
     if (!String(why ?? '').trim()) throw new Error('a write says why')
@@ -39,7 +40,7 @@ export async function save(record, docs, { why, run = null, model = null } = {})
     for (const r of rows) { const broken = def.check(r); if (broken) throw new Error(`${record} ${r.id}: ${broken}`) }
     const twice = rows.find((r, i) => rows.findIndex(x => x.id === r.id) !== i)
     if (twice) throw new Error(`${record} ${twice.id}: twice in one write`)
-    const db = await _deps.db(), coll = db.collection(COLLECTIONS[record]), at = _deps.now()
+    const db = await (toSource ? _deps.writeDb() : _deps.db()), coll = db.collection(COLLECTIONS[record]), at = _deps.now()
     const before = new Map((await coll.find({ _id: { $in: rows.map(r => r.id) } }).toArray()).map(d => [d._id, d]))
     const out = { created: 0, changed: 0, same: 0 }, writes = []
     for (const r of rows) {

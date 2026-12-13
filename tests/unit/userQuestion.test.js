@@ -8,7 +8,7 @@ import { buildUserQuestion, saveUserQuestion, applyQuestion, callMoves, summaryT
 import { limitOut } from '../../services/situation/treeBuild.js'
 import { memDb } from '../helpers/memDb.js'
 import { PARTS, CNODES, _setDeps as setParts } from '../../services/situation/companyParts.js'
-import { LOOK } from '../../services/situation/companyLook.js'
+import { LOOK } from '../../services/house/companyLook.js'
 
 // The companies' GICS chains (absolute-odds.md): none here — a company is its market and its own move.
 setParts({ chains: async (symbols) => new Map((symbols ?? []).map(s => [`C_${String(s).toUpperCase()}`, []])) })

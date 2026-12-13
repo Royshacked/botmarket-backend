@@ -6,7 +6,7 @@
 // What still lives in its own service and is NAMED here (the descriptor says which; moving the code is not needed for a
 // second class to plug in): the report's EPS question (situation/companyEarnings.js — epsQuestion, epsDue), the next
 // report's date and consensus (situation/events.nextReportOf), the company look and its GICS basket
-// (situation/companyLook.js), the Street and the fundamentals (FMP, prometheus/state.js).
+// (house/companyLook.js), the Street and the fundamentals (FMP, prometheus/state.js).
 
 /** The class's name — an instrument's key is `<class>:<id>` (a stock's id: its ticker). */
 export const CLASS = 'stock'
@@ -33,7 +33,7 @@ export const EVENTS = Object.freeze({
 })
 
 /** ITS PLACE in the network: its questions' effects attach to its GICS industry basket (`level:code`, the company look). */
-export const PLACE = Object.freeze({ by: 'gics_basket', owner: 'situation/companyLook.js' })
+export const PLACE = Object.freeze({ by: 'gics_basket', owner: 'house/companyLook.js' })
 
 /** ITS BENCHMARK for grading a call: the market (a stock's call is graded against SPY). */
 export const BENCHMARK = Object.freeze({ symbol: 'SPY', name: 'SPY' })

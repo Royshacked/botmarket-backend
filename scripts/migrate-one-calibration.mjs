@@ -9,7 +9,7 @@
 
 import dns from 'node:dns'
 import { getDb, getDbName, closeDb } from '../providers/mongodb.provider.js'
-import { COLLECTION } from '../services/situation/calibration.js'
+import { COLLECTION } from '../services/house/calibration.js'
 
 dns.setServers(['8.8.8.8', '1.1.1.1'])
 const APPLY = process.argv.includes('--apply')

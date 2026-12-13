@@ -5,7 +5,7 @@
 
 import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { CONTROL } from './scorecard.js'
 import { logger } from '../logger.service.js'
 import { callOf, modelFor } from '../network/models.js'

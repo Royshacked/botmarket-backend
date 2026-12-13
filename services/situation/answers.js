@@ -9,10 +9,10 @@
 // (store.gradeForecasts); the company side's weekly (companyParts.runParts) writes its batch over the nodes as read and
 // grades through the same gradeNodes; one node at a time — Proteus's, answered on the bars — comes here.
 
-import { situationDb, situationWriteDb } from './sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { readCompanyNode, updateCompany } from './questionStore.js'
 import { resolve } from './propagate.js'
-import { gradeNodes } from './grades.js'
+import { gradeNodes } from '../house/grades.js'
 
 const _deps = { read: () => situationDb(), write: () => situationWriteDb(), grade: (nodes, base) => gradeNodes(nodes, undefined, { base }) }
 /** Test seam. */

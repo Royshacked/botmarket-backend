@@ -13,7 +13,7 @@
 // Never throws: a failed check is `{ ok: false }` and the caller says it could not check.
 import { callStructured } from '../llmStructured.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { latestRun, readRunKept } from './store.js'
 import { PARTS } from './companyParts.js'
 import { readCompany } from './questionStore.js'

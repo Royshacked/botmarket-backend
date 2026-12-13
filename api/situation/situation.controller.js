@@ -3,7 +3,7 @@ import { buildScorecard } from '../../services/situation/scorecard.js'
 import { overrideNode, reopenNode } from '../../services/situation/review.js'
 import { runNow, manualStatus } from '../../services/situation/watch.js'
 import { canSeeSituation } from '../../services/situation/access.js'
-import { listThemes, proposeTheme, confirmTheme, dropTheme, isThemeCode, MAX_LIVE } from '../../services/situation/themes.js'
+import { listThemes, proposeTheme, confirmTheme, dropTheme, isThemeCode, MAX_LIVE } from '../../services/house/themes.js'
 import { listParts } from '../../services/situation/companyParts.js'
 import { readNetworkFlags } from '../../services/situation/flags.js'
 import { scenarioRead } from '../../services/situation/scenario.js'
@@ -99,7 +99,7 @@ export const getProteusGrades = handle('getProteusGrades', async (req, res) => {
 // the one summary — the admin's read.
 export const getGrades = handle('getGrades', async (req, res) => {
     if (req.user?.role !== 'admin') throw httpError(403, "the grades are the admin's")
-    const { gradesCard } = await import('../../services/situation/grades.js')
+    const { gradesCard } = await import('../../services/house/grades.js')
     res.json(await gradesCard())
 })
 

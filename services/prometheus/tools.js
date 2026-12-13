@@ -19,10 +19,10 @@ import { makeToolHandler, COMMON_TOOL_HANDLERS } from '../agentUtils.js'
 import { VALUATION_TOOLS, VALUATION_TOOL_HANDLERS } from '../tools/valuation.tools.js'
 import { getFundamentals, getEarnings, getStockPeers, getAnalystActions, fetchStockNews, getEarningsRowsRaw, getEarningsCallTranscript } from '../../providers/fmp.provider.js'
 import { getSecFilings, latestFiling, filingText, get8kFilings } from '../../providers/sec.provider.js'
-import { ITEMS as EIGHT_K_ITEMS } from '../situation/companyLook.js'
+import { ITEMS as EIGHT_K_ITEMS } from '../house/companyLook.js'
 import { fetchFedEvents } from '../../providers/fred.provider.js'
-import { rankCandidates } from '../situation/questionCheck.js'
-import { isNoise } from '../situation/news.js'
+import { rankCandidates } from '../network/userQuestion.js'
+import { isNoise } from '../network/news.js'
 import { companyState, stateText } from './state.js'
 import { priceScenario, horizonNumbers, monthsTo, againstDirection, marketWindow } from './pricing.js'
 import { checkScenario, EVENT_KINDS } from './model.js'
@@ -210,6 +210,8 @@ export function foundText(question, nodes, oddsOf, name = (id) => id) {
     const list = nodes.filter(n => n.status === 'live').map(n => ({ ref: `n:${n.node_id}`, question: n.question, resolve_by: n.resolve_by, part: null,
         given: n.given ? { question: byId.get(n.given.node_id)?.question ?? n.given.node_id, answer: byId.get(n.given.node_id)?.options.find(o => o.key === n.given.option)?.label ?? n.given.option } : null,
         options: n.options.map(o => ({ label: o.label, p: o.p, moves: [] })) }))
+    // The network's one ranking (userQuestion.rankCandidates) reads a candidate's text, entity name, answers and parent.
+    for (const q of list) Object.assign(q, { text: q.question, entity_name: q.part ?? '', answers: q.options, after: q.given })
     const found = rankCandidates(question, list, FOUND_SHOWN)
     if (!found.length) return 'The network has no open question near it — write_question it.'
     return [`The network's nearest open questions (${found.length}) — link one by its name (N…) and an answer key from its list, or write yours if none is the same:`,

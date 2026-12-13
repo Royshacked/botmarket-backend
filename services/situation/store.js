@@ -7,7 +7,7 @@
 // The house's database (getDb): on Render that is `test`, on a laptop `axl_dev` — the forward test runs
 // on Render only.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { modelsNow } from '../network/models.js'
 import { checkRun, checkState, checkSectorState, checkNode, checkLink, checkDropped, checkIndustry, checkForecast, checkOutside, newId } from './model.js'
 

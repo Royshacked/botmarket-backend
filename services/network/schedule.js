@@ -6,9 +6,9 @@
 // the backend is back, until the next Friday.
 //
 // NETWORK_WEEKLY=true turns it on (opt-in, like the old network's SITUATION_NETWORK); a reader (prod on dev's network,
-// situation/sourceDb.js) never runs it.
+// house/sourceDb.js) never runs it.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from '../house/sourceDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network:schedule]'
@@ -20,8 +20,8 @@ export const MAX_TRIES = 3
 export const STALE_MS = 12 * 3600_000
 
 const _io = {
-    db: () => getDb(),
-    on: async () => (await import('../config.js')).config.networkWeekly && !(await import('../situation/sourceDb.js')).readsElsewhere(),
+    db: () => situationDb(),
+    on: async () => (await import('../config.js')).config.networkWeekly && !(await import('../house/sourceDb.js')).readsElsewhere(),
     runWeek: async (week) => (await import('./week.js')).runWeek(week),
     now: () => new Date(),
 }

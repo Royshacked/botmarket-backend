@@ -1,8 +1,8 @@
-// TODAY'S LISTS (docs/design/today-list.md §6) — `situation_today_lists`, on the network's database rule (situation/sourceDb.js:
+// TODAY'S LISTS (docs/design/today-list.md §6) — `situation_today_lists`, on the network's database rule (house/sourceDb.js:
 // prod reads dev's — ONLY because of the `situation_` prefix: as `today_lists` prod read its own, empty, 2026-12-08). One doc a day: { id, date, made_at, model, picks: [checkPicks' pick], none_why, gathered, skipped,
 // cost_usd }. A rerun the same day replaces the day's list.
 
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { stripId } from '../../providers/mongodb.provider.js'
 import { logger } from '../logger.service.js'
 

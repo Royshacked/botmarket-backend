@@ -126,7 +126,7 @@ export function formatCompany(st, list = null) {
 }
 
 const _deps = { net: () => import('../network/story.js'), uq: () => import('../network/userQuestion.js'), book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s),
-    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
+    group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../house/themes.js')).addUserTheme(o),
     heat: async () => (await import('../heat/store.js')).latestHeat() }
 
 /**

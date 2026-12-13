@@ -16,10 +16,10 @@
 //      much every entity moves with the ones above it (moves.measureMoves — code only): a theme made live is in by the next day.
 // SITUATION_COMPANY=true turns it on (with the network); unset it does nothing — prod until Roy says.
 
-import { situationDb, readsElsewhere } from './sourceDb.js'
+import { situationDb, readsElsewhere } from '../house/sourceDb.js'
 import { config } from '../config.js'
 import { logger } from '../logger.service.js'
-import { lookPiece, weekStart } from './companyLook.js'
+import { lookPiece, weekStart } from '../house/companyLook.js'
 import { flagWeek, readFlags } from './companyFlags.js'
 import { triageWeek } from './companyTriage.js'
 import { runParts, scoreDaily } from './companyParts.js'
@@ -39,7 +39,9 @@ export const companyOn = () => /^(1|true|yes|on)$/i.test(String(process.env.SITU
 const _io = {
     now: () => new Date(), on: () => config.situationNetwork && companyOn() && !readsElsewhere(),
     db: () => situationDb(),
-    look: (o) => lookPiece(o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
+    // The look runs on the house's loop when the house's layers are on (house/companyLook.lookTick): here it only waits for it
+    // (limit 0 reads what is left), so the flags still follow a finished look.
+    look: async (o) => lookPiece((await import('../network/policy.js')).layersOn() ? { ...o, limit: 0 } : o), flag: (o) => flagWeek(o), flags: (week) => readFlags(week), triage: (o) => triageWeek(o),
     parts: (o) => runParts(o), score: (o) => scoreDaily(o), moves: () => measureMoves(),
     // The week's names go to the house analyst's queue (layer.queueFeed; prometheus-company-layer.md §9.6, §11), win and
     // lose; the daily pick-up is his tick's (layer.prometheusTick).

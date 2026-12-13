@@ -14,7 +14,7 @@
 // `db`: a caller that holds a database (a test's fake, a pass that read its own) passes it; else the network's (reads:
 // sourceDb.situationDb — prod reads dev; writes: situationWriteDb).
 
-import { situationDb, situationWriteDb } from './sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { CNODES, PROTEUS_BY, companyQuery } from './companyNetDb.js'
 import { latestRun, readRunKept } from './store.js'
 

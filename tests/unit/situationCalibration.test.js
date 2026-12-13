@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { calibrate, calibrateAnswers, paramsOf, recordRows, plattFit, fitCalibration, loadCalibration, refitCalibration, _setParams, MIN_QUESTIONS, COLLECTION } from '../../services/situation/calibration.js'
-import { nodeRows } from '../../services/situation/grades.js'
+import { calibrate, calibrateAnswers, paramsOf, recordRows, plattFit, fitCalibration, loadCalibration, refitCalibration, _setParams, MIN_QUESTIONS, COLLECTION } from '../../services/house/calibration.js'
+import { nodeRows } from '../../services/house/grades.js'
 
 // A writer's own odds, calibrated by his own record — ONE step for every writer (one-source.md §2.2, step 6; first
 // Prometheus's: prometheus-company-layer.md §3, §10).

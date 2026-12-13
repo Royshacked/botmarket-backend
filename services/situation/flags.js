@@ -19,7 +19,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
@@ -51,8 +51,8 @@ export const TAIL_LEVELS = Object.freeze([MARKET_LEVEL, SECTOR_LEVEL])
 
 const _deps = {
     db: () => situationDb(), read: (id) => readRun(id), runs: () => listRuns({ limit: 60 }),
-    companyFlags: async (asOf) => { const { readFlags } = await import('./companyFlags.js'); const { weekStart } = await import('./companyLook.js'); return readFlags(weekStart(asOf)) },
-    basketNames: async () => (await import('./companyLook.js')).readBasketNames(),
+    companyFlags: async (asOf) => { const { readFlags } = await import('./companyFlags.js'); const { weekStart } = await import('../house/companyLook.js'); return readFlags(weekStart(asOf)) },
+    basketNames: async () => (await import('../house/companyLook.js')).readBasketNames(),
     signalName: async () => (await import('./companyFlags.js')).signalName,
     parts: async () => { const { PARTS } = await import('./companyParts.js'); return (await situationDb()).collection(PARTS).find({ status: 'open' }, { projection: { _id: 0, key: 1, scores: 1, scores_prev: 1, scores_week: 1 } }).toArray() },
     call: (args) => callStructured(args), system: () => _prompt(),

@@ -4,7 +4,7 @@
 //   node scripts/situation-company-look.mjs [--minutes 5] [--piece 100] [--symbols AAPL,MSFT]
 import 'dotenv/config'
 import { getDbName, closeDb } from '../providers/mongodb.provider.js'
-import { lookPiece } from '../services/situation/companyLook.js'
+import { lookPiece } from '../services/house/companyLook.js'
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback }
 const minutes = Number(arg('minutes', 5)), piece = Number(arg('piece', 100)), symbols = arg('symbols', null)?.split(',') ?? null

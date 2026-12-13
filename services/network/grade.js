@@ -1,5 +1,5 @@
 // PART 8, GRADING AND THE FORWARD TEST (docs/design/network-architecture.md §11, §13). Through the house's ONE grading system
-// (situation/grades.js: Roy, "same system for all"), as writer `forecast`; its control as `forecast_control`.
+// (house/grades.js: Roy, "same system for all"), as writer `forecast`; its control as `forecast_control`.
 //
 //   THE FREEZE   from FORWARD_FROM ([Roy], 2026-12-13) a week's calls are written once and never again: no step runs a frozen
 //                week with `redo`, and the score leaves a State already scored. Rules may still change; each call carries the
@@ -13,7 +13,7 @@
 //   THE CONTROL  control.js asks the same thing plainly, with no network; its calls are graded here the same way.
 
 import { logger } from '../logger.service.js'
-import { questionRows, callRow, putQuestionRows, putCallRows } from '../situation/grades.js'
+import { questionRows, callRow, putQuestionRows, putCallRows } from '../house/grades.js'
 import { read } from './store.js'
 import { readLines } from './moves.js'
 import { dayAfter, FORWARD_FROM, frozen, refuseRedo } from './windows.js'

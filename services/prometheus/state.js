@@ -19,10 +19,10 @@
 // Never throws on a missing piece: a failed read is that piece empty, and `gaps` says which, so the run (and Roy) can see
 // what the state was built without.
 
-import { situationDb } from '../situation/sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { readHead } from '../situation/networkView.js'
-import { LOOK, MIN_CAP, itemLabel } from '../situation/companyLook.js'
+import { LOOK, MIN_CAP, itemLabel } from '../house/companyLook.js'
 import { companyView } from '../network/company.js'
 import { getPriceTargetConsensus, getGradesConsensus, getRatingActions } from '../../providers/fmp.provider.js'
 import { fetchLastPrice } from '../lastPrice.service.js'

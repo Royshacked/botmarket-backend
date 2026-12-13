@@ -290,7 +290,7 @@ draws them together.
   its control are written once: no step runs a frozen week with `redo`, and the store refuses to change them. Rules, prompts
   and settings may still change; every call carries the week it was made, so a change counts from then (dated in §17). The
   weeks before 2026-12-18 stay open for testing and are never graded.
-- **Where the grades go:** the house's ONE grading system (situation/grades.js), as writer `forecast` (the control:
+- **Where the grades go:** the house's ONE grading system (house/grades.js), as writer `forecast` (the control:
   `forecast_control`); the old network's rows stay as writer `network`.
 
 ## 12. Models

@@ -15,7 +15,7 @@
 
 import dns from 'node:dns'
 import { getDb, getDbName, closeDb } from '../providers/mongodb.provider.js'
-import { CALLS, FORECASTS, callRow, questionRows, nodeRows } from '../services/situation/grades.js'
+import { CALLS, FORECASTS, callRow, questionRows, nodeRows } from '../services/house/grades.js'
 import { callRowsOf, gradedRow } from '../services/situation/companyGrades.js'
 import { CNODES } from '../services/situation/companyNetDb.js'
 

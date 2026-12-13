@@ -1,4 +1,5 @@
-// WHERE THE NETWORK'S DATA LIVES (Roy, 2026-11-29: "just for now, when developing — no need to run the situation network in
+// WHERE THE HOUSE'S DATA LIVES (moved from house/sourceDb.js on 2026-12-13, out of the old network's folder; the NEW
+// network's `network_*` collections follow the same rule since). Roy, 2026-11-29: "just for now, when developing — no need to run the situation network in
 // dev and prod. Enough to run it in dev and prod will get the data from dev"). One switch, SITUATION_SOURCE_DB:
 //   unset (or this process's own database)  the network reads and writes its collections here, as always;
 //   set (prod: axl_dev)                     this process is a READER — every `situation_*` collection is opened on that
@@ -6,11 +7,15 @@
 //                                           collection (gics_companies, coverage, the research queue, users…) stays on
 //                                           this process's own. The network's loops do not run here; the feed does
 //                                           (feed.js readerFeedTick), so the network's names reach THIS database's queue.
-// Every situation module opens its database through situationDb() — share the pipe, one place for the rule.
+// Every module of the house's work (the networks, Prometheus, Proteus, For Today, heating / cooling) opens its database
+// through situationDb() — share the pipe, one place for the rule.
 import { getDb, getDbName, getSiblingDb } from '../../providers/mongodb.provider.js'
 
-/** The network's collections: one prefix. */
+/** The house's collections: the old network's prefix (which the house's layers kept: trades, setups, lists…) and the new network's. */
 export const PREFIX = 'situation_'
+export const PREFIXES = Object.freeze([PREFIX, 'network_'])
+/** Is a collection the house's (read from the source on a reader). Pure. */
+export const isHouse = (name) => PREFIXES.some(p => String(name).startsWith(p))
 /** What a reader may not do to the source. */
 export const WRITES = Object.freeze(['insertOne', 'insertMany', 'updateOne', 'updateMany', 'replaceOne', 'deleteOne', 'deleteMany', 'bulkWrite',
     'findOneAndUpdate', 'findOneAndReplace', 'findOneAndDelete', 'createIndex', 'createIndexes', 'drop', 'dropIndex', 'dropIndexes', 'rename'])
@@ -48,7 +53,7 @@ export async function situationWriteDb(deps = { own: () => getDb(), sibling: (n)
     const own = await deps.own()
     if (!src) return own
     const source = await deps.sibling(src)
-    return { collection: (name, opts) => (String(name).startsWith(PREFIX) ? source : own).collection(name, opts), databaseName: own.databaseName }
+    return { collection: (name, opts) => (isHouse(name) ? source : own).collection(name, opts), databaseName: own.databaseName }
 }
 
 /**
@@ -61,7 +66,7 @@ export async function situationDb(deps = { own: () => getDb(), sibling: (n) => g
     if (!src) return own
     const source = await deps.sibling(src)
     return {
-        collection: (name, opts) => String(name).startsWith(PREFIX) ? readOnly(source.collection(name, opts), src) : own.collection(name, opts),
+        collection: (name, opts) => isHouse(name) ? readOnly(source.collection(name, opts), src) : own.collection(name, opts),
         databaseName: own.databaseName,
     }
 }

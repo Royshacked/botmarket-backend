@@ -4,7 +4,7 @@
 // industries, themes — read per network WEEK, on the new network since 2026-12-13: near = its timeline at NEAR_MONTHS,
 // far = at FAR_MONTHS) and the COMPANIES (the house's trade, with its setup riding in its block).
 
-import { situationDb } from '../situation/sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { read as networkRead } from '../network/store.js'
 import { NEAR_MONTHS, FAR_MONTHS } from '../today/gather.js'
 import { liveTrades, tradeHistory } from '../prometheus/store.js'

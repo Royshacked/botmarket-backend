@@ -13,17 +13,18 @@
 // It runs in PIECES (lookPiece, the stalest companies first): ~2,800 companies, a few calls each, at the SEC's 10 a
 // second, would block the server for many minutes in one go.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb, readsElsewhere } from './sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { get8kFilings, filingIndex, filingText } from '../../providers/sec.provider.js'
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
 import { fmpGet } from '../../providers/fmp.price.provider.js'
 import { pickExhibit, guidanceText, guidanceDirection } from '../guidance8k.service.js'
 import { logger } from '../logger.service.js'
-import { realDate } from './model.js'
+import { realDate } from './dates.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { MIN_CAP, MIN_DOLLAR_VOLUME, DOLLAR_VOLUME_DAYS, isCommon, dollarVolume } from '../network/universe.js'
-import { KINDS } from './entities.js'
+/** The company's field holding the code of each GICS level (the engine's answering node's level). */
+const LEVEL_FIELD = Object.freeze({ sector: 'sector_code', industry_group: 'group_code', industry: 'industry_code', sub_industry: 'sub_code' })
 
 const LOG = '[situation.companyLook]'
 export const LOOK = 'situation_company_look'
@@ -104,7 +105,7 @@ export function universeOf(companies, answering) {
     for (const c of companies) {
         if (c.stale === true || c.duplicate_of || !((c.market_cap ?? 0) >= MIN_CAP) || !isCommon(c)) continue
         const a = answering.get(c.sub_code)
-        if (!a || !KINDS[a.level]?.field || c[KINDS[a.level].field] !== a.code) continue
+        if (!a || !LEVEL_FIELD[a.level] || c[LEVEL_FIELD[a.level]] !== a.code) continue
         out.push({ symbol: c.symbol, name: c.name ?? c.symbol, cap: c.market_cap, basket: `${a.level}:${a.code}` })
     }
     return out
@@ -365,4 +366,31 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
     const left = due.length - piece.length
     logger.info(LOG, 'a piece of the look', { looked, failed, left, universe: all.length, feed: feed ? [...feed.values()].reduce((s, r) => s + r.length, 0) : null })
     return { looked, failed, left, universe: all.length }
+}
+
+// ─── on the house's loop (houseLayers.monitor, since 2026-12-13) ───
+
+const START_HOUR_UTC = 6   // Monday, after the engine's Sunday refresh of its daily bars
+let _quietDay = null       // a day the look found nothing due: the next tick looks again tomorrow
+/** Test seam. */
+export function _resetLook() { _quietDay = null }
+
+/**
+ * THE WEEKLY COMPANY FACTS on the house's loop: one piece a tick (lookPiece) from Monday START_HOUR_UTC until every company
+ * is fresh this week; a company whose look had a gap is looked at again the next day. On with the house's layers
+ * (network/policy.layersOn), never on a reader. Never throws.
+ */
+export async function lookTick(deps = { on: async () => !readsElsewhere() && (await import('../network/policy.js')).layersOn(), now: () => _deps.now(), piece: (o) => lookPiece(o) }) {
+    try {
+        if (!(await deps.on())) return { off: true }
+        const now = deps.now(), today = iso(now.getTime())
+        if (now.getUTCDay() === 1 && now.getUTCHours() < START_HOUR_UTC) return { waiting: true }
+        if (_quietDay === today) return { quiet: true }
+        const r = await deps.piece({ asOf: today })
+        if (!r.looked && !r.left) _quietDay = today
+        return r
+    } catch (err) {
+        logger.warn(LOG, 'the look tick failed', { error: err.message })
+        return { ok: false, error: err.message }
+    }
 }

@@ -174,7 +174,7 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
 ## 5. Build order
 
 1. Grading: one table, one Brier, every layer (2.8) — the measure the rest is checked by. BUILT 2026-12-07
-   (services/situation/grades.js): questions — every layer's in `situation_forecasts` (the main network's per-run rows
+   (services/house/grades.js): questions — every layer's in `situation_forecasts` (the main network's per-run rows
    as before; the company side's on answer, from runParts and Proteus's grading: first odds published, `p_raw`, Proteus's
    base rate beside), one scorer (`nodeScores`, with the base-rate column), Prometheus's calibration fitted from his rows
    there; calls — every writer's in `situation_call_grades`, one shape (side, benchmark, edge, right; return or R), one
@@ -236,7 +236,7 @@ the `symbol` field everywhere (→ an instrument id, a stock's id still its symb
      revision of a name now ends or follows its answers (one end_branch call), and the follow-up gaps wake names within
      each layer's caps. The 41 company follow-ups whose main parent a rebuild removed are dropped at the next weekly
      company run.
-6. Odds: one calibration step per writer (2.2). **BUILT 2026-12-07:** prometheus/calibration.js → situation/calibration.js,
+6. Odds: one calibration step per writer (2.2). **BUILT 2026-12-07:** prometheus/calibration.js → house/calibration.js,
    by writer (WRITERS prometheus, proteus): one store (`situation_calibration`, `_id` the writer — migration
    scripts/migrate-one-calibration.mjs carries Roy's `off` and drops `situation_prometheus_calibration`), the fit on the
    writer's own rows of the one question table. Proteus: his run loads his correction, toNetwork publishes his odds

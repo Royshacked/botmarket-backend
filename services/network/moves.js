@@ -9,7 +9,7 @@
 // Daily closes: tested 2026-12-11 on 2,348 companies (the ratio of the first 7 months against the next 7), daily beat 2-day and
 // weekly returns, and beat taking 1.0 for everyone. The old network's situation/moves.js measures with this file's moveRatio.
 
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { logger } from '../logger.service.js'
@@ -29,7 +29,7 @@ export const USUAL_SPREAD = 0.3
 export const FUND_DAYS = 800
 
 const _deps = {
-    db: () => getDb(), engineDb: () => getEngineDb(), now: () => new Date(), read: (...a) => read(...a),
+    db: () => situationDb(), engineDb: () => getEngineDb(), now: () => new Date(), read: (...a) => read(...a),
     bars: async (symbol, fromMs, toMs) => {
         const { getTickerAggregates } = await import('../../providers/candles.provider.js')
         const bars = await getTickerAggregates(symbol, { timeSpan: 'day', multiplier: 1, from: fromMs, to: toMs })

@@ -3,7 +3,7 @@
 // added HERE, once (network-architecture.md §7), and its entry in entities.js says what it is.
 
 import { withMarket, withSectors } from './market.js'
-import { withThemes } from './themes.js'
+import { withThemes } from '../house/themes.js'
 import { THEME_LEVEL, isBasket } from './entities.js'
 
 /**

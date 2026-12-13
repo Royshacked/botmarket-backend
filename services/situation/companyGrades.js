@@ -10,13 +10,13 @@
 // `edge` is its own return on the call's side, and its basket's return stays beside it as context. A call frozen before
 // keeps the measure it was made under (its basket), so the record never grades an old call by a new rule.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { logger } from '../logger.service.js'
 import { HORIZONS, MIN_DAYS_TO_GRADE } from './scorecard.js'
-import { weekStart } from './companyLook.js'
-import { CALLS, callRow } from './grades.js'
+import { weekStart } from '../house/companyLook.js'
+import { CALLS, callRow } from '../house/grades.js'
 
 const LOG = '[situation.companyGrades]'
 

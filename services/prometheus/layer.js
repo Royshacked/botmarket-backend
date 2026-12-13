@@ -25,7 +25,7 @@
 // prod reads cannot touch it.
 // Never throws.
 
-import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb, readsElsewhere } from '../house/sourceDb.js'
 import { read } from '../network/store.js'
 import { policy, companyOpen } from '../network/policy.js'
 import { liveTrades } from './store.js'

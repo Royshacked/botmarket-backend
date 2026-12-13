@@ -24,7 +24,8 @@ import { ratingBand, stickyBand, SIGMA_MARGIN } from '../ratingBands.js'
 import { getAnalystEstimates, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
 import { chances } from './view.js'
-import { CALL_AT } from '../situation/industries.js'
+/** A path side counts at 60% (absolute-odds.md §6) — his own rule, kept here since the old network's constant goes at the switch. */
+export const CALL_AT = 0.6
 
 /** The mean absolute move of a normal, per σ (√(2/π)): the S&P's typical move over a window. */
 export const TYPICAL_MOVE = Math.sqrt(2 / Math.PI)

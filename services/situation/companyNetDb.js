@@ -3,7 +3,7 @@
 // network's import chain: that chain reaches providers which capture their keys at load (fmp.price.provider), before a
 // test file has set its own.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[situation.companyNet]'

@@ -3,7 +3,7 @@
 
 import { sectorByCode } from './sectors.js'
 import { effectEnded, windowOf } from './horizon.js'
-import { themeLines } from './themes.js'
+import { themeLines } from '../house/themes.js'
 
 /** The macro sections, then a sector's own (its backdrop is the macro state again, so it is left out). */
 export const JOIN_MACRO = Object.freeze(['regime', 'policy', 'money', 'stories', 'prices', 'calendar'])

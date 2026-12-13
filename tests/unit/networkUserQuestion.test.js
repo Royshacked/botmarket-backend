@@ -126,3 +126,11 @@ test('runNewTheme: that theme\'s rows alone recorded, then its week run; touchin
     const rows = [{ code: 'T_x', parents: ['S_45'] }, { code: 'C_A', parents: ['T_x', '45301020'] }, { code: 'S_45', parents: ['macro'] }, { code: '45301020', parents: ['S_45'] }, { code: 'C_Z', parents: ['S_10'] }]
     assert.deepEqual(touching(rows, 'T_x').map(r => r.code), ['T_x', 'C_A', 'S_45', '45301020'])
 })
+
+test('runNewTheme on a READER (prod on dev\'s network): nothing is refreshed or run; the theme waits for the next weekly run', async () => {
+    const { runNewTheme } = await import('../../services/network/userQuestion.js')
+    const calls = []
+    const r = await runNewTheme('T_x', { reader: () => true, refresh: async () => calls.push('refresh'), runWeek: async () => calls.push('run') })
+    assert.deepEqual([r.ok, r.cost_usd, calls], [false, 0, []])
+    assert.match(r.reason, /next weekly run/)
+})

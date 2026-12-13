@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { resolveQuestion, baseRate, gradeHorizon, gradeQuestion, trackCut, summary, gradePass, uponDay, underState, MIN_REPLAYS, UPON_GRACE_DAYS } from '../../services/proteus/grading.js'
-import { nodeScores } from '../../services/situation/grades.js'
+import { nodeScores } from '../../services/house/grades.js'
 import { blindSetups } from '../../services/proteus/run.js'
 
 // His grades (docs/design/proteus-setup-layer.md §6 7; build step 6).

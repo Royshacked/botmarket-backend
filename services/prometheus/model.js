@@ -13,7 +13,7 @@
 // The pricing itself (compute_valuation over the scenarios, §5) is pricing.js; this file only holds the result to its shape.
 
 import { randomUUID } from 'node:crypto'
-import { realDate, KEY } from '../situation/model.js'
+import { realDate, KEY } from '../house/dates.js'
 import { VALUATION_METHODS } from '../valuation.engine.js'
 import { STOCK } from '../assets/index.js'
 

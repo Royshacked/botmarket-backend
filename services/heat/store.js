@@ -1,9 +1,9 @@
 // HEATING UP · COOLING DOWN — THE STORE (docs/design/heating-cooling.md §4): `situation_heat`, one doc a day — the
-// `situation_` prefix is what makes prod read dev's (the network's database rule, situation/sourceDb.js; For today's lesson
+// `situation_` prefix is what makes prod read dev's (the network's database rule, house/sourceDb.js; For today's lesson
 // of 2026-12-08). { id, date, made_at, groups: { run_id, as_of, made_at, model, items, none_why, cost_usd },
 // companies: { made_at, model, items, none_why, cost_usd, skipped }, cost_usd }. A rerun the same day replaces it.
 
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { stripId } from '../../providers/mongodb.provider.js'
 import { logger } from '../logger.service.js'
 

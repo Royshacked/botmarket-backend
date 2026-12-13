@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { callRecords, callRowsOf, retFrom, gradeOne, gradeCalls, _setDeps } from '../../services/situation/companyGrades.js'
-import { CALLS, callSummary } from '../../services/situation/grades.js'
+import { CALLS, callSummary } from '../../services/house/grades.js'
 import { companySeries, triageHits, TRIAGE_HIT_MOVE } from '../../services/situation/scorecard.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)

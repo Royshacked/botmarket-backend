@@ -20,7 +20,7 @@
 // nothing of his runs). The run log, `situation_proteus_runs`, holds every run (the spend, the day's one-a-name rule).
 // It runs where the company layer runs (not on a reader — prod reads dev's). Never throws.
 
-import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb, readsElsewhere } from '../house/sourceDb.js'
 import { liveTrades } from '../prometheus/store.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { allLiveSetups, retireSetups, liveAsks } from './store.js'

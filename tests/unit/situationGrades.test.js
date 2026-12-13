@@ -1,8 +1,8 @@
-// ONE GRADING SYSTEM (services/situation/grades.js; docs/design/one-source.md §2.8, build step 1): every layer's answered
+// ONE GRADING SYSTEM (services/house/grades.js; docs/design/one-source.md §2.8, build step 1): every layer's answered
 // questions as rows of one table on one scorer; every writer's calls as rows of one table on one summary.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nodeScores, questionRows, nodeRows, putQuestionRows, gradeNodes, questionCard, callRow, callSummary, gradesCard, writerOf, FORECASTS, CALLS } from '../../services/situation/grades.js'
+import { nodeScores, questionRows, nodeRows, putQuestionRows, gradeNodes, questionCard, callRow, callSummary, gradesCard, writerOf, FORECASTS, CALLS } from '../../services/house/grades.js'
 
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`)
 

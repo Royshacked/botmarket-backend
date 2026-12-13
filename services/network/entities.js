@@ -6,11 +6,11 @@
 
 import { KINDS, kindOf } from './kinds.js'
 import { save, read } from './store.js'
-import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 
 const _deps = {
-    db: () => getDb(), engineDb: () => getEngineDb(),
+    db: () => situationDb(), engineDb: () => getEngineDb(),
     themes: async (db) => db.collection('situation_themes').find({ status: 'live' }, { projection: { _id: 0, code: 1, name: 1, description: 1, members: 1 } }).toArray(),
     covered: async (db) => (await db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1 } }).toArray()).map(t => t.symbol),
 }

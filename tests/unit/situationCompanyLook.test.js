@@ -1,9 +1,9 @@
-// THE CHEAP LOOK (services/situation/companyLook.js; situation-network-layers.md §8.3, §8.5): every company, every week,
+// THE CHEAP LOOK (services/house/companyLook.js; situation-network-layers.md §8.3, §8.5): every company, every week,
 // code only — the price against its basket, the earnings surprise, guidance from the release, 8-K item types (5 years,
 // backfilled on the first look), insider buys. In pieces, the stalest first.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { universeOf, isCommon, priceSignal, dollarVolume, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/situation/companyLook.js'
+import { universeOf, isCommon, priceSignal, dollarVolume, earningsSignal, itemsOf, insiderSignal, joinInsider, lookOne, lookPiece, weekStart, _setDeps, LOOK } from '../../services/house/companyLook.js'
 
 test('universeOf: liquid-cap companies in an answered sub-industry, each in the basket that answers it', () => {
     const answering = new Map([['20104010', { level: 'sub_industry', code: '20104010' }], ['45301020', { level: 'industry', code: '453010' }]])
@@ -163,7 +163,7 @@ test('a company with a gap is looked at again the next day, not the same day', a
 const HEAD = 'Item 3.01 Notice of Delisting or Failure to Satisfy a Continued Listing Rule or Standard; Transfer of Listing. '
 
 test('listingRead: a transfer (and its exchanges), a notice, a delisting, or unclear — read AFTER the heading, which names every case', async () => {
-    const { listingRead } = await import('../../services/situation/companyLook.js')
+    const { listingRead } = await import('../../services/house/companyLook.js')
     assert.deepEqual(listingRead(`${HEAD}On July 14, 2026, D-Wave notified the New York Stock Exchange (the "NYSE") of its intention to voluntarily withdraw the listing of its common stock, par value $0.0001 per share, from the NYSE and transfer the listing to The Nasdaq Stock Market LLC ("Nasdaq"). Item 7.01 Regulation FD`),
         { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' })
     assert.deepEqual(listingRead(`${HEAD}On October 2, 2024, the Company was notified by the New York Stock Exchange that it is not in compliance with Section 802.01C because the average closing price was less than $1.00.`), { kind: 'notice', from: 'NYSE', to: null })
@@ -175,7 +175,7 @@ test('listingRead: a transfer (and its exchanges), a notice, a delisting, or unc
 })
 
 test('itemLabel / itemsOf: a read 3.01 says what it is, an unread one claims nothing; the 3.01 keeps its filing address', async () => {
-    const { itemLabel, ITEMS } = await import('../../services/situation/companyLook.js')
+    const { itemLabel, ITEMS } = await import('../../services/house/companyLook.js')
     assert.equal(ITEMS['3.01'], 'listing notice or transfer')
     assert.equal(itemLabel('3.01', { listing: { kind: 'transfer', from: 'NYSE', to: 'Nasdaq' } }), 'listing transfer from NYSE to Nasdaq (voluntary — not a compliance problem)')
     assert.equal(itemLabel('3.01', { listing: { kind: 'notice', from: 'NYSE' } }), 'listing notice from NYSE (fails a continued-listing standard)')
@@ -225,4 +225,18 @@ test('dollarVolume: from its own prices alone — a new listing past its basket 
     assert.equal(dollarVolume(px, dates.at(-1)), 115 * 100e6)
     assert.equal(dollarVolume(px, '2026-01-01'), null, 'nothing on or before asOf')
     assert.equal(dollarVolume(null, '2026-12-08'), null)
+})
+
+test('lookTick (the house\'s loop): off, waiting before Monday 06:00, one piece, then quiet for the day once nothing is due', async () => {
+    const { lookTick, _resetLook } = await import('../../services/house/companyLook.js')
+    _resetLook()
+    const calls = []
+    const deps = (on, iso, r) => ({ on: async () => on, now: () => new Date(iso), piece: async (o) => { calls.push(o.asOf); return r } })
+    assert.deepEqual(await lookTick(deps(false, '2026-12-15T10:00:00Z', {})), { off: true })
+    assert.deepEqual(await lookTick(deps(true, '2026-12-14T05:00:00Z', {})), { waiting: true }, 'Monday before 06:00 UTC')
+    assert.deepEqual(await lookTick(deps(true, '2026-12-15T10:00:00Z', { looked: 200, left: 50 })), { looked: 200, left: 50 })
+    assert.deepEqual(await lookTick(deps(true, '2026-12-15T10:10:00Z', { looked: 0, left: 0 })), { looked: 0, left: 0 })
+    assert.deepEqual(await lookTick(deps(true, '2026-12-15T10:20:00Z', { looked: 9, left: 0 })), { quiet: true }, 'nothing due: not read again that day')
+    assert.deepEqual(calls, ['2026-12-15', '2026-12-15'])
+    assert.equal((await lookTick({ on: async () => true, now: () => new Date('2026-12-16T10:00:00Z'), piece: async () => { throw new Error('engine') } })).ok, false)
 })

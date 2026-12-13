@@ -15,6 +15,7 @@
 // or theme — an ETF, a fund, a name under no basket) cannot be picked: the house has nowhere to put it.
 
 import { getDb } from '../../providers/mongodb.provider.js'
+import { situationDb, situationWriteDb, readsElsewhere } from '../house/sourceDb.js'
 import { logger } from '../logger.service.js'
 import { read } from './store.js'
 import { companyCode } from './company.js'
@@ -27,7 +28,8 @@ export const PICK_DAYS = 30
 export const PICKS_A_DAY = 20
 
 const _io = {
-    db: () => getDb(),
+    // The picks are the house's (house/sourceDb.js): read from the source on a reader, and a user's pick written there.
+    db: () => situationDb(), writeDb: () => situationWriteDb(), reader: () => readsElsewhere(),
     now: () => new Date(),
     entity: async (code) => (await read('entity', { code, active_until: null }))[0] ?? null,
     // The symbols of the user setups on a house plan still open (`entities`, kind setup — setup.fromHouse.js).
@@ -60,7 +62,7 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
     const ent = await _io.entity(code)
     if (!ent) return { ok: false, reason: `${sym} is not in the house's network (no industry or theme to put it under)` }
     const at = _io.now().toISOString()
-    const coll = (await _io.db()).collection(PICKS)
+    const coll = (await _io.writeDb()).collection(PICKS)
     if (user_id) {
         const today = await coll.countDocuments({ users: user_id, at: { $gte: at.slice(0, 10) } }).catch(() => 0)
         if (today >= PICKS_A_DAY) logger.warn(LOG, 'many picks by one user today (made anyway)', { user_id, today: today + 1 })
@@ -68,6 +70,12 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
     await coll.updateOne({ code }, { $set: { code, symbol: sym, at }, $setOnInsert: { first_at: at }, $addToSet: { users: user_id ?? 'unknown' } }, { upsert: true })
     const week = (await _io.weeks()).at(-1)
     if (!week) return { ok: false, reason: 'the network has not run a week yet' }
+    // A READER (prod on dev's network) runs no network: the pick is kept on the source and the source's next weekly run
+    // covers the company (livePicks holds it open at the gate).
+    if (_io.reader()) {
+        logger.info(LOG, 'a pick kept on the source (a reader runs no network)', { code })
+        return wait ? { ok: false, reason: 'the house reads it in its next weekly run' } : { ok: true, code, week, status: 'kept' }
+    }
     // `wait`: the caller runs Prometheus itself once the company is read (the analysis department — analysis.service.js).
     if (wait) {
         const r = await _io.runWeek(week, { codes: [code] })

@@ -14,6 +14,7 @@
 //                             house's score counts it from the next weekly run.
 // No other question is priced or mapped again, and no State is written: a frozen week's record stays as it was.
 
+import { readsElsewhere } from '../house/sourceDb.js'
 import { randomUUID } from 'crypto'
 import { stepCall } from './call.js'
 import { read, save } from './store.js'
@@ -296,9 +297,9 @@ export async function saveUserQuestion(draft) {
         const [ent, had] = await Promise.all([_io.read('entity', { code: draft.entity, active_until: null }), _io.read('question', { id: draft.question.id })])
         if (!ent.length) return { ok: false, reason: 'head_moved' }
         if (!had.length) {
-            await _io.save('question', [draft.question], { why: 'a user\'s question, confirmed (the Forecast mode)' })
-            await _io.save('odds', draft.odds, { why: 'the odds of a user\'s question' })
-            if (draft.influences?.length) await _io.save('influence', draft.influences, { why: 'what a user\'s question moves' })
+            await _io.save('question', [draft.question], { why: 'a user\'s question, confirmed (the Forecast mode)', toSource: true })
+            await _io.save('odds', draft.odds, { why: 'the odds of a user\'s question', toSource: true })
+            if (draft.influences?.length) await _io.save('influence', draft.influences, { why: 'what a user\'s question moves', toSource: true })
         }
         return { ok: true, question: draft.question.id, entity: draft.entity }
     } catch (err) {
@@ -315,6 +316,9 @@ export async function saveUserQuestion(draft) {
  * Never throws.
  */
 export async function runNewTheme(code, deps = {}) {
+    // A READER (prod on dev's network) runs no network: the theme is kept on the source, and the source's next weekly run
+    // brings it in (its entities are refreshed first).
+    if ((deps.reader ?? readsElsewhere)()) return { ok: false, reason: 'this server reads the house\'s network: the theme is run in its next weekly run', cost_usd: 0 }
     try {
         const { refreshEntities } = await import('./entities.js')
         const { runWeek } = await import('./week.js')

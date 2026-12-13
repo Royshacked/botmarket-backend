@@ -8,7 +8,7 @@
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { callStructured } from '../llmStructured.js'
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'

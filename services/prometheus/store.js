@@ -15,7 +15,7 @@
 // superseded, one winner) before the new one goes in, and a unique index allows one live trade per name (a second first
 // look loses on insert).
 
-import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
+import { situationDb, situationWriteDb } from '../house/sourceDb.js'
 import { checkTrade } from './model.js'
 import { stripId } from '../../providers/mongodb.provider.js'
 import { logger } from '../logger.service.js'

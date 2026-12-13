@@ -8,7 +8,7 @@
 import { latestRun, readRun } from './store.js'
 import { isGroup, kindOf, wordOf, plainName, THEME_LEVEL, COMPANY_LEVEL, kindOfCode } from './entities.js'
 import { readEntities, movesOf } from './moves.js'
-import { listThemes } from './themes.js'
+import { listThemes } from '../house/themes.js'
 import { layerOf, layerName, MACRO } from './sectors.js'
 import { buildGroupState, priceFacts } from './groupState.js'
 import { askOwn } from './ownQuestions.js'

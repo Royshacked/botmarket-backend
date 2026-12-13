@@ -17,11 +17,12 @@ import { getListingProfile } from '../../providers/fmp.provider.js'
 import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { makePromptLoader } from '../agentUtils.js'
 import { logger } from '../logger.service.js'
-import { realDate } from './model.js'
-import { readItems } from './webNews.js'
+import { realDate } from './dates.js'
+import { readItems } from '../network/news.js'
 import { callOf } from '../network/models.js'
 import { groupLine, groupOf } from '../network/regression.js'
-import { THEME_LEVEL, kindOfCode } from './entities.js'
+/** A theme's level and code (the old network's entities used the same: T_ and lower_snake). */
+const THEME_LEVEL = 'theme', THEME_CODE = /^T_[a-z0-9_]+$/
 
 const LOG = '[situation.themes]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -176,7 +177,7 @@ export const themeCode = (name) => {
     return `T_${slug}`
 }
 /** Is this a theme's code? Pure. */
-export const isThemeCode = (code) => kindOfCode(code) === THEME_LEVEL
+export const isThemeCode = (code) => THEME_CODE.test(String(code ?? ''))
 
 /** A theme record, checked → `{ ok, value }` or `{ ok: false, reason }`. Pure. */
 export function checkTheme(input = {}) {

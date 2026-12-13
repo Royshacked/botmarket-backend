@@ -12,7 +12,7 @@
 // TO PLUG A KIND IN: `movesWith` on its entry in entities.KINDS, and its line in MEASURED here. A new company, or a theme
 // made live, needs nothing: it is measured on the next run.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
 import { KINDS, MARKET_LEVEL, SECTOR_LEVEL, THEME_LEVEL, COMPANY_LEVEL, companyCode, kindOfCode, sectorCode } from './entities.js'
 import { groupLine, groupOf } from '../network/regression.js'
@@ -20,8 +20,8 @@ import { groupLine, groupOf } from '../network/regression.js'
 import { moveRatio, USUAL_SPREAD } from '../network/moves.js'
 export { moveRatio, USUAL_SPREAD }
 import { marketIndex, sectorIndex } from './market.js'
-import { listThemes } from './themes.js'
-import { readUniverse, dollarVolume, MIN_DOLLAR_VOLUME } from './companyLook.js'
+import { listThemes } from '../house/themes.js'
+import { readUniverse, dollarVolume, MIN_DOLLAR_VOLUME } from '../house/companyLook.js'
 import { dailyRows } from '../houseScan.candidates.js'
 import { logger } from '../logger.service.js'
 

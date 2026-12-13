@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { openBranches, depthOf, MAX_DEPTH } from '../../services/situation/followups.js'
 import { MAX_DEPTH as GROW_DEPTH } from '../../services/situation/grow.js'
 import { eventRegister, prometheusWakes, proteusWakes } from '../../services/situation/events.js'
-import { _setParams } from '../../services/situation/calibration.js'
+import { _setParams } from '../../services/house/calibration.js'
 
 const TODAY = '2026-12-07'
 const n = (node_id, options, over = {}) => ({ node_id, status: 'live', question: `${node_id}?`, options: options.map(([key, p, ends]) => ({ key, label: key, p, ...(ends ? { ends } : {}) })), ...over })

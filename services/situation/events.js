@@ -18,7 +18,7 @@
 // a gap's wake is its owner's (§11.5 step 2). Events a READER finds (a PDUFA, a court date, a vote) are questions by
 // construction — Prometheus hands each in with its question.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 import { headNodes, readCompany, OPTION_FIELDS } from './questionStore.js'
 import { epsFor } from './companyEarnings.js'
 import { eventDay } from '../proteus/model.js'
@@ -209,7 +209,8 @@ async function hoursOf(from, to) {
 }
 
 /** Today in New York (the register's, the runs' and the market's day). */
-export const etToday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+import { etToday } from '../house/dates.js'   // in the house's folder since 2026-12-13
+export { etToday }
 
 /**
  * THE NEXT REPORT OF ONE NAME — the register's own source and rule, so the run that fills a gap asks about the report the

@@ -1,9 +1,9 @@
-// PROD READS DEV'S NETWORK (services/situation/sourceDb.js; Roy, 2026-11-29): with SITUATION_SOURCE_DB set, every
+// PROD READS DEV'S NETWORK (services/house/sourceDb.js; Roy, 2026-11-29): with SITUATION_SOURCE_DB set, every
 // `situation_*` collection opens on the source, read-only; everything else stays here; the network's loops stay off and
 // the reader runs the feed into its OWN queue once the source's week is fed.
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { situationDb, readOnly, sourceDbName, readsElsewhere, PREFIX } from '../../services/situation/sourceDb.js'
+import { situationDb, readOnly, sourceDbName, readsElsewhere, PREFIX } from '../../services/house/sourceDb.js'
 import { companyTick, _setIO } from '../../services/situation/companyWatch.js'
 import { tick } from '../../services/situation/watch.js'
 import { getDbName } from '../../providers/mongodb.provider.js'
@@ -57,11 +57,22 @@ test('a reader runs neither the network nor its company layer, whatever SITUATIO
 })
 
 test('situationWriteDb (the Forecast mode\'s narrow write): situation_* on the source WRITABLE, the rest here; no source → its own', async () => {
-    const { situationWriteDb } = await import('../../services/situation/sourceDb.js')
+    const { situationWriteDb } = await import('../../services/house/sourceDb.js')
     const own = fakeDb('test'), src = fakeDb('axl_dev')
     assert.equal(await situationWriteDb({ own: async () => own, sibling: async () => src, source: () => null }), own)
     const db = await situationWriteDb({ own: async () => own, sibling: async () => src, source: () => 'axl_dev' })
     assert.equal(db.collection(`${PREFIX}runs`).insertOne(), 'written', 'writable on the source')
     assert.equal(db.collection(`${PREFIX}runs`).db, 'axl_dev')
     assert.equal(db.collection('forecast_questions').db, 'test')
+})
+
+test('the rule covers the new network too (2026-12-13): network_* is the house\'s, read from the source on a reader', async () => {
+    const { isHouse, situationDb } = await import('../../services/house/sourceDb.js')
+    assert.deepEqual(['situation_trades', 'network_states', 'network_picks', 'users', 'entities'].map(isHouse), [true, true, true, false, false])
+    const opened = []
+    const mk = (name) => ({ collection: (c) => { opened.push(`${name}:${c}`); return { find: () => ({}), insertOne: () => 'wrote' } }, databaseName: name })
+    const db = await situationDb({ own: async () => mk('prod'), sibling: async (n) => mk(n), source: () => 'axl_dev' })
+    db.collection('network_states'); db.collection('users')
+    assert.deepEqual(opened, ['axl_dev:network_states', 'prod:users'])
+    assert.throws(() => db.collection('network_states').insertOne({}), /read-only here/)
 })

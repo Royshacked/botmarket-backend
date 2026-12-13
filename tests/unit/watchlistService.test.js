@@ -174,7 +174,7 @@ test('houseCoverage: his live trades, one coverage row a name, with the trade id
         const w = coverageToWatchRow(rows[0])
         assert.deepEqual([w.kind, w.id, w.detail.rating, w.detail.ourPT], ['coverage', 'trd_1', 'buy', 140])
     } finally {
-        const { situationDb } = await import('../../services/situation/sourceDb.js')
+        const { situationDb } = await import('../../services/house/sourceDb.js')
         store._setDeps({ read: () => situationDb() })
     }
 })

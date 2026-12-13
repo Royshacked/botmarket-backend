@@ -1,6 +1,6 @@
 // THE COMPANIES THAT COUNT (docs/design/network-architecture.md §7a): which listed companies are counted in an industry's or a
 // theme's move. A common share (not a preferred or a note), a market cap of at least MIN_CAP, and trading at least
-// MIN_DOLLAR_VOLUME a day. The old network's company look uses the same rules from here (situation/companyLook.js).
+// MIN_DOLLAR_VOLUME a day. The old network's company look uses the same rules from here (house/companyLook.js).
 
 export const MIN_CAP = 300e6, MIN_DOLLAR_VOLUME = 1e6, DOLLAR_VOLUME_DAYS = 60
 

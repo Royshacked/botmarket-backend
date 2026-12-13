@@ -15,16 +15,16 @@
 // every bucket with ≥ 15; (3) the industry calls' own result positive at 6 months with t ≥ 2; (4) the same sign in both halves;
 // (5) 12 months since the start at least. The control is reported beside it.
 
-import { situationDb } from './sourceDb.js'
+import { situationDb } from '../house/sourceDb.js'
 // THE ONE SCORER and the one call summary (grades.js, one-source.md §2.8): re-exported, the network's readers unchanged.
-import { nodeScores, BUCKET_EDGES, mean, tstat, questionCard, callSummary, CALLS } from './grades.js'
+import { nodeScores, BUCKET_EDGES, mean, tstat, questionCard, callSummary, CALLS } from '../house/grades.js'
 export { nodeScores, BUCKET_EDGES }
 import { getEngineDb } from '../engineDb.js'
 import { COLLECTIONS } from './store.js'
 import { realDate } from './model.js'
 
 import { CALL_AT, callSide } from './industries.js'
-import { themeIndex } from './themes.js'
+import { themeIndex } from '../house/themes.js'
 import { marketIndex, sectorIndex } from './market.js'
 import { MARKET_LEVEL, SECTOR_LEVEL, THEME_LEVEL, isBasket } from './entities.js'
 export { CALL_AT }
