@@ -842,6 +842,17 @@ export function normalizeChallenges(arr) {
 
 // Accept an ISO string (or ms) and return a normalised Z-ISO string. Invalid → null, so a
 // garbage date can never become a live time gate.
+const _str = (v, n = 120) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null)
+function _house(h) {
+    if (!h || typeof h !== 'object' || !_str(h.setup_id)) return null
+    return { setup_id: _str(h.setup_id), trade_id: _str(h.trade_id), horizon: _str(h.horizon, 24), made_at: _str(h.made_at, 40) }
+}
+function _group(g) {
+    if (!g || typeof g !== 'object' || !_str(g.id)) return null
+    const parts = Number(g.parts)
+    return { id: _str(g.id), parts: Number.isInteger(parts) && parts > 0 ? parts : null, part: _str(g.part, 24) }
+}
+
 function isoOrNull(v) {
     if (v == null || v === '') return null
     const ms = typeof v === 'number' ? v : Date.parse(v)
@@ -937,6 +948,12 @@ export function normalizeSetup(raw) {
         challenges:   normalizeChallenges(raw.challenges),
 
         conviction: cleanConviction(raw.conviction) || null,
+
+        // THE HOUSE'S PLAN IT CAME FROM (setup.fromHouse.js; mentor-house-setups.md): which setup doc, trade and horizon —
+        // so a change of the house's plan reaches the user's setup. And the GROUP of a combined plan's parts (one setup a
+        // part, shown together). Provenance only: nothing executes differently for either.
+        house: _house(raw.house),
+        group: _group(raw.group),
 
         // The model sets this when the only entry trigger is price arriving at a specific level —
         // no candle close, no indicator, no pattern. Talos skips the assessment and fires the

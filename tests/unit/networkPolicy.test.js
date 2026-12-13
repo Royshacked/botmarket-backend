@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { policy, companyOpen } from '../../services/network/policy.js'
 import { runWeek, _setIO as _setWeek } from '../../services/network/week.js'
 
-const KEYS = ['NETWORK_CALL_AT', 'NETWORK_CALL_LEAD', 'NETWORK_CALL_RULE', 'NETWORK_COMPANY_GATE', 'NETWORK_COMPANY_GATE_MONTHS']
+const KEYS = ['NETWORK_CALL_AT', 'NETWORK_CALL_LEAD', 'NETWORK_CALL_RULE', 'NETWORK_COMPANY_GATE', 'NETWORK_COMPANY_GATE_MONTHS', 'PROTEUS_SETUP_VERDICTS']
 const withEnv = (vars, fn) => {
     const old = Object.fromEntries(KEYS.map(k => [k, process.env[k]]))
     for (const k of KEYS) delete process.env[k]
@@ -13,9 +13,9 @@ const withEnv = (vars, fn) => {
 }
 
 test('policy: the defaults for dev (Roy, 2026-12-12), each changed from .env', () => {
-    withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], months: 12 } }))
-    withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_MONTHS: '24' },
-        () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], months: 24 } }))
+    withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], months: 12 }, setups: { verdicts: ['buy'] } }))
+    withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_MONTHS: '24', PROTEUS_SETUP_VERDICTS: 'buy,sell' },
+        () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], months: 24 }, setups: { verdicts: ['buy', 'sell'] } }))
     withEnv({ NETWORK_COMPANY_GATE: 'all', NETWORK_CALL_AT: 'x' }, () => {
         assert.equal(policy().companies.gate, null, 'all: every company runs')
         assert.equal(policy().call.at, 0.6, 'a value that is not a number keeps the default')

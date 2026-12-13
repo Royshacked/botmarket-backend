@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { checkSetups, checkHorizon, checkQuestions, checkOf, checkUnder, openOfMine, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
+import { gatedTrade, checkSetups, checkHorizon, checkQuestions, checkOf, checkUnder, openOfMine, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
 // Code's check of Proteus's setups (docs/design/proteus-setup-layer.md §4–§6; build step 4).
 
@@ -314,4 +314,13 @@ test('a first target past the trade price target needs target_why; two scenarios
     assert.match(beyond.reason, /its entry E2 \(346\.06\) is already past the trade's price target \(340\) — the whole plan runs beyond the analyst's view/)
     const twin = { ...A, id: 'B', answer: 'q1.a' }
     assert.match(check(setup({ scenarios: [A, twin], relation: 'alternatives', relation_why: 'x' })).reason, /scenario B: the same entry, stop and first target as scenario A — one plan is one scenario/)
+})
+
+test('gatedTrade: the BUY horizons for now (a setting); a horizon a user asked for, on their side, whatever the house says', () => {
+    const t = { id: 't1', horizons: [{ key: 'h1', verdict: 'buy' }, { key: 'h2', verdict: 'sell' }, { key: 'h3', verdict: 'hold' }] }
+    assert.deepEqual(gatedTrade(t).horizons.map(h => h.key), ['h1'])
+    assert.deepEqual(gatedTrade(t, ['buy', 'sell']).horizons.map(h => h.key), ['h1', 'h2'])
+    const asked = gatedTrade(t, ['buy'], [{ key: 'h3', side: 'long' }, { key: 'h2', side: 'long' }, { key: 'h1', side: 'sideways' }])
+    assert.deepEqual(asked.horizons.map(h => [h.key, h.verdict, h.house_verdict ?? null, h.asked_by_user ?? false]), [['h1', 'buy', null, false], ['h2', 'buy', 'sell', true], ['h3', 'buy', 'hold', true]])
+    assert.equal(gatedTrade(null), null)
 })

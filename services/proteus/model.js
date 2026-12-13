@@ -386,6 +386,21 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
 }
 
 /**
+ * THE SETUP GATE (mentor-house-setups.md; Roy, 2026-12-13): the trade as Proteus works it — only its horizons with a
+ * verdict in `verdicts` (policy().setups: BUY for now), plus each horizon a user ASKED for (`asked`: [{ key, side }]) on
+ * the user's side, its verdict read as that side's (a HOLD or a SELL the user trades against the house). Pure.
+ */
+export function gatedTrade(trade, verdicts = ['buy'], asked = []) {
+    if (!trade) return trade
+    const want = new Map((asked ?? []).filter(a => a?.key && ['long', 'short'].includes(a.side)).map(a => [a.key, a.side]))
+    const horizons = (trade.horizons ?? []).flatMap(h => {
+        if (want.has(h.key)) return [{ ...h, verdict: want.get(h.key) === 'short' ? 'sell' : 'buy', asked_by_user: true, house_verdict: h.verdict }]
+        return verdicts.includes(h.verdict) ? [h] : []
+    })
+    return { ...trade, horizons }
+}
+
+/**
  * His whole hand-in against the candidates → `{ ok, value: { questions, horizons } }` or `{ ok: false, reason }`. His
  * questions once (checkQuestions, against the house's: `house`); every candidate horizon answered once; the trade's
  * event exit ("breaks if") and time exit carried in from the trade. Pure.

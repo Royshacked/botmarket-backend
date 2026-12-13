@@ -27,10 +27,11 @@ import { companyState } from '../prometheus/state.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
-import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
+import { checkSetups, firstCloseAfter, HOUR_WORDS, gatedTrade } from './model.js'
+import { policy } from '../network/policy.js'
 import { housePicture, houseText, questionKey } from './network.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
-import { saveSetups, liveSetups } from './store.js'
+import { saveSetups, liveSetups, liveAsks } from './store.js'
 import { combineSetups } from './combine.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { logger } from '../logger.service.js'
@@ -118,6 +119,7 @@ const _deps = {
         return rows.length ? { date: rows[0].date, hour: rows[0].hour || null } : null
     },
     save: (d) => saveSetups(d),
+    asked: async (sym) => (await liveAsks()).get(sym) ?? [],
     live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
@@ -208,8 +210,10 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
     let cost = 0, payer = null
     const started = deps.now()
     try {
-        const trade = await deps.trade(sym)
-        if (!trade) return { ok: false, reason: 'no live trade', cost_usd: 0 }
+        // The trade as he works it: the gated horizons (BUY for now) and any a user asked for (gatedTrade).
+        const whole = await deps.trade(sym)
+        if (!whole) return { ok: false, reason: 'no live trade', cost_usd: 0 }
+        const trade = gatedTrade(whole, policy().setups.verdicts, await Promise.resolve(deps.asked?.(sym)).catch(() => []))
         if (!(trade.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict))) return { ok: false, reason: 'no_horizons', cost_usd: 0 }
         // Closed bars only: a session still trading is no close (review 2026-12-06).
         const bars = closedOnly(await deps.bars(sym, started.getTime()), started.getTime())

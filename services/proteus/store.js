@@ -67,3 +67,29 @@ export async function retireSetups(symbol, why, at = new Date().toISOString(), d
     if (r.modifiedCount) logger.info(LOG, 'setups retired', { symbol, why })
     return { ok: true, retired: r.modifiedCount }
 }
+
+// ─── A USER'S ASK (mentor-house-setups.md flow C; Roy, 2026-12-13) ───────────────────────────────────────────────────
+// The house says HOLD or SELL on a horizon and a user still wants to trade it: Proteus draws that horizon on the user's
+// side too (model.gatedTrade), graded as usual. `situation_setup_asks`: { symbol, key, side, user_id, ends_on, at } —
+// one a name, horizon and side; it lapses with the horizon's end.
+export const ASKS = 'situation_setup_asks'
+
+/** A user asks for a horizon's setup on a side → `{ ok }`. A database error throws. */
+export async function askSetup({ symbol, key, side, user_id = null, ends_on = null }, at = new Date().toISOString(), deps = _deps) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    if (!sym || !key || !['long', 'short'].includes(side)) return { ok: false, reason: 'an ask needs a symbol, a horizon and a side' }
+    const db = await deps.write()
+    await db.collection(ASKS).updateOne({ symbol: sym, key, side }, { $set: { symbol: sym, key, side, ends_on, at }, $addToSet: { users: user_id ?? 'unknown' } }, { upsert: true })
+    return { ok: true }
+}
+
+/** The live asks → Map(symbol → [{ key, side }]) (`today` drops the lapsed). */
+export async function liveAsks(today = new Date().toISOString().slice(0, 10), deps = _deps) {
+    const db = await deps.read()
+    const out = new Map()
+    for (const a of await db.collection(ASKS).find({ $or: [{ ends_on: null }, { ends_on: { $gte: today } }] }, { projection: { _id: 0 } }).toArray()) {
+        if (!out.has(a.symbol)) out.set(a.symbol, [])
+        out.get(a.symbol).push({ key: a.key, side: a.side })
+    }
+    return out
+}

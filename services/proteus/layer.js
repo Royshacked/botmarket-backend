@@ -23,11 +23,12 @@
 import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
 import { liveTrades } from '../prometheus/store.js'
 import { fmpDaily } from '../stockProfile.service.js'
-import { allLiveSetups, retireSetups } from './store.js'
+import { allLiveSetups, retireSetups, liveAsks } from './store.js'
 import { runSetups } from './run.js'
 import { trackHorizon, closedRows } from './track.js'
 import { gradePass } from './grading.js'
-import { evOf, MIN_EV, eventDue } from './model.js'
+import { evOf, MIN_EV, eventDue, gatedTrade } from './model.js'
+import { policy } from '../network/policy.js'
 import { oddsNow } from './network.js'
 import { resolveQuestion } from './grading.js'
 import { networkNodes } from '../network/company.js'
@@ -54,7 +55,7 @@ export const dailyUsd = () => {
 const etToday = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 /** A BUY / SELL horizon still running on `today` (review 2026-12-06: a trade whose horizons had all ended stayed live,
  *  its runs failing on "no candidates"). No `today` — any BUY / SELL. */
-const actionable = (t, today = null) => (t?.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict) && (!today || !h.ends_on || h.ends_on > today))
+const actionable = (t, today = null) => (gatedTrade(t, policy().setups.verdicts, t?.asked ?? []).horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict) && (!today || !h.ends_on || h.ends_on > today))
 
 /** The trade wakes and the retirements → `{ wakes: [{ symbol, kind: 'trade', detail }], retire: [symbol] }`. Pure. */
 export function tradeWakes(trades, setups, today = null) {
@@ -183,7 +184,9 @@ export function eventWake(doc, trade, nodes = new Map(), seen = new Set(), today
 const _deps = {
     on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
     db: () => situationWriteDb(), read: () => situationDb(),
-    trades: () => liveTrades(), setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
+    // Each trade carries the users' asks on it (store.liveAsks — flow C), so the setup gate sees them.
+    trades: async () => { const asks = await liveAsks().catch(() => new Map()); return (await liveTrades()).map(t => ({ ...t, asked: asks.get(t.symbol) ?? [] })) },
+    setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
     bars: async (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     run: (s, o) => runSetups(s, o),
     // The new network's questions as they stand (open and answered; a dropped one is not there).

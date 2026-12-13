@@ -10,6 +10,8 @@ import { normalizeSetup, setupReadiness, TRADE_MODES, TF_RUNGS, isFetchableRung 
 import { TRADE_HORIZONS } from '../../services/entity/vocabulary.js'
 import { hydrateBlueprint as hydrateDraft, blueprintProblems } from '../../services/setup.blueprint.js'
 import { draftVerdict } from '../../services/setupVerdict.js'
+import { houseSetupsFor } from '../../services/setup.fromHouse.js'
+import { SIZE_UNITS } from '../../services/positionSize.util.js'
 
 const LOG     = '[setups:controller]'
 const _handle = makeHandle(LOG)
@@ -197,4 +199,31 @@ export const validateDraft = _handle('validateDraft', async (req, res) => {
         // hydrate) and still render its dropdowns from the server's vocabulary.
         vocabulary: FORM_VOCABULARY,
     })
+})
+
+// ─── THE HOUSE'S SETUP → THE USER'S (mentor-house-setups.md flow A; Roy, 2026-12-13) ────────────────────────────────
+// The company page's "Build with Mentor" on a horizon's setup or the combined plan: the user fills in the size and the
+// account, nothing else. The levels are the house's, rebuilt on the server at both calls (setup.fromHouse.js).
+
+const _sizing = (s) => (s && SIZE_UNITS.includes(s.unit) && Number(s.value) > 0 ? { unit: s.unit, value: Number(s.value) } : null)
+
+/** POST /api/setups/from-house `{ symbol, plan, sizing?, balance?, accounts? }` → the plan as the user's setups. Reads only. */
+export const previewFromHouse = _handle('previewFromHouse', async (req, res) => {
+    const { symbol, plan, sizing, balance, accounts } = req.body ?? {}
+    const out = await houseSetupsFor(symbol, plan, { sizing: _sizing(sizing), balance: Number(balance) > 0 ? Number(balance) : null, hasAccount: Array.isArray(accounts) && accounts.length > 0 })
+    if (!out.ok) return res.status(404).send({ error: 'no_house_setup', reason: out.reason })
+    res.send({ ...out, vocabulary: FORM_VOCABULARY })
+})
+
+/** POST /api/setups/from-house/confirm `{ symbol, plan, sizing, balance?, accounts, mainAccountId? }` → saved (the
+ *  combined plan's parts together, partial success the contract — generateSetups). */
+export const confirmFromHouse = _handle('confirmFromHouse', async (req, res) => {
+    const { symbol, plan, sizing, balance, accounts = [], mainAccountId = null } = req.body ?? {}
+    const size = _sizing(sizing)
+    if (!size) return res.status(400).send({ error: 'sizing', reason: 'a size: a risk or a position, and its amount' })
+    if (!Array.isArray(accounts) || !accounts.length) return res.status(400).send({ error: 'no_venue' })
+    const out = await houseSetupsFor(symbol, plan, { sizing: size, balance: Number(balance) > 0 ? Number(balance) : null, hasAccount: true })
+    if (!out.ok) return res.status(404).send({ error: 'no_house_setup', reason: out.reason })
+    if (out.problems.length) return res.status(400).send({ error: 'sizing', reason: out.problems.join('; ') })
+    res.send(await setupService.generateSetups(out.setups, { userId: req.user?._id, accounts, mainAccountId }))
 })

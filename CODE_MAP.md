@@ -43,6 +43,9 @@ api/
   mentor/                 (gone, unified-chat 8e — Mentor answers in the session; its setups are api/setups. What a
                           Mentor turn hands the client is the desk's `done` + framePayload, services/desks/)
   setups/                 the `setup` kind — Mentor's artifact, Talos's charge  /api/setups/*
+                              POST /from-house (+ /confirm): the company page's "Build with Mentor" — the house's plan
+                              (a horizon or the combined one) as the user's setups, sized to their risk, the levels rebuilt
+                              on the server at both calls (services/setup.fromHouse.js; mentor-house-setups.md flow A)
     setups.service.js         Generate (the readiness gate + the server-stamped binding: mode /
                               broker / accounts / venue / event_risk) and owner-scoped CRUD over
                               kind:'setup' in `entities`, answering in the shared crud's shape. An
@@ -1191,7 +1194,13 @@ services/
                             questions saved on the doc with their `key` (network.questionKey) and each tie's `p0`; the doc's
                             `rests_on` = the house's questions his hang off; his last setup shows his questions then
   proteus/store.js          `situation_setups` (the network's database rule): saveSetups (one live a name, supersedes), liveSetups,
-                            allLiveSetups, retireSetups
+                            allLiveSetups, retireSetups; a user's ASK (flow C — a HOLD / SELL horizon the user trades
+                            against the house): askSetup, liveAsks (`situation_setup_asks`, lapsing with the horizon)
+  setup.fromHouse.js        THE HOUSE'S SETUP → THE USER'S (mentor-house-setups.md §3), pure but houseSetupsFor: toUserSetups
+                            (a horizon or the combined plan → setup.schema payloads: limit → a resting leg, break → a close trigger,
+                            `when` → a condition, the tracker's kill / ran → the validity range, alternatives → scenarios, the
+                            combined plan → one setup a part linked by `group`; `house` the provenance), splitSize (equal risk),
+                            houseSetupsFor (the live doc on the live trade, sized) — /api/setups/from-house
   proteus/track.js          THE PAPER TRACKER (steps 5–6), pure: trackScenario (waiting · armed · filled — a limit at it or the gap
                             open, a break on its close, now at once · died (stop / ran) · expired · closed (stop / target at the
                             real price, time) · r), trackHorizon (alternatives cancel at the first fill — cancelAlternatives),
@@ -1421,7 +1430,8 @@ services/
                             openNodes / networkNodes (all open / open + answered, as nodes); companyCode, chanceOf, asNode
   network/control.js        the control: a plain model asked the chance each called entity is higher on each called day
   network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
-                            company gate (which sides, by which month); companyOpen
+                            company gate (which sides, by which month); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
+                            buy for now) read by proteus/model.gatedTrade, with the users' asks
   network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8; a gated round (companies) runs after scoring, only under parents with a gated call. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──

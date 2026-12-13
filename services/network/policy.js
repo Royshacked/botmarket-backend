@@ -8,11 +8,15 @@
 //                                (`up`; `up,down`; `all` runs every company) — Roy, 2026-12-12: "company layer and questions
 //                                will be only from industries or themes with up calls"
 //   NETWORK_COMPANY_GATE_MONTHS=12   …a call by any month up to this one of its timeline
+//   PROTEUS_SETUP_VERDICTS=buy   Proteus draws setups on the trade's horizons with these verdicts (`buy`; `buy,sell`) — or
+//                                on a horizon a user asked for (Roy, 2026-12-13: "one gate for now is up industry and buy
+//                                trade"; mentor-house-setups.md)
 
 const env = (name) => (process.env[name] ?? '').trim()
 const num = (name, fallback) => { const v = Number(env(name)); return env(name) && Number.isFinite(v) ? v : fallback }
 
-/** The settings in force → `{ call: { at, lead, rule }, companies: { gate: null | ['up', ...], months } }`. Read at each use. */
+/** The settings in force → `{ call: { at, lead, rule }, companies: { gate: null | ['up', ...], months }, setups: { verdicts } }`.
+ *  Read at each use. */
 export function policy() {
     const rule = env('NETWORK_CALL_RULE').toLowerCase() === 'and' ? 'and' : 'or'
     const gate = env('NETWORK_COMPANY_GATE').toLowerCase() || 'up'
@@ -20,6 +24,7 @@ export function policy() {
         call: { at: num('NETWORK_CALL_AT', 0.6), lead: num('NETWORK_CALL_LEAD', 0.4), rule },
         companies: { gate: gate === 'all' ? null : gate.split(',').map(s => s.trim()).filter(s => s === 'up' || s === 'down'),
             months: Math.max(1, Math.round(num('NETWORK_COMPANY_GATE_MONTHS', 12))) },
+        setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
 }
 
