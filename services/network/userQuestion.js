@@ -294,13 +294,13 @@ export async function buildUserQuestion({ question, by = null } = {}) {
 export async function saveUserQuestion(draft) {
     try {
         if (draft?.kind !== 'question' || !draft.question?.id) return { ok: false, reason: 'nothing_to_commit' }
-        const [ent, had] = await Promise.all([_io.read('entity', { code: draft.entity, active_until: null }), _io.read('question', { id: draft.question.id })])
+        const ent = await _io.read('entity', { code: draft.entity, active_until: null })
         if (!ent.length) return { ok: false, reason: 'head_moved' }
-        if (!had.length) {
-            await _io.save('question', [draft.question], { why: 'a user\'s question, confirmed (the Forecast mode)', toSource: true })
-            await _io.save('odds', draft.odds, { why: 'the odds of a user\'s question', toSource: true })
-            if (draft.influences?.length) await _io.save('influence', draft.influences, { why: 'what a user\'s question moves', toSource: true })
-        }
+        // Every part saved each time: the store writes only what is new or different, so a Confirm that failed half way is
+        // finished by the next one (code review 2026-12-13).
+        await _io.save('question', [draft.question], { why: 'a user\'s question, confirmed (the Forecast mode)', toSource: true })
+        await _io.save('odds', draft.odds, { why: 'the odds of a user\'s question', toSource: true })
+        if (draft.influences?.length) await _io.save('influence', draft.influences, { why: 'what a user\'s question moves', toSource: true })
         return { ok: true, question: draft.question.id, entity: draft.entity }
     } catch (err) {
         logger.warn(LOG, 'a user\'s question not saved', err.message)

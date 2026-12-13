@@ -240,3 +240,22 @@ test('lookTick (the house\'s loop): off, waiting before Monday 06:00, one piece,
     assert.deepEqual(calls, ['2026-12-15', '2026-12-15'])
     assert.equal((await lookTick({ on: async () => true, now: () => new Date('2026-12-16T10:00:00Z'), piece: async () => { throw new Error('engine') } })).ok, false)
 })
+
+test('lookPiece (code review 2026-12-13): a company whose look fails is marked looked today with a gap, so it no longer holds the week open', async () => {
+    const docs = new Map()
+    const col = (rows) => ({ find: () => ({ toArray: async () => rows, sort: () => ({ toArray: async () => rows }) }), findOne: async () => rows[0] ?? null })
+    const edb = { collection: (n) => ({
+        industry_metrics_runs: { findOne: async () => ({ asof: '2026-11-22' }) },
+        industry_metrics: col([{ code: '20104010', answered_at: { level: 'sub_industry', code: '20104010' } }]),
+        gics_companies: col(['A', 'B'].map(symbol => ({ symbol, market_cap: 1e10, sub_code: '20104010' }))),
+        daily_prices_recent: col([]), industry_index: col([]),
+    })[n] }
+    const store = { createIndex: async () => {}, find: () => ({ toArray: async () => [...docs.values()] }),
+        updateOne: async (q, u) => { if (q.symbol === 'A' && 'dollar_volume' in u.$set) throw new Error('write failed'); docs.set(q.symbol, { ...docs.get(q.symbol), ...u.$set }) } }
+    _setDeps({ db: async () => ({ collection: () => store }), engineDb: async () => edb,
+        k8: async () => ({ filings: [] }), earnings: async () => [], insiders: async () => [], release: async () => null, purchases: async () => [] })
+    const r = await lookPiece({ asOf: '2026-11-27', limit: 5 })
+    assert.deepEqual([r.looked, r.failed, r.left], [1, 1, 0])
+    assert.deepEqual(docs.get('A'), { symbol: 'A', looked_on: '2026-11-27', gaps: ['look'] })
+    assert.equal((await lookPiece({ asOf: '2026-11-27', limit: 0 })).left, 0, 'nothing left this week: the old loop\'s wait ends')
+})

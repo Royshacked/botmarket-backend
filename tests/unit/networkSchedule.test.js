@@ -49,3 +49,24 @@ test('networkTick: off does nothing; due runs the week and logs it; a second tic
     assert.deepEqual(await networkTick(), { week: '2026-12-18', done: true })
     assert.deepEqual(ran, ['2026-12-18', '2026-12-18'])
 })
+
+test('decide (code review 2026-12-13): a run another process started and never finished was cut off; the same process\'s is running', async () => {
+    const { decide, BOOT } = await import('../../services/network/schedule.js')
+    const row = { week: 'W', started_at: '2026-12-18T22:30:00Z', tries: 1, error: null }
+    const now = new Date('2026-12-18T23:00:00Z')
+    assert.equal(decide({ ...row, boot: BOOT }, now), 'running')
+    assert.equal(decide({ ...row, boot: 'gone' }, now), 'run')
+    assert.equal(decide(row, now), 'running', 'a row from before the boot mark keeps the old rule')
+})
+
+test('networkTick: a week that gave up posts Roy one card', async () => {
+    const { networkTick, _setIO, MAX_TRIES } = await import('../../services/network/schedule.js')
+    const rows = new Map([['2026-12-18', { week: '2026-12-18', started_at: '2026-12-18T22:30:00Z', tries: MAX_TRIES, error: 'boom' }]])
+    const coll = { findOne: async ({ week }) => rows.get(week) ?? null, updateOne: async ({ week }, { $set }) => { rows.set(week, { ...rows.get(week), ...$set }) } }
+    const cards = []
+    _setIO({ on: async () => true, db: async () => ({ collection: () => coll }), now: () => new Date('2026-12-19T10:00:00Z'), tellRoy: async (c) => cards.push(c) })
+    assert.deepEqual(await networkTick(), { week: '2026-12-18', gave_up: true })
+    await networkTick()
+    assert.equal(cards.length, 1)
+    assert.match(cards[0], /gave up after 3 tries: boom/)
+})

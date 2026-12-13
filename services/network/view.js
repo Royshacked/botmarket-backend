@@ -132,6 +132,8 @@ export async function entityPage(code, { month = policy().companies.months } = {
             code, name: e.name, kind: e.kind, week, parents: e.parents.map(p => ({ code: p, name: byCode.get(p)?.name ?? p })),
             now: nowLines(s?.now),
             timeline: months.slice(0, upTo).map(monthView),
+            // Every month scored, not cut at its last question: a reading at a fixed month (6, 24) reads these (code review 2026-12-13).
+            readings: months.map(monthView),
             decided: mine.filter(q => q.by).sort((a, b) => a.by.localeCompare(b.by)).map(q => questionView(q, odds.get(q.id))),
             movers: (s?.scored?.events ?? []).slice(0, MOVERS_SHOWN).map(x => {
                 const q = qById.get(x.event)

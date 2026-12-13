@@ -50,7 +50,7 @@ export function questionLine(q) {
 /** An entity's page → its text. Pure. */
 export function entityText(page) {
     if (!page) return null
-    const near = page.timeline?.[NEAR_MONTHS - 1] ?? null, far = page.timeline?.[FAR_MONTHS - 1] ?? null
+    const near = (page.readings ?? page.timeline)?.[NEAR_MONTHS - 1] ?? null, far = (page.readings ?? page.timeline)?.[FAR_MONTHS - 1] ?? null
     const L = [`${HEAD(page.week ?? 'latest')}`, `${page.name} (${page.kind})${page.parents?.length ? ` — under ${page.parents.map(p => p.name).join(', ')}` : ''}`,
         `By ${NEAR_MONTHS} months: ${callWords(near)}. By ${FAR_MONTHS} months: ${callWords(far)}.`]
     if (page.now?.length) L.push('What is happening:', ...page.now.slice(0, 5).map(n => `- ${n.text}${n.as_of ? ` (${n.as_of})` : ''}`))
@@ -83,7 +83,7 @@ export async function companyOutlook(symbol, deps = { page: (c, o) => entityPage
             window: q.date && q.date <= nearDay() ? 'near' : 'far', decided_by: q.date, why: null }))).sort((a, b) => (b.p ?? 0) - (a.p ?? 0))
         return {
             symbol: sym, run: { as_of: own.week ?? src.week ?? null },
-            odds: { near: reading(src.timeline?.[NEAR_MONTHS - 1], on, name), far: reading(src.timeline?.[FAR_MONTHS - 1], on, name) },
+            odds: { near: reading((src.readings ?? src.timeline)?.[NEAR_MONTHS - 1], on, name), far: reading((src.readings ?? src.timeline)?.[FAR_MONTHS - 1], on, name) },
             story: own.decided?.length || own.now?.length ? { text: (own.now ?? []).slice(0, 3).map(n => n.text).join(' '), written_on: own.week, up: ways('up'), down: ways('down') } : null,
         }
     } catch (err) {
@@ -144,7 +144,7 @@ export async function groupRead(group, { question = null, addTheme = null } = {}
         if (page?.timeline?.length) return { text: entityText(page), added }
         const near = (await Promise.all((group.related ?? []).map(c => deps.page(c)))).filter(Boolean)
         const head = own ? `${group.name}: followed by the house, but not read yet — what the nearest groups it sits in say:` : `${group.name} is not a group the house follows${added?.reasons?.length ? ` (${added.reasons.join('; ')})` : ''}. The nearest groups it follows:`
-        const lines = near.map(p => `- ${p.name} (${p.kind}): by ${NEAR_MONTHS} months ${callWords(p.timeline?.[NEAR_MONTHS - 1])}; by ${FAR_MONTHS} months ${callWords(p.timeline?.[FAR_MONTHS - 1])}`)
+        const lines = near.map(p => `- ${p.name} (${p.kind}): by ${NEAR_MONTHS} months ${callWords((p.readings ?? p.timeline)?.[NEAR_MONTHS - 1])}; by ${FAR_MONTHS} months ${callWords((p.readings ?? p.timeline)?.[FAR_MONTHS - 1])}`)
         return { text: [head, ...(lines.length ? lines : ['(none named)'])].join('\n'), added }
     } catch (err) {
         logger.warn(LOG, 'a group not read', { group: group.name, error: err.message })

@@ -8,6 +8,7 @@
 // NETWORK_WEEKLY=true turns it on (opt-in, like the old network's SITUATION_NETWORK); a reader (prod on dev's network,
 // house/sourceDb.js) never runs it.
 
+import { randomUUID } from 'node:crypto'
 import { situationDb } from '../house/sourceDb.js'
 import { logger } from '../logger.service.js'
 
@@ -18,12 +19,20 @@ export const RUN_DAY = 5, RUN_HOUR_UTC = 22, RUN_MINUTE_UTC = 30
 export const MAX_TRIES = 3
 /** A run that started longer ago than this and never finished was cut off (a restart): it may be tried again. */
 export const STALE_MS = 12 * 3600_000
+/** This process. A run another process started and never finished was cut off by a restart (code review 2026-12-13). */
+export const BOOT = randomUUID()
 
 const _io = {
     db: () => situationDb(),
     on: async () => (await import('../config.js')).config.networkWeekly && !(await import('../house/sourceDb.js')).readsElsewhere(),
     runWeek: async (week) => (await import('./week.js')).runWeek(week),
     now: () => new Date(),
+    // Roy's card when a week gives up (the one transport: notifyCard.postCard).
+    tellRoy: async (content, payload) => {
+        const [{ postCard }, { houseLedgerUserId }] = await Promise.all([import('../notifyCard.js'), import('../../api/user/user.model.js')])
+        const userId = await houseLedgerUserId()
+        return userId ? postCard({ userId, botId: 'axl', type: 'network_week', content, payload }, { tag: 'The network\'s week', log: LOG }) : null
+    },
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -39,12 +48,16 @@ export function weekOf(now) {
     return { week, dueAt }
 }
 
-/** Whether the week's run should start now, from its log row → 'run' | 'done' | 'running' | 'gave_up'. Pure. */
-export function decide(row, now) {
+/**
+ * Whether the week's run should start now, from its log row → 'run' | 'done' | 'running' | 'gave_up'. A run started by
+ * another process (`boot`) and never finished was cut off by a restart. Pure.
+ */
+export function decide(row, now, boot = BOOT) {
     if (!row) return 'run'
     if (row.finished_at) return 'done'
     if ((row.tries ?? 0) >= MAX_TRIES) return 'gave_up'
-    if (row.started_at && !row.error && now - Date.parse(row.started_at) < STALE_MS) return 'running'
+    const mine = !row.boot || row.boot === boot
+    if (row.started_at && !row.error && mine && now - Date.parse(row.started_at) < STALE_MS) return 'running'
     return 'run'
 }
 
@@ -59,10 +72,15 @@ export async function networkTick() {
         const coll = (await _io.db()).collection(RUNS)
         const row = await coll.findOne({ week })
         const what = decide(row, now)
+        if (what === 'gave_up' && !row.told_at) {
+            await Promise.resolve(_io.tellRoy(`The network's week of ${week} gave up after ${MAX_TRIES} tries: ${row.error ?? 'cut off'}. Its record is not complete — run it by hand (node scripts/network-week.mjs --week ${week} --apply).`, { kind: 'network_week', week, error: row.error ?? null }))
+                .catch(err => logger.warn(LOG, 'the gave-up card failed', { error: err.message }))
+            await coll.updateOne({ week }, { $set: { told_at: now.toISOString() } }).catch(() => {})
+        }
         if (what !== 'run') return { week, [what]: true }
         _busy = true
         const started_at = now.toISOString(), tries = (row?.tries ?? 0) + 1
-        await coll.updateOne({ week }, { $set: { week, started_at, tries, error: null } }, { upsert: true })
+        await coll.updateOne({ week }, { $set: { week, started_at, tries, error: null, boot: BOOT } }, { upsert: true })
         logger.info(LOG, 'the week starts', { week, tries })
         try {
             const out = await _io.runWeek(week)

@@ -103,7 +103,7 @@ test('buildUserQuestion: framed and held to the rules (asked again once), priced
     assert.deepEqual(await buildUserQuestion({ question: 'Do banks rise?' }).then(x => [x.ok, x.reason]), [false, 'it asks whether banks rise'])
 })
 
-test('saveUserQuestion: the question, its odds and influences saved once; an entity gone refuses; no draft → nothing', async () => {
+test('saveUserQuestion: the question, its odds and influences saved — every part again on a second Confirm (the store writes only what changed); an entity gone refuses; no draft → nothing', async () => {
     const net = network()
     _setIO({ read: net.read, save: net.save })
     const draft = { kind: 'question', entity: 'S_40', question: { id: 'q_new' }, odds: [{ question: 'q_new' }], influences: [{ id: 'i1' }] }
@@ -112,7 +112,7 @@ test('saveUserQuestion: the question, its odds and influences saved once; an ent
     const again = network({ open: [{ ...FED, id: 'q_new' }] })
     _setIO({ read: again.read, save: again.save })
     await saveUserQuestion(draft)
-    assert.equal(again.saved.length, 0, 'saved once')
+    assert.deepEqual(again.saved.map(s => s.record), ['question', 'odds', 'influence'], 'a half-saved Confirm is finished by the next')
     assert.deepEqual(await saveUserQuestion({ ...draft, entity: 'GONE' }), { ok: false, reason: 'head_moved' })
     assert.deepEqual(await saveUserQuestion({ kind: 'answer' }), { ok: false, reason: 'nothing_to_commit' })
 })

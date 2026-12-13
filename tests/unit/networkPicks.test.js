@@ -57,3 +57,25 @@ test('pickCompany on a READER (prod on dev\'s network): the pick is kept on the 
     assert.deepEqual([calls, db.rows.has('C_ACME')], [[], true])
     _setIO({ reader: () => false })
 })
+
+test('readThenAsk (code review 2026-12-13): a company already read is asked at once; a new one is read first; a reader asks at once; not in the network refuses', async () => {
+    const { readThenAsk } = await import('../../services/network/picks.js')
+    const db = fakeDb(), calls = []
+    const io = (o) => _setIO({ held: async () => [], db: async () => db, writeDb: async () => db, reader: () => false, now: () => new Date('2026-12-13T10:00:00Z'),
+        entity: async (c) => (c === 'C_GONE' ? null : { code: c }), weeks: async () => ['2026-12-11'], queue: async () => ({ ok: true }),
+        runWeek: async (w, x) => { calls.push(['run', x.codes[0]]); return {} }, ask: async (s) => { calls.push(['ask', s]); return { ok: true, symbol: s } }, ...o })
+    io({ read: async () => true })
+    assert.deepEqual(await readThenAsk({ symbol: 'acme' }), { ok: true, symbol: 'ACME' })
+    assert.deepEqual(calls, [['ask', 'ACME']], 'read before: no run first')
+    calls.length = 0; io({ read: async () => false })
+    await readThenAsk({ symbol: 'NEWCO' })
+    assert.deepEqual(calls, [['run', 'C_NEWCO'], ['ask', 'NEWCO']])
+    calls.length = 0; io({ read: async () => false, reader: () => true })
+    await readThenAsk({ symbol: 'NEWCO' })
+    assert.deepEqual(calls, [['ask', 'NEWCO']], 'a reader runs no network')
+    assert.equal((await readThenAsk({ symbol: 'GONE' })).reason, 'not_in_network')
+    calls.length = 0; io({ read: async () => false, runWeek: async () => { const e = new Error('the week is running'); e.code = 'week_running'; throw e } })
+    await readThenAsk({ symbol: 'NEWCO' })
+    assert.deepEqual(calls, [['ask', 'NEWCO']], 'a run the week refuses keeps the pick and asks')
+    _setIO({ reader: () => false })
+})

@@ -59,3 +59,10 @@ test('rankQuestions / searchQuestions: two words shared at least, best first; no
     assert.match(r.text, /Will the Fed cut rates in March 2027\?: Yes 60% \/ No 40% \[asked at The economy\]/)
     assert.deepEqual(await searchQuestions('bananas', { read }), { found: false })
 })
+
+test('entityText (code review 2026-12-13): the 6- and 24-month readings come from every month scored, not the timeline cut at the last question', () => {
+    const page = { ...PAGE, timeline: timeline.slice(0, 3), readings: timeline }
+    const t = entityText(page)
+    assert.match(t, /By 6 months: called UP small/)
+    assert.doesNotMatch(t, /By 6 months: not scored/)
+})

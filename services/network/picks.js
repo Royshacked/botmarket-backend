@@ -32,6 +32,9 @@ const _io = {
     db: () => situationDb(), writeDb: () => situationWriteDb(), reader: () => readsElsewhere(),
     now: () => new Date(),
     entity: async (code) => (await read('entity', { code, active_until: null }))[0] ?? null,
+    // Has the company been read in any week (a State) — then a question on it needs no run first.
+    read: async (code) => (await read('state', { entity: code }, { projection: { week: 1 } })).length > 0,
+    ask: async (symbol, question, ceiling) => { const l = await import('../prometheus/layer.js'); return ceiling ? l.askCompany(symbol, question) : l.askCompany(symbol, question, undefined, { ceiling: false }) },
     // The symbols of the user setups on a house plan still open (`entities`, kind setup — setup.fromHouse.js).
     held: async () => (await (await getDb()).collection(ENTITIES).distinct('asset', { kind: 'setup', 'house.setup_id': { $ne: null }, status: { $nin: TERMINAL } })),
     weeks: async () => [...new Set((await read('state', {})).map(s => s.week))].sort(),
@@ -77,10 +80,18 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
         return wait ? { ok: false, reason: 'the house reads it in its next weekly run' } : { ok: true, code, week, status: 'kept' }
     }
     // `wait`: the caller runs Prometheus itself once the company is read (the analysis department — analysis.service.js).
+    // A run the week refuses (its whole run is going, or a frozen week is closed — week.refusePart) leaves the pick kept: the
+    // week's run covers the company.
     if (wait) {
-        const r = await _io.runWeek(week, { codes: [code] })
-        logger.info(LOG, 'a picked company run', { code, week, cost_usd: Number(r?.cost_usd ?? 0).toFixed(3) })
-        return { ok: true, code, week, status: 'read' }
+        try {
+            const r = await _io.runWeek(week, { codes: [code] })
+            logger.info(LOG, 'a picked company run', { code, week, cost_usd: Number(r?.cost_usd ?? 0).toFixed(3) })
+            return { ok: true, code, week, status: 'read' }
+        } catch (err) {
+            if (!err.code?.startsWith?.('week_')) throw err
+            logger.info(LOG, 'a pick kept: the week does not take a run now', { code, why: err.message })
+            return { ok: true, code, week, status: 'kept', why: err.message }
+        }
     }
     Promise.resolve().then(async () => {
         const r = await _io.runWeek(week, { codes: [code] })
@@ -97,8 +108,14 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
  * `ceiling` false: the analysis department's (no daily ceiling).
  */
 export async function readThenAsk({ symbol, question = null, userId = null, ceiling = true }) {
-    const picked = await pickCompany({ symbol, user_id: userId ? String(userId) : null, wait: true })
-    if (!picked?.ok) return { ok: false, reason: 'not_in_network', detail: picked?.reason ?? null }
-    const l = await import('../prometheus/layer.js')
-    return ceiling ? l.askCompany(symbol, question) : l.askCompany(symbol, question, undefined, { ceiling: false })
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    // Only a company the network can hold; one it has already read (a State) needs no run first — Prometheus answers from
+    // it (and a fresh trade of his within the week is answered as it is). A reader runs no network: it asks at once.
+    // (Code review 2026-12-13: every question re-ran the week first, and a reader told the user the company had no home.)
+    if (!sym || !(await _io.entity(companyCode(sym)))) return { ok: false, reason: 'not_in_network', detail: sym ? `${sym} is not in the house's network (no industry or theme to put it under)` : 'a name' }
+    if (!_io.reader() && !(await _io.read(companyCode(sym)))) {
+        const picked = await pickCompany({ symbol: sym, user_id: userId ? String(userId) : null, wait: true })
+        if (!picked?.ok) return { ok: false, reason: 'not_in_network', detail: picked?.reason ?? null }
+    }
+    return _io.ask(sym, question, ceiling)
 }

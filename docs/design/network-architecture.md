@@ -776,3 +776,16 @@ The S&P he compares against stays on the old network until the indices are decid
 - **2026-12-13 — the combined setup** (proteus-setup-layer.md §10): where a trade's horizons have setups on one side, code
   builds one plan beside them — each horizon a part with its own stop, target and end, equal risk, a shared entry when
   close; graded as one more horizon.
+- **2026-12-13 — the wiring for the switch** (Roy: "Step 7 – I want the new network any way"). The weekly job
+  (network/schedule.js, its own loop; NETWORK_WEEKLY, on in dev's .env for the first frozen week, Friday 2026-12-18
+  22:30 UTC); a whole weekly run brings the entities up to date first (refreshEntities). Heating / cooling and Axl's reads
+  (network/story.js) on the new network; get_situation removed. The Forecast mode kept (Roy: "the analysis build mode … I
+  want to keep it") and moved: a question checked against the open questions by one model call, a new one built as a
+  draft (framed by the asking rules, priced, mapped, previewed) and saved on Confirm (network/userQuestion.js); a company
+  through the pick; a group the network does not follow made a theme and run once. Prometheus, Proteus, For Today and its
+  delivery on their own loop (monitoring/houseLayers; HOUSE_LAYERS, unset = the old two switches). The shared pieces out
+  of the old folder into services/house/: the reader rule (now covering network_*: prod reads the new network from dev,
+  read-only; a confirmed question and a pick written to the source by name), grades, calibration, the weekly company
+  facts (on the house's loop), themes, dates. Left on the old network: Prometheus's S&P odds (the indices, still to
+  decide — blocks the switch) and Atlas's book view (his session). Goes with it: the event register, the old news
+  intake, the group stories, the old explorer tools.

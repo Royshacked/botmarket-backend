@@ -16,11 +16,13 @@ import { scoreWeek } from './score.js'
 import { policy, companyOpen } from './policy.js'
 import { controlWeek } from './control.js'
 import { gradeDue } from './grade.js'
-import { refuseRedo } from './windows.js'
+import { refuseRedo, frozen } from './windows.js'
+import { RUNS, decide } from './schedule.js'
+import { situationDb } from '../house/sourceDb.js'
 
 const LOG = '[network.week]'
 
-const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
+const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
 export function _setIO(io) { Object.assign(_io, io) }
 
 /**
@@ -30,6 +32,7 @@ export function _setIO(io) { Object.assign(_io, io) }
  */
 export async function runWeek(week, { codes = null, redo = false, apply = true } = {}) {
     refuseRedo(week, redo)
+    if (codes && apply) await refusePart(week)
     // A WHOLE run brings the entities up to date first (2026-12-13): the companies Prometheus took on or dropped and the
     // themes made live since, each started or ended on the week's day (never deleted). A failure is logged and the run goes
     // on with the entities as recorded.
@@ -75,10 +78,28 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         out.rounds.push(r)
         logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
     }
-    out.score = await _io.scoreWeek(week, { apply, final: true })
+    // A run of SOME entities (a pick, a theme) scores the week but writes no FINAL score, control or grades: only the whole
+    // weekly run closes a week (code review 2026-12-13 — a pick's final score froze half a week mid-run).
+    out.score = await _io.scoreWeek(week, { apply, final: !codes })
+    if (codes) return out
     // PART 8 (grade.js): a frozen week's control is asked once its calls are made; what has come due is graded.
     out.control = await _io.controlWeek(week, { apply })
     out.cost_usd += out.control?.cost_usd ?? 0
     if (apply) out.graded = await _io.gradeDue()
     return out
+}
+
+/** Why a run of some entities may not run on the week now (the error's `code`). */
+export const WEEK_RUNNING = 'week_running', WEEK_CLOSED = 'week_closed'
+
+/**
+ * A run of SOME entities on `week` is refused (throws, `err.code` WEEK_RUNNING / WEEK_CLOSED) while the week's whole run
+ * is going, and on a FROZEN week whose whole run is done (its record is closed: what a later run reads is graded nowhere —
+ * the entity is covered in the next weekly run). Code review 2026-12-13.
+ */
+export async function refusePart(week, now = new Date()) {
+    const row = await _io.runRow(week)
+    const fail = (code, why) => { const e = new Error(why); e.code = code; throw e }
+    if (row && decide(row, now) === 'running') fail(WEEK_RUNNING, `the week ${week} is running: it is covered in that run`)
+    if (row?.finished_at && frozen(week)) fail(WEEK_CLOSED, `the week ${week} is closed (the forward test): it is covered in the next weekly run`)
 }

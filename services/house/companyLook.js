@@ -360,7 +360,12 @@ export async function lookPiece({ asOf = null, limit = PIECE, symbols = null } =
                 doc.illiquid = !(doc.dollar_volume >= MIN_DOLLAR_VOLUME)
                 await store.updateOne({ symbol: co.symbol }, { $set: doc }, { upsert: true })
                 looked++
-            } catch (err) { failed++; logger.warn(LOG, `${co.symbol}: the look failed`, { error: err.message }) }
+            } catch (err) {
+                failed++; logger.warn(LOG, `${co.symbol}: the look failed`, { error: err.message })
+                // Marked looked today with a gap (its last facts kept): it is tried again tomorrow, and a company that keeps
+                // failing no longer holds the week's look open (code review 2026-12-13).
+                await store.updateOne({ symbol: co.symbol }, { $set: { symbol: co.symbol, looked_on: today, gaps: ['look'] } }, { upsert: true }).catch(() => {})
+            }
         }
     }))
     const left = due.length - piece.length

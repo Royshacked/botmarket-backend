@@ -42,7 +42,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
     const states = [{ entity: '453010', week: 'W', scored: { months: [{ call: { side: 'up', size: 'small' } }] } }, { entity: '451020', week: 'W', scored: { months: [{ call: null }] } }]
-    _setWeek({ refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
+    _setWeek({ runRow: async () => null, refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
@@ -98,4 +98,23 @@ test('layersOn: HOUSE_LAYERS decides; unset, the old network\'s two switches bot
     assert.equal(layersOn({ SITUATION_NETWORK: 'true', SITUATION_COMPANY: 'true' }), true)
     assert.equal(layersOn({ SITUATION_NETWORK: 'true' }), false)
     assert.equal(layersOn({}), false)
+})
+
+test('runWeek of SOME entities (code review 2026-12-13): refused while the week runs and on a closed frozen week; never writes the final score, control or grades', async () => {
+    const { refusePart, WEEK_RUNNING, WEEK_CLOSED } = await import('../../services/network/week.js')
+    const { BOOT } = await import('../../services/network/schedule.js')
+    const now = new Date('2026-12-26T02:00:00Z')
+    _setWeek({ runRow: async () => ({ week: '2026-12-25', started_at: '2026-12-25T22:30:00Z', tries: 1, error: null, boot: BOOT }) })
+    await assert.rejects(refusePart('2026-12-25', now), (e) => e.code === WEEK_RUNNING)
+    _setWeek({ runRow: async () => ({ week: '2026-12-25', started_at: '2026-12-25T22:30:00Z', tries: 1, error: null, boot: 'another process' }) })
+    await refusePart('2026-12-25', now)   // a run another process started and never finished was cut off: not running
+    _setWeek({ runRow: async () => ({ week: '2026-12-25', finished_at: '2026-12-26T01:00:00Z' }) })
+    await assert.rejects(refusePart('2026-12-25', now), (e) => e.code === WEEK_CLOSED)
+    _setWeek({ runRow: async () => ({ week: '2026-12-11', finished_at: '2026-12-12T01:00:00Z' }) })
+    await refusePart('2026-12-11', now)   // a week before the freeze stays open for tests
+    const calls = []
+    _setWeek({ runRow: async () => null, picks: async () => new Set(), read: async () => [], scoreWeek: async (w, o) => { calls.push(['score', o.final]); return {} },
+        controlWeek: async () => { calls.push(['control']); return {} }, gradeDue: async () => { calls.push(['grade']); return {} } })
+    await runWeek('W', { codes: ['C_A'] })
+    assert.deepEqual(calls, [['score', false]])
 })
