@@ -7,7 +7,8 @@
 //                      each with its date — set or assessed — and its answers' odds), the questions that move it most,
 //                      and the companies under it with their calls and whether the house trades them
 //   houseList()        THE ONE LIST (Roy, 2026-12-13: no Swing / Long term — no near / far any more): every live trade
-//                      with a horizon the setup gate takes (BUY for now), each row its horizon's end and length
+//                      with a horizon the setup gate takes (BUY for now), each row its horizon's end and length — only
+//                      on companies the network read in its latest week (readSymbols)
 //
 // No near / far: one dated timeline per entity, read at any date (§10). Pure where it can be; the reads are in `_io`.
 
@@ -33,6 +34,22 @@ const _io = {
 export function _setIO(io) { Object.assign(_io, io) }
 
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
+
+/**
+ * The companies the network READ in its latest week (a State that week — the gate opened them, or a user picked them) →
+ * Set of symbols. The list and For Today show only trades on these (Roy, 2026-12-13, option A: a trade made on the old
+ * network, on a company the gate keeps closed, stays stored and comes back when the gate opens it). Never throws.
+ */
+export async function readSymbols() {
+    try {
+        const states = await _io.read('state', {}, { projection: { entity: 1, week: 1 } })
+        const week = states.map(s => s.week).sort().at(-1)
+        return new Set(states.filter(s => s.week === week && /^C_/.test(s.entity)).map(s => s.entity.slice(2)))
+    } catch (err) {
+        logger.warn(LOG, 'the read companies were not read', err.message)
+        return new Set()
+    }
+}
 
 /** A month of the timeline as the view shows it → `{ by, p_win, p_lose, call }` (`call`: `{ side, size }` or null). The
  *  sizes are cumulative (score.js: risen by AT LEAST small, medium, large) — its chance up at all is the first. Pure. */
@@ -105,9 +122,10 @@ export async function networkView({ month = policy().companies.months } = {}) {
  * `movers`: the questions that move its score most (theirs or above it), with which way. `companies`: under an industry
  * or theme, each with its call at the map's month and whether the house trades it. Never throws.
  */
-export async function entityPage(code, { month = policy().companies.months } = {}) {
+export async function entityPage(code, { month = policy().companies.months, entities = null } = {}) {
     try {
-        const entities = await _io.read('entity', { active_until: null })
+        // `entities`: the live entities already read (a caller reading several pages reads them once).
+        entities ??= await _io.read('entity', { active_until: null })
         const byCode = new Map(entities.map(e => [e.code, e]))
         const e = byCode.get(code)
         if (!e) return null
@@ -165,8 +183,9 @@ export async function houseList({ today = new Date().toISOString().slice(0, 10) 
     try {
         const verdicts = policy().setups.verdicts
         const { tradeOdds } = await import('../prometheus/view.js')
-        const rows = []
+        const rows = [], read = await readSymbols()
         for (const t of await _io.trades()) {
+            if (!read.has(String(t.symbol).toUpperCase())) continue
             for (const h of t.horizons ?? []) {
                 if (!verdicts.includes(h.verdict) || (h.ends_on && h.ends_on <= today)) continue
                 const months = monthsTo(h.ends_on, today)

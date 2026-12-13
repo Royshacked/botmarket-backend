@@ -1,7 +1,7 @@
 // The Forecast view on the new network (services/network/view.js — network-ui.md). No database.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { monthView, readingsAt, heatAt, latestStates, questionView, monthsTo, networkView, entityPage, houseList, _setIO } from '../../services/network/view.js'
+import { monthView, readingsAt, heatAt, latestStates, questionView, monthsTo, networkView, entityPage, houseList, readSymbols, _setIO } from '../../services/network/view.js'
 
 const M = (by, w, l, call = null) => ({ by, win: w, lose: l, call })
 
@@ -64,11 +64,12 @@ test('entityPage: its NOW, its timeline up to its last question, what is decided
     assert.equal(await entityPage('nope'), null)
 })
 
-test('houseList: the gated verdicts only (BUY for now), a row a horizon, its length as the diagonal\'s share, the nearest end first', async () => {
+test('houseList: only companies the network read in its latest week (OLD was read the week before); the gated verdicts only (BUY for now), a row a horizon, its length as the diagonal\'s share, the nearest end first', async () => {
     _setIO({ trades: async () => [
         { symbol: 'AAA', horizons: [{ verdict: 'buy', ends_on: '2027-12-13', pt: 10, scenarios: [{ direction: 'up', p: 0.7 }] }, { verdict: 'sell', ends_on: '2027-03-01' }, { verdict: 'buy', ends_on: '2026-12-01' }] },
         { symbol: 'BBB', horizons: [{ verdict: 'buy', ends_on: '2027-06-13', scenarios: [] }, { verdict: 'buy', ends_on: '2030-01-01', scenarios: [] }] },
-    ] })
+        { symbol: 'OLD', horizons: [{ verdict: 'buy', ends_on: '2027-06-13', scenarios: [] }] },
+    ], read: async (kind) => kind === 'state' ? [{ entity: 'C_AAA', week: '2026-12-11' }, { entity: 'C_BBB', week: '2026-12-11' }, { entity: 'C_OLD', week: '2026-12-04' }, { entity: 'S_10', week: '2026-12-11' }] : [] })
     const rows = await houseList({ today: '2026-12-13' })
     assert.deepEqual(rows.map(r => [r.symbol, r.ends_on]), [['BBB', '2027-06-13'], ['AAA', '2027-12-13'], ['BBB', '2030-01-01']])
     assert.equal(rows[1].odds, 0.7)
@@ -76,4 +77,11 @@ test('houseList: the gated verdicts only (BUY for now), a row a horizon, its len
     assert.ok(rows[0].fill > 0.24 && rows[0].fill < 0.26)
     assert.equal(monthsTo('2027-12-13', '2026-12-13'), 12)
     assert.equal(monthsTo(null), null)
+})
+
+test('readSymbols: the companies with a State in the latest week; a failed read is none', async () => {
+    _setIO({ read: async () => [{ entity: 'C_A', week: '2026-12-11' }, { entity: 'C_B', week: '2026-12-04' }, { entity: 'I_1', week: '2026-12-11' }] })
+    assert.deepEqual([...await readSymbols()], ['A'])
+    _setIO({ read: async () => { throw new Error('down') } })
+    assert.equal((await readSymbols()).size, 0)
 })

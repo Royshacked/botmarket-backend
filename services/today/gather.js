@@ -122,7 +122,8 @@ export function blockText(b) {
 }
 
 const _deps = {
-    trades: () => liveTrades(),
+    // Only trades on companies the network read in its latest week (network/view.readSymbols; Roy 2026-12-13, option A).
+    trades: async () => { const [t, read] = await Promise.all([liveTrades(), (await import('../network/view.js')).readSymbols()]); return t.filter(x => read.has(String(x.symbol).toUpperCase())) },
     history: (s) => tradeHistory(s, { limit: 2 }),
     setups: () => allLiveSetups(),
     view: () => networkView(),

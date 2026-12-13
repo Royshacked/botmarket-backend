@@ -40,6 +40,14 @@ every change there is driven in a browser before it is handed back.
     - **In a position:** **Dismiss** keeps going; **Confirm** goes out (closes the position).
     A change the user dismisses (item 9) leaves their setup as it is.
 
+15. **The company page on the new network** (Roy, 2026-12-13): the two near / far charts become its **timeline** (each
+    month's chance to rise and fall, and its call; the house's horizon ends marked); its story (lift / sink) from its own
+    questions. A company the network did not read this week shows the timeline of the first industry / theme it sits in
+    that was read, said plainly. A week-by-week history comes later, once weeks pile up.
+16. **Only read companies on the list and For Today** (Roy, 2026-12-13, option A): a trade on a company the network did
+    not read in its latest week (made on the old network, the gate keeps it closed) stays stored and comes back when the
+    gate opens its company and Prometheus re-judges it.
+
 Nothing left to decide before the UI session starts.
 
 ## Built (2026-12-13)

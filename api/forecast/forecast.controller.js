@@ -1,4 +1,5 @@
-import { forecastView, forecastLists, industryStory, companyStory, writeNote, keptBook } from '../../services/situation/forecast.js'
+import { forecastView, forecastLists, industryStory, writeNote, keptBook } from '../../services/situation/forecast.js'
+import { companyPage } from '../../services/network/companyPage.js'
 import { latestRun } from '../../services/situation/store.js'
 import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
@@ -49,8 +50,9 @@ export const getIndustry = handle('getIndustry', async (req, res) => {
 export const getCompany = handle('getCompany', async (req, res) => {
     const symbol = String(req.params.symbol ?? '').toUpperCase()
     if (!SYMBOL.test(symbol)) throw httpError(400, 'not a ticker')
-    const out = await companyStory(symbol)
-    if (!out) throw httpError(404, 'the network has no read yet')
+    // The new network's company page (Roy, 2026-12-13): its timeline, its story from its questions, the house's trade.
+    const out = await companyPage(symbol)
+    if (!out) throw httpError(404, 'the network does not hold that company')
     res.json(forReader(req, out))
 })
 

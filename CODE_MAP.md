@@ -1435,8 +1435,13 @@ services/
   network/view.js           THE FORECAST VIEW ON THE NEW NETWORK (network-ui.md; part 9): networkView (the heat map's rows,
                             each read on its timeline at READ_MONTHS, coloured at ?month), entityPage (its NOW, its timeline up
                             to its last question, what is decided when — set or assessed, its movers, its companies), houseList
-                            (THE ONE LIST: live trades on the gated verdicts, each with its horizon's diagonal `fill`).
+                            (THE ONE LIST: live trades on the gated verdicts, each with its horizon's diagonal `fill` — only on
+                            companies read in the latest week, readSymbols; For Today's trades too, Roy 2026-12-13 option A).
                             GET /api/forecast/network · /network/:code · /list (beside the old reads until the frontend moves)
+  network/companyPage.js    THE COMPANY PAGE ON THE NEW NETWORK (Roy 2026-12-13): companyPage — its timeline month by month (no
+                            near / far charts), its story from its own questions (storyPaths: lift / sink), the house's trade
+                            and setups, how it moves; a company the gate kept closed shows its first read parent's timeline.
+                            GET /api/forecast/companies/:symbol
   network/picks.js          A USER'S PICK (flow B): pickCompany (a company entity only — kept in `network_picks`, run now
                             in the latest week, queued for Prometheus with the waiting build), livePicks (PICK_DAYS = 30
                             from the last pick: held open at the company gate in week.js)
