@@ -70,7 +70,7 @@ test('the summary of his graded horizons', () => {
     assert.deepEqual([s.n, s.called, s.right, s.hit_rate, s.mean_signed, s.pt_at_end, s.pt_touched, s.holds.n, s.holds.mean_abs_vs_spy, s.unpriced], [3, 2, 1, 0.5, 1, 1, 1, 1, 3, 1])
 })
 
-test('the pass: grades what is due once, skips the code\'s repricings, refits the calibration', async () => {
+test('the pass: grades what is due once, skips the code\'s repricings, and refits no calibration (ended 2026-12-13)', async () => {
     const stored = new Map()
     const trades = [
         { ...TRADE, model: 'gpt-6-luna', horizons: [H(), H({ ends_on: '2027-06-01' })] },
@@ -88,7 +88,7 @@ test('the pass: grades what is due once, skips the code\'s repricings, refits th
     assert.equal(r.ok, true, r.reason)
     assert.equal(r.graded, 1)
     assert.deepEqual([...stored.keys()], ['prometheus|trd_a|2027-01-10'])
-    assert.equal(refits, 1)
+    assert.equal(refits, 0, 'his calibration ended with the old network')
     assert.equal((await gradePass(deps)).graded, 0, 'graded once')
 })
 

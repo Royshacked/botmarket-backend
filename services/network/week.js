@@ -42,7 +42,9 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         if (gate.gate && round.some(e => KINDS[e.kind].gated)) {
             await _io.scoreWeek(week, { apply })
             const scored = new Map((await _io.read('state', { week })).map(s => [s.entity, s.scored]))
-            const shut = round.filter(e => KINDS[e.kind].gated && !companyOpen(e, scored, gate))
+            // A company carrying an open question a layer below wrote (Prometheus's) stays open: its question is priced weekly.
+            const held = new Set((await _io.read('question', { status: 'open' })).filter(q => q.by_writer).map(q => q.entity))
+            const shut = round.filter(e => KINDS[e.kind].gated && !companyOpen(e, scored, gate) && !held.has(e.code))
             round = round.filter(e => !shut.includes(e))
             out.closed.push(...shut.map(e => e.code))
             logger.info(LOG, 'the gate', { open: round.length, closed: shut.length, sides: gate.gate.join(','), months: gate.months })

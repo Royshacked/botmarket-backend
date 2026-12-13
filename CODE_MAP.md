@@ -1083,11 +1083,11 @@ services/
                             tick: rows `prometheus|…` of the one call table grades.CALLS, code repricings not graded, then
                             refitCalibration — fitted from his rows of situation_forecasts);
                             gradesCard → GET /api/situation/prometheus/grades (admin)
-  prometheus/layer.js       THE COMPANY LAYER (§9.6; step 6; NO FLAG since 2026-12-05 — on wherever SITUATION_NETWORK + SITUATION_COMPANY run, not a reader; his tick's settle settles Mentor's reads then Atlas's sleeves), on a process that runs the company layer
-                            (SITUATION_NETWORK + SITUATION_COMPANY, not a reader): queueFeed (every name the network calls,
-                            WIN or LOSE, into `situation_prometheus_queue` — a situation_ collection, so a reader's reads and
-                            queueing reach the SOURCE's; one queued row a name, unique index), drainQueue (a few runs a tick,
-                            each row CLAIMED (claimed_at, stale after CLAIM_STALE_MS), strongest first, a day's $ ceiling,
+  prometheus/layer.js       THE COMPANY LAYER (§9.6; step 6; on wherever SITUATION_NETWORK + SITUATION_COMPANY run, not a reader;
+                            his tick's settle settles Mentor's reads then Atlas's sleeves): queueFeed (once a day from his tick:
+                            the NEW network's companies that pass ITS GATE — network/policy.js, the .env NETWORK_COMPANY_GATE —
+                            the strongest parent call first (planNames), into `situation_prometheus_queue`; one queued row a
+                            name, unique index), drainQueue (a few runs a tick, each row CLAIMED, strongest first, a day's $ ceiling,
                             MAX_TRIES, tried_at for the failure hold), askCompany (the Forecast mode: under the same ceiling,
                             its spend on a queue row, the name's queued row done by it; a name MODELLED in 7 days answers),
                             queueName (Mentor's read of a name with no trade, its build session on the row — Axl's company
@@ -1096,20 +1096,15 @@ services/
                             the network monitor's own loop. PROMETHEUS_DAILY_USD the day's ceiling; "0" (writesOff): NOTHING
                             of his written — no run, no light update, no grade, no queue row (Roy, 2026-12-04).
                             scripts/rename-prometheus-collections.mjs moved the old `prometheus_*` names
-  prometheus/revision.js    WHEN HE LOOKS AGAIN (§7.2; step 7): triggersFor (the ten, in order), changesText, lightRevision
-                            (odds_moved, model `code`: saved only when a verdict changes or a PT leaves its band; the
-                            modelled `input` stays the baseline, the reprice in `repriced`; the scenarios carry today's
-                            joint so the next update moves on new odds only — pricing.lightUpdate),
-                            revisePass (one full re-model a name a day, MAX_FULL / MAX_USD); `event_unasked` first — the
-                            event register's gap of his (events.prometheusWakes) runs at once, outside both caps
-  prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state, his
-                            tools, the hand-in completed dry → his questions committed once → completed on the network's
-                            ids → saved (stale ends it); one run a name at a time. Prompt: prompts/prometheus_trade.md.
-                            THE REPORT (state-chain.md §11.2): the next report (FMP rows, nextReport) in his opening
-                            (reportText); code's EPS question set on the book when the name has none live; the hand-in
-                            refused without it priced and a story question (reportRefusal, events.storyQuestions)
-                            scripts/prometheus-sample.mjs runs names DRY (nothing written) into a report (--save-clean
-                            saves a run that wrote no question; scripts/drive-prometheus-layer.mjs drives the switch)
+  prometheus/revision.js    WHEN HE LOOKS AGAIN (§7.2; step 7): triggersFor (in order: question_resolved — the new network's
+                            answers, company.networkNodes — company_event, analyst_action, call_flipped (up/down, old win/lose
+                            read as the same sides), paths, calendar, target, adverse move, horizon end, max age), changesText,
+                            lightRevision (odds_moved, model `code`), revisePass (one full re-model a name a day, MAX_FULL /
+                            MAX_USD). The old register's wakes (his EPS, story and follow-ups) went with the old network
+  prometheus/run.js         ONE RUN (§2–§6; step 5): runTrade(symbol, { trigger, context, changes }) on Luna — state (its nodes
+                            the book), his tools, the hand-in completed dry → his questions committed once into the new network
+                            → completed on the network's ids → saved (stale ends it); one run a name at a time; every event
+                            he names needs its question (eventRefusal). Prompt: prompts/prometheus_trade.md
   prometheus/view.js        HIS TRADE AS USERS SEE IT: tradeView (forecast.companyStory's `trade`), tradeText (Axl's
                             get_company_view, the Forecast mode) — no question ids
                             chances(scenarios) → { rise, fall } (the page's opening lines; pricing's odds rule); tradeOdds
@@ -1135,19 +1130,23 @@ services/
                             a SELL the mirror; no S&P read or no SPY σ → HOLD;
                             the σ band only says strong; ruleRevision(trade, now, { market, price }) = the rule on a stored trade, both ways
                             (trigger `rule_changed`, a code version; scripts/apply-odds-rule.mjs [--apply] for the live ones)
-  prometheus/questions.js   HIS QUESTIONS (§3, §6; step 4): checkQuestion (an event, dated, sourced, 2–4 answers + odds +
-                            what to watch; never a price), questionBook (the run's pending `pq<n>` + the network's, oddsOf
-                            through the branch above; absorb(nodes) after a commit, pq numbers never reused; setEps / priceEps — code's EPS
-                            question, his odds, id EPS_ID `pq_eps`, beside his limit), commitQuestions (into his part `pro:<SYM>`, source prometheus — the EPS one in code's shape (earnings, band, due date):
-                            toNodes on his calibrated odds, `p_raw` kept, companyParts.mapPart, storyLinks, upsert + insert)
+  prometheus/questions.js   HIS QUESTIONS (§3, §6) — on the NEW network since 2026-12-13: checkQuestion (the network's shape:
+                            dated, sourced, measure or event, 2–4 answers with his odds, moves / size / starts / lasts, an
+                            as-today answer; never a price), questionBook (the run's pending `pq<n>` + the network's nodes,
+                            oddsOf; absorb after a commit, pq numbers never reused), recordOf, commitQuestions (question records
+                            on his company's entity in the network's latest week, by_writer prometheus, his odds as the first
+                            odds record; the network prices them again each week). No EPS question, follow-up rule or calibration
   prometheus/tools.js       HIS TOOLS (§2; step 4): RUN_TOOL_SPECS (kept, his compute_valuation, read_filing, get_company_
-                            news, get_events, read_company_state, find_question, write_question, end_branch, price_eps, submit_trade) and
-                            makeRunHandlers(ctx); pure helpers itemHeadings / passages / readText / foundText / valuationText
-  prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only: companyState(symbol) — the network's call,
-                            the answers from ABOVE that move its baskets (pathsAbove), the company parts' questions (own +
-                            sides, companyStory.companyPaths), calendar, Street, the weekly look's facts, his past (his live trade), price,
-                            σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every question the lines cite, once,
-                            with EVERY live answer — the side that moves nothing too) and `input`; stateText(st, { handle })
+                            news, get_events, read_company_state, find_question (over the new network's open questions,
+                            company.openNodes), write_question, submit_trade) and makeRunHandlers(ctx); pure helpers
+                            itemHeadings / passages / readText / foundText / valuationText
+  prometheus/state.js       THE COMPANY'S STATE, his input (§1; step 2), code only — on the NEW network since 2026-12-13
+                            (network/company.js): companyState(symbol) — the network's call by 6 and 24 months (callAt, its
+                            timeline or its parent's), the answers from ABOVE (pathsAbove: its industry's and themes' own
+                            answers and the influences reaching it), its own questions (ownPaths), `nodes` (every question named,
+                            the run's book reads them), calendar, Street, the weekly look's facts, his past (his live trade), price,
+                            σ (profileFor), the illiquid mark, `gaps`, `questions` (questionsOf: every cited question once with
+                            every answer) and `input`; the S&P still from the old head (marketOf) until the indices are decided
   prometheus/store.js       `situation_trades` (the network's database rule): saveTrade (one live per name, a revision
                             claims its prev atomically or is stale), liveTrade, tradeHistory, liveTrades, liveSymbols (the covered names).
   proteus/                  THE SETUP LAYER (docs/design/proteus-setup-layer.md; built 2026-12-06): Prometheus's trade → per BUY /
@@ -1416,6 +1415,11 @@ services/
                             40 points ahead, by size), saved on the State; readingAt reads it at any date
   network/grade.js          PART 8: grades what came due through situation/grades.js (writer `forecast`): odds rows, call rows
                             against the entity's own price line (SPY beside); FORWARD_FROM / frozen / refuseRedo re-exported
+  network/company.js        A COMPANY AS THE LAYERS BELOW READ IT (Prometheus now, Proteus next): companyView(symbol) — its
+                            entity, parents, latest State, own open questions, every answer reaching it from above (its
+                            parents' moving answers and the influences to it), every question named as nodes (the shape the
+                            layers below read: chance through what it hangs under), its timeline (or its parent's);
+                            openNodes / networkNodes (all open / open + answered, as nodes); companyCode, chanceOf, asNode
   network/control.js        the control: a plain model asked the chance each called entity is higher on each called day
   network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
                             company gate (which sides, by which month); companyOpen

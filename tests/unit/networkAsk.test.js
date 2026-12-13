@@ -246,3 +246,11 @@ test('asks (Roy, 2026-12-12: "good as expected should move"): a measure or an ev
     const qs = [{ ...Q(), id: 'm' }, { ...Q({ asks: 'event' }), id: 'e' }]
     assert.deepEqual(offCentre(qs, odds).map(o => o.q.id), ['m'], 'an expected good outcome of an event stays a move')
 })
+
+test('the centring check never drops a question a layer below wrote (Prometheus\'s): the network prices it, its writer owns it', async () => {
+    const { offCentre } = await import('../../services/network/ask.js')
+    const q = (over) => ({ id: 'q1', entity: 'C_ACME', asks: 'measure', timing: false, after: null, as_today: 'same', answers: [{ key: 'same', moves: 'none' }, { key: 'more', moves: 'up' }], ...over })
+    const odds = new Map([['q1', { p: { same: 0.3, more: 0.7 } }]])
+    assert.equal(offCentre([q()], odds).length, 1)
+    assert.equal(offCentre([q({ by_writer: 'prometheus' })], odds).length, 0)
+})

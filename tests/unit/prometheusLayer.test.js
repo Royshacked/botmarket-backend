@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { callsOf, planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, _resetIndexed, MAX_TRIES, dailyUsd, MAX_USD_DAY, writesOff, QUEUE } from '../../services/prometheus/layer.js'
+import { planNames, queueFeed, drainQueue, askCompany, queueName, prometheusTick, _resetDay, _resetIndexed, MAX_TRIES, dailyUsd, MAX_USD_DAY, writesOff, QUEUE } from '../../services/prometheus/layer.js'
 import { tradeView, tradeText } from '../../services/prometheus/view.js'
 import { makeCompanyView, prometheusBlock } from '../../services/companyView.service.js'
 import { _run as forecastRun } from '../../services/desks/forecast.desk.js'
@@ -49,40 +49,44 @@ async function withDaily(v, body) {
     }
 }
 
-const row = (over) => ({ p_win: 0.2, p_lose: 0.2, paths: [], ...over })
-const HEAD = {
-    run_id: 'run_9',
-    companies: new Map([['AAA', row({ p_win: 0.7, held: { p_win: 0.7 } })], ['BBB', row({ p_lose: 0.8, held: { p_lose: 0.8 } })], ['CCC', row({})]]),
-    rows: new Map([['451020', row({ code: '451020', level: 'industry', name: 'Software', p_win: 0.75, held: { p_win: 0.75 } })], ['T1', row({ code: 'T1', level: 'theme', name: 'Quantum (theme)', far: row({ p_lose: 0.9, held: { p_lose: 0.9 } }) })]]),
-    themes: [{ code: 'T1', members: ['QQ1', 'QQ2'] }],
-}
+// The new network: its entities and the latest week's scored States (planNames reads them).
+const m = (call, win = [0.7, 0.3, 0.1], lose = [0.1, 0.05, 0.01]) => ({ by: '2027-01-12', call, win, lose })
+const ENTITIES = [
+    { code: '451020', kind: 'industry', name: 'Software', parents: ['45'] },
+    { code: 'T1', kind: 'theme', name: 'Quantum', parents: [] },
+    { code: '10', kind: 'industry', name: 'Oil', parents: ['S_10'] },
+    { code: 'C_AAA', kind: 'company', name: 'Aaa', parents: ['451020'], facts: { symbol: 'AAA' } },
+    { code: 'C_QQ1', kind: 'company', name: 'Qq1', parents: ['T1', '451020'], facts: { symbol: 'QQ1' } },
+    { code: 'C_OIL', kind: 'company', name: 'Oil co', parents: ['10'], facts: { symbol: 'OIL' } },
+]
+const STATES = [
+    { entity: '451020', week: '2026-12-12', scored: { months: [m(null), m({ side: 'up', size: 'small' }, [0.65, 0.3, 0.1])] } },
+    { entity: 'T1', week: '2026-12-12', scored: { months: [m({ side: 'up', size: 'medium' }, [0.9, 0.82, 0.2])] } },
+    { entity: '10', week: '2026-12-12', scored: { months: [m({ side: 'down', size: 'small' }, [0.1, 0.05, 0], [0.7, 0.2, 0])] } },
+    { entity: 'T1', week: '2026-12-05', scored: { months: [m({ side: 'down', size: 'large' })] } },
+]
 
-test('callsOf: win and lose, near and far', () => {
-    assert.deepEqual(callsOf(HEAD.companies.get('BBB')).map(c => [c.window, c.call]), [['near', 'lose']])
-    assert.deepEqual(callsOf(HEAD.rows.get('T1')).map(c => [c.window, c.call]), [['far', 'lose']])
-    assert.deepEqual(callsOf(HEAD.companies.get('CCC')), [])
+test('the plan: the companies the network\'s gate lets through, the strongest parent call first (Roy, 2026-12-13)', () => {
+    const names = planNames(ENTITIES, STATES, { gate: ['up'], months: 12 })
+    assert.deepEqual(names.map(n => [n.symbol, n.p, n.from]), [['QQ1', 0.82, 'T1'], ['AAA', 0.65, '451020']], 'OIL\'s industry is called down: not gated in')
+    assert.match(names[0].context, /its theme Quantum up medium by 2027-01-12 \(82%\) — the week of 2026-12-12/)
+    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up', 'down'], months: 12 }).map(n => n.symbol), ['QQ1', 'OIL', 'AAA'], 'the .env gate decides')
+    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up'], months: 1 }).map(n => n.symbol), ['QQ1'], 'inside its months only')
+    assert.equal(planNames(ENTITIES, STATES, { gate: null, months: 12 }).length, 3, 'the gate off: every company')
 })
 
-test('the plan: companies by odds (LOSE too), then each called basket\'s names, no name twice', async () => {
-    const members = async (code) => (code === 'T1' ? ['QQ1', 'QQ2', 'AAA'] : ['SW1', 'AAA', 'SW2', 'SW3', 'SW4'])
-    const names = await planNames(HEAD, members)
-    assert.deepEqual(names.map(n => n.symbol), ['BBB', 'AAA', 'QQ1', 'QQ2', 'SW1', 'SW2', 'SW3'])
-    assert.match(names[0].context, /calls BBB to LOSE \(80%, near/)
-    assert.match(names.find(n => n.symbol === 'QQ1').context, /the theme Quantum to LOSE .* QQ1 is one of its names/)
-    assert.equal(names.find(n => n.symbol === 'SW1').from, '451020')
-})
-
-test('the feed queues the names with no live trade; one already queued keeps its place', async () => {
+test('the feed queues the gate\'s names with no live trade; one already queued keeps its place', async () => {
     const f = fakeDb()
-    const deps = { db: f.db, now: () => new Date('2026-12-07T08:00:00Z'), head: async () => HEAD, members: async () => [], live: async () => [{ symbol: 'AAA' }] }
+    const deps = { db: f.db, now: () => new Date('2026-12-13T08:00:00Z'), network: async () => ({ entities: ENTITIES, states: STATES }), live: async () => [{ symbol: 'AAA' }] }
     const r = await queueFeed(deps)
-    assert.deepEqual(r.queued, ['BBB'])
+    assert.deepEqual(r.queued, ['QQ1'])
     assert.equal(r.held, 1)
     const again = await queueFeed(deps)
     assert.deepEqual(again.queued, [])
     assert.equal(again.waiting, 1)
     assert.equal(f.coll.rows.length, 1)
-    assert.equal((await queueFeed({ ...deps, head: async () => null })).ok, false)
+    assert.equal(f.coll.rows[0].week, '2026-12-12')
+    assert.equal((await queueFeed({ ...deps, network: async () => { throw new Error('down') } })).ok, false)
 })
 
 test('the runs: strongest first, a few a tick, a failure tried the next day then dropped, under the day\'s ceiling', async () => {
@@ -190,6 +194,12 @@ test('the tick: off without the flag; the runs every tick, the revisions once a 
     await prometheusTick({ ...deps, now: () => new Date('2026-12-08T08:00:00Z') })
     assert.equal(revised, 2)
     _resetDay()
+    let fed = 0
+    const feed = { ...deps, feed: async () => { fed++ } }
+    await prometheusTick({ ...feed, now: () => new Date('2026-12-09T05:00:00Z') })
+    await prometheusTick({ ...feed, now: () => new Date('2026-12-09T06:00:00Z') })
+    assert.equal(fed, 1, 'the feed once a day, before the runs')
+    _resetDay()
 })
 
 test('a READER runs nothing of his: its tick only hands the waiting reads on; his queue is a situation_ collection (the source\'s on a reader)', async () => {
@@ -287,13 +297,4 @@ test('what waits on his runs is settled on EVERY tick: layer off, writes off, a 
     // A settle that throws never breaks the tick.
     assert.deepEqual(await prometheusTick({ on: () => false, settled: async () => { throw new Error('boom') } }), { off: true })
     _resetDay()
-})
-
-test('behindOf: a call\'s strongest helping paths, at most BEHIND (moved here from situation/feed.js, deleted 2026-12-05)', async () => {
-    const { behindOf, BEHIND } = await import('../../services/prometheus/layer.js')
-    const paths = [{ question: 'Q1', label: 'a', weight: 0.2 }, { question: 'Q2', label: 'b', weight: 0.9 }, { question: 'Q3', label: 'c', weight: -0.5 },
-        { question: 'Q4', label: 'd', weight: 0.5 }, { question: 'Q5', label: 'e', weight: 0.1 }]
-    assert.deepEqual(behindOf(paths).map(p => p.question), ['Q2', 'Q4', 'Q1'].slice(0, BEHIND))
-    assert.equal(behindOf(paths).every(p => p.helps), true)
-    assert.deepEqual(behindOf(), [])
 })

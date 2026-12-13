@@ -2538,28 +2538,33 @@
         },
         {
             "name": "write_question",
-            "description": "Write a NEW question into the network — only after find_question found nothing like it. An EVENT, never a price: dated (decided_by), who will say how it ended (source), 2–4 answers that cover what can happen, each with YOUR odds and what to watch. About your company, or going out sideways to a peer, a supplier or a customer (about). It may hang under a network answer (under: { node_id: its name N…, option }) when it only matters on that branch. Returns its id (pq1, pq2, …) — rest a scenario on it with that id.",
+            "description": "Write a NEW question on your company into the network — only after find_question found nothing like it. Something that decides the company's value, never its price: dated (decided_by), what decides it (source), a measure or an event (asks), 2–4 answers that cover what can happen, each with YOUR odds, how it moves the company's value (moves up / down / none, its size, when it starts and how long it lasts), and the answer that changes nothing (as_today). It may hang under an answer (under: { node_id: its name N… or your pq…, option }) when it only matters on that branch — its odds then given that answer. Returns its id (pq1, pq2, …) — rest a scenario on it with that id. It goes into the network with your trade; the network prices it again each week.",
             "input_schema": {
                 "type": "object",
                 "properties": {
                     "question": {
                         "type": "string",
-                        "description": "one event, decided by a date (\"Does the FDA approve X for Y by 2027-06-30?\")"
+                        "description": "one thing that decides the company's value, with its date (\"Does the FDA approve X for Y by 2027-06-30?\")"
                     },
                     "decided_by": {
                         "type": "string",
-                        "description": "YYYY-MM-DD"
+                        "description": "YYYY-MM-DD — the day it is decided"
                     },
                     "source": {
                         "type": "string",
-                        "description": "who will say how it ended — the company's release, an agency, a court, an index provider"
+                        "description": "what decides it — the company's release, an agency, a court"
                     },
-                    "about": {
-                        "type": "array",
-                        "items": {
-                            "type": "string"
-                        },
-                        "description": "tickers — your company first when it is about it"
+                    "asks": {
+                        "type": "string",
+                        "enum": [
+                            "measure",
+                            "event"
+                        ],
+                        "description": "measure: revenue, margins, a rate — its as-today answer is its pace; event: a deal, a ruling, a launch — an expected good outcome moves"
+                    },
+                    "as_today": {
+                        "type": "string",
+                        "description": "the key of the answer that changes nothing"
                     },
                     "options": {
                         "type": "array",
@@ -2575,19 +2580,48 @@
                                 "p": {
                                     "type": "number"
                                 },
-                                "watch": {
-                                    "type": "string"
-                                },
-                                "ends": {
+                                "moves": {
                                     "type": "string",
-                                    "description": "why this answer has no follow-up — or leave it and write one under it (every answer at 20%+ needs one or the other)"
+                                    "enum": [
+                                        "up",
+                                        "down",
+                                        "none"
+                                    ]
+                                },
+                                "size": {
+                                    "type": "string",
+                                    "enum": [
+                                        "small",
+                                        "medium",
+                                        "large"
+                                    ]
+                                },
+                                "starts": {
+                                    "type": "string",
+                                    "enum": [
+                                        "now",
+                                        "months",
+                                        "next_year"
+                                    ]
+                                },
+                                "lasts": {
+                                    "type": "string",
+                                    "enum": [
+                                        "weeks",
+                                        "quarters",
+                                        "years"
+                                    ]
+                                },
+                                "watch": {
+                                    "type": "string",
+                                    "description": "what would show it is happening"
                                 }
                             },
                             "required": [
                                 "key",
                                 "label",
                                 "p",
-                                "watch"
+                                "moves"
                             ]
                         }
                     },
@@ -2595,16 +2629,9 @@
                         "type": "string",
                         "description": "one line: why it moves the company"
                     },
-                    "impact": {
-                        "type": "string",
-                        "enum": [
-                            "medium",
-                            "high"
-                        ]
-                    },
                     "under": {
                         "type": "object",
-                        "description": "a FOLLOW-UP: the answer it hangs under — a network answer (N…) or one of your own this run (pq…) — its odds then given that answer",
+                        "description": "a FOLLOW-UP: the answer it hangs under (N… or pq…)",
                         "properties": {
                             "node_id": {
                                 "type": "string"
@@ -2619,75 +2646,9 @@
                     "question",
                     "decided_by",
                     "source",
+                    "asks",
+                    "as_today",
                     "options",
-                    "why"
-                ]
-            }
-        },
-        {
-            "name": "end_branch",
-            "description": "END ANSWERS of YOUR questions on this company — all you end in one call: why each has no follow-up. Every answer of yours at 20% or more needs a follow-up under it (write_question with under) or an end — your trade is refused while one is open. For a question you write now, you may give `ends` on the answer instead.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "ends": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "question": {
-                                    "type": "string",
-                                    "description": "its name (N…) or your pq id"
-                                },
-                                "option": {
-                                    "type": "string",
-                                    "description": "the answer key"
-                                },
-                                "why": {
-                                    "type": "string",
-                                    "description": "one line: why nothing follows from it worth asking (e.g. \"the trade ends there\", \"nothing further is decided before the horizon\")"
-                                }
-                            },
-                            "required": [
-                                "question",
-                                "option",
-                                "why"
-                            ]
-                        }
-                    }
-                },
-                "required": [
-                    "ends"
-                ]
-            }
-        },
-        {
-            "name": "price_eps",
-            "description": "Price the report's EPS question — CODE writes it (the consensus, a band of 5% around it) and answers it from the reported EPS; your first message names it when this run carries one. Your odds on each answer, summing to 1, and one line why (the company's own record against the consensus is in its facts). Rest scenarios on it as pq_eps. Priced again, it is replaced.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "beats": {
-                        "type": "number",
-                        "description": "the odds the EPS comes in above the band"
-                    },
-                    "in_line": {
-                        "type": "number",
-                        "description": "the odds it lands inside the band"
-                    },
-                    "misses": {
-                        "type": "number",
-                        "description": "the odds it comes in below the band"
-                    },
-                    "why": {
-                        "type": "string",
-                        "description": "one line: why these odds"
-                    }
-                },
-                "required": [
-                    "beats",
-                    "in_line",
-                    "misses",
                     "why"
                 ]
             }

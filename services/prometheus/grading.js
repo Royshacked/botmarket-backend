@@ -9,8 +9,9 @@
 //                         HOLD has no way — its move is kept); its PT reached AT THE END, or TOUCHED on the way
 //
 // A horizon is graded once (one row a trade state and horizon). The code's repricings (the light update, model `code`)
-// are not graded: they are his trade moved by the odds, not a new call. The pass (gradePass) also refits his calibration
-// (calibration.refitCalibration) — once a day, from the revision tick.
+// are not graded: they are his trade moved by the odds, not a new call. His calibration's refit ENDED on 2026-12-13 (his
+// questions live in the new network since: its odds step prices them, network/grade.js grades them, writer `forecast`);
+// the old question rows stay readable in the admin's card.
 // ONE GRADING SYSTEM since one-source step 1 (one-source.md §2.8): his horizons are rows of the one call table
 // (situation/grades.CALLS, writer `prometheus`, benchmark SPY — the PT columns his helper's); his questions are graded
 // with every layer's (situation_forecasts, writer `prometheus`, when the company side answers them — companyParts).
@@ -18,7 +19,7 @@
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as TRADES } from './store.js'
 import { nodeScores, CALLS, FORECASTS, callRow, callSummary } from '../situation/grades.js'
-import { refitCalibration, loadCalibration } from '../situation/calibration.js'
+import { loadCalibration } from '../situation/calibration.js'
 import { closeOn } from '../houseBook.service.js'
 import { getTickerAggregates } from '../../providers/candles.provider.js'
 import { splitFactor } from './split.js'
@@ -110,18 +111,17 @@ export function horizonSummary(rows) {
 const _deps = {
     read: () => situationDb(), write: () => situationWriteDb(),
     bars: (s, from, to) => getTickerAggregates(s, { timeSpan: 'day', multiplier: 1, from, to }).catch(() => null),
-    refit: () => refitCalibration('prometheus'),
     now: () => Date.now(),
 }
 /** Test seam. */
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
- * THE PASS: every horizon of his (not code's) trade states whose day came and is not graded yet → graded and stored; then
- * his calibration refitted. → `{ ok, graded, waiting, calibration }`. Never throws.
+ * THE PASS: every horizon of his (not code's) trade states whose day came and is not graded yet → graded and stored.
+ * → `{ ok, graded, waiting }`. Never throws.
  */
 export async function gradePass(deps = _deps) {
-    const out = { ok: true, graded: 0, waiting: 0, calibration: null }
+    const out = { ok: true, graded: 0, waiting: 0 }
     try {
         const today = etDay(deps.now())
         const db = await deps.read(), wdb = await deps.write()
@@ -143,7 +143,6 @@ export async function gradePass(deps = _deps) {
                 out.graded++
             }
         }
-        out.calibration = await Promise.resolve(deps.refit()).catch(err => ({ error: err.message }))
         if (out.graded) logger.info(LOG, 'grades', { graded: out.graded, waiting: out.waiting })
         return out
     } catch (err) {

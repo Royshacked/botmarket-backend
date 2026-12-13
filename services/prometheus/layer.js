@@ -5,9 +5,10 @@
 // READER (prod on dev's network) runs nothing of his: its tick only hands the trader's waiting reads on as his trades land
 // (mentorReads.settlePending). The company parts write nothing of their own (no openings, follow-ups or stories):
 //
-//   THE FEED (queueFeed, from companyWatch's weekly 'feed' step) — every name the network CALLS, WIN or LOSE (Roy,
-//     2026-12-04), goes into his queue (`prometheus_queue`): the companies its parts call first, then up to PER_BASKET
-//     names of each called industry / theme (the code's order, as the old feed). A name that already has a live trade is
+//   THE FEED (queueFeed, once a day from his tick) — the NEW network's companies that pass ITS GATE (network/policy.js:
+//     NETWORK_COMPANY_GATE / _MONTHS in .env — Roy, 2026-12-13: "promotheus gets whatever companies passing the gate I've
+//     set"), each with the strongest gated call of its industry or themes, go into his queue (`prometheus_queue`), the
+//     strongest first. A name that already has a live trade is
 //     NOT queued — the revision watcher (revision.js) re-judges it; one queued and not run yet keeps its place. The queue
 //     is a `situation_` collection: on a reader it is the SOURCE's (sourceDb's prefix rule) — read there, and a name
 //     queued there through the narrow write, so the process that runs him runs it.
@@ -25,10 +26,8 @@
 // Never throws.
 
 import { situationDb, situationWriteDb, readsElsewhere } from '../situation/sourceDb.js'
-import { readHead } from '../situation/networkView.js'
-import { callSide } from '../situation/industries.js'
-import { THEME_LEVEL, plainName } from '../situation/entities.js'
-import { industryCandidates } from '../houseScan.candidates.js'
+import { read } from '../network/store.js'
+import { policy, companyOpen } from '../network/policy.js'
 import { liveTrades } from './store.js'
 import { runTrade } from './run.js'
 import { revisePass } from './revision.js'
@@ -39,8 +38,6 @@ const LOG = '[prometheusLayer]'
 export const QUEUE = 'situation_prometheus_queue'
 /** A claimed row a dead process left is taken again after this long. */
 export const CLAIM_STALE_MS = 30 * 60 * 1000
-/** Names an industry or a theme sends. */
-export const PER_BASKET = 3
 /** Names run in one tick (a run takes a minute or two). */
 export const RUNS_PER_TICK = 3
 /** The day's ceiling on new names' runs, $ (the revisions have their own, revision.MAX_USD). Measured in the first week. */
@@ -64,53 +61,32 @@ export const writesOff = () => dailyUsd() === 0
 const up = (s) => String(s ?? '').toUpperCase().trim()
 const day = (d) => d.toISOString().slice(0, 10)
 
-/** Every window a row is CALLED on (win or lose) → `[{ window, call, p, paths }]`, near first. Pure. */
-export function callsOf(r) {
-    const out = []
-    const near = callSide(r)
-    if (near) out.push({ window: 'near', call: near, p: near === 'win' ? r.p_win : r.p_lose, paths: r.paths ?? [] })
-    const far = r?.far ? callSide(r.far) : null
-    if (far) out.push({ window: 'far', call: far, p: far === 'win' ? r.far.p_win : r.far.p_lose, paths: r.far.paths ?? [] })
-    return out
-}
-
-/** What the run is told about why the network named it. Pure. */
-export function calledText(c, subject) {
-    const behind = behindOf((c.paths ?? []).map(p => ({ ...p, weight: Math.abs(p.weight ?? 0) })))
-    return `The network calls ${subject} to ${c.call.toUpperCase()} (${Math.round(c.p * 100)}%, ${c.window === 'near' ? 'near: 0–6 months' : 'far: 6–24 months'})${behind.length ? ` — behind it: ${behind.map(b => `"${b.question}" → ${b.label}`).join('; ')}` : ''}.`
-}
-
 /**
- * The week's names from the network's read → `[{ symbol, p, from, context }]`, the strongest first: the companies its
- * parts call, then each called basket's names (`members(code, level)` → symbols in the code's order). Pure but for
- * `members`.
+ * The week's names from the NEW network → `[{ symbol, p, from, context }]`, the strongest first: every company entity
+ * that passes the gate (`gate`: policy().companies), with its parent's strongest gated call inside the gate's months.
+ * `entities` the active entities, `states` the latest week's States. Pure.
  */
-export async function planNames(head, members, perBasket = PER_BASKET) {
-    if (!head) return []
-    const out = new Map()
-    const add = (symbol, p, from, context) => { const s = up(symbol); if (s && !out.has(s)) out.set(s, { symbol: s, p, from, context }) }
-    const companies = [...head.companies].flatMap(([symbol, r]) => callsOf(r).slice(0, 1).map(c => ({ symbol, c })))
-    for (const { symbol, c } of companies.sort((a, b) => b.c.p - a.c.p)) add(symbol, c.p, 'company', calledText(c, symbol))
-    const baskets = [...head.rows.values()].flatMap(r => callsOf(r).map(c => ({ r, c }))).sort((a, b) => b.c.p - a.c.p)
-    for (const { r, c } of baskets) {
-        let names = []
-        try { names = (await members(String(r.code), r.level, c)) ?? [] } catch (err) { logger.warn(LOG, 'a basket\'s names could not be read', { code: r.code, error: err.message }); continue }
-        let sent = 0
-        const subject = `${r.level === THEME_LEVEL ? 'the theme' : 'the industry'} ${r.level === THEME_LEVEL ? plainName(r) : r.name ?? r.code}`
-        for (const s of names) {
-            if (sent >= perBasket) break
-            if (!out.has(up(s))) { add(s, c.p, String(r.code), `${calledText(c, subject)} ${up(s)} is one of its names.`); sent++ }
+export function planNames(entities, states, gate = policy().companies) {
+    const byCode = new Map(entities.map(e => [e.code, e]))
+    const week = states.map(s => s.week).sort().at(-1)
+    const scored = new Map(states.filter(s => s.week === week && s.scored).map(s => [s.entity, s.scored]))
+    const out = []
+    for (const c of entities.filter(e => e.kind === 'company' && e.facts?.symbol)) {
+        if (!companyOpen(c, scored, gate)) continue
+        let best = null
+        for (const p of c.parents) {
+            for (const m of (scored.get(p)?.months ?? []).slice(0, gate.months)) {
+                if (!m.call || (gate.gate && !gate.gate.includes(m.call.side))) continue
+                const k = ['small', 'medium', 'large'].indexOf(m.call.size)
+                const pr = m.call.side === 'up' ? m.win[k] : m.lose[k]
+                if (!best || pr > best.p) best = { p: pr, parent: p, side: m.call.side, size: m.call.size, by: m.by }
+            }
         }
+        const sym = up(c.facts.symbol), name = (code) => byCode.get(code)?.name ?? code
+        const context = best ? `The network calls its ${byCode.get(best.parent)?.kind ?? 'parent'} ${name(best.parent)} ${best.side} ${best.size} by ${best.by} (${Math.round(best.p * 100)}%) — the week of ${week}.` : `The network runs it (the gate is off) — the week of ${week}.`
+        out.push({ symbol: sym, p: best?.p ?? 0, from: best?.parent ?? 'network', context, week })
     }
-    return [...out.values()]
-}
-
-/** How many of a call's paths travel with a name (was situation/feed.js's, deleted 2026-12-05). */
-export const BEHIND = 3
-/** A call's strongest paths that help it → `[{ question, label, helps }]`, at most BEHIND. Pure. */
-export function behindOf(paths = []) {
-    return [...paths].filter(p => p.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, BEHIND)
-        .map(p => ({ question: String(p.question ?? '').slice(0, 200), label: String(p.label ?? '').slice(0, 120), helps: true }))
+    return out.sort((a, b) => b.p - a.p)
 }
 
 const _deps = {
@@ -121,11 +97,9 @@ const _deps = {
     on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
     reader: () => readsElsewhere(),
     off: () => writesOff(),
-    head: () => readHead(undefined, { fresh: true }),
-    members: async (code, level, c) => {
-        if (level === THEME_LEVEL) { const head = await readHead(); return head?.themes.find(t => String(t.code) === code)?.members ?? [] }
-        return ((await industryCandidates({ code }, c.window === 'far' ? 'long_term' : 'swing', { level }))?.rows ?? []).map(r => r.symbol)
-    },
+    // The new network: its active entities and its States (the latest week's scores — planNames).
+    network: async () => { const [entities, states] = await Promise.all([read('entity', { active_until: null }), read('state', {})]); return { entities, states } },
+    feed: () => queueFeed(),
     live: () => liveTrades(),
     run: (s, o) => runTrade(s, o),
     revise: () => revisePass(),
@@ -141,15 +115,14 @@ const _deps = {
 export function _setDeps(d) { Object.assign(_deps, d) }
 
 /**
- * THE FEED → `{ ok, queued: [symbol], held: n (a live trade), waiting: n (already queued) }`. Replaces situation/feed.js's
- * when the layer is on. Never throws.
+ * THE FEED → `{ ok, queued: [symbol], held: n (a live trade), waiting: n (already queued) }`. Never throws.
  */
 export async function queueFeed(deps = _deps) {
     if (deps.off?.()) return { ok: false, reason: 'off (PROMETHEUS_DAILY_USD=0)', queued: [] }
     try {
-        const head = await deps.head()
-        if (!head) return { ok: false, reason: 'no run', queued: [] }
-        const names = await planNames(head, deps.members)
+        const { entities, states } = await deps.network()
+        const names = planNames(entities, states)
+        if (!names.length) return { ok: true, queued: [], held: 0, waiting: 0 }
         const held = new Set((await deps.live()).map(t => up(t.symbol)))
         const coll = (await deps.db()).collection(QUEUE)
         const queued = []
@@ -158,7 +131,7 @@ export async function queueFeed(deps = _deps) {
         for (const n of names) {
             if (held.has(n.symbol)) { heldN++; continue }
             const r = await coll.updateOne({ symbol: n.symbol, status: 'queued' },
-                { $setOnInsert: { symbol: n.symbol, status: 'queued', queued_at: at, tries: 0 }, $set: { p: n.p, from: n.from, context: n.context, run_id: head.run_id ?? null } }, { upsert: true })
+                { $setOnInsert: { symbol: n.symbol, status: 'queued', queued_at: at, tries: 0 }, $set: { p: n.p, from: n.from, context: n.context, week: n.week } }, { upsert: true })
             if (r.upsertedCount) queued.push(n.symbol); else waiting++
         }
         logger.info(LOG, 'feed', { named: names.length, queued: queued.length, held: heldN, waiting })
@@ -301,7 +274,7 @@ export async function waitingSessions(deps = _deps) {
     return rows.flatMap(r => (r.mentor ?? []).map(m => ({ symbol: r.symbol, ...m })))
 }
 
-let _reviseDay = null
+let _reviseDay = null, _feedDay = null
 /** THE TICK (the company loop's, every CHECK_INTERVAL): the runs, then the day's revision pass. Never throws. */
 export async function prometheusTick(deps = _deps) {
     // What waits on his runs (the trader's reads, the manager's sleeves) is settled on EVERY tick — a reader's, one with
@@ -311,6 +284,8 @@ export async function prometheusTick(deps = _deps) {
     if (deps.reader?.()) { await settle(); return { off: true, reader: true } }
     if (!(await deps.on())) { await settle(); return { off: true } }
     if (deps.off?.()) { await settle(); return { off: true, reason: 'PROMETHEUS_DAILY_USD=0' } }
+    // The feed once a day, before the runs: the gate's companies (cheap — the records only).
+    if (_feedDay !== day(deps.now())) { _feedDay = day(deps.now()); await Promise.resolve(deps.feed?.()).catch(err => logger.warn(LOG, 'the feed failed', err.message)) }
     const runs = await drainQueue({}, deps)
     if (!runs?.ran?.length) await settle()   // drainQueue settles after a run of its own
     const now = deps.now()
@@ -324,4 +299,4 @@ export async function prometheusTick(deps = _deps) {
     return { runs, revised, graded }
 }
 /** Test seam. */
-export function _resetDay() { _reviseDay = null }
+export function _resetDay() { _reviseDay = null; _feedDay = null }

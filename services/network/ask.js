@@ -346,7 +346,8 @@ export async function askEntity(entity, week, { state, measured = [], context, n
  * question from before `asks` was written is read as a measure. `odds`: Map(question → { p }). Pure.
  */
 export function offCentre(questions, odds) {
-    return questions.filter(q => !q.timing && !q.after && q.asks !== 'event').flatMap(q => {
+    // A question a layer below wrote (by_writer: Prometheus's) is its writer's: the network prices it, never drops it.
+    return questions.filter(q => !q.timing && !q.after && q.asks !== 'event' && !q.by_writer).flatMap(q => {
         const p = odds.get(q.id)?.p, a = p && q.answers.find(x => x.key !== q.as_today && x.moves !== 'none' && (p[x.key] ?? 0) > 0.5)
         return a ? [{ q, answer: a, p: p[a.key] }] : []
     })
@@ -390,7 +391,7 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
                 // Read fresh for each: what was asked above, and beside it a moment ago, is seen.
                 let questions = await _io.read('question', { status: 'open' })
                 const mine = off?.get(e.code) ?? [], gone = withFollowUps(mine.map(o => o.q.id), questions)
-                const again = recentre ? questions.filter(q => gone.has(q.id)) : redo ? questions.filter(q => q.entity === e.code && q.asked_week === week) : []
+                const again = recentre ? questions.filter(q => gone.has(q.id) && !q.by_writer) : redo ? questions.filter(q => q.entity === e.code && q.asked_week === week && !q.by_writer) : []
                 questions = questions.filter(q => !again.includes(q))
                 const context = askContext(e, byCode, week, { questions, odds: oddsAll, influences })
                 const told = mine.map(o => `"${clean(o.q.text, 160)}" was dropped: its answer "${o.answer.label}" is priced ${Math.round(o.p * 100)}%, so its as-today range is not where it is likely to go on. Ask it again with as today on the path it is most likely on (its pace, the usual for that time of year) and the better and worse answers past it.`)

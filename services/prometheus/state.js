@@ -1,14 +1,14 @@
 // THE COMPANY'S STATE — Prometheus's input (docs/design/prometheus-company-layer.md §1; build step 2). Code only, no model.
 //
-// For one symbol, everything he reads before he writes the trade:
-//   network   what the network CALLS on the name (networkView: its own call, else its baskets', else its themes'), near
-//             and far — one line of the input, never the answer;
-//   above     the main network's questions whose answers move the company's BASKETS — its sub-industry, industry, group,
-//             sector and live themes — each answer with its chance (through the branch above it), direction, size, when
-//             it starts and how long it lasts, why, and when it is decided. A name new to the network has these only;
-//   company   the questions written FOR the company (the company parts that picked it: its own part and the parts it sits
-//             in beside its peers — the sides) and the main branches those parts mapped onto it (companyStory.companyPaths);
-//   calendar  the dated events ahead: the next print, and the dates the questions above are decided by;
+// For one symbol, everything he reads before he writes the trade — the NEW network's company (network/company.js, since
+// 2026-12-13: Roy, "the questions come out from the company going into the trade state"):
+//   network   what the network CALLS on the name: its timeline (its own, else its nearest parent's) read at 6 and 24
+//             months — one line of the input, never the answer; the S&P still from the old network until the indices are
+//             decided (Roy, 2026-12-13: "the indices is a different discussion");
+//   above     every answer that moves it from above: its industry's and themes' own answers and the influences reaching it,
+//             each with its chance (through what it hangs under), direction, size, when it starts and how long it lasts;
+//   company   the company's own questions in the network (its NOW and questions, written by the network's weekly run);
+//   calendar  the dated events ahead: the next print, and the dates the questions he reads are decided by;
 //   street    the consensus target (mean / median / high / low), the rating consensus, the latest rating actions;
 //   facts     the company layer's weekly look (situation_company_look): size, the print record, guidance, insiders, recent
 //             8-Ks, liquidity;
@@ -21,14 +21,9 @@
 
 import { situationDb } from '../situation/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
-import { readHead, viewOf, leadCall } from '../situation/networkView.js'
-import { readRunKept } from '../situation/store.js'
-import { PARTS, RUNNING } from '../situation/companyNetDb.js'
-import { readCompany } from '../situation/questionStore.js'
-import { companyPaths } from '../situation/companyStory.js'
-import { marginal } from '../situation/propagate.js'
-import { windowOf } from '../situation/horizon.js'
+import { readHead } from '../situation/networkView.js'
 import { LOOK, MIN_CAP, itemLabel } from '../situation/companyLook.js'
+import { companyView } from '../network/company.js'
 import { getPriceTargetConsensus, getGradesConsensus, getRatingActions } from '../../providers/fmp.provider.js'
 import { fetchLastPrice } from '../lastPrice.service.js'
 import { profileFor } from '../stockProfile.service.js'
@@ -45,8 +40,6 @@ export const ACTIONS_SHOWN = 10, ACTIONS_DAYS = 180
 export const K8_DAYS = 120
 const SIZE = Object.freeze({ small: 1, medium: 2, large: 3 })
 const DAY_MS = 86_400_000
-/** The basket levels, nearest first — a question that moves two of them speaks through the nearest. */
-const LEVELS = Object.freeze([['sub_industry', 'sub_code'], ['industry', 'industry_code'], ['industry_group', 'group_code'], ['sector', 'sector_code']])
 
 const clean = (x, max) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const r3 = (x) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
@@ -54,8 +47,9 @@ const up = (s) => String(s ?? '').trim().toUpperCase()
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS)
 
 const _deps = {
+    // The old network's head, read for its S&P only (marketOf) until the indices are decided.
     head: () => readHead(),
-    run: (id) => readRunKept(id),
+    view: (symbol, gics) => companyView(symbol, { gics }),
     db: () => situationDb(),
     engineDb: () => getEngineDb(),
     price: (s) => fetchLastPrice(s),
@@ -85,60 +79,36 @@ export function marketOf(head, spySigma = null) {
 /** The S&P's own symbol: its profile's σ sizes the S&P's expected move. */
 export const SPY = 'SPY'
 
-/**
- * The company's baskets, nearest first → `[{ level, code, name }]`: its GICS levels the network scores, then its live
- * themes. `company`: the gics_companies row (or null); `head`: networkView's. Pure.
- */
-export function basketsOf(symbol, company, head) {
-    const out = []
-    for (const [level, field] of LEVELS) {
-        const code = company?.[field] ? String(company[field]) : null
-        const r = code ? head?.rows?.get(code) : null
-        if (r) out.push({ level, code, name: r.name ?? code })
-    }
-    for (const t of head?.themes ?? []) {
-        if (t.members.includes(up(symbol))) out.push({ level: 'theme', code: t.code, name: head.rows.get(t.code)?.name ?? t.code })
+/** The company's parents in the network, nearest first → `[{ level, code, name }]` (its industry, then its themes). Pure. */
+export function basketsOf(view) {
+    return (view?.parents ?? []).map(c => ({ level: view.byCode?.get(c)?.kind ?? null, code: c, name: view.byCode?.get(c)?.name ?? c }))
+}
+
+/** A line as he reads it: the view's above line, with `window` (when it is decided) and no branch text. Pure. */
+const lineOf = (l) => ({ node_id: l.node_id, option: l.option, question: clean(l.question, 300), answer: clean(l.answer, 200), p: r3(l.p), on: l.on ?? null,
+    direction: l.direction, size: l.size ?? 'small', window: l.decided_by ?? 'later', starts: l.starts ?? null, lasts: l.lasts ?? null,
+    why: l.why ? clean(l.why, 300) : null, watch: null, decided_by: l.decided_by ?? null, under: null })
+
+/** FROM ABOVE: the view's lines, at most ABOVE_SHOWN (already the likeliest × largest first). Pure. */
+export const pathsAbove = (view) => (view?.above ?? []).slice(0, ABOVE_SHOWN).map(lineOf)
+
+/** The company's own questions → `{ about: [], up: [lines], down: [lines] }`, one line a moving answer. Pure. */
+export function ownPaths(view) {
+    const byId = new Map((view?.nodes ?? []).map(n => [n.node_id, n]))
+    const out = { about: [], up: [], down: [] }
+    for (const q of view?.own ?? []) {
+        for (const a of q.answers.filter(x => x.moves === 'up' || x.moves === 'down')) {
+            const p = byId.get(q.id)?.options.find(o => o.key === a.key)?.p ?? null
+            out[a.moves].push(lineOf({ node_id: q.id, option: a.key, question: q.text, answer: a.label, p, on: null, direction: a.moves, size: a.size, starts: a.starts, lasts: a.lasts, why: q.why, decided_by: q.by }))
+        }
     }
     return out
 }
 
 /**
- * FROM ABOVE: every live main-network answer with an effect on one of the company's baskets → a line `{ node_id, option,
- * question, answer, p, on: { level, code, name }, direction, size, window, starts, lasts, why, watch, decided_by, under }`,
- * ONE per answer (through its nearest basket), the likeliest × largest first, at most ABOVE_SHOWN. Pure.
- */
-export function pathsAbove(baskets, nodes, asOf) {
-    const rankOf = new Map(baskets.map((b, i) => [b.code, i]))
-    const byId = new Map(nodes.map(n => [n.node_id, n]))
-    const lines = []
-    for (const n of nodes) {
-        if (n.status !== 'live') continue
-        for (const o of n.options ?? []) {
-            if (o.dormant) continue
-            const hits = (o.effects ?? []).filter(e => rankOf.has(String(e.code)) && (e.direction === 'up' || e.direction === 'down'))
-            if (!hits.length) continue
-            const e = hits.sort((a, b) => rankOf.get(String(a.code)) - rankOf.get(String(b.code)))[0]
-            const parent = n.given ? byId.get(n.given.node_id) : null
-            lines.push({
-                node_id: n.node_id, option: o.key, question: clean(n.question, 300), answer: clean(o.label, 200),
-                p: r3(marginal(nodes, n.node_id, o.key, byId)), on: baskets[rankOf.get(String(e.code))],
-                direction: e.direction, size: e.bucket ?? 'small', window: windowOf(n, e, asOf) ?? 'later',
-                starts: e.starts ?? null, lasts: e.lasts ?? null, why: e.why ? clean(e.why, 300) : null,
-                watch: o.signpost ? clean(o.signpost, 240) : null, decided_by: n.resolve_by ?? null,
-                under: parent ? `if "${clean(parent.question, 160)}" → ${parent.options?.find(x => x.key === n.given.option)?.label ?? n.given.option}` : null,
-            })
-        }
-    }
-    const rank = (l) => (l.p ?? 0) * (SIZE[l.size] ?? 1)
-    return lines.sort((a, b) => rank(b) - rank(a)).slice(0, ABOVE_SHOWN)
-}
-
-/**
- * EVERY QUESTION HIS LINES CITE, once, with EVERY live answer (Roy, 2026-12-04: "fix but not plaster"). A path line
- * names the one answer that moves a basket; a scenario often rests on the OTHER side of that question ("at or below
- * $45B", "no") — an answer the lines never show, whose key he then guessed ("yes"; ASTS's run refused five times).
- * `lines`: the above + company lines; `nodes`: every node they may come from (the run's and the company parts').
- * → `[{ node_id, question, decided_by, options: [{ key, label, p }] }]` in the order first cited. Pure.
+ * EVERY QUESTION HIS LINES CITE, once, with EVERY answer (Roy, 2026-12-04: "fix but not plaster"): a scenario often rests
+ * on the other side of a question ("at or below $45B"). → `[{ node_id, question, decided_by, options: [{ key, label, p }] }]`
+ * in the order first cited. Pure.
  */
 export function questionsOf(lines, nodes) {
     const byId = new Map(nodes.map(n => [n.node_id, n]))
@@ -147,12 +117,21 @@ export function questionsOf(lines, nodes) {
         const n = byId.get(l?.node_id)
         if (!n || seen.has(n.node_id) || n.status !== 'live') continue
         seen.add(n.node_id)
-        out.push({
-            node_id: n.node_id, question: clean(n.question, 300), decided_by: n.resolve_by ?? null,
-            options: (n.options ?? []).filter(o => !o.dormant).map(o => ({ key: o.key, label: clean(o.label, 160), p: r3(marginal(nodes, n.node_id, o.key, byId)) })),
-        })
+        out.push({ node_id: n.node_id, question: clean(n.question, 300), decided_by: n.resolve_by ?? null, options: n.options.map(o => ({ key: o.key, label: clean(o.label, 160), p: r3(o.p) })) })
     }
     return out
+}
+
+/**
+ * What the network calls on it at `months` → `{ on, name, call, p }` or null: its timeline's month (its own, else its
+ * parent's), the call's side and the chance of that side at the call's size. Pure.
+ */
+export function callAt(view, months) {
+    const t = view?.timeline, m = t?.months?.[Math.min(months, t.months.length) - 1]
+    if (!m?.call) return null
+    const k = ['small', 'medium', 'large'].indexOf(m.call.size)
+    const on = t.on === view.code ? 'company' : view.byCode?.get(t.on)?.kind ?? 'parent'
+    return { on, name: view.byCode?.get(t.on)?.name ?? t.on, call: m.call.side, p: r3(m.call.side === 'up' ? m.win[k] : m.lose[k]), by: m.by }
 }
 
 /**
@@ -163,7 +142,8 @@ export function calendarOf({ look = null, above = [], company = null, today }) {
     const out = []
     if (look?.eps?.next) out.push({ date: look.eps.next, kind: 'earnings', what: 'the next report' })
     const seen = new Set()
-    const qs = [...above.map(l => ({ node_id: l.node_id, question: l.question, decided_by: l.decided_by })), ...(company?.questions ?? [])]
+    const line = (l) => ({ node_id: l.node_id, question: l.question, decided_by: l.decided_by })
+    const qs = [...above.map(line), ...[...(company?.up ?? []), ...(company?.down ?? [])].map(line), ...(company?.questions ?? [])]
     for (const q of qs) {
         if (!q.decided_by || seen.has(q.node_id)) continue
         seen.add(q.node_id)
@@ -228,8 +208,8 @@ export function stateText(st, { handle = (id) => id } = {}) {
     if (!st.network) L.push('No network run could be read.')
     else {
         const say = (c, w) => (c ? `${w}: ${c.call} ${pct(c.p)} (on ${c.on === 'company' ? 'the company itself' : `its ${c.on} ${c.name}`})` : `${w}: no call`)
-        L.push(`${say(st.network.near, 'near 0–6m')} · ${say(st.network.far, 'far 6–24m')} — run of ${st.network.as_of}`)
-        if (st.new_to_network) L.push('NEW TO THE NETWORK: no company questions yet — its state is its baskets\' paths only; no sideways links.')
+        L.push(`${say(st.network.near, 'by 6 months')} · ${say(st.network.far, 'by 24 months')} — the network's week of ${st.network.as_of}`)
+        if (st.new_to_network) L.push('NEW TO THE NETWORK: the network does not run this company — its state is what reaches its industry and themes only.')
     }
     L.push('')
     L.push(`## From above — answers that move its baskets (${st.above.length})`)
@@ -238,8 +218,7 @@ export function stateText(st, { handle = (id) => id } = {}) {
     if (lift.length) L.push('What could LIFT it:', ...lift.map(pathLine))
     if (sink.length) L.push('What could SINK it:', ...sink.map(pathLine))
     L.push('')
-    L.push('## The company\'s own and from the sides (company parts)')
-    for (const a of st.company?.about ?? []) L.push(`- part ${a.part}${a.name ? ` (${a.name})` : ''}: ${a.exposure ?? ''}${a.opened ? ` — opened: ${a.opened}` : ''}`)
+    L.push('## The company\'s own questions in the network')
     const own = [...(st.company?.up ?? []).map(l => ({ ...l, direction: 'up' })), ...(st.company?.down ?? []).map(l => ({ ...l, direction: 'down' }))]
     L.push(...(own.length ? own.map(l => pathLine({ ...l, on: null })) : ['none']))
     L.push('')
@@ -293,7 +272,6 @@ export function snapshotOf(state) {
     const sizeOf = (l) => (l.direction === 'down' ? -1 : 1) * (SIZE[l.size] ?? 1)
     const paths = [
         ...state.above.map(l => ({ node_id: l.node_id, option: l.option, p: l.p ?? 0, effect: sizeOf(l) })),
-        // companyPaths' lines carry no direction: their side is it.
         ...['up', 'down'].flatMap(d => (state.company?.[d] ?? []).filter(l => l.option)
             .map(l => ({ node_id: l.node_id, option: l.option, p: l.p ?? 0, effect: sizeOf({ ...l, direction: d }) }))),
     ].slice(0, MAX_PATHS)
@@ -322,7 +300,7 @@ export async function companyState(symbol, deps = _deps) {
     const today = deps.today()
     const gaps = []
     const [head, company, price, profile, pt, grades, actions, live, look, spyProfile] = await Promise.all([
-        _safe(gaps, 'network', () => deps.head()),
+        _safe(gaps, 'market', () => deps.head()),
         _safe(gaps, 'gics', async () => (await deps.engineDb()).collection('gics_companies').findOne(
             { symbol: sym, stale: { $ne: true }, duplicate_of: null }, { projection: { _id: 0, symbol: 1, name: 1, sub_code: 1, industry_code: 1, group_code: 1, sector_code: 1, sub_industry: 1, sector: 1, market_cap: 1 } })),
         _safe(gaps, 'price', () => deps.price(sym)),
@@ -337,32 +315,22 @@ export async function companyState(symbol, deps = _deps) {
     ])
     if (!(price > 0)) { logger.warn(LOG, 'no price: no state', { symbol: sym }); return null }
 
-    // The network: the run's nodes (above), the parts that picked the name and their questions (the company's own + sides).
-    const run = head ? await _safe(gaps, 'run', () => deps.run(head.run_id)) : null
-    const baskets = basketsOf(sym, company, head)
-    const above = run ? pathsAbove(baskets, run.nodes ?? [], head.as_of) : []
-    const net = await _safe(gaps, 'company_parts', async () => {
-        const db = await deps.db()
-        const parts = await db.collection(PARTS).find({ status: { $in: [...RUNNING] }, 'picked.symbol': sym }, { projection: { _id: 0, key: 1, name: 1, picked: 1, network: 1, why: 1 } }).toArray()
-        const cnodes = parts.length ? await readCompany({ parts: parts.map(p => p.key), proteus: false }, { db, projection: { review: 0 } }) : []
-        return { parts, cnodes }
-    }, { parts: [], cnodes: [] })
-    const company_paths = companyPaths(sym, { parts: net.parts, cnodes: net.cnodes, headNodes: run?.nodes ?? [], asOf: head?.as_of ?? today })
-    // companyPaths' lines carry no option key; put it back from the question, so a path can be named in a scenario.
-    const keyOf = (l) => [...(run?.nodes ?? []), ...net.cnodes].find(n => n.node_id === l.node_id)?.options?.find(o => o.label === l.answer)?.key ?? null
-    for (const side of ['up', 'down']) company_paths[side] = company_paths[side].map(l => ({ ...l, option: keyOf(l) }))
-
-    const view = head ? viewOf(sym, company, head) : null
-    const lead = (w) => { const c = leadCall(view, w); return c ? { on: c.on, name: c.name, call: c.call, p: r3(c.p) } : null }
+    // The new network's company (network/company.js); the old head for its S&P only.
+    const view = await _safe(gaps, 'network', () => deps.view(sym, company?.sub_code ?? null))
+    const baskets = basketsOf(view)
+    const above = pathsAbove(view)
+    const company_paths = ownPaths(view)
     const facts = factsOf(look, today)
 
     const state = {
         symbol: sym, as_of: today, name: company?.name ?? null,
         classified: Boolean(company), baskets,
-        network: head ? { run_id: head.run_id, as_of: head.as_of, near: lead('near'), far: lead('far'), own_part: Boolean(view?.company), market: marketOf(head, sigmaOf(spyProfile)) } : null,
-        new_to_network: net.parts.length === 0,
+        network: view ? { run_id: null, as_of: view.week, near: callAt(view, 6), far: callAt(view, 24), own_part: Boolean(view.entity), market: marketOf(head, sigmaOf(spyProfile)) } : null,
+        new_to_network: !view?.entity,
         above, company: company_paths,
-        questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], [...(run?.nodes ?? []), ...net.cnodes]),
+        questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], view?.nodes ?? []),
+        // Every question named here, in the network's node shape — his run's book reads them (run.js).
+        nodes: view?.nodes ?? [],
         calendar: calendarOf({ look, above, company: company_paths, today }),
         street: streetOf({ pt, grades, actions }, today),
         facts,

@@ -761,3 +761,10 @@ price lines for the moves and the grades; grades.putCallRows the one writer of c
 runs the control and grades after its final score; `network-week.mjs --grade` grades alone (free). First grades come when
 the first calls fall due (January 2027). Models: unchanged, Luna high (§12 done).
 
+**2026-12-13 — the trade layer reads the network (Roy: "the questions come out from the company going into the trade
+state").** network/company.js is the one reading of a company for the layers below: its entity, parents, State, own open
+questions, every answer reaching it (its parents' moving answers carried by the ratio, and the influences to it), each
+question as a node with its chance through what it hangs under, and its timeline. Prometheus reads it (his input, his
+find_question, his re-judging), writes a question he needs as an ordinary question on the company's entity (by_writer
+prometheus, his odds the first price, the next weekly run prices it again), and takes his queue from the network's gate.
+The S&P he compares against stays on the old network until the indices are decided. Details: prometheus-company-layer.md §12.

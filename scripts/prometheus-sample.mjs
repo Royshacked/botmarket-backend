@@ -26,14 +26,12 @@ let symbols = args.filter((a, i) => !a.startsWith('--') && (outAt < 0 || i !== o
 
 const { runTrade, _setDeps } = await import('../services/prometheus/run.js')
 const { companyState } = await import('../services/prometheus/state.js')
-const { readHead } = await import('../services/situation/networkView.js')
 const { planNames } = await import('../services/prometheus/layer.js')
+const { read } = await import('../services/network/store.js')
 
 if (!symbols.length) {
-    const head = await readHead(undefined, { fresh: true })
-    // His feed's plan (layer.planNames — situation/feed.js went 2026-12-05): the named companies by odds; baskets'
-    // members are not read here (no member lookup), so the sample is the network's own company calls.
-    const plan = await planNames(head, async () => [])
+    // His feed's plan (layer.planNames): the new network's companies that pass its gate, the strongest call first.
+    const plan = planNames(await read('entity', { active_until: null }), await read('state', {}))
     symbols = plan.map(x => x.symbol).slice(0, 9)
     symbols.push('COST')
     console.log(`the sample: ${symbols.join(', ')}`)

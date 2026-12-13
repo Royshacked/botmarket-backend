@@ -6,8 +6,6 @@ import assert from 'node:assert/strict'
 import { openBranches, depthOf, MAX_DEPTH } from '../../services/situation/followups.js'
 import { MAX_DEPTH as GROW_DEPTH } from '../../services/situation/grow.js'
 import { eventRegister, prometheusWakes, proteusWakes } from '../../services/situation/events.js'
-import { checkQuestion, questionBook, writeEnds } from '../../services/prometheus/questions.js'
-import { followRefusal, followText } from '../../services/prometheus/run.js'
 import { _setParams } from '../../services/situation/calibration.js'
 
 const TODAY = '2026-12-07'
@@ -56,46 +54,5 @@ test('the register: an owner\'s open branches are his gaps and wake him — Prom
     assert.equal(ev.get('ACME').kind, 'event_unasked')
 })
 
-const Q = (over = {}) => checkQuestion({
-    question: "Does the FDA approve Acme's lead drug by 2027-06-30?", decided_by: '2027-06-30', source: "the FDA's letter", about: ['ACME'], why: 'w',
-    options: [{ key: 'approved', label: 'approved', p: 0.7, watch: 'a vote for' }, { key: 'rejected', label: 'rejected', p: 0.3, watch: 'a delay' }], ...over,
-}, { symbol: 'ACME', today: TODAY }).value
-
-test('his book: a follow-up under his own pending question; ends on the answer or by end_branch; the depth limit; the open list', () => {
-    _setParams('prometheus', null)
-    const live = n('n_his', [['yes', 0.6], ['no', 0.4]], { by: 'prometheus' })
-    const book = questionBook([live])
-    const mine = new Set(['n_his'])
-    assert.equal(book.add(Q()).value.id, 'pq1')
-    const f = book.add({ ...Q({ question: 'Does Acme launch the drug in Europe by mid-2027?', options: [{ key: 'yes', label: 'yes', p: 0.5, watch: 'w', ends: 'nothing further before the horizon' }, { key: 'no', label: 'no', p: 0.5, watch: 'w' }] }), under: { node_id: 'pq1', option: 'approved' } })
-    assert.equal(f.ok, true, f.reason)
-    assert.equal(f.value.options[0].ends, 'nothing further before the horizon', 'an answer\'s own end rides on')
-    assert.match(book.add({ ...Q({ question: 'Does Acme raise prices by 2027?' }), under: { node_id: 'pq1', option: 'nope' } }).reason, /nor one of yours this run/)
-    assert.deepEqual(book.openBranches(mine).map(o => `${o.node_id}.${o.option}`), ['n_his.yes', 'n_his.no', 'pq1.rejected', 'pq2.no'])
-    assert.match(book.endBranch('n_his', 'yes', '').reason, /why/)
-    assert.match(book.endBranch('n_other', 'yes', 'x', mine).reason, /not a live question of yours/)
-    assert.equal(book.endBranch('n_his', 'yes', 'the trade ends there', mine).ok, true)
-    assert.equal(book.endBranch('pq1', 'rejected', 'the thesis is over', mine).ok, true)
-    assert.deepEqual([...book.ends], [['n_his|yes', 'the trade ends there']], 'a live one\'s end is written at the save; a pending one\'s on its option')
-    assert.equal(book.pending[0].options[1].ends, 'the thesis is over')
-    const open = book.openBranches(mine)
-    assert.deepEqual(open.map(o => `${o.node_id}.${o.option}`), ['n_his.no', 'pq2.no'])
-    assert.match(followRefusal(open, { book }), /open: n_his "n_his\?" → no \(40%\); pq2 "Does Acme launch the drug in Europe by mid-2027\?" → no \(50%\)$/)
-    assert.match(followText(open, { book }), /^YOUR QUESTIONS' OPEN ANSWERS/)
-    assert.equal(followRefusal([], { book }), null)
-    // Four levels at most: pq2 is level 2 — pq3 level 3, pq4 level 4, a fifth refused.
-    book.add({ ...Q({ question: 'Does Acme win the EU tender by 2027?' }), under: { node_id: 'pq2', option: 'no' } })
-    book.add({ ...Q({ question: 'Does Acme appeal the tender by 2027?' }), under: { node_id: 'pq3', option: 'approved' } })
-    assert.match(book.add({ ...Q({ question: 'Does Acme win the appeal by 2027?' }), under: { node_id: 'pq4', option: 'approved' } }).reason, /4 levels down already/)
-})
-
-test('writeEnds: his ends onto his live questions\' answers — his own, still live; nothing to write, no write', async () => {
-    const writes = []
-    const deps = { writeDb: async () => ({ collection: () => ({ updateOne: async (q, u) => { writes.push([q, u]); return { modifiedCount: 1 } } }) }) }
-    assert.deepEqual(await writeEnds(new Map(), deps), { ok: true, written: 0 })
-    const r = await writeEnds(new Map([['n_his|yes', 'the trade ends there']]), deps)
-    assert.deepEqual(r, { ok: true, written: 1 })
-    assert.deepEqual(writes[0], [{ node_id: 'n_his', by: 'prometheus', status: 'live', 'options.key': 'yes' }, { $set: { 'options.$.ends': 'the trade ends there' } }])
-    const bad = await writeEnds(new Map([['n|a', 'x']]), { writeDb: async () => { throw new Error('down') } })
-    assert.deepEqual([bad.ok, bad.written], [false, 0])
-})
+// Prometheus's own follow-up rule (his book's ends, end_branch, writeEnds) went with the old network on 2026-12-13:
+// his questions are the new network's (prometheus/questions.js). The register's rule above still serves Proteus.

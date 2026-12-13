@@ -21,12 +21,13 @@ import { getFundamentals, getEarnings, getStockPeers, getAnalystActions, fetchSt
 import { getSecFilings, latestFiling, filingText, get8kFilings } from '../../providers/sec.provider.js'
 import { ITEMS as EIGHT_K_ITEMS } from '../situation/companyLook.js'
 import { fetchFedEvents } from '../../providers/fred.provider.js'
-import { liveQuestions, rankCandidates } from '../situation/questionCheck.js'
+import { rankCandidates } from '../situation/questionCheck.js'
 import { isNoise } from '../situation/news.js'
 import { companyState, stateText } from './state.js'
 import { priceScenario, horizonNumbers, monthsTo, againstDirection, marketWindow } from './pricing.js'
 import { checkScenario, EVENT_KINDS } from './model.js'
 import { checkQuestion } from './questions.js'
+import { openNodes } from '../network/company.js'
 
 const LOG = '[prometheusTools]'
 /** A filing is read in windows of this many characters. */
@@ -128,38 +129,20 @@ export const RUN_TOOL_SPECS = [
     },
     {
         name: 'write_question',
-        description: 'Write a NEW question into the network — only after find_question found nothing like it. An EVENT, never a price: dated (decided_by), who will say how it ended (source), 2–4 answers that cover what can happen, each with YOUR odds and what to watch. About your company, or going out sideways to a peer, a supplier or a customer (about). It may hang under a network answer (under: { node_id: its name N…, option }) when it only matters on that branch. Returns its id (pq1, pq2, …) — rest a scenario on it with that id.',
+        description: 'Write a NEW question on your company into the network — only after find_question found nothing like it. Something that decides the company\'s value, never its price: dated (decided_by), what decides it (source), a measure or an event (asks), 2–4 answers that cover what can happen, each with YOUR odds, how it moves the company\'s value (moves up / down / none, its size, when it starts and how long it lasts), and the answer that changes nothing (as_today). It may hang under an answer (under: { node_id: its name N… or your pq…, option }) when it only matters on that branch — its odds then given that answer. Returns its id (pq1, pq2, …) — rest a scenario on it with that id. It goes into the network with your trade; the network prices it again each week.',
         input_schema: { type: 'object', properties: {
-            question: { type: 'string', description: 'one event, decided by a date ("Does the FDA approve X for Y by 2027-06-30?")' },
-            decided_by: { type: 'string', description: 'YYYY-MM-DD' },
-            source: { type: 'string', description: 'who will say how it ended — the company\'s release, an agency, a court, an index provider' },
-            about: { type: 'array', items: { type: 'string' }, description: 'tickers — your company first when it is about it' },
-            options: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' }, p: { type: 'number' }, watch: { type: 'string' },
-                ends: { type: 'string', description: 'why this answer has no follow-up — or leave it and write one under it (every answer at 20%+ needs one or the other)' } }, required: ['key', 'label', 'p', 'watch'] } },
+            question: { type: 'string', description: 'one thing that decides the company\'s value, with its date ("Does the FDA approve X for Y by 2027-06-30?")' },
+            decided_by: { type: 'string', description: 'YYYY-MM-DD — the day it is decided' },
+            source: { type: 'string', description: 'what decides it — the company\'s release, an agency, a court' },
+            asks: { type: 'string', enum: ['measure', 'event'], description: 'measure: revenue, margins, a rate — its as-today answer is its pace; event: a deal, a ruling, a launch — an expected good outcome moves' },
+            as_today: { type: 'string', description: 'the key of the answer that changes nothing' },
+            options: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, label: { type: 'string' }, p: { type: 'number' },
+                moves: { type: 'string', enum: ['up', 'down', 'none'] }, size: { type: 'string', enum: ['small', 'medium', 'large'] },
+                starts: { type: 'string', enum: ['now', 'months', 'next_year'] }, lasts: { type: 'string', enum: ['weeks', 'quarters', 'years'] },
+                watch: { type: 'string', description: 'what would show it is happening' } }, required: ['key', 'label', 'p', 'moves'] } },
             why: { type: 'string', description: 'one line: why it moves the company' },
-            impact: { type: 'string', enum: ['medium', 'high'] },
-            under: { type: 'object', description: 'a FOLLOW-UP: the answer it hangs under — a network answer (N…) or one of your own this run (pq…) — its odds then given that answer', properties: { node_id: { type: 'string' }, option: { type: 'string' } } },
-        }, required: ['question', 'decided_by', 'source', 'options', 'why'] },
-    },
-    {
-        name: 'end_branch',
-        description: 'END ANSWERS of YOUR questions on this company — all you end in one call: why each has no follow-up. Every answer of yours at 20% or more needs a follow-up under it (write_question with under) or an end — your trade is refused while one is open. For a question you write now, you may give `ends` on the answer instead.',
-        input_schema: { type: 'object', properties: {
-            ends: { type: 'array', items: { type: 'object', properties: {
-                question: { type: 'string', description: 'its name (N…) or your pq id' }, option: { type: 'string', description: 'the answer key' },
-                why: { type: 'string', description: 'one line: why nothing follows from it worth asking (e.g. "the trade ends there", "nothing further is decided before the horizon")' },
-            }, required: ['question', 'option', 'why'] } },
-        }, required: ['ends'] },
-    },
-    {
-        name: 'price_eps',
-        description: "Price the report's EPS question — CODE writes it (the consensus, a band of 5% around it) and answers it from the reported EPS; your first message names it when this run carries one. Your odds on each answer, summing to 1, and one line why (the company's own record against the consensus is in its facts). Rest scenarios on it as pq_eps. Priced again, it is replaced.",
-        input_schema: { type: 'object', properties: {
-            beats: { type: 'number', description: 'the odds the EPS comes in above the band' },
-            in_line: { type: 'number', description: 'the odds it lands inside the band' },
-            misses: { type: 'number', description: 'the odds it comes in below the band' },
-            why: { type: 'string', description: 'one line: why these odds' },
-        }, required: ['beats', 'in_line', 'misses', 'why'] },
+            under: { type: 'object', description: 'a FOLLOW-UP: the answer it hangs under (N… or pq…)', properties: { node_id: { type: 'string' }, option: { type: 'string' } } },
+        }, required: ['question', 'decided_by', 'source', 'asks', 'as_today', 'options', 'why'] },
     },
     {
         name: 'submit_trade',
@@ -219,17 +202,20 @@ export function readText(label, text, { find = null, offset = 0 } = {}) {
 }
 
 /**
- * The network's nearest live questions to `question` → words. `network`: { run, cnodes }; `name`: the run's name for a
- * question (handles.makeHandles().of — N1, N2, …; without one, the node id). Pure.
+ * The network's nearest open questions to `question` → words. `nodes`: every open question in the network's node shape
+ * (network/company.js openNodes); `name`: the run's name for a question (handles.makeHandles().of — N1, N2, …). Pure.
  */
-export function foundText(question, network, oddsOf, name = (id) => id) {
-    const list = liveQuestions(network?.run, network?.cnodes ?? [])
+export function foundText(question, nodes, oddsOf, name = (id) => id) {
+    const byId = new Map(nodes.map(n => [n.node_id, n]))
+    const list = nodes.filter(n => n.status === 'live').map(n => ({ ref: `n:${n.node_id}`, question: n.question, resolve_by: n.resolve_by, part: null,
+        given: n.given ? { question: byId.get(n.given.node_id)?.question ?? n.given.node_id, answer: byId.get(n.given.node_id)?.options.find(o => o.key === n.given.option)?.label ?? n.given.option } : null,
+        options: n.options.map(o => ({ label: o.label, p: o.p, moves: [] })) }))
     const found = rankCandidates(question, list, FOUND_SHOWN)
-    if (!found.length) return 'The network has no live question near it — write_question it.'
-    return [`The network's nearest live questions (${found.length}) — link one by its name (N…) and an answer key from its list, or write yours if none is the same:`,
+    if (!found.length) return 'The network has no open question near it — write_question it.'
+    return [`The network's nearest open questions (${found.length}) — link one by its name (N…) and an answer key from its list, or write yours if none is the same:`,
         ...found.map(q => {
             const id = q.ref.slice(2)
-            return `- ${name(id)}${q.part ? ` [company part ${q.part}]` : ''}: ${q.question}${q.resolve_by ? ` (decided by ${q.resolve_by})` : ''}${q.given ? ` [only if "${q.given.question}" → ${q.given.answer}]` : ''}\n    ${(network.run?.nodes ?? []).concat(network.cnodes ?? []).find(n => n.node_id === id)?.options?.filter(o => !o.dormant).map(o => `${o.key} "${o.label}" ${pct(oddsOf(id, o.key))}`).join(' · ') ?? ''}`
+            return `- ${name(id)}: ${q.question}${q.resolve_by ? ` (decided by ${q.resolve_by})` : ''}${q.given ? ` [only if "${q.given.question}" → ${q.given.answer}]` : ''}\n    ${byId.get(id).options.map(o => `${o.key} "${o.label}" ${pct(oddsOf(id, o.key) ?? o.p)}`).join(' · ')}`
         })].join('\n')
 }
 
@@ -264,6 +250,7 @@ const _io = {
     news: fetchStockNews, earningsRows: getEarningsRowsRaw, transcript: getEarningsCallTranscript,
     latest: latestFiling, text: filingText, fed: () => fetchFedEvents({ days: 120 }), state: (s) => companyState(s),
     filings8k: (s, since) => get8kFilings(s, { since }),
+    openNodes: () => openNodes(),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -328,31 +315,18 @@ export function makeRunHandlers(ctx, io = _io) {
             const st = await io.state(t)
             return st ? stateText(st, named) : `${t}: the house cannot read it (no price).`
         }, 'read the state'),
-        find_question: h('find_question', ({ question }) => foundText(question, ctx.network, (id, k) => ctx.book.oddsOf(id, k), ctx.handles ? (id) => ctx.handles.of(id) : undefined), 'search the network'),
+        find_question: h('find_question', async ({ question }) => foundText(question, await io.openNodes(), (id, k) => ctx.book.oddsOf(id, k), ctx.handles ? (id) => ctx.handles.of(id) : undefined), 'search the network'),
         write_question: h('write_question', (raw) => {
             // `under` names a network answer by his name for it (N3): the network's id behind it.
             const say = (text) => (ctx.handles ? ctx.handles.speak(text) : text)
             const q = raw?.under?.node_id && ctx.handles?.id(raw.under.node_id) ? { ...raw, under: { ...raw.under, node_id: ctx.handles.id(raw.under.node_id) } } : raw
-            const c = checkQuestion(q, { symbol: sym, today: ctx.today })
+            const c = checkQuestion(q, { today: ctx.today })
             if (!c.ok) return `Not written: ${say(c.reason)}`
             const added = ctx.book.add(c.value)
             if (!added.ok) return `Not written: ${say(added.reason)}`
             const v = added.value
-            return `Written (held for the run; it goes into the network with your trade): ${v.id} — "${v.question}" decided by ${v.decided_by} (${v.source}). Answers: ${v.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(v.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(v.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${v.id}", option: "<key>" }.`
+            return `Written (held for the run; it goes into the network with your trade): ${v.id} — "${v.question}" decided by ${v.decided_by} (${v.source}). Answers: ${v.options.map(o => `${o.key} ${pct(o.p)} ${o.moves}${o.moves === 'none' ? '' : ` ${o.size}`}`).join(' · ')}. Rest a scenario on it as { node_id: "${v.id}", option: "<key>" }.`
         }, 'write the question'),
-        end_branch: h('end_branch', ({ ends = [] }) => {
-            const say = (text) => (ctx.handles ? ctx.handles.speak(text) : text)
-            const lines = (Array.isArray(ends) ? ends : []).map(({ question, option, why } = {}) => {
-                const r = ctx.book.endBranch(ctx.handles?.id(question) ?? question, option, why, ctx.mine ?? new Set())
-                return r.ok ? `Ended: ${question} / ${option} — ${String(why).trim()}.` : `Not ended: ${say(r.reason)}`
-            })
-            return lines.length ? lines.join('\n') : 'Not ended: give ends — [{ question, option, why }]'
-        }, 'end the answers'),
-        price_eps: h('price_eps', ({ beats, in_line, misses, why }) => {
-            const r = ctx.book.priceEps({ beats, in_line, misses }, why)
-            if (!r.ok) return `Not priced: ${r.reason}`
-            return `Priced (it goes into the network with your trade): ${r.value.id} — ${r.value.options.map(o => `${o.key} ${pct(o.p)}${ctx.book.oddsOf(r.value.id, o.key) !== o.p ? ` → ${pct(ctx.book.oddsOf(r.value.id, o.key))} calibrated` : ''}`).join(' · ')}. Rest a scenario on it as { node_id: "${r.value.id}", option: "<key>" }.`
-        }, 'price the EPS question'),
         submit_trade: h('submit_trade', (draft) => ctx.onSubmit(draft), 'save the trade'),
     }
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { diffState, diffText, restsOn, materialBar } from '../../services/prometheus/diff.js'
-import { triggersFor, changesText, lightRevision, revisePass, _setDeps, _resetSpent, MAX_AGE_DAYS, MAX_EVENT_WAKES } from '../../services/prometheus/revision.js'
+import { triggersFor, changesText, lightRevision, revisePass, _setDeps, _resetSpent, MAX_AGE_DAYS } from '../../services/prometheus/revision.js'
 import { completeTrade } from '../../services/prometheus/pricing.js'
 import { checkTrade } from '../../services/prometheus/model.js'
 
@@ -153,7 +153,6 @@ test('a pass: full re-models first by trigger, under the caps; light saves; a tr
         state: async (s) => state({ symbol: s, input: { ...INPUT, paths: [{ ...INPUT.paths[0], p: 0.99 }, { ...INPUT.paths[1], p: 0.01 }, INPUT.paths[2]] },
             ...(s === 'FLIP' || s === 'NEW' ? { network: { near: { call: 'lose' }, market: MARKET } } : {}) }),
         nodes: async () => (nodes),
-        wakes: async () => new Map(),
         run: async (s, o) => { runs.push([s, o.trigger.kind, o.changes]); return { ok: true, cost_usd: 0.05 } },
         save: async (t) => { saves.push(t); return { ok: true, value: t } },
         now: () => new Date(`${TODAY}T12:00:00Z`),
@@ -168,70 +167,9 @@ test('a pass: full re-models first by trigger, under the caps; light saves; a tr
     _resetSpent()
 })
 
-test('an unasked event (the register\'s gap) wakes him at once — first, and outside the caps', async () => {
-    _resetSpent()
-    const a = { ...trade({ symbol: 'AAA' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const b = { ...trade({ symbol: 'BBB' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const old = { ...trade({ symbol: 'OLD' }), made_at: '2026-10-01T00:00:00.000Z', modeled_at: '2026-10-01T00:00:00.000Z' }
-    const runs = []
-    _setDeps({
-        trades: async () => [old, a, b],
-        state: async (s) => state({ symbol: s }),
-        nodes: async () => [],
-        wakes: async () => new Map([['AAA', { kind: 'event_unasked', detail: 'the report on 2026-12-09: it has no story question' }], ['BBB', { kind: 'event_unasked', detail: 'the report on 2026-12-10: its EPS question is not priced' }]]),
-        wakeTries: async () => new Map(), wakeNote: async () => {},
-        run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: true, cost_usd: 5 } },
-        save: async (t) => ({ ok: true, value: t }),
-        now: () => new Date(`${TODAY}T12:00:00Z`),
-    })
-    const r = await revisePass({ maxFull: 1, maxUsd: 3 })
-    assert.deepEqual(runs, [['AAA', 'event_unasked'], ['BBB', 'event_unasked'], ['OLD', 'max_age']], 'both gaps past the caps, and their spend leaves the day\'s budget to the rest')
-    assert.deepEqual(r.waiting, [])
-    const t = triggersFor(a, state({ symbol: 'AAA' }), { nodes: [], today: TODAY, wake: { detail: 'x' } })
-    assert.equal(t.full[0].kind, 'event_unasked')
-    assert.equal(triggersFor(a, state({ symbol: 'AAA' }), { nodes: [], today: TODAY, wake: { kind: 'follow_up_gap', detail: 'x' } }).full[0].kind, 'follow_up_gap')
-    _setDeps({ wakes: async () => new Map() })
-    _resetSpent()
-})
-
-test('an unasked event wakes a name at most MAX_EVENT_WAKES times a report — then held; each run noted', async () => {
-    _resetSpent()
-    const a = { ...trade({ symbol: 'AAA' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const b = { ...trade({ symbol: 'BBB' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const runs = [], noted = []
-    _setDeps({
-        trades: async () => [a, b], state: async (s) => state({ symbol: s }), nodes: async () => [],
-        wakes: async () => new Map([['AAA', { kind: 'event_unasked', report_on: '2026-12-09', detail: 'x' }], ['BBB', { kind: 'event_unasked', report_on: '2026-12-10', detail: 'y' }]]),
-        wakeTries: async (keys) => { assert.deepEqual(keys, ['AAA|2026-12-09', 'BBB|2026-12-10']); return new Map([['AAA|2026-12-09', MAX_EVENT_WAKES]]) },
-        wakeNote: async (k, ok) => { noted.push([k, ok]) },
-        run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: false, reason: 'refused', cost_usd: 0.2 } },
-        save: async (t) => ({ ok: true, value: t }), now: () => new Date(`${TODAY}T12:00:00Z`),
-    })
-    const r = await revisePass()
-    assert.deepEqual(runs, [['BBB', 'event_unasked']])
-    assert.deepEqual(r.held, ['AAA'])
-    assert.deepEqual(noted, [['BBB|2026-12-10', false]])
-    _setDeps({ wakes: async () => new Map(), wakeTries: async () => new Map(), wakeNote: async () => {} })
-    _resetSpent()
-})
-
-test('a follow-up gap (one-source.md §2.6) wakes him INSIDE the caps, keyed by its branch, noted', async () => {
-    _resetSpent()
-    const a = { ...trade({ symbol: 'AAA' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const b = { ...trade({ symbol: 'BBB' }), made_at: '2026-11-25T00:00:00.000Z', modeled_at: '2026-11-25T00:00:00.000Z' }
-    const runs = [], noted = []
-    _setDeps({
-        trades: async () => [a, b], state: async (s) => state({ symbol: s }), nodes: async () => [],
-        wakes: async () => new Map([['AAA', { kind: 'follow_up_gap', branch: 'n1|yes', detail: 'x' }], ['BBB', { kind: 'follow_up_gap', branch: 'n2|no', detail: 'y' }]]),
-        wakeTries: async (keys) => { assert.deepEqual(keys, ['AAA|follow|n1|yes', 'BBB|follow|n2|no']); return new Map() },
-        wakeNote: async (k, ok) => { noted.push([k, ok]) },
-        run: async (s, o) => { runs.push([s, o.trigger.kind]); return { ok: true, cost_usd: 0.5 } },
-        save: async (t) => ({ ok: true, value: t }), now: () => new Date(`${TODAY}T12:00:00Z`),
-    })
-    const r = await revisePass({ maxFull: 1, maxUsd: 3 })
-    assert.deepEqual(runs, [['AAA', 'follow_up_gap']], 'the caps hold: one full a day here')
-    assert.deepEqual(r.waiting, [{ symbol: 'BBB', trigger: 'follow_up_gap' }])
-    assert.deepEqual(noted, [['AAA|follow|n1|yes', true]])
-    _setDeps({ wakes: async () => new Map(), wakeTries: async () => new Map(), wakeNote: async () => {} })
-    _resetSpent()
+test('the network\'s call flips on the new words too: up / down, and an old trade\'s win / lose against a new up / down', () => {
+    const t = (call) => ({ ...trade(), input: { ...INPUT, network_call: { near: { call }, far: null } } })
+    assert.equal(triggersFor(t('win'), state({ network: { near: { call: 'up' }, market: MARKET } }), { today: TODAY }).full.some(x => x.kind === 'call_flipped'), false, 'win and up are one side')
+    assert.equal(triggersFor(t('win'), state({ network: { near: { call: 'down' }, market: MARKET } }), { today: TODAY }).full[0].kind, 'call_flipped')
+    assert.equal(triggersFor(t('up'), state({ network: { near: { call: 'down' }, market: MARKET } }), { today: TODAY }).full[0].kind, 'call_flipped')
 })

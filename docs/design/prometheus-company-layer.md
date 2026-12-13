@@ -433,3 +433,37 @@ files read the old coverage; seven branch on the layer today.
 
 ### 11.2 Open
 - Nothing open from step 3.
+
+## 12. On the new network (Roy, 2026-12-13) — BUILT
+
+Roy: "the questions come out from the company going into the trade state. Prometheus decides if it's buy / sell / hold and
+the horizons and the price targets. From the trade state come out questions whose output is the setup state" — and "if I
+change the vars on .env, Prometheus gets whatever companies pass the gate I've set". The chain (state-chain.md): the
+network's company layer (network-architecture.md) → his trade → Proteus's setup.
+
+- **His input** (state.js) is the new network's company (network/company.js, the one reading the layers below share): its
+  NOW's questions with their odds, every answer reaching it from above (its industry's and themes' own answers, and the
+  influences to it), its timeline's call read at 6 and 24 months (its own, else its nearest parent's). A company the
+  network does not run reads its GICS industry's and its themes' answers only.
+- **His questions** rest on the company's questions in the network. A question he needs and it lacks is written in the
+  network's shape (a measure or an event; per answer moves / size / starts / lasts; an as-today answer) and committed with
+  his trade as an ordinary question on the company's entity, his odds its first price; the network's next weekly run
+  prices it again, maps it and checks whether it happened. Gone with the old network: the company parts, the EPS question
+  written by code (the network asks every company about its next results day), the story question rule, the follow-up rule
+  and end_branch, his calibration and its refit (network/grade.js grades every question, writer `forecast`).
+- **His feed** is the companies passing the network's gate (network/policy.js: NETWORK_COMPANY_GATE, _MONTHS), the
+  strongest parent call first, once a day from his tick. Names with a live trade are re-judged, not queued.
+- **Re-judging** reads the new network's answers (question_resolved); the call's flip compares sides (old win / lose read
+  as up / down). The event register's wakes for him (his EPS, story, follow-ups) are gone with them.
+- **The S&P** his BUY / SELL rule needs is still read from the old network until the indices are decided (Roy: "the indices
+  is a different discussion").
+- Not yet moved: **Proteus** still reads and writes the old network's questions (housePicture, company parts); a trade made
+  from now rests on new-network question ids his reads will not find there. He is next.
+
+- **Review fixes (same day):** an answer reaching the company both through a parent and through an influence reads as the
+  influence (the score's order: own, influence, parent); answers carry down from every ancestor (the sector's, the
+  economy's), not only the parents'; the network's records are read once and shared for a minute (a pass over 355 trades
+  reads them once); the network's own steps (--redo, the centring check) never drop a question he wrote; a company
+  carrying an open question of his stays open at the gate, so it is priced weekly. His live trades from before rest on
+  the old network's questions: their first passes see those paths gone and re-model them on the new network, inside
+  revision.js's caps (12 a day, $3 a day — about a month for all of them).
