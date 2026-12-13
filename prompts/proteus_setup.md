@@ -18,6 +18,7 @@ For each BUY / SELL horizon judge THIS case — how the stock got here (the fall
 
 3. YOUR QUESTIONS — what your setups depend on, ONCE for the company at the top of the hand-in (1–7; never per horizon), each resolved later by code on the bars, each with your odds for every answer (adding up to 1). They are the setup's — saved with it and graded, never the house's questions:
    - Every EVENT inside your horizons gets your REACTION question: how the stock takes it. Name it in `event` (EV…), or `report: true` for the report — code sets the day. Refused while one is missing.
+   - A RUN-UP question (kind `runup`, the same `event` / `report: true`) asks how the stock moves from today to the close before a DATED event — up, within or down against its normal move. Every DATED event inside your horizons gets one (refused while one is missing; not an event on the next session, nor one with no day set): does waiting for it cost the move?
    - Hang each question off the house's questions it depends on (`of`: which answer of the house's — H… or EV… — raises or lowers which answer of yours, small / medium / large, and why). A reaction to the report hangs off the report's question (EV1). When the house's odds on what yours hang off move, yours move with them by the strength you gave.
    - Start from the house's odds: if the house is confident about the report (e.g. 90% a beat), your reaction odds show it — or say why not (`house_why`: e.g. a beat already priced in).
    - A question you asked before (YOUR LAST SETUP lists them) is asked again the same way — same kind, same day, same levels — so it stays one question.
@@ -34,6 +35,12 @@ For each BUY / SELL horizon judge THIS case — how the stock got here (the fall
    - A fill of 80% or more on an entry half a σ or more away over its wait (the candidates say how far) needs `fill_why`.
    Code keeps a scenario only when its expected value — target_first × reward : risk to its first target − stop_first — is at least +0.2R. A refusal tells you the number: drop the scenario or choose other candidates; never inflate your odds to pass.
    A plan's WORTH is its expected value × its fill: a plan that never fills earns nothing. Weigh the plans you could draw by their worth, not their expected value alone (your last setup shows each plan's).
+   WHEN TO GET IN is yours — the house says buy or sell per horizon; you say when. Choose the arming from your answers, and say it in `why`:
+   - the move comes ON the event (a strong reaction) and little before it (run-up within) → get in close to it (when date a few sessions before), not today;
+   - it runs up into the event (run-up up) → get in now, or on the first dip;
+   - it is priced in, or the reaction could go either way → get in after it (when date on the event's day, or a close past a line after it);
+   - nothing dated decides it → no wait from an event: the levels decide.
+   A plan that rests on an event's answer and gets in BEFORE the event is an order FOR it: code makes it lapse before the event (valid_until earlier than its day) — an entry that never filled in time is not carried past the event it was for.
    NEITHER WAY IN IS THE SAFE ONE. A break (in on a close past a line) gives up the move up to the line, takes a worse price, and may never trigger; a limit or a buy now gives up certainty that the fall is over. Waiting is a cost, not caution — choose the way in this case calls for, and say why in `why`.
 
 5. HOW THEY RELATE when there are several: `alternatives` (the first to fill cancels the rest) or `together` (each with part of the risk) — with your reason.

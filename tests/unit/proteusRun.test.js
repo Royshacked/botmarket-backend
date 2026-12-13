@@ -185,7 +185,7 @@ test('the house\'s questions in his opening, from the network\'s nodes on the co
     ]
     const q = (odds) => ({ id: 'q1', kind: 'reaction', text: 'how the report lands', by: '2027-01-29', report: true,
         answers: [{ id: 'up', odds: odds[0], ends: 'e' }, { id: 'within', odds: odds[1], ends: 'e' }, { id: 'down', odds: odds[2], ends: 'e' }], of: [{ node: 'EV1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium' }] })
-    const hand = (odds) => (o) => { opening = o; const g = goodHand(o); g.horizons[0].questions = undefined; g.horizons[0].scenarios[0].answer = 'q1.up'; return { questions: [q(odds)], ...g } }
+    const hand = (odds) => (o) => { opening = o; const g = goodHand(o); g.horizons[0].questions = undefined; g.horizons[0].scenarios[0].answer = 'q1.up'; g.horizons[0].scenarios[0].valid_until = '2027-01-20'; return { questions: [q(odds), { id: 'r1', kind: 'runup', text: 'into the report', report: true, answers: [{ id: 'up', odds: 0.3, ends: 'e' }, { id: 'within', odds: 0.5, ends: 'e' }, { id: 'down', odds: 0.2, ends: 'e' }] }], ...g } }
     const d = deps({ saved, hands: [hand([0.35, 0.35, 0.3]), hand([0.6, 0.3, 0.1])] })
     const r = await runSetups('ACME', { trigger: { kind: 'trade' } }, { ...d, state: async () => ({ calendar: [], nodes }) })
     assert.equal(r.ok, true, r.reason)
@@ -198,6 +198,7 @@ test('the house\'s questions in his opening, from the network\'s nodes on the co
     assert.equal(his.key, 'proteus|ACME|reaction|2027-01-21')
     assert.deepEqual(his.of.map(o => [o.node_id, o.p0]), [['q_res', 0.9]])
     assert.deepEqual(saved[0].horizons[0].scenarios[0].rests_on, { question: 'q1', answer: 'up' })
+    assert.deepEqual(saved[0].horizons[0].scenarios[0].before, { on: '2027-01-21', what: 'the results' }, 'an order for the report lapses before it (the timing step)')
     assert.deepEqual(saved[0].rests_on, ['q_res'], "the doc rests on the house's question his hangs off")
 })
 

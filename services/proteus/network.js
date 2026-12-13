@@ -101,6 +101,7 @@ export function oddsNow(q, byId = new Map()) {
 export function sameKey(q) {
     if (q.kind === 'reaction') return q.upon ? `reaction|upon:${q.upon}` : `reaction|${q.on}`
     if (q.kind === 'calm') return `calm|${q.by}`
+    if (q.kind === 'runup') return `runup|${q.on}`
     const levels = (q.answers ?? []).filter(a => !a.none).map(a => `${a.chart}:${a.dir}:${a.level}`).sort().join(',')
     return `first|${q.by}|${levels}`
 }

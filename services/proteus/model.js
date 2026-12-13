@@ -39,10 +39,12 @@ export const OF_DIRECTIONS = Object.freeze(['raises', 'lowers'])
 export const OF_STRENGTHS = Object.freeze(['small', 'medium', 'large'])
 export const RELATIONS = Object.freeze(['alternatives', 'together'])
 export const WHEN_KINDS = Object.freeze(['now', 'date', 'close'])
-export const QUESTION_KINDS = Object.freeze(['first', 'reaction', 'calm'])
+export const QUESTION_KINDS = Object.freeze(['first', 'reaction', 'calm', 'runup'])
 /** The fixed answers of the fixed-answer kinds. `reaction` — the close on the day against the close before: over 1 ATR up /
- *  within / over 1 ATR down; `calm` — the ATR(14) back within 1.1× its normal by the date. */
-export const FIXED_ANSWERS = Object.freeze({ reaction: ['up', 'within', 'down'], calm: ['yes', 'no'] })
+ *  within / over 1 ATR down; `calm` — the ATR(14) back within 1.1× its normal by the date; `runup` (THE TIMING STEP, Roy
+ *  2026-12-13: "so the BUY NOW or WAIT UNTIL… actually mean something") — from today's close to the close before a dated
+ *  event: over its normal move up (1 ATR × √sessions) / within / over it down. */
+export const FIXED_ANSWERS = Object.freeze({ reaction: ['up', 'within', 'down'], calm: ['yes', 'no'], runup: ['up', 'within', 'down'] })
 export const SUM_TOLERANCE = 0.011
 /** A fill chance this high on an entry this far (σ over its wait) is a claim to explain (fill_why) — a check, not a cap. */
 export const FILL_SURE = 0.8, FAR_SIGMA = 0.5
@@ -94,6 +96,18 @@ function checkQuestion(q, { today, ends, vocab, ids, report }) {
     ids.add(id)
     if (!QUESTION_KINDS.includes(q.kind)) return `question ${id}: kind must be one of ${QUESTION_KINDS.join(' / ')}`
     if (!str(q.text)) return `question ${id}: say the question in words (text)`
+    if (q.kind === 'runup') {
+        // The run-up to a dated event: code sets the day (the event's first close, as a reaction's); read up to the close before.
+        if (q.report === true) {
+            const first = firstCloseAfter(report)
+            if (!first) return `question ${id}: no report date is known — a run-up needs a dated event`
+            q.on = first
+        }
+        if (!isDay(q.on)) return `question ${id}: a run-up is to a DATED event — name it (event: EV…, or report: true); an event with no day set has no run-up to ask`
+        if (q.on > ends) return `question ${id}: its event (${q.on}) is past your horizons' end ${ends}`
+        if (q.on <= nextWeekday(today)) return `question ${id}: its event is the next session — there is no run-up to ask`
+        q.by = q.on
+    }
     if (!isDay(q.by) || q.by <= today || q.by > ends) return `question ${id}: \`by\` must be a date after ${today} and no later than the horizon's end ${ends}`
     const answers = Array.isArray(q.answers) ? q.answers : []
     if (answers.length < 2) return `question ${id}: at least two answers`
@@ -185,21 +199,26 @@ export function checkQuestions(raw, { cands, today, report = null, house = [] })
         if (b) return { ok: false, reason: b }
         const e = checkQuestion(q, { today, ends, vocab, ids, report })
         if (e) return { ok: false, reason: e }
-        const k = q.kind === 'reaction' ? (q.upon ? `reaction|upon:${q.upon}` : `reaction|${q.on}`) : q.kind === 'calm' ? `calm|${q.by}` : null
+        const k = q.kind === 'reaction' ? (q.upon ? `reaction|upon:${q.upon}` : `reaction|${q.on}`) : q.kind === 'calm' ? `calm|${q.by}` : q.kind === 'runup' ? `runup|${q.on}` : null
         if (k && same.has(k)) return { ok: false, reason: `question ${q.id}: you ask that already (${k.replace('|', ' on ')}) — one question, once` }
         if (k) same.add(k)
         const of = checkOf(q, house, { eps })
         if (!of.ok) return of
         const u = checkUnder(q, out)
         if (u.reason) return { ok: false, reason: u.reason }
-        out.push({ id: q.id, kind: q.kind, ...(u.under ? { under: u.under } : {}), text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event_node ? { event: q.event_node } : {}), ...(q.report === true ? { report: true } : {}),
+        out.push({ id: q.id, kind: q.kind, ...(u.under ? { under: u.under } : {}), text: str(q.text), by: q.by, ...(q.on ? { on: q.on } : {}), ...(q.upon ? { upon: q.upon } : {}), ...(q.event_node ? { event: q.event_node } : {}), ...(q.event_what ? { event_what: q.event_what } : {}), ...(q.report === true ? { report: true } : {}),
             answers: q.answers.map(a => ({ id: a.id, odds: a.odds, ...(a.none ? { none: true } : a.chart ? { chart: a.chart, dir: a.dir, level: r2(a.level) } : {}), ...(str(a.ends, 240) ? { ends: str(a.ends, 240) } : {}) })),
             of: of.value, ...(str(q.house_why) ? { house_why: str(q.house_why, 600) } : {}) })
     }
     // EVERY EVENT within his horizons has his reaction (one-source.md §3.2; Roy, 2026-12-07: "any known event of the
     // company") — the report's included, when its EPS question is live.
-    const missing = house.filter(h => h.event && eventDue(h.event, { today, ends, report }) && !out.some(q => q.event === h.node_id))
+    const missing = house.filter(h => h.event && eventDue(h.event, { today, ends, report }) && !out.some(q => q.kind === 'reaction' && q.event === h.node_id))
     if (missing.length) return { ok: false, reason: `every known event within your horizons needs your reaction question (kind reaction, \`event\`: its name) — missing: ${missing.map(h => `${h.handle} (${h.event.kind === 'report' ? 'the report' : h.event.what})`).join(', ')}` }
+    // THE TIMING STEP (Roy, 2026-12-13): every DATED event within his horizons has his run-up too — whether waiting for it
+    // costs the move is what times his entry. Not one on the next session (no run-up to ask), nor one with no day set.
+    const dated = (h) => { const d = eventDay(h.event, report); return h.event.on || h.event.kind === 'report' ? d : null }
+    const noRun = house.filter(h => h.event && eventDue(h.event, { today, ends, report }) && dated(h) && dated(h) > nextWeekday(today) && !out.some(q => q.kind === 'runup' && q.event === h.node_id))
+    if (noRun.length) return { ok: false, reason: `every dated event within your horizons needs your run-up question too (kind runup, \`event\`: its name — or report: true) — missing: ${noRun.map(h => `${h.handle} (${h.event.kind === 'report' ? 'the report' : h.event.what})`).join(', ')}` }
     // FOLLOW-UPS (one-source.md §2.6 — "Proteus has follow ups as the rest"): every answer at 20%+ has a follow-up under it
     // or its `ends` (why none).
     const open = openOfMine(out)
@@ -250,10 +269,13 @@ export const eventDue = (ev, { today, ends, report = null }) => { const d = even
  */
 export function bindEvent(q, house = [], { report = null, eps = null } = {}) {
     if (q.event == null) {
-        if (q.kind === 'reaction' && q.report === true && eps) q.event_node = eps.node_id
+        if (['reaction', 'runup'].includes(q.kind) && q.report === true) {
+            if (eps) q.event_node = eps.node_id
+            q.event_what = 'the results'
+        }
         return null
     }
-    if (q.kind !== 'reaction') return `question ${q.id}: only a reaction question reacts to an event (event)`
+    if (q.kind !== 'reaction' && q.kind !== 'runup') return `question ${q.id}: only a reaction or a run-up question names an event (event)`
     const evs = house.filter(h => h.event)
     const h = evs.find(x => x.handle === q.event)
     if (!h) {
@@ -262,6 +284,7 @@ export function bindEvent(q, house = [], { report = null, eps = null } = {}) {
         return `question ${q.id}: event — ${q.event} is not one of the events (${known})${plain ? `; ${q.event} is a question, not an event — hang off it with \`of\`, and react to an EV… or the report (report: true)` : ''}`
     }
     q.event_node = h.node_id
+    q.event_what = h.event.kind === 'report' ? 'the results' : str(h.event.what, 120) || 'the event'
     delete q.event
     if (h.event.kind === 'report') { q.report = true; return null }
     if (h.event.on) {
@@ -269,6 +292,7 @@ export function bindEvent(q, house = [], { report = null, eps = null } = {}) {
         if (!isDay(q.by) || q.by < q.on) q.by = q.on
         return null
     }
+    if (q.kind === 'runup') return `question ${q.id}: ${h.handle} has no day set — a run-up is to a dated event`
     delete q.on
     q.upon = h.node_id
     q.by = h.event.by
@@ -351,6 +375,16 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             if (!q || !q.answers.some(a => a.id === aid)) return { ok: false, reason: `${at}: answer ${s.answer} is not one of your questions' (write it q1.up — your questions are at the top, once)` }
             rests = { question: qid, answer: aid }
         }
+        // THE TIMING STEP (Roy, 2026-12-13): a plan resting on a DATED event (a reaction or run-up question of his with its
+        // day) that gets in BEFORE it is an order for the event — it lapses by the session before (its fill read on that
+        // close at the latest). To get in after the event, it arms on the event's day (when date). Code's, no exception.
+        let before = null
+        const rq = rests ? qs.find(x => x.id === rests.question) : null
+        const evOn = rq && ['reaction', 'runup'].includes(rq.kind) && isDay(rq.on) && rq.on > today ? rq.on : null
+        if (evOn && !(w.kind === 'date' && w.on >= evOn)) {
+            if (s.valid_until >= evOn) return { ok: false, reason: `${at}: it rests on ${rq.id} (${rq.event_what ?? 'the event'}, read on ${evOn}) and gets in before it — an order for the event lapses before it: valid_until earlier than ${evOn}. To get in after it instead, arm on when date ${evOn} or later` }
+            before = { on: evOn, what: rq.event_what ?? null }
+        }
         // His odds, given a fill, and the EV.
         const o = s.odds ?? {}
         if (!p01(o.fill) || !p01(o.target_first) || !p01(o.stop_first) || o.target_first + o.stop_first > 1 + SUM_TOLERANCE) return { ok: false, reason: `${at}: odds — fill (the order fills by valid_until), and GIVEN a fill target_first and stop_first, each 0–1, the two at most 1 together (the rest: the time exit)` }
@@ -371,7 +405,7 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
             when: w.kind === 'now' ? { kind: 'now' } : { kind: w.kind, ...(w.kind === 'date' ? { on: w.on } : { chart: w.chart, dir: w.dir, level: px(w.level) }), why: str(w.why, 600) },
             // WORTH: the expected value with the fill counted — a wait's cost (2026-12-08: 76 of 108 plans were breaks, worth
             // +0.22R typical against a dip's +0.35R; the check never saw the fill). A fact shown back, never a gate.
-            valid_until: s.valid_until, odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, worth: worthOf(ev, o.fill), rests_on: rests,
+            valid_until: s.valid_until, ...(before ? { before } : {}), odds: { fill: o.fill, target_first: o.target_first, stop_first: o.stop_first }, ev, worth: worthOf(ev, o.fill), rests_on: rests,
             ...(str(s.stop_why) ? { stop_why: str(s.stop_why, 600) } : {}), ...(str(s.fill_why) ? { fill_why: str(s.fill_why, 600) } : {}), ...(str(s.target_why) ? { target_why: str(s.target_why, 600) } : {}),
         })
     }

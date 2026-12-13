@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { sameKey } from '../../services/proteus/network.js'
 
 import { gatedTrade, checkSetups, checkHorizon, checkQuestions, checkOf, checkUnder, openOfMine, bindEvent, eventDay, evOf, levelVocabulary, firstCloseAfter, nextWeekday, MIN_EV, HOUSE_CONFIDENT } from '../../services/proteus/model.js'
 
@@ -222,6 +223,8 @@ const EV_HOUSE = [
 const ANS = [{ id: 'up', odds: 0.5, ends: 'e' }, { id: 'within', odds: 0.3, ends: 'e' }, { id: 'down', odds: 0.2, ends: 'e' }]
 const react = (id, over) => ({ id, kind: 'reaction', text: `reaction ${id}`, answers: ANS, ...over })
 const ofH = (h, opt) => [{ node: h, option: opt, answer: 'up', direction: 'raises', strength: 'medium' }]
+// The run-ups every dated event within his horizons now needs (the timing step): the report and the FDA decision.
+const RUNS = [{ id: 'r1', kind: 'runup', text: 'into the report', report: true, answers: ANS }, { id: 'r2', kind: 'runup', text: 'into the FDA decision', event: 'H2', answers: ANS }]
 
 test('bindEvent: a dated event read on its first close (by at least that day); one with no day on the day it is answered; the report as before', () => {
     const d = react('q1', { event: 'H2', by: '2027-01-05' })
@@ -237,7 +240,7 @@ test('bindEvent: a dated event read on its first close (by at least that day); o
     bindEvent(legacy, EV_HOUSE, { eps: EV_HOUSE[0] })
     assert.equal(legacy.event_node, 'n_eps', 'report: true is the report event')
     assert.match(bindEvent(react('q5', { event: 'H9' }), EV_HOUSE), /H9 is not one of the events \(H1 the report, H2 the FDA decision/)
-    assert.match(bindEvent({ id: 'q6', kind: 'calm', event: 'H2' }, EV_HOUSE), /only a reaction question reacts to an event/)
+    assert.match(bindEvent({ id: 'q6', kind: 'calm', event: 'H2' }, EV_HOUSE), /only a reaction or a run-up question names an event/)
     // A plain question named as the event (49 of 156 refused hand-ins before 2026-12-08): told what it is.
     const withPlain = [...EV_HOUSE, { handle: 'H7', node_id: 'n_ai', what: 'the trade rests on it', options: [{ key: 'yes', p: 0.5 }, { key: 'no', p: 0.5 }] }]
     assert.match(bindEvent(react('q7', { event: 'H7' }), withPlain), /H7 is a question, not an event — hang off it with `of`, and react to an EV… or the report \(report: true\)/)
@@ -251,14 +254,17 @@ test('every known event within his horizons needs his reaction, hanging off its 
         react('q2', { event: 'H2', of: ofH('H2', 'approved') }),
         react('q3', { event: 'H3', of: ofH('H3', 'closes') }),
     ]
-    const r = checkQuestions(all, ctx)
+    const r = checkQuestions([...all, ...RUNS], ctx)
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.value.map(q => [q.event, q.on ?? null, q.upon ?? null]), [['n_eps', '2026-12-11', null], ['n_fda', '2027-01-18', null], ['n_deal', null, 'n_deal']])
+    assert.deepEqual(r.value.slice(0, 3).map(q => [q.event, q.on ?? null, q.upon ?? null]), [['n_eps', '2026-12-11', null], ['n_fda', '2027-01-18', null], ['n_deal', null, 'n_deal']])
     assert.equal(r.value[1].of[0].node_id, 'n_fda', 'the reaction hangs off its event\'s question')
     assert.match(checkQuestions(all.slice(0, 2), ctx).reason, /missing: H3 \(the deal closes\)/)
     assert.match(checkQuestions(all.slice(1), ctx).reason, /missing: H1 \(the report\)/)
     assert.match(checkQuestions([all[0], react('q2', { event: 'H2', of: ofH('H3', 'closes') }), all[2]], ctx).reason, /reaction to "the FDA decision" hangs off its question — of: H2/)
     assert.match(checkQuestions([...all, react('q4', { event: 'H3', of: ofH('H3', 'closes') })], ctx).reason, /q4: you ask that already/)
+    // The timing step: the dated ones need a run-up too; the deal (no day set) does not.
+    assert.match(checkQuestions(all, ctx).reason, /needs your run-up question too .* missing: H1 \(the report\), H2 \(the FDA decision\)/)
+    assert.match(checkQuestions([...all, RUNS[0]], ctx).reason, /missing: H2 \(the FDA decision\)$/)
 })
 
 test('follow-ups (one-source.md §2.6): under his own answer written before it, 4 levels at most; every answer at 20%+ followed or ended', () => {
@@ -330,4 +336,37 @@ test('gatedTrade: an ask is matched on the horizon\'s key AND its end (a revisio
     assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long', ends_on: '2027-09-30' }]).horizons.length, 1)
     assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long', ends_on: '2027-03-31' }]).horizons.length, 0)
     assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long' }]).horizons.length, 1, 'an ask with no end: the key alone')
+})
+
+// ─── the timing step (Roy, 2026-12-13): a run-up question; an order for an event lapses before it ───
+test('a run-up question: to a dated event (its day code\'s), never to one with no day; its key one per event day', () => {
+    const ctx = { cands: CANDS, today: TODAY, report: REPORT, house: EV_HOUSE }
+    const base = [react('q1', { report: true, by: '2026-12-31', of: ofH('H1', 'beats') }), react('q2', { event: 'H2', of: ofH('H2', 'approved') }), react('q3', { event: 'H3', of: ofH('H3', 'closes') })]
+    const run = (over) => ({ id: 'q4', kind: 'runup', text: 'into the FDA decision', answers: ANS, ...over })
+    const r = checkQuestions([...base, RUNS[0], run({ event: 'H2' })], ctx)
+    assert.equal(r.ok, true, r.reason)
+    assert.deepEqual([r.value[4].on, r.value[4].by, r.value[4].event_what], ['2027-01-18', '2027-01-18', 'the FDA decision'])
+    assert.match(checkQuestions([...base, run({ event: 'H3' })], ctx).reason, /H3 has no day set — a run-up is to a dated event/)
+    assert.match(checkQuestions([...base, run({})], ctx).reason, /a run-up is to a DATED event/)
+    const rep = checkQuestions([...base, RUNS[1], run({ report: true })], ctx)
+    assert.equal(rep.ok, true, rep.reason)
+    assert.deepEqual([rep.value[4].on, rep.value[4].event_what], ['2026-12-11', 'the results'])
+    assert.match(checkQuestions([...base, RUNS[0], run({ event: 'H2' }), run({ id: 'q5', event: 'H2' })], ctx).reason, /q5: you ask that already/)
+    assert.equal(sameKey({ kind: 'runup', on: '2027-01-18' }), 'runup|2027-01-18')
+})
+
+test('an order for an event lapses before it; one armed on the event\'s day gets in after it; a plan on no event is free', () => {
+    const qs = [react('q1', { report: true, by: '2026-12-31', of: ofH('H1', 'beats') }), react('q2', { event: 'H2', of: ofH('H2', 'approved') }), react('q3', { event: 'H3', of: ofH('H3', 'closes') }), ...RUNS]
+    const sc = (over) => ({ id: 'A', label: 'the dip', entry: 'E1', stop: 'S1', targets: ['T1'], valid_until: '2027-03-31', answer: 'q2.up', odds: { fill: 0.4, target_first: 0.5, stop_first: 0.5 }, ...over })
+    const run = (s) => checkSetups({ questions: qs, horizons: [{ key: 'h1', setup: true, why: 'a plan', scale: 'long', scenarios: [s] }] }, { cands: CANDS, trade: TRADE, today: TODAY, report: REPORT, house: EV_HOUSE })
+    assert.match(run(sc()).reason, /rests on q2 \(the FDA decision, read on 2027-01-18\) and gets in before it — .*valid_until earlier than 2027-01-18/)
+    const ok = run(sc({ valid_until: '2027-01-15' }))
+    assert.equal(ok.ok, true, ok.reason)
+    assert.deepEqual(ok.value.horizons[0].scenarios[0].before, { on: '2027-01-18', what: 'the FDA decision' })
+    const after = run(sc({ when: { kind: 'date', on: '2027-01-18', why: 'after the decision' } }))
+    assert.equal(after.ok, true, after.reason)
+    assert.equal(after.value.horizons[0].scenarios[0].before, undefined)
+    const free = run(sc({ answer: 'q3.up' }))
+    assert.equal(free.ok, true, free.reason)
+    assert.equal(free.value.horizons[0].scenarios[0].before, undefined, 'an event with no day set: no lapse')
 })

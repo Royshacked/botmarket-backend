@@ -247,3 +247,25 @@ each horizon's setup AND, where they fit together, one combined plan:
 - **Opposite sides**: no combination — the conflict is named (UWMC).
 - Saved on the doc (`combined` / `conflict`), paper-tracked and graded as one more horizon (no blind of its own).
   On dev, 2026-12-13: 18 combined (5 one entry, 13 staged), 1 conflict.
+
+## 11. The timing step (Roy, 2026-12-13)
+
+"So the BUY NOW or WAIT UNTIL… actually mean something." The split: Prometheus says buy / hold / sell per horizon,
+measured from today; **when to get in is Proteus's**.
+
+- **A run-up question** (kind `runup`, model.js): from today's close to the close before a DATED event (`event` EV…, or
+  `report: true`; code sets the day as a reaction's), up / within / down against its normal move (1 ATR × √sessions).
+  Resolved by code once the event's day has a bar (grading.resolveQuestion); its blind base rate replays the same span on
+  the stock's past. REQUIRED on every dated event within his horizons (as a reaction is), not one on the next session; an
+  event with no day set has no run-up.
+- **An order for an event lapses before it** (checkHorizon): a plan resting on a reaction or run-up of his with a day, that
+  gets in before it (when now / close, or a date before the event), must have `valid_until` earlier than the event's day;
+  it carries `before: { on, what }`. To get in after the event it arms on `when date` on or after its day. No exception.
+- **His prompt** (proteus_setup.md, "WHEN TO GET IN"): the arming from his reaction and run-up answers — the move on the
+  event and little before it → close to it; a run-up → now or the first dip; priced in or two-sided → after it; nothing
+  dated → the levels decide. He says why.
+- **The page's headline** (frontend houseTrade.utils entryHead) follows his plan worth most (bestPlan: EV × fill): "Buy now." only at today's price;
+  "Buy on a dip to $X"; "Buy on a close above $X"; "Buy from Jan 20, 2027, on a dip to $X, before the results on Feb 10,
+  2027". A HOLD before the BUY with his plan on the longer horizon: his entry decides, the short hold said as no gain; with
+  no plan, the wait the horizons show, as before.
+- Live setups drawn before this keep their dates until his next redraw.

@@ -310,3 +310,20 @@ test('gradePass: no calibration since 2026-12-13 — his odds are graded against
     const r = await gradePass({ read: async () => ({ collection: coll }), write: async () => ({ collection: coll }), now: () => new Date('2027-01-10T23:00:00Z') })
     assert.deepEqual(r, { ok: true, graded: 0, waiting: 0 })
 })
+
+test('a run-up (the timing step) resolves once its event\'s day has a bar: the close he asked on to the close before, against its normal move; its base rate replays that span', () => {
+    const base = history()
+    const last = base.at(-1)
+    const as_of = last.date
+    const climb = Array.from({ length: 9 }, (_, i) => { const c = last.close * (1 + 0.025 * (i + 1)); return [c, c * 1.01, c * 0.99, c] })
+    const ev = [climb.at(-1)[3], climb.at(-1)[3], climb.at(-1)[3] * 0.8, climb.at(-1)[3] * 0.85]
+    const after = rows([...climb, ev], '2026-12-07')
+    const q = { id: 'q4', kind: 'runup', text: 'into the results', on: after.at(-1).date, by: after.at(-1).date, answers: [{ id: 'up' }, { id: 'within' }, { id: 'down' }] }
+    assert.equal(resolveQuestion(q, [...base, ...after], as_of, q.on), 'up', 'the climb before; the event day\'s drop is the reaction\'s, not the run-up\'s')
+    assert.equal(resolveQuestion(q, [...base, ...after.slice(0, -1)], as_of, after.at(-2).date), null, 'open until the event\'s day has a bar')
+    const quiet = rows([...flat(last.close, 9), ev], '2026-12-07')
+    assert.equal(resolveQuestion({ ...q, on: quiet.at(-1).date }, [...base, ...quiet], as_of, quiet.at(-1).date), 'within')
+    const b = baseRate(q, base, as_of)
+    assert.ok(b && b.n >= MIN_REPLAYS && b.on === 'replays')
+    assert.ok(Math.abs(b.p.up + b.p.within + b.p.down - 1) < 0.01 && b.p.within > b.p.up, 'a random walk mostly stays within its normal move')
+})

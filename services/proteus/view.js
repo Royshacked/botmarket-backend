@@ -20,7 +20,7 @@ export function setupsView(doc, trade) {
         entry: { kind: s.entry.kind, price: s.entry.price, chart: s.entry.kind === 'break' ? ((s.entry.chart ?? s.stop.chart) === 'week' ? 'week' : 'day') : null },
         stop: s.stop.price, targets: (s.targets ?? []).map(t => t.price), rr: s.targets?.[0]?.rr ?? null,
         when: s.when?.kind === 'now' || !s.when ? { kind: 'now' } : { ...s.when },
-        valid_until: s.valid_until, filled: s.filled ? { date: s.filled.date, price: s.filled.price } : null,
+        valid_until: s.valid_until, before: s.before ?? null, filled: s.filled ? { date: s.filled.date, price: s.filled.price } : null,
         odds: oddsOf(s.odds),
     })
     // A combined part's odds: its horizon's plan it was taken from (combine.js — the best by EV).

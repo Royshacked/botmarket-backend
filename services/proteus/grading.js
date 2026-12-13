@@ -63,6 +63,14 @@ function firstAnswer(q, rows, from, to, scale = 1) {
     }
     return q.answers.find(a => a.none)?.id ?? null
 }
+/** The run-up from rows[i0] to rows[i1] against its normal move (1 ATR at i0 × √sessions) → up / within / down. Pure. */
+const runupOf = (rows, i0, i1, atr) => {
+    const n = i1 - i0, lim = atr[i0]
+    if (n < 1) return 'within'
+    if (!Number.isFinite(lim)) return null
+    const ch = rows[i1].close / rows[i0].close - 1, band = lim * Math.sqrt(n)
+    return ch > band ? 'up' : ch < -band ? 'down' : 'within'
+}
 const reactionOf = (rows, i, atr) => {
     const ch = rows[i].close / rows[i - 1].close - 1, lim = atr[i - 1]
     if (!Number.isFinite(lim)) return null
@@ -93,6 +101,11 @@ export function resolveQuestion(q, rows, as_of, today) {
         for (let i = i0; i <= iBy; i++) if (ratio[i] != null && ratio[i] <= CALM_X) return 'yes'
         return rows.at(-1).date >= q.by || today > q.by ? 'no' : null
     }
+    if (q.kind === 'runup') {
+        // Known once the event's day has a bar: from the close he asked on to the close before the event.
+        if (!rows.some(b => b.date >= q.on)) return null
+        return runupOf(rows, i0 - 1, rows.findLastIndex(b => b.date < q.on), atrSeries(rows))
+    }
     return null
 }
 
@@ -119,6 +132,15 @@ export function baseRate(q, rows, as_of, { reports = [] } = {}) {
             if (a && a in counts) { counts[a]++; n++ }
         }
         return n >= (days ? 4 : MIN_REPLAYS) ? { ...shares(counts, n), n, on: days ? 'past reports' : 'all sessions' } : null
+    }
+    if (q.kind === 'runup') {
+        // The same span (his asking close to the close before the event) replayed on the stock's past.
+        const atr = atrSeries(rows), span = Math.max(1, sessions(as_of, q.on) - 1)
+        for (let s = Math.max(15, from); s + span <= iNow; s += REPLAY_STEP) {
+            const a = runupOf(rows, s, s + span, atr)
+            if (a && a in counts) { counts[a]++; n++ }
+        }
+        return n >= MIN_REPLAYS ? { ...shares(counts, n), n, on: 'replays' } : null
     }
     const ratio = q.kind === 'calm' ? atrRatios(rows) : null
     const now = ratio?.[iNow]
