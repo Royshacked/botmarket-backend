@@ -104,6 +104,10 @@ test('the department refuses in the user\'s words (no codes), and a failure stil
     const ceiling = rig({ ask: async () => ({ ok: false, reason: 'ceiling' }) })
     await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, ceiling.deps); await settle()
     assert.match(ceiling.posted[0].content, /done today's analyses — ask me again tomorrow/)
+    // A name the network has nowhere to put (no industry or theme of ours) is said in plain words.
+    const homeless = rig({ ask: async () => ({ ok: false, reason: 'not_in_network' }) })
+    await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, homeless.deps); await settle()
+    assert.match(homeless.posted[0].content, /no industry or theme of ours to follow it under yet/)
     const boom = rig({ ask: async () => { throw new Error('db down') } })
     await startAnalysis({ userId: 'u1', sessionId: 's1', company: 'CVX' }, boom.deps); await settle()
     assert.match(boom.posted[0].content, /couldn't finish its look at CVX/)

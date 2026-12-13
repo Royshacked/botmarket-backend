@@ -44,7 +44,7 @@ test('an empty day: no picks with its reason; without a reason, refused', () => 
 })
 
 // ─── the run ───
-const VIEW = { run: { as_of: '2026-12-07' }, note: { headline: 'Rates bite.' }, market: [] }
+const VIEW = { week: '2026-12-07', sectors: [], industries: [], themes: [] }
 function deps({ hands = [], blocks = BLOCKS, saved = [] } = {}) {
     return {
         gather: async () => ({ today: '2026-12-08', view: VIEW, blocks, skipped: [{ symbol: 'GAMMA', why: 'no bars' }] }),
@@ -91,7 +91,7 @@ test('runToday: too many refusals end the run, nothing saved; a broken call is a
 test('the judge\'s page: the day, the market, every block', () => {
     const t = openingText({ today: '2026-12-08', view: VIEW, blocks: BLOCKS })
     assert.match(t, /^TODAY: 2026-12-08\. 2 covered companies with a live setup\./)
-    assert.match(t, /THE MARKET \(the house view of 2026-12-07\):\nRates bite\./)
+    assert.match(t, /THE MARKET \(the network of 2026-12-07\)/)
     assert.match(t, /## ACME[\s\S]*## BETA/)
 })
 

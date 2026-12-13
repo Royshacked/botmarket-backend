@@ -39,7 +39,7 @@ test('onHouseSetups: a card a changed setup, the same one only relinked; the cha
     assert.deepEqual(r, { carded: 2, same: 0 })
     assert.equal(a.house.setup_id, 'd2', 'linked to the new doc')
     assert.equal(a.house_change.kind, 'redraw')
-    assert.deepEqual(cards[0].actions.map(x => x.id), ['confirm', 'dismiss'])
+    assert.deepEqual([cards[0].actions.primary.label, cards[0].actions.dismiss], ['Confirm', true])
     assert.equal(cards[0].payload.setupId, 'u_s1')
     assert.deepEqual(await onHouseSetups({ before: null }), { carded: 0, same: 0 })
 })
@@ -75,4 +75,15 @@ test('answerChange: a resting entry (hit) is pulled before the redraw, then arme
         commit: async () => { calls.push('commit'); return { ok: true } }, manage: async () => { calls.push('manage'); return { ok: true } } })
     assert.equal((await answerChange('u_s1', 'u1', 'confirm', { accounts: [{ id: 'a1' }] })).done, 'redrawn')
     assert.deepEqual(calls, ['disarm', 'commit', 'arm'])
+})
+
+test('answerChange: a redraw without accounts takes the setup\'s own', async () => {
+    const seen = []
+    const to = toUserSetups(doc('d2', [H('h1', [sc('A', 94, 89, 110)])]), 'h1').setups[0]
+    const rows = [{ ...userSetup(), accounts: [{ id: 'acc9' }], house_change: { kind: 'redraw', in_position: false, to } }]
+    _setIO({ coll: async () => fakeColl(rows), commit: async (_s, o) => { seen.push(o.accounts); return { ok: true } } })
+    assert.equal((await answerChange('u_s1', 'u1', 'confirm')).done, 'redrawn')
+    assert.deepEqual(seen, [[{ id: 'acc9' }]])
+    rows[0].accounts = []; rows[0].house_change = { kind: 'redraw', in_position: false, to }
+    assert.equal((await answerChange('u_s1', 'u1', 'confirm')).reason, 'no_venue')
 })

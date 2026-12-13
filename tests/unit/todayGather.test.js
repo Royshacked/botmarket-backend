@@ -23,10 +23,11 @@ const plan = (o = {}) => ({ id: 'A', label: 'a dip', entry: { kind: 'limit', pri
     when: { kind: 'now' }, valid_until: '2027-02-01', odds: { fill: 0.6, target_first: 0.5, stop_first: 0.3 }, ev: 1.45, worth: 0.87, ...o })
 const DOC = { symbol: 'ACME', trade_id: 't2', made_at: '2026-12-08T08:00:00Z', as_of: '2026-12-02',
     horizons: [{ key: 'h1', ends_on: '2027-02-10', side: 'long', setup: true, why: 'buy a dip', scenarios: [plan()] }] }
-const VIEW = { run: { as_of: '2026-12-07' }, note: { headline: 'Rates bite.', market: 'Leaning down.', storylines: [{ title: 'The Fed hikes', watch: 'Dec 9' }] },
-    market: [{ name: 'S&P 500 (SPY)', near: { up: 0.3, down: 0.45 }, far: { up: 0.2, down: 0.3 } }],
-    industries: [{ name: 'Widgets', sector: '45', near: { p_win: 0.7, p_lose: 0.2, call: 'win' }, far: { p_win: 0.4, p_lose: 0.3, call: null } }],
-    sector_rows: [{ name: 'Information Technology', gics: '45', near: { p_win: 0.5, p_lose: 0.4, call: null }, far: null }], themes: [] }
+// The new network's view (network/view.js): each row's readings on its timeline; near / far are months 6 and 24.
+const rd = (month, p_win, p_lose, call = null) => ({ month, by: '2027-06-07', p_win, p_lose, call })
+const VIEW = { week: '2026-12-07', month: 12,
+    industries: [{ code: '45101010', name: 'Widgets', kind: 'industry', sector: 'S_45', readings: [rd(6, 0.7, 0.2, { side: 'up', size: 'small' }), rd(24, 0.4, 0.3)] }],
+    sectors: [{ code: 'S_45', name: 'Information Technology', kind: 'sector', readings: [rd(6, 0.5, 0.4, { side: 'up', size: 'medium' })] }], themes: [] }
 const block = (o = {}) => blockOf({ trade: TRADE, prev: PREV, doc: DOC, rows: ROWS, view: VIEW, today: TODAY, since: SINCE, ...o })
 
 test('tradeOdds: the chance of the scenarios going the verdict\'s way; none for a HOLD', () => {
@@ -43,7 +44,7 @@ test('callNow: the call the trade rides on, as it stands today, with its sector'
     assert.equal(c.at_trade.near.p, 0.6, 'the call when the trade was made, kept beside')
     assert.equal(callNow(VIEW, null), null)
     // A theme's call is found under its plain name, and under the name with its suffix an older trade saved.
-    const view = { industries: [], themes: [{ name: 'Quantum', near: { p_win: 0.7, p_lose: 0.1, call: 'win' }, far: null }], sector_rows: [] }
+    const view = { industries: [], themes: [{ name: 'Quantum', readings: [rd(6, 0.7, 0.1, { side: 'up', size: 'large' })] }], sectors: [] }
     for (const name of ['Quantum', 'Quantum (theme)']) assert.deepEqual([callNow(view, { near: { on: 'theme', name } }).name, callNow(view, { near: { on: 'theme', name } }).near.call], ['Quantum', 'win'])
 })
 
@@ -83,8 +84,8 @@ test('a trade made before yesterday: not changed; its odds then not looked for',
 
 test('the words: the market on top, each block with its call, trade, plan and days ahead', () => {
     const m = marketText(VIEW)
-    assert.match(m, /THE MARKET \(the house view of 2026-12-07\):\nRates bite\.\nLeaning down\./)
-    assert.match(m, /- S&P 500 \(SPY\): near term up 30% \/ down 45%/)
+    assert.match(m, /^THE MARKET \(the network of 2026-12-07\): the indices are not scored on the new network yet/)
+    assert.match(m, /- Information Technology: called up medium by 6 months/)
     assert.equal(marketText(null), 'THE MARKET: no network run could be read.')
     const t = blockText(block())
     assert.match(t, /^## ACME — \$102 \(close 2026-12-07\) · TRADE REVISED since yesterday/)

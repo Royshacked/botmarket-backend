@@ -37,3 +37,12 @@ test('livePicks: a user\'s open setup on a house plan keeps its company live pas
     _setIO({ held: async () => { throw new Error('down') } })
     assert.deepEqual([...await livePicks(new Date('2027-06-01T00:00:00Z'))], [])
 })
+
+test('pickCompany with wait (the analysis department): the company is read before it returns, and nothing is queued — the caller runs Prometheus', async () => {
+    const db = fakeDb(), calls = []
+    _setIO({ held: async () => [], db: async () => db, now: () => new Date('2026-12-13T10:00:00Z'), entity: async (c) => ({ code: c }), weeks: async () => ['2026-12-12'],
+        runWeek: async (w, o) => { calls.push(['run', w, o.codes]); return { cost_usd: 0.08 } }, queue: async () => { calls.push(['queue']); return { ok: true } } })
+    assert.deepEqual(await pickCompany({ symbol: 'ACME', user_id: 'u1', wait: true }), { ok: true, code: 'C_ACME', week: '2026-12-12', status: 'read' })
+    await flush(); await flush()
+    assert.deepEqual(calls, [['run', '2026-12-12', ['C_ACME']]])
+})

@@ -52,5 +52,14 @@ Nothing left to decide before the UI session starts.
 3. **The change and retired cards' backend** — services/houseChange.service.js, hooked into Proteus's save and retire;
    POST /api/setups/:id/house answers them.
 
-Next: the frontend (the one list with its diagonal, the map on the timeline, the entity page, the company page's
-separate setups with Build trade and the form, the cards), For Today's read, Axl.
+4. **The frontend** (botmarket-frontend, Floor/NetworkView.jsx + BuildTrade.jsx + networkView.utils.js): the map on the
+   timeline with a month picker (1 · 3 · 6 months · 1 · 2 years, 1 year by default); the one list ("The list" tab, Swing /
+   Long term gone) with each row's diagonal; the entity page (what is happening, the timeline, what is decided when — set
+   or "about" an assessed date —, what moves it most, its companies); the company page's setups apart per BUY / SELL
+   horizon plus the combined plan, each with its odds and a Build trade button opening the sizing form (accounts, size,
+   Size it → the house's plan at that size → Generate setup). The chat draws the change / retired card (`house_change`).
+5. **For Today** reads the new network (today/gather.js): the call a trade rides on at 6 and 24 months; the market line
+   says the indices are not scored yet (a separate discussion).
+6. **Axl**: a yes to the analysis department's offer puts the name in the company layer first (network/picks.js, `wait`),
+   then the house analyst models it. His prompt already gives both views and the offer; the hand-off to the trader goes
+   with retiring Mentor's chat (its own session).

@@ -5,8 +5,7 @@
 
 import { liveTrades, tradeHistory } from '../prometheus/store.js'
 import { allLiveSetups } from '../proteus/store.js'
-import { forecastView } from '../situation/forecast.js'
-import { plainName } from '../situation/entities.js'
+import { networkView } from '../network/view.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { closedRows, trackDoc } from '../proteus/track.js'
 import { tradeOdds } from '../prometheus/view.js'
@@ -25,20 +24,27 @@ const r1 = (x) => (fin(x) ? Math.round(x * 10) / 10 : null)
 const pctOf = (from, to) => (fin(from) && fin(to) && from > 0 ? r1((to / from - 1) * 100) : null)
 const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
 
-/** The network's call the trade rides on (`network_call.near|far` → `{ on, name }`), read as it stands TODAY in the house
- *  view → `{ on, name, near, far }` with each `{ p_win, p_lose, call }`, or null. Pure. */
+/** Near and far on the new network's timeline (the months Prometheus reads it at — prometheus/state.js callAt). */
+export const NEAR_MONTHS = 6, FAR_MONTHS = 24
+
+/** The network's call the trade rides on (`network_call.near|far` → `{ on, name }`), read as it stands TODAY on the new
+ *  network's view (network/view.js — its readings at NEAR_MONTHS and FAR_MONTHS) → `{ on, name, near, far }` with each
+ *  `{ p_win, p_lose, call: 'win' | 'lose' | null }`, or null. A call on the company itself is not on the view: no reading. Pure. */
 export function callNow(view, nc) {
     const ref = nc?.near ?? nc?.far
     if (!ref?.name || !view) return null
-    const lists = { industry: view.industries, theme: view.themes, sector: view.sector_rows }
-    const pool = lists[ref.on] ?? [...(view.industries ?? []), ...(view.themes ?? []), ...(view.sector_rows ?? [])]
-    // A trade saved before 2026-12-11 holds a theme's name with its suffix ("Quantum (theme)"); the house view's is plain.
-    const name = plainName({ name: ref.name, level: ref.on })
+    const lists = { industry: view.industries, theme: view.themes, sector: view.sectors }
+    const pool = lists[ref.on] ?? [...(view.industries ?? []), ...(view.themes ?? []), ...(view.sectors ?? [])]
+    // A trade saved before 2026-12-11 holds a theme's name with its suffix ("Quantum (theme)"); the view's is plain.
+    const name = String(ref.name).replace(/ \(theme\)$/, '')
     const row = (pool ?? []).find(x => x.name === name)
-    const side = (s) => (s ? { p_win: s.p_win ?? null, p_lose: s.p_lose ?? null, call: s.call ?? null } : null)
-    const sector = row?.sector ? (view.sector_rows ?? []).find(s => s.gics === row.sector) : null
-    return { on: ref.on, name, near: side(row?.near), far: side(row?.far), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
-        sector: sector ? { name: sector.name, near: side(sector.near), far: side(sector.far) } : null }
+    const at = (r, m) => {
+        const x = (r?.readings ?? []).find(y => y.month === m)
+        return x ? { p_win: x.p_win ?? null, p_lose: x.p_lose ?? null, call: x.call?.side === 'up' ? 'win' : x.call?.side === 'down' ? 'lose' : null } : null
+    }
+    const sector = row?.sector ? (view.sectors ?? []).find(s => s.code === row.sector) : null
+    return { on: ref.on, name, near: at(row, NEAR_MONTHS), far: at(row, FAR_MONTHS), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
+        sector: sector ? { name: sector.name, near: at(sector, NEAR_MONTHS), far: at(sector, FAR_MONTHS) } : null }
 }
 
 /**
@@ -83,12 +89,11 @@ export function blockOf({ trade, prev = null, doc, rows, view, today, since }) {
 
 /** The market at the top of the judge's page: the week's headline, the market line and the index calls. Pure. */
 export function marketText(view) {
-    if (!view?.run) return 'THE MARKET: no network run could be read.'
-    const L = [`THE MARKET (the house view of ${view.run.as_of}):`]
-    if (view.note?.headline) L.push(view.note.headline)
-    if (view.note?.market) L.push(view.note.market)
-    for (const m of view.market ?? []) L.push(`- ${m.name}: near term up ${pc(m.near?.up)} / down ${pc(m.near?.down)} · longer term up ${pc(m.far?.up)} / down ${pc(m.far?.down)}`)
-    for (const s of view.note?.storylines ?? []) L.push(`- ${s.title}${s.watch ? ` — watch: ${s.watch}` : ''}`)
+    if (!view?.week) return 'THE MARKET: no network run could be read.'
+    // The indices are a separate discussion (Roy, 2026-12-13): the new network does not score them yet.
+    const L = [`THE MARKET (the network of ${view.week}): the indices are not scored on the new network yet — judge each name on its own.`]
+    const called = (r) => (r.readings ?? []).find(x => x.month === NEAR_MONTHS)?.call
+    for (const s of view.sectors ?? []) { const c = called(s); if (c) L.push(`- ${s.name}: called ${c.side} ${c.size} by ${NEAR_MONTHS} months`) }
     return L.join('\n')
 }
 
@@ -120,7 +125,7 @@ const _deps = {
     trades: () => liveTrades(),
     history: (s) => tradeHistory(s, { limit: 2 }),
     setups: () => allLiveSetups(),
-    view: () => forecastView(),
+    view: () => networkView(),
     bars: (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     // "Since yesterday" is since the last list (a Monday's reads back to Friday's); the first list, the last 24 hours.
     lastList: async () => (await import('./store.js')).latestList(),

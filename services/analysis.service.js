@@ -44,8 +44,14 @@ const _deps = {
         const [{ situationDb }, { LOOK }] = await Promise.all([import('./situation/sourceDb.js'), import('./situation/companyLook.js')])
         return (await situationDb()).collection(LOOK).findOne({ symbol: sym }, { projection: { _id: 0, symbol: 1, name: 1, illiquid: 1 } })
     },
-    // No cap on a user's analysis (§2 1): the house's daily ceiling does not refuse it.
-    ask: async (sym, question) => { const l = await import('./prometheus/layer.js'); return l.askCompany(sym, question, undefined, { ceiling: false }) },
+    // A name the house does not cover joins its company layer first — the user's pick (network/picks.js; network-ui.md 10):
+    // the network reads it, then the house analyst models it. No cap on a user's analysis (§2 1): the daily ceiling does not refuse it.
+    ask: async (sym, question, userId) => {
+        const picked = await (await import('./network/picks.js')).pickCompany({ symbol: sym, user_id: userId ? String(userId) : null, wait: true })
+        if (!picked?.ok) return { ok: false, reason: 'not_in_network', detail: picked?.reason ?? null }
+        const l = await import('./prometheus/layer.js')
+        return l.askCompany(sym, question, undefined, { ceiling: false })
+    },
     tradeText: async (t) => (await import('./prometheus/view.js')).tradeText(t),
     addTheme: async (name, question) => (await import('./situation/themes.js')).addUserTheme({ name, question, capped: false, force: true }),
     themeRead: async (name, code) => (await import('./tools/forecast.tools.js')).houseGroupRead({ group: { name, code, related: [] } }),
@@ -103,7 +109,8 @@ export async function startAnalysis({ userId, sessionId, company = null, theme =
 }
 
 // Refusals from the work, in the user's words — never a code or a mechanism.
-const COMPANY_REFUSED = { busy: 'the department is on it already — ask me again in a few minutes', ceiling: "the department has done today's analyses — ask me again tomorrow", off: 'the department is not taking on new names just now' }
+const COMPANY_REFUSED = { busy: 'the department is on it already — ask me again in a few minutes', ceiling: "the department has done today's analyses — ask me again tomorrow", off: 'the department is not taking on new names just now',
+    not_in_network: 'it has no industry or theme of ours to follow it under yet' }
 
 /** The work, then ONE message, then the pulse cleared. Never throws. Exported for tests. */
 export async function runAnalysis({ userId, sessionId, subject, question = null, id }, deps = _deps) {
@@ -156,7 +163,7 @@ export async function sweep(deps = _deps) {
 }
 
 async function companyRun({ symbol }, question, userId, deps) {
-    const r = await deps.ask(symbol, question ?? `A user asked our analysis department to cover ${symbol}.`)
+    const r = await deps.ask(symbol, question ?? `A user asked our analysis department to cover ${symbol}.`, userId)
     if (!r?.ok) return `Our analysis department couldn't take ${symbol} on right now — ${COMPANY_REFUSED[r?.reason] ?? 'something went wrong on their side; ask me again later'}.`
     const body = plainTrade(await deps.tradeText(r.trade))
     return writeSummary({ kind: 'company', title: symbol, body }, userId, deps, () => fallbackCompany(r.trade))

@@ -53,7 +53,7 @@ export async function livePicks(now = _io.now()) {
  * background: the company's week run (an entity done this week is not run again) and its place in Prometheus's queue
  * (first in line; `sessionId` — a Mentor build waiting on it). A failure of the background work is logged.
  */
-export async function pickCompany({ symbol, user_id = null, sessionId = null, horizon = null }) {
+export async function pickCompany({ symbol, user_id = null, sessionId = null, horizon = null, wait = false }) {
     const sym = String(symbol ?? '').toUpperCase().trim()
     if (!sym) return { ok: false, reason: 'a name' }
     const code = companyCode(sym)
@@ -68,6 +68,12 @@ export async function pickCompany({ symbol, user_id = null, sessionId = null, ho
     await coll.updateOne({ code }, { $set: { code, symbol: sym, at }, $setOnInsert: { first_at: at }, $addToSet: { users: user_id ?? 'unknown' } }, { upsert: true })
     const week = (await _io.weeks()).at(-1)
     if (!week) return { ok: false, reason: 'the network has not run a week yet' }
+    // `wait`: the caller runs Prometheus itself once the company is read (the analysis department — analysis.service.js).
+    if (wait) {
+        const r = await _io.runWeek(week, { codes: [code] })
+        logger.info(LOG, 'a picked company run', { code, week, cost_usd: Number(r?.cost_usd ?? 0).toFixed(3) })
+        return { ok: true, code, week, status: 'read' }
+    }
     Promise.resolve().then(async () => {
         const r = await _io.runWeek(week, { codes: [code] })
         logger.info(LOG, 'a picked company run', { code, week, cost_usd: Number(r?.cost_usd ?? 0).toFixed(3) })

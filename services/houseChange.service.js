@@ -18,6 +18,7 @@ import { TERMINAL, isLivePosition } from './entity/vocabulary.js'
 import { toUserSetups } from './setup.fromHouse.js'
 import { sizePlan } from './mentorSummary.util.js'
 import { postCard } from './notifyCard.js'
+import { cardActions, botForKind } from '../api/chat/chat.service.js'
 import { ownsEntity } from './entity/entityCrud.service.js'
 import { logger } from './logger.service.js'
 
@@ -34,6 +35,9 @@ const _io = {
     manage: async (id, userId, verb) => (await import('./talos.handoff.service.js')).talosHandoffService.manageSetup(id, userId, verb),
     now: () => new Date().toISOString(),
 }
+/** The card's sender: the setup kind's bot (chat.service botForKind). */
+const SENDER = () => botForKind('setup')
+
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -85,9 +89,9 @@ export async function onHouseSetups({ before, after = null }) {
             if (!ch) { await coll.updateOne({ id: s.id }, { $set: link }); out.same++; continue }
             const change = { ...ch, from_setup_id: before.id, to_setup_id: after?.id ?? null, at: _io.now() }
             await coll.updateOne({ id: s.id }, { $set: { ...link, house_change: change } })
-            await _io.post({ userId: String(s.userId), content: cardText(s, ch), type: 'house_change', botId: 'mentor',
+            await _io.post({ userId: String(s.userId), content: cardText(s, ch), type: 'house_change', botId: SENDER(),
                 payload: { kind: ch.kind, in_position: ch.in_position, setupId: s.id, asset: s.asset, stop: ch.stop, targets: ch.targets },
-                actions: [{ id: 'confirm', label: 'Confirm' }, { id: 'dismiss', label: 'Dismiss' }] })
+                actions: cardActions(ch.kind === 'retired' ? (ch.in_position ? 'Go out' : 'Close it') : 'Confirm') })
             out.carded++
         }
         if (out.carded || out.same) logger.info(LOG, 'the house plan changed', { setup: before.id, ...out })
@@ -120,10 +124,12 @@ export async function answerChange(id, userId, action, { accounts = [], mainAcco
     const cur = firstOf(s), entry = priceOf(cur?.entry_legs?.[0]), stop = priceOf(cur?.stop_legs?.[0]), qty = Number(cur?.quantity)
     const risk = Number.isFinite(entry) && Number.isFinite(stop) && qty > 0 ? Math.abs(entry - stop) * qty : null
     const sized = risk ? sizePlan(ch.to, { unit: 'risk_cash', value: risk }, { balance }).plan : ch.to
-    if (!Array.isArray(accounts) || !accounts.length) return { ok: false, reason: 'no_venue' }
+    // The setup's own accounts unless the user names others (the card has no account picker).
+    const venue = Array.isArray(accounts) && accounts.length ? accounts : (s.accounts ?? [])
+    if (!venue.length) return { ok: false, reason: 'no_venue' }
     const resting = s.status === 'hit'
     if (resting) { const d = await _io.disarm(id, userId); if (d?.ok === false) return { ok: false, reason: `the resting order was not pulled: ${d.reason}` } }
-    const r = await _io.commit({ ...sized, group: s.group ?? null }, { userId, accounts, mainAccountId, updateId: id })
+    const r = await _io.commit({ ...sized, group: s.group ?? null }, { userId, accounts: venue, mainAccountId: mainAccountId ?? s.mainAccountId ?? null, updateId: id })
     if (r?.ok === false) return r
     if (resting) { const a = await _io.arm(id, userId); if (a?.ok === false) return { ok: false, reason: `redrawn, not re-armed: ${a.reason}` } }
     // In a position the entry, stop and size stay as they are (the in-place update keeps them): the stop moves through Talos.
