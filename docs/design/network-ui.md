@@ -14,14 +14,30 @@ every change there is driven in a browser before it is handed back.
 4. **Covered companies stays for now.**
 5. **The card when the house plan behind a user's setup changes** is part of this discussion (the house link `house` on
    each user setup is stored — setup.fromHouse.js; mentor-house-setups.md).
+6. **The horizon on a row: a diagonal that fills with colour by the horizon's length** (Roy's suggestion — the scale to
+   be set when it is drawn).
+7. **The company page stays as it is today**, except that each horizon's setup and the combined plan are SEPARATE, each
+   with its own **Build trade** button.
+8. **The sizing form is today's Mentor form in the detail window** (the same fields) — and, with the levels typed in,
+   the user's own plan.
+9. **The change card — only for a setup the user built from the house's plan** (`house` on it), in two cases:
+   - **A. No position yet:** the house's setup changed → the new plan shown; the user confirms it.
+   - **B. In a position:** the house moved the targets and / or the stop → shown together; the user confirms them all.
+     Later a POSITION entity will manage this (future work, not now).
+10. **Axl on "should I trade X":** his own opinion AND the house's on X. If the house does not cover X, Axl asks the user
+    whether they want **the analysis department's verdict and monitoring** — a yes is the pick (flow B,
+    services/network/picks.js).
+11. **An entity's timeline is shown by its questions' dates** — set or assessed (network-architecture.md §6): what is
+    decided when, and the reading it gives.
+12. **Odds on setups: shown as usual, win / lose** — Roy decides about them once he sees them (this overrides, for now,
+    the 2026-12-06 removal).
+13. **For Today stays** (today-list.md: the day's setups). It reads Prometheus's trades and Proteus's setups, already on
+    the new network; its read of the OLD network's forecast view (services/today/gather.js → situation/forecast.js) moves
+    to the new network with this part.
+14. **The house's plan RETIRED** (its trade turned HOLD or SELL, or its horizon ended) — a notification to each user
+    with a setup built from it:
+    - **No position:** **Confirm** closes their setup; **Dismiss** keeps it.
+    - **In a position:** **Dismiss** keeps going; **Confirm** goes out (closes the position).
+    A change the user dismisses (item 9) leaves their setup as it is.
 
-## Still to decide
-
-- How a row shows its horizon's length (item 1).
-- How an entity's timeline is shown: readings at chosen months, a line over time, or both.
-- The company page: Prometheus's trade, Proteus's setup per horizon and the combined plan, each with "Build with Mentor";
-  "trade this anyway" on a HOLD / SELL horizon (flow C); "add this name" for a company the house does not trade (flow B).
-- The sizing form (a risk or a position, the account) — the same form with the levels typed in is the user's own plan.
-- The change card: the old plan beside the new, and what the user may do (take the new plan, keep theirs, close).
-- Odds on setups: risk to reward only (Roy, 2026-12-06) against "odds on every rec" (Roy, 2026-12-08).
-- Axl on "should I trade X": answered from the new network, pointing to the plans on the company page or the pick.
+Nothing left to decide before the UI session starts.
