@@ -323,7 +323,7 @@ dropped, with its events, and those entities are asked again). A part's "done wh
 | 6 | Pass, score, call (§10) and Did it happen (§9.2) | the tests of §15 hold; a week runs end to end |
 | 7 | One saved week on Luna, beside the live network; then companies on the same steps | Roy compares and decides the switch |
 | 8 | Grading (§11); models picked (§12); rules frozen and the forward test started | a start date is written down |
-| 9 | The UI | — |
+| 9 | The UI (docs/design/network-ui.md) | — |
 
 **What happens to today's code:**
 - The live network (`services/situation/`) runs until the switch; then its code, its collections' writers and its design text
