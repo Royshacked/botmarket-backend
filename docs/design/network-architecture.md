@@ -773,3 +773,6 @@ The S&P he compares against stays on the old network until the indices are decid
   way to the new network's answers by its link rule; the report's question matched within 3 days (the network's results
   day is FMP's, his report Finnhub's); his calibration ended. Dry run (VKTX): a short setup resting on his reaction to the
   February report, tied to the company's cash question, $0.002.
+- **2026-12-13 — the combined setup** (proteus-setup-layer.md §10): where a trade's horizons have setups on one side, code
+  builds one plan beside them — each horizon a part with its own stop, target and end, equal risk, a shared entry when
+  close; graded as one more horizon.

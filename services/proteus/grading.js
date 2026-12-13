@@ -167,7 +167,9 @@ export function gradeHorizon(doc, h, rows, today) {
     const cut = doc.status === 'superseded' && doc.superseded_at ? etDate(doc.superseded_at) : null
     const opts = { as_of: h.as_of ?? doc.as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on }
     const close = doc.closed_at?.[h.key] ? etDate(doc.closed_at[h.key]) : null
-    const tracks = cancelAlternatives(Object.fromEntries((h.scenarios ?? []).map(s => [s.id, trackCut(s, rows, { ...opts, cut, close })])), h.relation, (h.scenarios ?? []).map(s => s.id))
+    // A part of the combined plan: its own horizon's time exit and revision close (combine.js).
+    const partClose = (s) => (s.from && doc.closed_at?.[s.from] ? etDate(doc.closed_at[s.from]) : close)
+    const tracks = cancelAlternatives(Object.fromEntries((h.scenarios ?? []).map(s => [s.id, trackCut(s, rows, { ...opts, time_exit: s.time_exit ?? opts.time_exit, cut, close: partClose(s) })])), h.relation, (h.scenarios ?? []).map(s => s.id))
     const blind = h.blind ? trackScenario(h.blind, rows, opts) : null
     const over = (t) => FINAL.includes(t.state)
     const horizonEnded = today > (h.time_exit ?? h.ends_on)
@@ -307,7 +309,8 @@ export async function gradePass(deps = _deps) {
         const cache = new Map()
         for (const d of docs) {
             // A horizon carried into a later doc (held — a fill open) is graded once, on the doc that made it.
-            const pending = (d.horizons ?? []).filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !asked.has(questionKey(d, h, q))))
+            // The combined plan (combine.js) graded as one more horizon, its R the parts' mean (equal risk).
+            const pending = [...(d.horizons ?? []), ...(d.combined ? [d.combined] : [])].filter(h => !h.carried).filter(h => !done.has(`${d.id}|${h.key}`) || (h.questions ?? []).some(q => !asked.has(questionKey(d, h, q))))
             const docQs = (d.questions ?? []).filter(q => !asked.has(questionKey(d, DOC_LEVEL, q)))
             if (!pending.length && !docQs.length) continue
             if (!cache.has(d.symbol)) {

@@ -1218,6 +1218,12 @@ services/
                             code on the bars; a follow-up under his question resolved from the doc; an `upon` on the new network's
                             answer day. No calibration since 2026-12-13
 
+  proteus/combine.js        THE COMBINED SETUP (proteus-setup-layer.md §10; Roy, 2026-12-13), pure: combineSetups — two or more
+                            horizons set up on one side → one plan (key `combined`, relation `together`): a part a horizon (its best
+                            scenario by EV), each its own stop, target and time exit; entries of one kind within MERGE_OF_RISK of the
+                            smaller risk (or one candidate level) shared — the one that fills first, risk : reward worked out again;
+                            opposite sides → `conflict`. Saved on the doc by run.js, tracked (a part's own time_exit) and graded by
+                            grading.gradePass as one more horizon (R = the parts' mean: equal risk); shown by view.setupsView
   proteus/view.js           HIS SETUPS AS USERS SEE THEM: setupsView (only on the live trade; no ids / questions / EV) —
                             forecast.companyStory's `setups`, the company page's "How we would trade it" (FE HouseSetup)
   today/                    TODAY'S LIST (docs/design/today-list.md, 2026-12-08): the companies worth a user's attention

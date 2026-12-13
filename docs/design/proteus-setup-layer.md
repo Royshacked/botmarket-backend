@@ -232,3 +232,18 @@ company's value, and its weekly steps price everything with the model. So (Roy, 
 
 The live setups made before 2026-12-13 rest on the old network's ids; they are redrawn as Prometheus re-models their
 trades (each new trade wakes him).
+
+## 10. The combined setup (Roy, 2026-12-13)
+
+A trade's horizons often have setups on the same side (21 of 83 live docs on dev, 20 of them one way). The user sees
+each horizon's setup AND, where they fit together, one combined plan:
+
+- **Built by code** from his setups (combine.js) — no new judgment, no new number. A part a horizon (its best scenario by
+  expected value), each keeping its own stop, target and time exit; the position split **equally by risk**, so the
+  plan's R is the parts' mean.
+- **Shared entry** when two entries are of one kind and within a quarter of the smaller part's risk (or the same
+  candidate level): the one that fills first (NSC: 322.95 and 321.86 → one buy at 322.95, half out at 346.51, the rest
+  to 365.43). Entries further apart are a staged entry (SNDK: the break over 90.63, the dip to 81.07).
+- **Opposite sides**: no combination — the conflict is named (UWMC).
+- Saved on the doc (`combined` / `conflict`), paper-tracked and graded as one more horizon (no blind of its own).
+  On dev, 2026-12-13: 18 combined (5 one entry, 13 staged), 1 conflict.

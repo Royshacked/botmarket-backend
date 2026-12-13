@@ -31,6 +31,7 @@ import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
 import { housePicture, houseText, questionKey } from './network.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { saveSetups, liveSetups } from './store.js'
+import { combineSetups } from './combine.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { logger } from '../logger.service.js'
 
@@ -269,7 +270,9 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
             const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null }))
             // What it RESTS ON in the network: the house's questions his hang off (a change there wakes him — layer.js).
             const rests_on = [...new Set(questions.flatMap(q => (q.of ?? []).map(o => o.node_id)).filter(Boolean))]
+            // The combined plan where his horizons face one way (combine.js; Roy, 2026-12-13), or the conflict named.
             const doc = { ...docOf(horizons), report, questions, rests_on }
+            Object.assign(doc, combineSetups(doc) ?? {})
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
             out.doc = saved.value

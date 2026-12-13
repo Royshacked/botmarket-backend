@@ -170,7 +170,8 @@ export function trackDoc(doc, rows) {
  *  open; `done` — every one over (died, expired, closed, cancelled). Alternatives cancel at the first fill. Pure. */
 export function trackHorizon(h, rows, as_of) {
     const raw = {}
-    for (const s of h.scenarios ?? []) raw[s.id] = trackScenario(s, rows, { as_of, side: h.side, time_exit: h.time_exit ?? h.ends_on })
+    // A part of the combined plan keeps its own horizon's time exit (combine.js).
+    for (const s of h.scenarios ?? []) raw[s.id] = trackScenario(s, rows, { as_of, side: h.side, time_exit: s.time_exit ?? h.time_exit ?? h.ends_on })
     const scenarios = cancelAlternatives(raw, h.relation, (h.scenarios ?? []).map(s => s.id))
     const st = Object.values(scenarios).map(t => t.state)
     return { scenarios, live: st.some(x => ['waiting', 'armed', 'open'].includes(x)), open: st.includes('open'), done: st.length > 0 && st.every(x => ['died', 'expired', 'closed', 'cancelled'].includes(x)) }
