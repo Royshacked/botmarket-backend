@@ -83,13 +83,13 @@ export async function askSetup({ symbol, key, side, user_id = null, ends_on = nu
     return { ok: true }
 }
 
-/** The live asks → Map(symbol → [{ key, side }]) (`today` drops the lapsed). */
+/** The live asks → Map(symbol → [{ key, side, ends_on }]) (`today` drops the lapsed). */
 export async function liveAsks(today = new Date().toISOString().slice(0, 10), deps = _deps) {
     const db = await deps.read()
     const out = new Map()
     for (const a of await db.collection(ASKS).find({ $or: [{ ends_on: null }, { ends_on: { $gte: today } }] }, { projection: { _id: 0 } }).toArray()) {
         if (!out.has(a.symbol)) out.set(a.symbol, [])
-        out.get(a.symbol).push({ key: a.key, side: a.side })
+        out.get(a.symbol).push({ key: a.key, side: a.side, ends_on: a.ends_on ?? null })
     }
     return out
 }

@@ -119,6 +119,8 @@ export function splitSize(sizing, n) {
 
 const _io = {
     setups: async (sym) => (await import('./proteus/store.js')).liveSetups(sym),
+    ask: async (a) => (await import('./proteus/store.js')).askSetup(a),
+    run: (sym, o) => import('./proteus/run.js').then(m => m.runSetups(sym, o)),
     trade: async (sym) => (await import('./prometheus/store.js')).liveTrade(sym),
 }
 /** Test seam. */
@@ -146,4 +148,28 @@ export async function houseSetupsFor(symbol, plan, { sizing = null, balance = nu
     })
     const readiness = setups.map(s => setupReadiness(normalizeSetup(s), hasAccount))
     return { ok: true, setups, group: r.group, readiness, problems }
+}
+
+/**
+ * FLOW C: a user asks for a horizon of the live trade on a side the house does not take (a HOLD, or against a SELL /
+ * BUY) → the ask kept (store.askSetup, lapsing with the horizon) and Proteus's run started in the background (its
+ * failure logged by his run) → `{ ok, status: 'building' }` or `{ ok: false, reason }`. A horizon the house already draws
+ * on that side needs no ask.
+ */
+export async function askHouseSetup({ symbol, horizon, side, user_id = null }) {
+    const sym = String(symbol ?? '').toUpperCase().trim()
+    if (!sym || !horizon || !['long', 'short'].includes(side)) return { ok: false, reason: 'a name, a horizon and a side (long or short)' }
+    const trade = await _io.trade(sym)
+    const h = (trade?.horizons ?? []).find(x => x.key === horizon)
+    if (!h) return { ok: false, reason: 'no such horizon on the house\'s trade now' }
+    const today = new Date().toISOString().slice(0, 10)
+    if (h.ends_on && h.ends_on <= today) return { ok: false, reason: 'that horizon has ended' }
+    if ((h.verdict === 'buy' && side === 'long') || (h.verdict === 'sell' && side === 'short')) {
+        const doc = await _io.setups(sym)
+        if (doc?.trade_id === trade.id && (doc.horizons ?? []).some(x => x.key === horizon)) return { ok: false, reason: 'the house already draws that horizon on that side' }
+    }
+    const saved = await _io.ask({ symbol: sym, key: horizon, side, user_id, ends_on: h.ends_on ?? null })
+    if (!saved.ok) return saved
+    Promise.resolve(_io.run(sym, { trigger: { kind: 'asked', detail: `a user asked for ${horizon} on the ${side} side (the house: ${String(h.verdict).toUpperCase()})` } })).catch(() => {})
+    return { ok: true, status: 'building' }
 }

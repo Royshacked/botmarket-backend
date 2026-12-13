@@ -160,11 +160,17 @@ export function lastSetupText(prev, tracks = {}) {
     return L.join('\n')
 }
 
+/** A horizon a user asked for (model.gatedTrade — flow C): the house's verdict is another; he draws the user's side. Pure. */
+export function askedLines(trade) {
+    return (trade?.horizons ?? []).filter(h => h.asked_by_user).map(h => `ASKED BY A USER: ${h.key} on the ${h.verdict === 'sell' ? 'short' : 'long'} side — the house's verdict on it is ${String(h.house_verdict ?? '').toUpperCase()}. The user trades against it: draw the best setup for that side from the levels, or setup: false with why.`)
+}
+
 export function openingText({ trade, calendar = [], report = null, facts, cands, today, trigger, prev = null, tracks = {}, held = [], house = null }) {
     const sides = [...new Set(cands.horizons.map(h => h.side))]
     return [
         `TODAY: ${today}. COMPANY: ${trade.symbol}. WHY THIS RUN: ${trigger.kind}${trigger.detail ? ` — ${trigger.detail}` : ''}.`,
         `HORIZONS TO ANSWER: ${cands.horizons.map(h => `${h.key} (${h.verdict.toUpperCase()} to ${h.ends_on})`).join(', ')}.`,
+        ...askedLines(trade),
         held.length ? `HELD — not yours to redo now: ${held.map(k => `${k} (a plan of it is filled and open; it runs to its own exits)`).join(', ')}.` : null,
         '', lastSetupText(prev, tracks),
         '', tradeText(trade, { price: cands.close, story: true }),

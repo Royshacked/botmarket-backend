@@ -98,3 +98,28 @@ test('houseSetupsFor: only the live setup on the live trade; sized (a combined p
     _setIO({ setups: async () => null, trade: async () => null })
     assert.equal((await houseSetupsFor('ACME', 'h2')).ok, false)
 })
+
+import { askHouseSetup } from '../../services/setup.fromHouse.js'
+import { gatedTrade } from '../../services/proteus/model.js'
+import { askedLines } from '../../services/proteus/run.js'
+
+test('askHouseSetup (flow C): a live horizon on a side → the ask kept, his run started; refused: no horizon, ended, a bad side, one he already draws', async () => {
+    const asks = [], runs = []
+    const trade = { id: 't1', horizons: [{ key: 'h1', verdict: 'hold', ends_on: '2099-06-30' }, { key: 'h2', verdict: 'buy', ends_on: '2099-12-31' }, { key: 'h3', verdict: 'buy', ends_on: '2000-01-01' }] }
+    _setIO({ trade: async () => trade, setups: async () => ({ trade_id: 't1', horizons: [{ key: 'h2' }] }), ask: async (a) => { asks.push(a); return { ok: true } }, run: async (s, o) => { runs.push([s, o.trigger.kind, o.trigger.detail]) } })
+    assert.deepEqual(await askHouseSetup({ symbol: 'acme', horizon: 'h1', side: 'long', user_id: 'u1' }), { ok: true, status: 'building' })
+    assert.deepEqual(asks, [{ symbol: 'ACME', key: 'h1', side: 'long', user_id: 'u1', ends_on: '2099-06-30' }])
+    assert.deepEqual(runs, [['ACME', 'asked', 'a user asked for h1 on the long side (the house: HOLD)']])
+    assert.match((await askHouseSetup({ symbol: 'ACME', horizon: 'h9', side: 'long' })).reason, /no such horizon/)
+    assert.match((await askHouseSetup({ symbol: 'ACME', horizon: 'h3', side: 'long' })).reason, /ended/)
+    assert.match((await askHouseSetup({ symbol: 'ACME', horizon: 'h1', side: 'up' })).reason, /a side/)
+    assert.match((await askHouseSetup({ symbol: 'ACME', horizon: 'h2', side: 'long' })).reason, /already draws/)
+    assert.equal((await askHouseSetup({ symbol: 'ACME', horizon: 'h2', side: 'short' })).ok, true, 'against the house\'s BUY')
+})
+
+test('his opening names a horizon asked by a user, and the house\'s verdict on it', () => {
+    const trade = gatedTrade({ symbol: 'ACME', horizons: [{ key: 'h1', verdict: 'hold', ends_on: '2027-06-30' }, { key: 'h2', verdict: 'buy' }] }, ['buy'], [{ key: 'h1', side: 'long' }])
+    const lines = askedLines(trade)
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /ASKED BY A USER: h1 on the long side — the house's verdict on it is HOLD/)
+})

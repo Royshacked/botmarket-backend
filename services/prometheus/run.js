@@ -98,16 +98,32 @@ export function openingText({ state, trigger, context = null, changes = null, ba
 }
 
 /**
- * A draft in the network's node ids: his pq ids through `idOf` (once committed), the network's questions through his
- * names for them (`handles`: N1, N2, …); anything else is left (completeTrade refuses an unknown one). Pure.
+ * "What breaks it" in words: a name he wrote in it (N3, pq2 — a run's names, meaningless once saved; 12 of 92 trades on
+ * 2026-12-13 read "N3 / above_150"), with the answer after a slash, said as the question and its answer. A name not
+ * known stays. Pure.
  */
-export function translateDraft(draft, idOf, handles = null) {
+export function breaksText(text, t, nodeOf) {
+    if (typeof text !== 'string') return text
+    return text.replace(/\b(N\d+|pq\d+)\b(?:\s*\/\s*([a-z0-9_]+))?/gi, (all, name, key) => {
+        const n = nodeOf?.(t(name))
+        if (!n?.question) return all
+        const label = key ? ((n.options ?? []).find(o => o.key === key)?.label ?? key) : null
+        return `"${n.question}"${label ? ` → ${label}` : ''}`
+    })
+}
+
+/**
+ * A draft in the network's node ids: his pq ids through `idOf` (once committed), the network's questions through his
+ * names for them (`handles`: N1, N2, …); anything else is left (completeTrade refuses an unknown one). Each horizon's
+ * `breaks` said in words (`nodeOf`: node id → the question). Pure.
+ */
+export function translateDraft(draft, idOf, handles = null, nodeOf = null) {
     const t = (id) => idOf.get(id) ?? handles?.id(id) ?? id
     return {
         ...draft,
         questions: (draft.questions ?? []).map(t),
         ...(Array.isArray(draft.events) ? { events: draft.events.map(e => ({ ...e, question: e?.question ? t(e.question) : e?.question })) } : {}),
-        horizons: (draft.horizons ?? []).map(h => ({ ...h, scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })) })),
+        horizons: (draft.horizons ?? []).map(h => ({ ...h, ...(nodeOf && typeof h.breaks === 'string' ? { breaks: breaksText(h.breaks, t, nodeOf) } : {}), scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })) })),
     }
 }
 
@@ -172,7 +188,8 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             if (e1) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: e1 }); return `Refused: ${say(e1)}` }
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
             const now = questionBook(allNodes)
-            const real = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })
+            const nodeOf = (id) => allNodes.find(n => n.node_id === id)
+            const real = completeTrade(translateDraft(draft, out.idOf, handles, nodeOf), { ...ctx, oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })
             if (!real.ok) {
                 const note = out.dropped?.length ? ` Your questions in the network: ${[...out.idOf.keys()].join(', ') || 'none kept'}; dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
                 logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: real.reason })

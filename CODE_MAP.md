@@ -46,6 +46,8 @@ api/
                               POST /from-house (+ /confirm): the company page's "Build with Mentor" — the house's plan
                               (a horizon or the combined one) as the user's setups, sized to their risk, the levels rebuilt
                               on the server at both calls (services/setup.fromHouse.js; mentor-house-setups.md flow A)
+                              POST /from-house/ask: a HOLD / SELL horizon the user trades against the house (flow C —
+                              the ask kept, Proteus's run started)
     setups.service.js         Generate (the readiness gate + the server-stamped binding: mode /
                               broker / accounts / venue / event_risk) and owner-scoped CRUD over
                               kind:'setup' in `entities`, answering in the shared crud's shape. An

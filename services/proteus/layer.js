@@ -66,6 +66,13 @@ export function tradeWakes(trades, setups, today = null) {
         if (!actionable(t, today)) { if (s) retire.push(t.symbol); continue }
         if (!s) wakes.push({ symbol: t.symbol, kind: 'trade', trade_id: t.id, detail: 'a new trade' })
         else if (s.trade_id !== t.id) wakes.push({ symbol: t.symbol, kind: 'trade', trade_id: t.id, detail: 'the trade was revised' })
+        else {
+            // A user's ask his doc does not answer yet (his run was busy when it came, or failed): run it now (flow C).
+            const gated = gatedTrade(t, policy().setups.verdicts, t.asked ?? [])
+            const owed = (gated.horizons ?? []).filter(h => h.asked_by_user && (!today || !h.ends_on || h.ends_on > today))
+                .filter(h => !(s.horizons ?? []).some(x => x.key === h.key && x.side === (h.verdict === 'sell' ? 'short' : 'long')))
+            if (owed.length) wakes.push({ symbol: t.symbol, kind: 'asked', trade_id: t.id, detail: `a user asked for ${owed.map(h => `${h.key} on the ${h.verdict === 'sell' ? 'short' : 'long'} side`).join(', ')}` })
+        }
     }
     // A name with no live trade at all: its setups retire too (review 2026-12-06: they stayed live and graded).
     const traded = new Set(trades.map(t => t.symbol))

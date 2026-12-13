@@ -101,3 +101,13 @@ test('a run in his names: a wrong key is refused in his names with the keys it h
     assert.deepEqual(saved[0].questions, [UUID])
     assert.equal(saved[0].model, RUN_MODEL)
 })
+
+test('"what breaks it" is saved in words: a run\'s name (N3, pq1) and the answer after it become the question and its answer', async () => {
+    const { breaksText } = await import('../../services/prometheus/run.js')
+    const h = { id: (x) => ({ N3: 'node_a' })[x] ?? null }
+    const nodes = new Map([['node_a', { question: 'Will revenue beat?', options: [{ key: 'above_150', label: 'above $150M' }] }], ['node_new1', { question: 'Will the FDA approve?' }]])
+    const d = translateDraft({ horizons: [{ breaks: 'N3 / above_150', scenarios: [] }, { breaks: 'pq1 lands no', scenarios: [] }, { breaks: 'a plain sentence', scenarios: [] }] }, new Map([['pq1', 'node_new1']]), h, (id) => nodes.get(id))
+    assert.deepEqual(d.horizons.map(x => x.breaks), ['"Will revenue beat?" → above $150M', '"Will the FDA approve?" lands no', 'a plain sentence'])
+    assert.equal(breaksText('N9 / x', () => null, () => null), 'N9 / x', 'an unknown name stays')
+    assert.equal(translateDraft({ horizons: [{ breaks: 'N3', scenarios: [] }] }, new Map(), h).horizons[0].breaks, 'N3', 'no node lookup: left as it is')
+})

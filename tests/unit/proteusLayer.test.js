@@ -293,3 +293,13 @@ test('after a restart the first tick reads the bar wakes, before the close too; 
     assert.equal(reads, 2, 'the evening read')
     assert.equal(grades, 1)
 })
+
+test('tradeWakes: a user\'s ask his doc does not answer yet wakes the name (flow C); answered — no wake', async () => {
+    const { tradeWakes: tw } = await import('../../services/proteus/layer.js')
+    const t = { symbol: 'ACME', id: 't1', horizons: [{ key: 'h1', verdict: 'buy', ends_on: '2099-01-01' }, { key: 'h2', verdict: 'hold', ends_on: '2099-06-01' }], asked: [{ key: 'h2', side: 'long', ends_on: '2099-06-01' }] }
+    const owed = tw([t], [{ symbol: 'ACME', trade_id: 't1', horizons: [{ key: 'h1', side: 'long' }] }], '2026-12-13')
+    assert.deepEqual(owed.wakes.map(w => [w.kind, w.detail]), [['asked', 'a user asked for h2 on the long side']])
+    assert.equal(tw([t], [{ symbol: 'ACME', trade_id: 't1', horizons: [{ key: 'h1', side: 'long' }, { key: 'h2', side: 'long', setup: false }] }], '2026-12-13').wakes.length, 0, 'answered, even with no setup')
+    const moved = { ...t, asked: [{ key: 'h2', side: 'long', ends_on: '2098-01-01' }] }
+    assert.equal(tw([moved], [{ symbol: 'ACME', trade_id: 't1', horizons: [{ key: 'h1', side: 'long' }] }], '2026-12-13').wakes.length, 0, 'an ask on another horizon that had this key is not this one')
+})

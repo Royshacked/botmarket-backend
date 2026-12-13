@@ -89,8 +89,10 @@ linked as a group (shown together, one confirm). A shared entry is the same pric
    his run and his wakes; a SELL horizon's setups retire at his next tick until the setting says `buy,sell`.
 3. **Flow A's backend** — POST /api/setups/from-house (the plan sized, read only) and /confirm (saved through
    generateSetups). The card on the company page comes with the UI.
-4. **Flow C's store** — askSetup / liveAsks; the gate draws an asked horizon on the user's side. Its endpoint and the run
-   it starts: next.
+4. **Flow C** — askSetup / liveAsks; the gate draws an asked horizon on the user's side; POST /api/setups/from-house/ask
+   keeps the ask and starts Proteus's run (trigger `asked`; his opening names the horizon and the house's verdict on it).
+5. **Prometheus's "what breaks it"** is saved in words (run.breaksText): a run's names (N3 / above_150) become the question
+   and its answer. The 12 old trades on dev read right when they are re-modelled.
 
-Next: flow C's endpoint, flow B (a user's name into the company layer and the chain), a card to the user when the house
+Next: flow B (a user's name into the company layer and the chain), a card to the user when the house
 plan behind their setup changes, Mentor's chat sending a swing / long-term build to the house plan.

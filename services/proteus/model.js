@@ -388,13 +388,16 @@ export function checkHorizon(d, h, { cands, today, qs = [] }) {
 /**
  * THE SETUP GATE (mentor-house-setups.md; Roy, 2026-12-13): the trade as Proteus works it — only its horizons with a
  * verdict in `verdicts` (policy().setups: BUY for now), plus each horizon a user ASKED for (`asked`: [{ key, side }]) on
- * the user's side, its verdict read as that side's (a HOLD or a SELL the user trades against the house). Pure.
+ * the user's side, its verdict read as that side's (a HOLD or a SELL the user trades against the house), matched on the
+ * horizon's key and its end (`ends_on`). Pure.
  */
 export function gatedTrade(trade, verdicts = ['buy'], asked = []) {
     if (!trade) return trade
-    const want = new Map((asked ?? []).filter(a => a?.key && ['long', 'short'].includes(a.side)).map(a => [a.key, a.side]))
+    // An ask names the horizon by its key AND its end (keys are only positions: a revision's h2 can end elsewhere).
+    const askOf = (h) => (asked ?? []).find(a => a?.key === h.key && ['long', 'short'].includes(a.side) && (!a.ends_on || !h.ends_on || a.ends_on === h.ends_on))
     const horizons = (trade.horizons ?? []).flatMap(h => {
-        if (want.has(h.key)) return [{ ...h, verdict: want.get(h.key) === 'short' ? 'sell' : 'buy', asked_by_user: true, house_verdict: h.verdict }]
+        const a = askOf(h)
+        if (a) return [{ ...h, verdict: a.side === 'short' ? 'sell' : 'buy', asked_by_user: true, house_verdict: h.verdict }]
         return verdicts.includes(h.verdict) ? [h] : []
     })
     return { ...trade, horizons }

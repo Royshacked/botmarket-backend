@@ -10,7 +10,7 @@ import { normalizeSetup, setupReadiness, TRADE_MODES, TF_RUNGS, isFetchableRung 
 import { TRADE_HORIZONS } from '../../services/entity/vocabulary.js'
 import { hydrateBlueprint as hydrateDraft, blueprintProblems } from '../../services/setup.blueprint.js'
 import { draftVerdict } from '../../services/setupVerdict.js'
-import { houseSetupsFor } from '../../services/setup.fromHouse.js'
+import { houseSetupsFor, askHouseSetup } from '../../services/setup.fromHouse.js'
 import { SIZE_UNITS } from '../../services/positionSize.util.js'
 
 const LOG     = '[setups:controller]'
@@ -226,4 +226,14 @@ export const confirmFromHouse = _handle('confirmFromHouse', async (req, res) => 
     if (!out.ok) return res.status(404).send({ error: 'no_house_setup', reason: out.reason })
     if (out.problems.length) return res.status(400).send({ error: 'sizing', reason: out.problems.join('; ') })
     res.send(await setupService.generateSetups(out.setups, { userId: req.user?._id, accounts, mainAccountId }))
+})
+
+/** POST /api/setups/from-house/ask `{ symbol, horizon, side }` — the house says HOLD or SELL on a horizon and the user still
+ *  wants to trade it (flow C): the ask is kept (it lapses with the horizon) and Proteus draws it on the user's side in the
+ *  background. → `{ ok, status: 'building' }`; the plan appears on /from-house when his run is done. */
+export const askFromHouse = _handle('askFromHouse', async (req, res) => {
+    const { symbol, horizon, side } = req.body ?? {}
+    const out = await askHouseSetup({ symbol, horizon, side, user_id: req.user?._id ? String(req.user._id) : null })
+    if (!out.ok) return res.status(400).send({ error: 'ask', reason: out.reason })
+    res.send(out)
 })

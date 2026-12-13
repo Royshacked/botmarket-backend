@@ -324,3 +324,10 @@ test('gatedTrade: the BUY horizons for now (a setting); a horizon a user asked f
     assert.deepEqual(asked.horizons.map(h => [h.key, h.verdict, h.house_verdict ?? null, h.asked_by_user ?? false]), [['h1', 'buy', null, false], ['h2', 'buy', 'sell', true], ['h3', 'buy', 'hold', true]])
     assert.equal(gatedTrade(null), null)
 })
+
+test('gatedTrade: an ask is matched on the horizon\'s key AND its end (a revision\'s h2 can end elsewhere)', () => {
+    const t = { horizons: [{ key: 'h2', verdict: 'hold', ends_on: '2027-09-30' }] }
+    assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long', ends_on: '2027-09-30' }]).horizons.length, 1)
+    assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long', ends_on: '2027-03-31' }]).horizons.length, 0)
+    assert.equal(gatedTrade(t, ['buy'], [{ key: 'h2', side: 'long' }]).horizons.length, 1, 'an ask with no end: the key alone')
+})
