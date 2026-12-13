@@ -42,7 +42,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
     const states = [{ entity: '453010', week: 'W', scored: { months: [{ call: { side: 'up', size: 'small' } }] } }, { entity: '451020', week: 'W', scored: { months: [{ call: null }] } }]
-    _setWeek({ picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
+    _setWeek({ refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
@@ -50,6 +50,16 @@ test('runWeek: the layers above are scored before the companies, and a company u
     assert.deepEqual(r.closed, ['C_B'])
     assert.ok(order.includes('read:C_A') && !order.some(x => x.includes('C_B')), 'only the company under an up call is read')
     assert.ok(order.indexOf('score') < order.indexOf('read:C_A'), 'scored before the companies are read')
+    assert.equal(order[0], 'refresh', 'a whole run brings the entities up to date first')
+    assert.deepEqual(r.refreshed, { created: 0 })
+    // A run of some codes (a pick, a theme) never refreshes; a failed refresh is logged and the run goes on.
+    order.length = 0
+    await withEnv({}, () => runWeek('W', { codes: ['453010'] }))
+    assert.ok(!order.includes('refresh'))
+    _setWeek({ refresh: async () => { throw new Error('db') } })
+    const failed = await withEnv({}, () => runWeek('W'))
+    assert.equal(failed.refreshed, null)
+    _setWeek({ refresh: async () => { order.push('refresh'); return { created: 0 } } })
 })
 
 test('runWeek: a company carrying an open question Prometheus wrote stays open at the gate, so the question is priced weekly', async () => {
