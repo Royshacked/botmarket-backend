@@ -90,3 +90,12 @@ test('runWeek: a company a user picked stays open at the gate (flow B)', async (
     assert.deepEqual(r.closed, [])
     assert.deepEqual(order, ['C_B'])
 })
+
+test('layersOn: HOUSE_LAYERS decides; unset, the old network\'s two switches both on (so nothing changes until it is written)', async () => {
+    const { layersOn } = await import('../../services/network/policy.js')
+    assert.equal(layersOn({ HOUSE_LAYERS: 'true' }), true)
+    assert.equal(layersOn({ HOUSE_LAYERS: 'false', SITUATION_NETWORK: 'true', SITUATION_COMPANY: 'true' }), false, 'written, it overrides the old switches')
+    assert.equal(layersOn({ SITUATION_NETWORK: 'true', SITUATION_COMPANY: 'true' }), true)
+    assert.equal(layersOn({ SITUATION_NETWORK: 'true' }), false)
+    assert.equal(layersOn({}), false)
+})

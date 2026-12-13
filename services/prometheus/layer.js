@@ -94,7 +94,7 @@ const _deps = {
     // A reader (prod) queues a name on the SOURCE's network through the narrow write (store.js's rule).
     wdb: () => situationWriteDb(),
     // The company layer's own gate (companyWatch): a process that runs the network's companies, not a reader.
-    on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
+    on: async () => !readsElsewhere() && (await import('../network/policy.js')).layersOn(),   // HOUSE_LAYERS (network/policy.js)
     reader: () => readsElsewhere(),
     off: () => writesOff(),
     // The new network: its active entities and its States (the latest week's scores — planNames).

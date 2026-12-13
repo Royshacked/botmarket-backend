@@ -1652,7 +1652,8 @@ services/
                             lists every open node) and overrideNode (Roy's numbers → a new run: re-anchored, spread,
                             re-scored, both numbers logged as forecasts).
   (monitoring/situationNetwork.monitor.service.js — every 10 minutes, eager; SITUATION_NETWORK opt-in. Its loops: the
-  network, the company layer, Prometheus's (prometheus/layer), Proteus's (proteus/layer, 2026-12-06).)
+  network, the company layer, the group stories. Prometheus's, Proteus's, For Today's and its delivery moved on 2026-12-13 to
+  monitoring/houseLayers.monitor.service.js — on with HOUSE_LAYERS (network/policy.layersOn; unset, the two old switches).)
   situation/scorecard.js    the forward test (buildScorecard): nodeScores (Brier vs equal odds, calibration buckets; groups
                             accepted / overridden / Roy's), spreads (long ≥ 60% − short ≥ 60% vs the equal-weight basket; the ~3 MB basket
                             lines read only once a call is 88+ days old, cached 6 h —

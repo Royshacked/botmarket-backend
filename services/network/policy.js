@@ -36,3 +36,15 @@ export function companyOpen(company, scored, { gate, months }) {
     if (!gate) return true
     return company.parents.some(p => (scored.get(p)?.months ?? []).slice(0, months).some(m => m.call && gate.includes(m.call.side)))
 }
+
+const TRUE = /^(1|true|yes|on)$/i
+/**
+ * THE HOUSE'S LAYERS ON (Prometheus, Proteus, For Today — their own loop since 2026-12-13, monitoring/houseLayers.monitor):
+ * HOUSE_LAYERS=true. Unset, the old network's two switches decide as before (SITUATION_NETWORK and SITUATION_COMPANY both
+ * on), so nothing changes until the setting is written — and switching the old network off then stops nothing of theirs.
+ */
+export function layersOn(env = process.env) {
+    const v = String(env.HOUSE_LAYERS ?? '').trim()
+    if (v) return TRUE.test(v)
+    return TRUE.test(String(env.SITUATION_NETWORK ?? '').trim()) && TRUE.test(String(env.SITUATION_COMPANY ?? '').trim())
+}

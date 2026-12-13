@@ -189,7 +189,7 @@ export function eventWake(doc, trade, nodes = new Map(), seen = new Set(), today
 }
 
 const _deps = {
-    on: async () => !readsElsewhere() && (await import('../situation/companyWatch.js')).companyOn() && (await import('../config.js')).config.situationNetwork,
+    on: async () => !readsElsewhere() && (await import('../network/policy.js')).layersOn(),   // HOUSE_LAYERS (network/policy.js)
     db: () => situationWriteDb(), read: () => situationDb(),
     // Each trade carries the users' asks on it (store.liveAsks — flow C), so the setup gate sees them.
     trades: async () => { const asks = await liveAsks().catch(() => new Map()); return (await liveTrades()).map(t => ({ ...t, asked: asks.get(t.symbol) ?? [] })) },
