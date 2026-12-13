@@ -47,7 +47,8 @@ api/
                               (a horizon or the combined one) as the user's setups, sized to their risk, the levels rebuilt
                               on the server at both calls (services/setup.fromHouse.js; mentor-house-setups.md flow A)
                               POST /from-house/ask: a HOLD / SELL horizon the user trades against the house (flow C —
-                              the ask kept, Proteus's run started)
+                              the ask kept, Proteus's run started); POST /from-house/pick: a name the house does not
+                              trade yet (flow B — services/network/picks.js)
     setups.service.js         Generate (the readiness gate + the server-stamped binding: mode /
                               broker / accounts / venue / event_risk) and owner-scoped CRUD over
                               kind:'setup' in `entities`, answering in the shared crud's shape. An
@@ -1431,6 +1432,9 @@ services/
                             layers below read: chance through what it hangs under), its timeline (or its parent's);
                             openNodes / networkNodes (all open / open + answered, as nodes); companyCode, chanceOf, asNode
   network/control.js        the control: a plain model asked the chance each called entity is higher on each called day
+  network/picks.js          A USER'S PICK (flow B): pickCompany (a company entity only — kept in `network_picks`, run now
+                            in the latest week, queued for Prometheus with the waiting build), livePicks (PICK_DAYS = 30
+                            from the last pick: held open at the company gate in week.js)
   network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
                             company gate (which sides, by which month); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
                             buy for now) read by proteus/model.gatedTrade, with the users' asks

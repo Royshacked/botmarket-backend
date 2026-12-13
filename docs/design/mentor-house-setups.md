@@ -93,6 +93,10 @@ linked as a group (shown together, one confirm). A shared entry is the same pric
    keeps the ask and starts Proteus's run (trigger `asked`; his opening names the horizon and the house's verdict on it).
 5. **Prometheus's "what breaks it"** is saved in words (run.breaksText): a run's names (N3 / above_150) become the question
    and its answer. The 12 old trades on dev read right when they are re-modelled.
+6. **Flow B** — services/network/picks.js, POST /api/setups/from-house/pick: a company entity only (a name under no
+   industry or theme is refused); the pick is kept and holds the company open at the gate for 30 days from its last pick;
+   the company runs at once in the latest week the network ran, then goes first in Prometheus's queue (a waiting Mentor
+   build rides on the row — mentorReads). His trade wakes Proteus; a HOLD needs the user's ask (flow C).
 
-Next: flow B (a user's name into the company layer and the chain), a card to the user when the house
+Next: flow B in Mentor's chat (a user's name into the company layer and the chain), a card to the user when the house
 plan behind their setup changes, Mentor's chat sending a swing / long-term build to the house plan.

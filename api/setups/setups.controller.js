@@ -11,6 +11,7 @@ import { TRADE_HORIZONS } from '../../services/entity/vocabulary.js'
 import { hydrateBlueprint as hydrateDraft, blueprintProblems } from '../../services/setup.blueprint.js'
 import { draftVerdict } from '../../services/setupVerdict.js'
 import { houseSetupsFor, askHouseSetup } from '../../services/setup.fromHouse.js'
+import { pickCompany } from '../../services/network/picks.js'
 import { SIZE_UNITS } from '../../services/positionSize.util.js'
 
 const LOG     = '[setups:controller]'
@@ -235,5 +236,14 @@ export const askFromHouse = _handle('askFromHouse', async (req, res) => {
     const { symbol, horizon, side } = req.body ?? {}
     const out = await askHouseSetup({ symbol, horizon, side, user_id: req.user?._id ? String(req.user._id) : null })
     if (!out.ok) return res.status(400).send({ error: 'ask', reason: out.reason })
+    res.send(out)
+})
+
+/** POST /api/setups/from-house/pick `{ symbol, horizon? }` — a name the house does not trade yet (flow B): it joins the
+ *  company layer, Prometheus builds its trade and Proteus its setup; the plan then appears on /from-house. → `{ ok, status }`. */
+export const pickFromHouse = _handle('pickFromHouse', async (req, res) => {
+    const { symbol, horizon = null } = req.body ?? {}
+    const out = await pickCompany({ symbol, horizon, user_id: req.user?._id ? String(req.user._id) : null })
+    if (!out.ok) return res.status(400).send({ error: 'pick', reason: out.reason })
     res.send(out)
 })

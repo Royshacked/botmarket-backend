@@ -2,7 +2,7 @@ import express from 'express'
 
 import { log }         from '../../middleware/logger.middleware.js'
 import { requireAuth } from '../../middleware/auth.middleware.js'
-import { hydrateBlueprint, validateDraft, previewFromHouse, confirmFromHouse, askFromHouse, listSetups, getSetup, getSetupJournal, patchSetup, deleteSetup, actOnSetup, disarmSetupEntry, shareSetup } from './setups.controller.js'
+import { hydrateBlueprint, validateDraft, previewFromHouse, confirmFromHouse, askFromHouse, pickFromHouse, listSetups, getSetup, getSetupJournal, patchSetup, deleteSetup, actOnSetup, disarmSetupEntry, shareSetup } from './setups.controller.js'
 
 const router = express.Router()
 
@@ -17,6 +17,7 @@ router.post('/validate',  log, validateDraft)
 router.post('/from-house', log, previewFromHouse)           // the house's plan as the user's setups (reads only)
 router.post('/from-house/confirm', log, confirmFromHouse)   // …saved, sized to the user's risk
 router.post('/from-house/ask', log, askFromHouse)           // a HOLD / SELL horizon the user trades against the house
+router.post('/from-house/pick', log, pickFromHouse)         // a name the house does not trade yet: into the company layer
 router.get('/',          log, listSetups)
 router.get('/:id',       log, getSetup)
 router.get('/:id/journal', log, getSetupJournal)   // Talos's journal, newest first, paged by `before`

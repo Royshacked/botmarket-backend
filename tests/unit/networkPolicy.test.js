@@ -42,7 +42,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
     const states = [{ entity: '453010', week: 'W', scored: { months: [{ call: { side: 'up', size: 'small' } }] } }, { entity: '451020', week: 'W', scored: { months: [{ call: null }] } }]
-    _setWeek({ read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
+    _setWeek({ picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
@@ -58,11 +58,25 @@ test('runWeek: a company carrying an open question Prometheus wrote stays open a
     ents[0].under = ['451020']; ents[1].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
     const rows = { entity: ents, state: [{ entity: '451020', week: 'W', scored: { months: [{ call: null }] } }], question: [{ id: 'q', entity: 'C_B', status: 'open', by_writer: 'prometheus' }] }
-    _setWeek({ read: async (r) => rows[r] ?? [],
+    _setWeek({ picks: async () => new Set(), read: async (r) => rows[r] ?? [],
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => ({}), controlWeek: async () => ({ cost_usd: 0 }), gradeDue: async () => ({}) })
     const r = await withEnv({}, () => runWeek('W'))
     assert.deepEqual(r.closed, [])
     assert.ok(order.includes('read:C_B'))
+})
+
+test('runWeek: a company a user picked stays open at the gate (flow B)', async () => {
+    const E = (code, kind, layer, parents = []) => ({ code, kind, layer, name: code, parents, under: [], sources: {}, facts: {}, active_until: null })
+    const ents = [E('S_45', 'sector', 1), E('451020', 'industry', 2, ['S_45']), E('C_B', 'company', 3, ['451020'])]
+    ents[0].under = ['451020']; ents[1].under = ['C_B']
+    const order = [], step = () => async () => ({ cost_usd: 0 })
+    _setWeek({ picks: async () => new Set(['C_B']), read: async (r) => ({ entity: ents, state: [{ entity: '451020', week: 'W', scored: { months: [{ call: null }] } }] })[r] ?? [],
+        readWeek: async (es) => { order.push(es.map(e => e.code).join(',')); return { read: new Map(), cost_usd: 0 } },
+        answerWeek: step(), stateWeek: step(), askWeek: step(), oddsWeek: step(), influenceWeek: step(),
+        scoreWeek: async () => ({}), controlWeek: async () => ({ cost_usd: 0 }), gradeDue: async () => ({}) })
+    const r = await withEnv({}, () => runWeek('W', { codes: ['C_B'] }))
+    assert.deepEqual(r.closed, [])
+    assert.deepEqual(order, ['C_B'])
 })

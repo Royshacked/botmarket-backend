@@ -20,7 +20,7 @@ import { refuseRedo } from './windows.js'
 
 const LOG = '[network.week]'
 
-const _io = { read: (...a) => read(...a), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
+const _io = { read: (...a) => read(...a), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
 export function _setIO(io) { Object.assign(_io, io) }
 
 /**
@@ -43,7 +43,9 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
             await _io.scoreWeek(week, { apply })
             const scored = new Map((await _io.read('state', { week })).map(s => [s.entity, s.scored]))
             // A company carrying an open question a layer below wrote (Prometheus's) stays open: its question is priced weekly.
+            // And a company a user picked (picks.js — flow B): the house covers it as usual.
             const held = new Set((await _io.read('question', { status: 'open' })).filter(q => q.by_writer).map(q => q.entity))
+            for (const c of await _io.picks().catch(err => { logger.warn(LOG, 'the picks not read', err.message); return [] })) held.add(c)
             const shut = round.filter(e => KINDS[e.kind].gated && !companyOpen(e, scored, gate) && !held.has(e.code))
             round = round.filter(e => !shut.includes(e))
             out.closed.push(...shut.map(e => e.code))
