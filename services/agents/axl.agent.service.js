@@ -19,14 +19,12 @@ import { makeNewsHandlers, NEWS_TOOL_SPEC } from '../tools/news.tools.js'
 import { makeCompanyViewHandlers, COMPANY_VIEW_TOOL_SPEC } from '../tools/companyView.tools.js'
 import { makeIndustryReadHandlers } from './strategy.agent.service.js'
 import { makeItemStatusHandlers, ITEM_STATUS_TOOL_SPEC } from '../tools/itemStatus.tools.js'
-import { makeSituationHandlers, SITUATION_TOOL_SPEC } from '../tools/situation.tools.js'
 import { makeAnalysisHandlers, ANALYSIS_TOOL_SPEC } from '../tools/analysis.tools.js'
 import { plainForecast } from '../plainWords.js'
 
 /** Handlers whose text answers are passed through `words` (a trader's copy). Exported for tests. */
 export const plainHandlers = (handlers, words) => Object.fromEntries(Object.entries(handlers).map(([k, h]) =>
     [k, async (...a) => { const r = await h(...a); return typeof r === 'string' ? words(r) : r }]))
-import { canSeeSituation } from '../situation/access.js'
 import { REMEMBER_DESCRIPTION } from '../tools/userProfile.tools.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -104,9 +102,7 @@ export const TOOLS = toolsFor({
     get_geopolitics: `Geopolitical risk, MEASURED: the index of newspaper attention to geopolitical tension against its ten years, and the house's mapped risks (Taiwan Strait, US–China, the Gulf, the Red Sea, Russia–Ukraine…), elevated ones flagged; pass \`industry\` for the risks that touch it. Attention, not impact.`,
     // THE MONITORS' VIEW of one of the user's items (axl-one-voice.md §6, Roy 2026-11-21). Appended last.
     get_item_status: ITEM_STATUS_TOOL_SPEC.get_item_status,
-    // THE SITUATION NETWORK (situation-network.md §11.6, Roy 2026-11-23). Appended last. ALLOW-LISTED USERS ONLY: everyone
-    // else is sent the list without it (toolsForUser below) — no tool, no mention.
-    get_situation: SITUATION_TOOL_SPEC.get_situation,
+    // The old situation network's explorer (allow-listed) left on 2026-12-13 with the move to the new network.
     // A USER'S QUESTION TO THE FORECAST (forecast-questions.md §2, Roy 2026-11-29): checked against what the house already
     // tracks — every user. Its handler is makeForecastHandlers'. Appended last.
     ask_forecast: FORECAST_TOOL_SPEC.ask_forecast,
@@ -120,11 +116,11 @@ export const TOOLS = toolsFor({
 const TOOLS_NO_SPECIALIST = TOOLS.filter(t => t.name !== 'ask_specialist')
 const ANY_SPECIALIST = Object.keys(SUBAGENTS).length > 0
 
-/** The list this user is sent: get_situation only for the situation network's allow-list. Pure. */
+/** The list this user is sent. Pure. */
 export function toolsForUser(userId, { specialist = true, session = true } = {}) {
     let base = specialist && ANY_SPECIALIST ? TOOLS : TOOLS_NO_SPECIALIST
     if (!session) base = base.filter(t => t.name !== 'start_analysis')
-    return canSeeSituation(userId) ? base : base.filter(t => t.name !== 'get_situation')
+    return base
 }
 
 // NO `consult` HERE, deliberately — the reasoning sidecar reached the other five desks on
@@ -206,7 +202,6 @@ async function chatStream({ messages = [], audience = null, isAdmin = false, sur
     _companyViewHandlers = makeCompanyViewHandlers,
     _industryReadHandlers = makeIndustryReadHandlers,
     _itemStatusHandlers = makeItemStatusHandlers,
-    _situationHandlers = makeSituationHandlers,
     _analysisHandlers = makeAnalysisHandlers,
     _venueSection = buildVenueSection,
 } = {}) {
@@ -283,7 +278,6 @@ ${audienceBlock}` : ''}` },
         // Bound: the user's own items, owner-checked.
         ..._itemStatusHandlers(userId),
         // Bound: the allow-list is checked again inside (the tool is not offered off it, either).
-        ..._situationHandlers(userId),
         // Bound: the user (whose analysis) and the session (where its first read lands).
         ..._analysisHandlers({ userId, sessionId }),
         ...(askSpecialist ? { ask_specialist: askSpecialist } : {}),

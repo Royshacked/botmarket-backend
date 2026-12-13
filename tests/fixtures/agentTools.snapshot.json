@@ -1848,7 +1848,7 @@
         },
         {
             "name": "get_forecast",
-            "description": "The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. `view`: \"summary\" (default: the week's note, the calls, what is moving), \"heat\" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), \"industry\" with `name` (an industry or theme: its calls, what drives them, its companies), \"company\" with `symbol` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose, and at least 40 points ahead of the other side. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
+            "description": "The house's FORECAST — which sectors, industries, themes and companies the events ahead favour or hurt, read on each one's timeline: near (by 6 months) and far (by 24 months). `view`: \"summary\" (default: the calls up and down, near and far), \"heat\" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), \"industry\" with `name` (a sector, industry or theme: what is happening, its reading near and far, what is decided when, what moves it most, its companies), \"company\" with `symbol` (the same for one company the house follows). A call is over 60% on its side, or 40 points ahead of the other. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -2094,29 +2094,6 @@
                     "kind",
                     "id"
                 ]
-            }
-        },
-        {
-            "name": "get_situation",
-            "description": "The house's SITUATION NETWORK — the current state of the world (a macro layer, and a layer per sector under it) grown into a network of what could happen next, with probabilities, and which US industries the possible futures favour (summed over every path; a split industry gets no call). `view`: \"summary\" (default: the industry calls, early warnings, the open questions and their numbers, what the last update decided), \"industry\" with `name` (one industry's chances and the branches behind them), \"question\" with `name` (words from the question: its options, numbers, reasoning and links), \"scorecard\" (the forward test against its declared pass rule). It is a FORWARD TEST, untested: say so, and never turn a call into advice to buy or sell. Say the numbers as the network's, with its date.",
-            "input_schema": {
-                "type": "object",
-                "properties": {
-                    "view": {
-                        "type": "string",
-                        "enum": [
-                            "summary",
-                            "industry",
-                            "question",
-                            "scorecard"
-                        ],
-                        "description": "summary (default), one industry, one question, or the forward test's scorecard"
-                    },
-                    "name": {
-                        "type": "string",
-                        "description": "the industry's name, or words from the question (for view industry / question)"
-                    }
-                }
             }
         },
         {

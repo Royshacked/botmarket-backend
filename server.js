@@ -87,6 +87,7 @@ import { ensurePythiaCallsIndexes } from './api/strategy/pythiaCalls.service.js'
 import { ensureThemeIndexes } from './api/strategy/theme.service.js'
 // import (asleep — Pythia, 2026-11-28) { pythiaCallsMonitorService } from './monitoring/pythiaCalls.monitor.service.js'
 import { situationNetworkMonitorService } from './monitoring/situationNetwork.monitor.service.js'
+import { networkMonitorService } from './monitoring/network.monitor.service.js'
 import { themisService }      from './monitoring/themis.monitor.service.js'
 import { executionReconciler } from './monitoring/execution.reconciler.js'
 import { paperFillService }  from './monitoring/paperFill.service.js'
@@ -292,6 +293,7 @@ function startBackgroundLoops() {
     startLoop('dailyScreener', dailyScreenerMonitorService)   // opt-in: DAILY_SCREENER
     // startLoop('pythiaCalls', pythiaCallsMonitorService)
     startLoop('situationNetwork', situationNetworkMonitorService)   // the situation network: build, weekly, rebuild, events (SITUATION_NETWORK, opt-in)
+    startLoop('network',      networkMonitorService)   // the new network's weekly run, Friday after the close (NETWORK_WEEKLY, opt-in)
     startLoop('themis',       themisService)
     startLoop('reconciler',   executionReconciler)
     startLoop('paperFill',    paperFillService)

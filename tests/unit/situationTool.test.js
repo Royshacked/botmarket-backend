@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { formatSummary, formatIndustry, formatQuestion, formatScorecard, makeSituationHandlers } from '../../services/tools/situation.tools.js'
-import { toolsForUser } from '../../services/agents/axl.agent.service.js'
+// The old network's explorer: its tool left Axl on 2026-12-13; the module goes with the old network at the switch.
+import { formatSummary, formatIndustry, formatQuestion, formatScorecard } from '../../services/tools/situation.tools.js'
 
 const run = {
     run: { kind: 'weekly', as_of: '2025-01-14', stats: { woken: [{ question: 'Hormuz disrupted?', label: 'Disrupted', p: 0.25 }], decisions: [{ decision: 'moves_option', applied: true, summary: 'Russia oil sanctions' }] } },
@@ -48,19 +48,4 @@ test('scorecard: the checks against the declared rule', () => {
     assert.match(s, /FORWARD TEST since 2026-11-23/)
     assert.match(s, /1 brier beats equal odds ✗/)
     assert.match(s, /Not passed\./)
-})
-
-test('the tool exists only for the allow-list: in the tool list, and in the handler', async () => {
-    const keep = process.env.SITUATION_USERS
-    try {
-        process.env.SITUATION_USERS = 'roy,marce'
-        assert.ok(toolsForUser('roy').some(t => t.name === 'get_situation'))
-        assert.ok(toolsForUser('marce', { specialist: false }).some(t => t.name === 'get_situation'))
-        assert.ok(!toolsForUser('someone').some(t => t.name === 'get_situation'))
-        assert.ok(!toolsForUser('roy', { specialist: false }).some(t => t.name === 'ask_specialist'))
-        const deps = { latest: async () => ({ run_id: 'r' }), read: async () => run, scorecard: async () => null }
-        assert.equal(await makeSituationHandlers('someone', deps).get_situation({}), 'Not available.')
-        assert.match(await makeSituationHandlers('marce', deps).get_situation({ view: 'industry', name: 'oil' }), /wins 62%/)
-        assert.match(await makeSituationHandlers('roy', { ...deps, latest: async () => null }).get_situation({}), /not been built/)
-    } finally { if (keep === undefined) delete process.env.SITUATION_USERS; else process.env.SITUATION_USERS = keep }
 })

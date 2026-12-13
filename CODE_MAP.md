@@ -1440,6 +1440,12 @@ services/
   network/picks.js          A USER'S PICK (flow B): pickCompany (a company entity only — kept in `network_picks`, run now
                             in the latest week, queued for Prometheus with the waiting build), livePicks (PICK_DAYS = 30
                             from the last pick: held open at the company gate in week.js)
+  network/schedule.js       THE WEEKLY JOB: networkTick — Friday after the US close (22:30 UTC), the week named by its Friday, run
+                            once whole (runWeek), logged in `network_runs`, a failure tried again up to MAX_TRIES. Its loop:
+                            monitoring/network.monitor.service.js (every 10 minutes; NETWORK_WEEKLY opt-in; never on a reader)
+  network/story.js          THE NEW NETWORK IN WORDS FOR AXL: summaryText / entityText (get_forecast summary, industry, company),
+                            companyOutlook (get_company_view's forecast), searchQuestions (ask_forecast: the open questions
+                            whose words match the user's, with their odds)
   network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
                             company gate (which sides, by which month); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
                             buy for now) read by proteus/model.gatedTrade, with the users' asks

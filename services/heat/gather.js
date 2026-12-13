@@ -1,13 +1,12 @@
 // HEATING UP · COOLING DOWN — THE GATHERER (docs/design/heating-cooling.md §4): one block per contract — its context now,
 // its odds now and its odds over its last READS reads, with what changed between them. The DATA only: whether the
 // house's case is heating, cooling or neither is the judge's (run.js). Two levels, judged apart: the GROUPS (sectors,
-// industries, themes — read per network run) and the COMPANIES (the house's trade, with its setup riding in its block).
+// industries, themes — read per network WEEK, on the new network since 2026-12-13: near = its timeline at NEAR_MONTHS,
+// far = at FAR_MONTHS) and the COMPANIES (the house's trade, with its setup riding in its block).
 
 import { situationDb } from '../situation/sourceDb.js'
-import { COLLECTIONS, listRuns, readRunKept } from '../situation/store.js'
-import { windowView, pathsOf, flagLines } from '../situation/forecast.js'
-import { readNetworkFlags } from '../situation/flags.js'
-import { isOutput, plainName, wordOf } from '../situation/entities.js'
+import { read as networkRead } from '../network/store.js'
+import { NEAR_MONTHS, FAR_MONTHS } from '../today/gather.js'
 import { liveTrades, tradeHistory } from '../prometheus/store.js'
 import { tradeOdds } from '../prometheus/view.js'
 import { COLLECTION as SETUPS } from '../proteus/store.js'
@@ -24,65 +23,68 @@ const fin = (x) => Number.isFinite(x)
 const r3 = (x) => (fin(x) ? Math.round(x * 1000) / 1000 : null)
 const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
 const day = (iso) => String(iso ?? '').slice(0, 10)
-const side = (w) => (w ? { p_win: w.p_win, p_lose: w.p_lose, call: w.call } : null)
 
 // ─── the groups ───
 
+/** The groups the heat reads: the network's kinds with a timeline above the companies. */
+const GROUP_KINDS = new Set(['sector', 'industry', 'theme'])
+/** A state's reading at a month → `{ p_win, p_lose, call: 'win' | 'lose' | null }`, or null. Pure. */
+export function readingAt(scored, month) {
+    const m = scored?.months?.[month - 1]
+    return m ? { p_win: m.win?.[0] ?? null, p_lose: m.lose?.[0] ?? null, call: m.call?.side === 'up' ? 'win' : m.call?.side === 'down' ? 'lose' : null } : null
+}
+
 /**
- * The group blocks from the last runs' rows (newest run last in `runs`) and the latest run's nodes and flags → one block
- * per sector / industry / theme scored in the latest run: `{ key, kind, name, near, far, path: [{ as_of, kind, near,
- * far }], drivers: { near, far }, flags }`. A group's path starts at the first of these runs it was scored in. Pure.
+ * The group blocks from the network's states over its last weeks (`weeks` oldest first), its entities and the questions its
+ * latest scores name → one block per sector / industry / theme scored in the latest week: `{ key, kind, name, near, far,
+ * path: [{ as_of, near, far }], drivers: [{ question, helps, resolve_by }], flags: [] }`. A group's path starts at the first
+ * of these weeks it was scored in. Pure.
  */
-export function groupBlocks({ runs, rowsByRun, latest, flags = null }) {
-    const head = runs.at(-1)
-    if (!head || !latest) return []
-    const fl = flagLines(flags)
+export function groupBlocks({ weeks, states, entities, questions = [] }) {
+    const head = weeks.at(-1)
+    if (!head) return []
+    const byCode = new Map(entities.map(e => [e.code, e])), qById = new Map(questions.map(q => [q.id, q]))
+    const at = new Map(states.map(s => [`${s.entity}|${s.week}`, s]))
     const out = []
-    for (const r of rowsByRun.get(head.run_id) ?? []) {
-        if (isOutput(r)) continue
-        const path = runs.map(run => {
-            const x = (rowsByRun.get(run.run_id) ?? []).find(y => String(y.code) === String(r.code))
-            return x ? { as_of: run.as_of, kind: run.kind ?? null, near: side(windowView(x)), far: side(windowView(x.far)) } : null
-        }).filter(Boolean)
-        out.push({ key: String(r.code), kind: wordOf(r), name: plainName(r), near: side(windowView(r)), far: side(windowView(r.far)), path,
-            drivers: { near: pathsOf(r.paths, latest.nodes, r.code).slice(0, DRIVERS), far: pathsOf(r.far?.paths, latest.nodes, r.code).slice(0, DRIVERS) },
-            flags: fl.filter(f => String(f.code) === String(r.code) || String(f.code) === `${r.level}:${r.code}`).map(f => f.line).filter(Boolean) })
+    for (const s of states.filter(x => x.week === head)) {
+        const e = byCode.get(s.entity)
+        if (!e || !GROUP_KINDS.has(e.kind) || !s.scored?.months?.length) continue
+        const path = weeks.map(w => { const x = at.get(`${s.entity}|${w}`); return x?.scored ? { as_of: w, kind: null, near: readingAt(x.scored, NEAR_MONTHS), far: readingAt(x.scored, FAR_MONTHS) } : null }).filter(Boolean)
+        const drivers = (s.scored.events ?? []).slice(0, DRIVERS * 2).map(x => { const q = qById.get(x.event); return q ? { question: q.text, helps: x.v >= 0, resolve_by: q.by ?? null } : null }).filter(Boolean)
+        out.push({ key: e.code, kind: e.kind, name: e.name, near: readingAt(s.scored, NEAR_MONTHS), far: readingAt(s.scored, FAR_MONTHS), path, drivers, flags: [] })
     }
     return out
 }
 
 const oddsWords = (w) => (w ? `win ${pc(w.p_win)} / lose ${pc(w.p_lose)}${w.call ? ` (called ${w.call.toUpperCase()})` : ''}` : 'not scored')
 // Short: 161 groups on one page (2026-12-08: three whole drivers a window made it ~250k characters).
-const driverLine = (d) => `  · "${String(d.question).replace(/\?$/, '').slice(0, 130)}" → ${d.label}: ${d.helps ? 'helps' : 'hurts'}${d.resolve_by ? ` (by ${d.resolve_by})` : ''}`
+const driverLine = (d) => `  · "${String(d.question).replace(/\?$/, '').slice(0, 130)}": ${d.helps ? 'helps' : 'hurts'}${d.resolve_by ? ` (by ${d.resolve_by})` : ''}`
 
 /** A group block in words for the judge. Pure. */
 export function groupText(b) {
     const L = [`## ${b.key} — ${b.name} (${b.kind})`, `NOW: near ${oddsWords(b.near)} · far ${oddsWords(b.far)}`]
     L.push(`ITS ODDS, read by read (oldest first): ${b.path.map(p => `${p.as_of}${p.kind && p.kind !== 'weekly' ? ` ${p.kind}` : ''}: near ${pc(p.near?.p_win)}/${pc(p.near?.p_lose)}, far ${pc(p.far?.p_win)}/${pc(p.far?.p_lose)}`).join(' → ')}`)
-    if (b.drivers.near.length) L.push('What drives it, near:', ...b.drivers.near.map(driverLine))
-    if (b.drivers.far.length) L.push('What drives it, far:', ...b.drivers.far.map(driverLine))
+    L[1] = `NOW: by ${NEAR_MONTHS} months ${oddsWords(b.near)} · by ${FAR_MONTHS} months ${oddsWords(b.far)}`
+    if (b.drivers.length) L.push('What drives it most:', ...b.drivers.map(driverLine))
     if (b.flags.length) L.push(`Flags: ${b.flags.join(' | ')}`)
     return L.join('\n')
 }
 
 const _groupDeps = {
-    runs: () => listRuns({ limit: READS }),
-    rows: async (ids) => (await situationDb()).collection(COLLECTIONS.industries).find({ run_id: { $in: ids } },
-        { projection: { _id: 0, run_id: 1, code: 1, level: 1, name: 1, p_win: 1, p_lose: 1, held: 1, paths: 1, 'far.p_win': 1, 'far.p_lose': 1, 'far.held': 1, 'far.paths': 1 } }).toArray(),
-    latest: (id) => readRunKept(id),
-    flags: (id) => readNetworkFlags(id),
+    states: () => networkRead('state', {}, { projection: { _id: 0, entity: 1, week: 1, 'scored.months': { $slice: FAR_MONTHS }, 'scored.events': { $slice: DRIVERS * 2 } } }),
+    entities: () => networkRead('entity', { active_until: null }, { projection: { _id: 0, code: 1, name: 1, kind: 1 } }),
+    questions: (ids) => networkRead('question', { id: { $in: ids } }, { projection: { _id: 0, id: 1, text: 1, by: 1 } }),
 }
 
-/** The groups → `{ run: { run_id, as_of } | null, blocks }`. A failed flags read leaves them out. */
+/** The groups → `{ run: { run_id, as_of } | null, blocks }` over the network's last READS weeks (`run_id` is `network:<week>`). */
 export async function gatherGroups(deps = _groupDeps) {
-    const runs = [...(await deps.runs())].reverse()   // oldest first
-    const head = runs.at(-1)
+    const states = await deps.states()
+    const weeks = [...new Set(states.filter(s => s.scored).map(s => s.week))].sort().slice(-READS)
+    const head = weeks.at(-1)
     if (!head) return { run: null, blocks: [] }
-    const [rows, latest, flags] = await Promise.all([deps.rows(runs.map(r => r.run_id)), deps.latest(head.run_id),
-        Promise.resolve(deps.flags(head.run_id)).catch(err => { logger.warn(LOG, 'the flags not read', err.message); return null })])
-    const rowsByRun = new Map()
-    for (const r of rows) { if (!rowsByRun.has(r.run_id)) rowsByRun.set(r.run_id, []); rowsByRun.get(r.run_id).push(r) }
-    return { run: { run_id: head.run_id, as_of: head.as_of }, blocks: groupBlocks({ runs, rowsByRun, latest, flags }) }
+    const ids = [...new Set(states.filter(s => s.week === head).flatMap(s => (s.scored?.events ?? []).map(x => x.event)))]
+    const [entities, questions] = await Promise.all([deps.entities(), ids.length ? deps.questions(ids) : []])
+    return { run: { run_id: `network:${head}`, as_of: head }, blocks: groupBlocks({ weeks, states: states.filter(s => weeks.includes(s.week)), entities, questions }) }
 }
 
 // ─── the companies ───

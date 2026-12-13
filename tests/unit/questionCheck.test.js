@@ -77,19 +77,18 @@ test('ask_forecast: the house\'s answer from a match, a near one with what diffe
     assert.match(askText({ ...base, verdict: 'new', match: null }), /does not track this question yet[\s\S]*never guess the odds/)
     assert.match(askText({ ...base, verdict: 'not_a_question' }), /never whether to buy or sell/)
     assert.match(askText({ ok: false, reason: 'down' }), /Could not check the question[\s\S]*\(down\)/)
-    const h = makeForecastHandlers({ check: async () => ({ ...base, verdict: 'company', company: 'QUBT', match: null }), lists: async () => ({ swing: [], long_term: [] }),
-        company: async (s) => ({ symbol: s, run: { as_of: '2026-11-28' }, lead: { near: { on: 'company', call: 'win', p: 0.7 }, far: null }, paths: { on: 'company', near: [], far: [] } }) })
-    assert.match(await h.ask_forecast({ question: 'Is QUBT good for investment?' }), /^QUBT — the house's forecast as of 2026-11-28[\s\S]*called to WIN \(70%\) — on the company itself/)
+    // The tool itself reads the NEW network since 2026-12-13 (network/story.searchQuestions).
+    const net = (r) => async () => ({ searchQuestions: async () => r })
+    const h = makeForecastHandlers({ net: net({ found: true, text: '- Will the Fed cut? — decided on 2027-01-27: Yes 60% / No 40% [asked at The economy]' }) })
+    assert.match(await h.ask_forecast({ question: 'Does the Fed cut in January?' }), /questions it tracks nearest the user's[\s\S]*Yes 60% \/ No 40%/)
     assert.match(await h.ask_forecast({}), /Pass `question`/)
+    assert.match(await makeForecastHandlers({ net: net({ found: false, error: 'not read' }) }).ask_forecast({ question: 'x y z' }), /Could not check the question/)
 })
 
-test('ask_forecast on a group the house does not follow: OFFERED (start_analysis on a yes), never added from Axl\'s turn (axl-analysis-offer.md §3, 2026-12-07)', async () => {
-    let added = 0
-    const h = makeForecastHandlers({ check: async () => ({ ok: true, as_of: '2026-11-28', verdict: 'group', group: { name: 'Cyber security', code: null, related: [] }, match: null }),
-        group: async () => ({ rows: [] }), addTheme: async () => { added++; return { ok: true } }, planTheme: async () => { added++; return { will: 'search' } } })
+test('ask_forecast with nothing tracked: said plainly, never guessed; a group the house does not follow is OFFERED (start_analysis on a yes)', async () => {
+    const h = makeForecastHandlers({ net: async () => ({ searchQuestions: async () => ({ found: false }) }) })
     const t = await h.ask_forecast({ question: 'how is cyber security?' })
-    assert.match(t, /NOT FOLLOWED AS A THEME[\s\S]*start_analysis with theme "Cyber security" on the user's yes/)
-    assert.equal(added, 0)
+    assert.match(t, /does not track this question[\s\S]*never guess the odds[\s\S]*OFFER our analysis department \(start_analysis/)
 })
 
 test('the check: a GROUP — its name, the row that IS it (a code the house scores only), the nearest rows; nothing to read is new; the groups are in the prompt', async () => {

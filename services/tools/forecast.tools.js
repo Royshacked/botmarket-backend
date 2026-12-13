@@ -26,7 +26,7 @@ export const FORECAST_TOOL_SPEC = {
     get_forecast_book: `The house's FORECAST, read for a BOOK. \`view\`: "book" with \`window\` — "far" (6–24 months: a book of a year or more, and the core's filter) or "near" (0–6 months: a swing book) — and optionally \`symbols\` (candidates or holdings: each name's call on that window and its place on the house's lists). It gives: the MARKET (SPY / QQQ / IWM, the chance of a large move, crisis / upside flags); the SECTORS as rows with their ETFs (the check against the benchmark, with their sensitivities); every industry and theme CALLED to win or to lose on the window, strongest first, with what drives each call, its flags and its sensitivities (beta; rates, oil, the dollar after the market); and the SHARED STORIES — one question carrying several calls is ONE bet across those sleeves. "industry" with \`name\` and "company" with \`symbol\` read one row in full. A call is 60% or more to win or to lose, and at least 40 points ahead of the other side. A forecast in TEST, untested: give its numbers as the house's with the date; never present a call as certain.`,
     // ATLAS's P3 (atlas-on-network.md §4): a THEME the user wants that the forecast does not track — offered, confirmed, then asked.
     ask_forecast_atlas: `Put a THEME the user wants in the book into the house's forecast, when the forecast does not track it (get_forecast view "industry" found nothing for it). ASK THE USER FIRST, in one line ("The house does not forecast nuclear SMRs yet — shall I ask for it to be added? Meanwhile it goes in as your bet."); call this only on their yes. Pass their theme as a \`question\` in their words ("is nuclear SMRs a good theme to invest in?"). It says whether the house tracks it, a near one, or adds it (a few minutes, or the next run) — say what it said, and build on meanwhile with the theme as the user's bet, sized as one. Never for a name (a name goes to coverage: <screen_request> with symbols) and never to ask the forecast's odds of an event in a build.`,
-    get_forecast: `The house's FORECAST — which industries, themes and companies the events ahead favour or hurt, near (0–6 months) and far (6–24 months), and the market's lean. \`view\`: "summary" (default: the week's note, the calls, what is moving), "heat" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), "industry" with \`name\` (an industry or theme: its calls, what drives them, its companies), "company" with \`symbol\` (the call that speaks for it, what drives it, its place on the house's Swing / Long term lists with the timing). A call is 60% or more to win or to lose, and at least 40 points ahead of the other side. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
+    get_forecast: `The house's FORECAST — which sectors, industries, themes and companies the events ahead favour or hurt, read on each one's timeline: near (by 6 months) and far (by 24 months). \`view\`: "summary" (default: the calls up and down, near and far), "heat" (what is HEATING UP or COOLING DOWN — whose case is getting stronger or weaker over its last reads, groups and companies, each with its odds then → now and why), "industry" with \`name\` (a sector, industry or theme: what is happening, its reading near and far, what is decided when, what moves it most, its companies), "company" with \`symbol\` (the same for one company the house follows). A call is over 60% on its side, or 40 points ahead of the other. It is a forecast in TEST, untested: say so, give the numbers as the house's with the date, and never turn a call into advice to buy or sell.`,
 }
 
 const pct = (p) => (typeof p === 'number' ? `${Math.round(p * 100)}%` : 'n/a')
@@ -126,7 +126,7 @@ export function formatCompany(st, list = null) {
     ].filter(Boolean).join('\n')
 }
 
-const _deps = { book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
+const _deps = { net: () => import('../network/story.js'), book: (o) => bookRead(o), views: (s) => networkViews(s), view: () => forecastView(), lists: () => forecastLists(), industry: (c) => industryStory(c), company: (s) => companyStory(s), check: (q) => checkQuestion(q),
     group: (codes) => groupRead(codes), addTheme: async (o) => (await import('../situation/themes.js')).addUserTheme(o),
     heat: async () => (await import('../heat/store.js')).latestHeat() }
 
@@ -330,15 +330,13 @@ export function askText(r, company = null, group = null) {
 /** @returns {{ ask_forecast: Function, get_forecast: Function }} */
 export function makeForecastHandlers(deps = _deps) {
     return {
+        // On the new network since 2026-12-13: the open questions whose words match the user's, with the house's odds.
         ask_forecast: makeToolHandler('ask_forecast', async ({ question } = {}) => {
             if (!String(question ?? '').trim()) return 'Pass `question`: the user\'s question, in their words.'
-            const r = await deps.check(String(question))
-            const company = r?.ok && r.verdict === 'company' && r.company ? await houseForecastText(r.company, deps) : null
-            // A group it does not track is OFFERED, never added from here (axl-analysis-offer.md §3, Roy 2026-12-07): the user's yes
-            // calls start_analysis with the theme.
-            const group = r?.ok && r.verdict === 'group' ? await houseGroupText(r, {}, deps) : null
-            const offer = r?.ok && r.verdict === 'group' && !r.group?.code ? `\n\nNOT FOLLOWED AS A THEME: our analysis department does not follow "${r.group?.name ?? 'this group'}" as a theme of its own. After your reading, OFFER it (start_analysis with theme "${r.group?.name ?? ''}" on the user's yes).` : ''
-            return askText(r, company, group) + offer
+            const r = await (await deps.net()).searchQuestions(String(question))
+            if (r.error) return "Could not check the question against the house's forecast just now."
+            if (!r.found) return "The house's forecast does not track this question (no open question on it). Say so plainly — never guess the odds yourself. A company? get_company_view. A group the house does not follow? OFFER our analysis department (start_analysis on the user's yes)."
+            return [`THE HOUSE'S FORECAST — the questions it tracks nearest the user's (a forecast in test, untested; not advice). Say how each differs from what the user asked:`, r.text].join('\n')
         }, (err) => `Could not check the question: ${err.message}`, LOG),
         get_forecast: makeToolHandler('get_forecast', async ({ view = 'summary', name, symbol, window, symbols } = {}) => {
             // Heating up · Cooling down (heating-cooling.md §5): whose case is getting stronger or weaker.
@@ -348,23 +346,22 @@ export function makeForecastHandlers(deps = _deps) {
                 const [b, names] = await Promise.all([deps.book({ window: wnd }), bookNames(symbols, wnd, deps)])
                 return formatBook(b, names)
             }
+            // The new network since 2026-12-13 (network/story.js): a company, an industry / theme / sector, or the summary.
+            const net = await deps.net()
             if (view === 'company') {
                 const sym = String(symbol ?? name ?? '').toUpperCase().trim()
                 if (!sym) return 'Pass `symbol`, one ticker.'
-                const [st, lists] = await Promise.all([deps.company(sym), Promise.resolve(deps.lists()).catch(() => null)])
-                const row = ['swing', 'long_term'].map(b => ({ book: b, r: (lists?.[b] ?? []).find(x => x.symbol === sym) })).find(x => x.r)
-                return formatCompany(st, row ? { book: row.book, ...row.r } : null) ?? `The house's forecast says nothing on ${sym} yet.`
+                return (await net.networkReads.entity(`C_${sym}`)) ?? `The house's forecast says nothing on ${sym} yet: the network does not follow it.`
             }
-            const v = await deps.view()
             if (view === 'industry') {
-                if (!String(name ?? '').trim()) return `Pass \`name\`: an industry or theme. The forecast covers ${v.industries?.length ?? 0} industries and ${v.themes?.length ?? 0} themes.`
-                const rows = [...(v.industries ?? []), ...(v.themes ?? []).map(t => ({ ...t, theme: true }))]
+                const rows = await net.networkReads.rows()
+                if (!String(name ?? '').trim()) return `Pass \`name\`: a sector, an industry or a theme. The forecast covers ${rows.length}.`
                 const { hit, many } = findGroup(rows, name)
-                if (many) return `Several industries or themes match "${name}": ${many.map(r => `${r.name}${r.theme ? ' (theme)' : ''}`).join('; ')}. Open the one the user means with view "industry" and its name.`
-                if (!hit) return `The forecast covers no industry or theme matching "${name}". Its themes: ${(v.themes ?? []).map(t => t.name).join(', ') || 'none'}. Industries are the GICS ones (e.g. ${(v.industries ?? []).slice(0, 8).map(r => r.name).join(', ')}…).`
-                return formatIndustry(await deps.industry(hit.code)) ?? `Could not read ${hit.name} just now.`
+                if (many) return `Several match "${name}": ${many.map(r => `${r.name}${r.theme ? ' (theme)' : ''}`).join('; ')}. Open the one the user means with view "industry" and its name.`
+                if (!hit) return `The forecast covers no sector, industry or theme matching "${name}". Its themes: ${rows.filter(r => r.theme).map(t => t.name).join(', ') || 'none'}.`
+                return (await net.networkReads.entity(hit.code)) ?? `Could not read ${hit.name} just now.`
             }
-            return formatForecast(v)
+            return net.networkReads.summary()
         }, (err) => `Could not read the house's forecast: ${err.message}`, LOG),
     }
 }

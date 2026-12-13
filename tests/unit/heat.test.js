@@ -9,32 +9,37 @@ import { COLLECTION } from '../../services/heat/store.js'
 
 // HEATING UP · COOLING DOWN (docs/design/heating-cooling.md): the gatherer, the hand-in checked, the run.
 
-const row = (code, level, near, far, extra = {}) => ({ code, level, name: `G${code}`, p_win: near[0], p_lose: near[1], far: { p_win: far[0], p_lose: far[1] }, paths: [], ...extra })
-const RUNS = [{ run_id: 'r1', as_of: '2026-12-01', kind: 'weekly' }, { run_id: 'r2', as_of: '2026-12-05', kind: 'event' }, { run_id: 'r3', as_of: '2026-12-07', kind: 'weekly' }]
-const ROWS = new Map([
-    ['r1', [row('101010', 'sub_industry', [0.3, 0.5], [0.4, 0.4]), row('market', 'market', [0.5, 0.5], [0.5, 0.5])]],
-    ['r2', [row('101010', 'sub_industry', [0.4, 0.4], [0.45, 0.4])]],
-    ['r3', [row('101010', 'sub_industry', [0.6, 0.3], [0.5, 0.35]), row('T_x', 'theme', [0.2, 0.7], [0.3, 0.6], { name: 'Robots (theme)' }), row('market', 'market', [0.5, 0.5], [0.5, 0.5])]],
-])
-const groups = () => groupBlocks({ runs: RUNS, rowsByRun: ROWS, latest: { nodes: [] }, flags: { flags: [{ code: 'T_x', line: 'building' }] } })
+// The new network's states (2026-12-13): a group's reading at months 6 (near) and 24 (far) of its timeline.
+const months = (near, far) => Array.from({ length: 24 }, (_, k) => (k === 5 ? { win: [near[0], 0, 0], lose: [near[1], 0, 0], call: near[2] ? { side: near[2], size: 'small' } : null }
+    : k === 23 ? { win: [far[0], 0, 0], lose: [far[1], 0, 0], call: null } : { win: [0, 0, 0], lose: [0, 0, 0], call: null }))
+const st = (entity, week, near, far, events = []) => ({ entity, week, scored: { months: months(near, far), events } })
+const WEEKS = ['2026-11-27', '2026-12-04', '2026-12-11']
+const ENTITIES = [{ code: '101010', name: 'Oil Drilling', kind: 'industry' }, { code: 'T_x', name: 'Robots', kind: 'theme' }, { code: 'C_ACME', name: 'Acme', kind: 'company' }]
+const STATES = [st('101010', WEEKS[0], [0.3, 0.5], [0.4, 0.4]), st('101010', WEEKS[1], [0.4, 0.4], [0.45, 0.4]),
+    st('101010', WEEKS[2], [0.6, 0.3, 'up'], [0.5, 0.35], [{ event: 'q1', v: 0.2 }, { event: 'q2', v: -0.1 }]), st('T_x', WEEKS[2], [0.2, 0.7], [0.3, 0.6]), st('C_ACME', WEEKS[2], [0.5, 0.5], [0.5, 0.5])]
+const QUESTIONS = [{ id: 'q1', text: 'Will rigs rise?', by: '2027-03-01' }, { id: 'q2', text: 'Will OPEC cut?', by: '2027-01-15' }]
+const groups = () => groupBlocks({ weeks: WEEKS, states: STATES, entities: ENTITIES, questions: QUESTIONS })
 
-test('groups: one block per scored group (no market), its odds read by read from the first run it was in', () => {
+test('groups: one block per scored sector / industry / theme (no company), its odds week by week at 6 and 24 months, its drivers', () => {
     const b = groups()
-    assert.deepEqual(b.map(x => [x.key, x.kind, x.name]), [['101010', 'industry', 'G101010'], ['T_x', 'theme', 'Robots']])
-    assert.deepEqual(b[0].path.map(p => [p.as_of, p.near.p_win]), [['2026-12-01', 0.3], ['2026-12-05', 0.4], ['2026-12-07', 0.6]])
+    assert.deepEqual(b.map(x => [x.key, x.kind, x.name]), [['101010', 'industry', 'Oil Drilling'], ['T_x', 'theme', 'Robots']])
+    assert.deepEqual(b[0].path.map(p => [p.as_of, p.near.p_win, p.far.p_win]), [['2026-11-27', 0.3, 0.4], ['2026-12-04', 0.4, 0.45], ['2026-12-11', 0.6, 0.5]])
+    assert.deepEqual(b[0].near, { p_win: 0.6, p_lose: 0.3, call: 'win' })
+    assert.deepEqual(b[0].drivers.map(d => [d.question, d.helps]), [['Will rigs rise?', true], ['Will OPEC cut?', false]])
     assert.equal(b[1].path.length, 1)
-    assert.deepEqual(b[1].flags, ['building'])
-    assert.match(groupText(b[0]), /2026-12-05 event: near 40%\/40%/)
+    const t = groupText(b[0])
+    assert.match(t, /NOW: by 6 months win 60% \/ lose 30% \(called WIN\)/)
+    assert.match(t, /2026-12-04: near 40%\/40%, far 45%\/40%/)
+    assert.match(t, /"Will rigs rise": helps \(by 2027-03-01\)/)
 })
 
-test('gatherGroups: the last runs oldest first; a failed flags read is only left out; no run, no blocks', async () => {
+test('gatherGroups: the last weeks oldest first, the drivers\' questions read; no week, no blocks', async () => {
     let asked = null
-    const g = await gatherGroups({ runs: async () => [...RUNS].reverse(), rows: async (ids) => { asked = ids; return [...ROWS.values()].flatMap((rs, i) => rs.map(r => ({ ...r, run_id: RUNS[i].run_id }))) },
-        latest: async () => ({ nodes: [] }), flags: async () => { throw new Error('down') } })
-    assert.deepEqual(asked, ['r1', 'r2', 'r3'])
-    assert.deepEqual(g.run, { run_id: 'r3', as_of: '2026-12-07' })
+    const g = await gatherGroups({ states: async () => STATES, entities: async () => ENTITIES, questions: async (ids) => { asked = ids; return QUESTIONS } })
+    assert.deepEqual(asked, ['q1', 'q2'])
+    assert.deepEqual(g.run, { run_id: 'network:2026-12-11', as_of: '2026-12-11' })
     assert.equal(g.blocks.length, 2)
-    assert.deepEqual(await gatherGroups({ runs: async () => [], rows: async () => [], latest: async () => null, flags: async () => null }), { run: null, blocks: [] })
+    assert.deepEqual(await gatherGroups({ states: async () => [], entities: async () => [], questions: async () => [] }), { run: null, blocks: [] })
 })
 
 // ─── the companies ───
@@ -78,7 +83,7 @@ const ci = (o = {}) => ({ symbol: 'ACME', horizon: 'h1', what: 'trade', line: 'T
 test('groups: a valid hand-in carries the move then → now, filled by code', () => {
     const r = checkGroups({ heating: [gi()], cooling: [] }, { blocks: G })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.value.items[0].move, { now: 0.6, then: 0.3, since: '2026-12-01', prev: 0.4 })
+    assert.deepEqual(r.value.items[0].move, { now: 0.6, then: 0.3, since: '2026-11-27', prev: 0.4 })
     assert.deepEqual(groupMove(G[1], 'near', 'lose'), { now: 0.7, then: null, since: null, prev: null })
 })
 

@@ -59,18 +59,21 @@ test('formatIndustry / formatCompany: the calls, what drives them as plain IFs, 
 })
 
 test('the handler: summary by default, an industry by name, a company by ticker; unknowns said; never throws', async () => {
-    const h = makeForecastHandlers({
-        view: async () => VIEW, lists: async () => ({ swing: [{ symbol: 'JPM', timing: { verdict: 'now' } }], long_term: [] }),
-        industry: async (code) => (code === '40101010' ? IND : null), company: async (s) => (s === 'JPM' ? CO : null),
-    }).get_forecast
+    // On the new network since 2026-12-13 (network/story.js networkReads).
+    const net = async () => ({ networkReads: {
+        summary: async () => 'THE HOUSE\'S FORECAST (the network of 2026-12-11)',
+        rows: async () => [{ code: '40101010', name: 'Diversified Banks' }, { code: 'T_q', name: 'Quantum', theme: true }],
+        entity: async (code) => (code === '40101010' ? 'Diversified Banks (industry)' : code === 'C_JPM' ? 'JPMorgan (company)' : null),
+    } })
+    const h = makeForecastHandlers({ net }).get_forecast
     assert.match(await h({}), /^THE HOUSE'S FORECAST/)
-    assert.match(await h({ view: 'industry', name: 'banks' }), /^Diversified Banks \(sub industry\)/)
-    assert.match(await h({ view: 'industry', name: 'airlines' }), /covers no industry or theme matching "airlines"/)
+    assert.match(await h({ view: 'industry', name: 'banks' }), /^Diversified Banks \(industry\)/)
+    assert.match(await h({ view: 'industry', name: 'airlines' }), /covers no sector, industry or theme matching "airlines"\. Its themes: Quantum/)
     assert.match(await h({ view: 'industry' }), /Pass `name`/)
-    assert.match(await h({ view: 'company', symbol: 'jpm' }), /ON THE HOUSE'S SWING LIST — timing: now\./)
+    assert.match(await h({ view: 'company', symbol: 'jpm' }), /JPMorgan \(company\)/)
     assert.match(await h({ view: 'company', symbol: 'ZZZ' }), /says nothing on ZZZ yet/)
     assert.match(await h({ view: 'company' }), /Pass `symbol`/)
-    const broken = makeForecastHandlers({ view: async () => { throw new Error('db') } }).get_forecast
+    const broken = makeForecastHandlers({ net: async () => { throw new Error('db') } }).get_forecast
     assert.match((await broken({})).message, /Could not read the house's forecast: db/)
 })
 
@@ -113,9 +116,9 @@ test('findGroup: case, spaces and punctuation ignored; a part either way; severa
     assert.deepEqual(findGroup(rows, '  '), {})
 })
 
-test('get_forecast industry: several matches are named; none lists the themes followed', async () => {
-    const h = makeForecastHandlers({ view: async () => ({ ...VIEW, industries: [...VIEW.industries, { code: '60101020', name: 'Mortgage Banks', near: null, far: null }] }), industry: async () => null }).get_forecast
-    assert.match(await h({ view: 'industry', name: 'mortgage' }), /Several industries or themes match "mortgage": Mortgage REITs; Mortgage Banks/)
+test('get_forecast industry: several matches are named; one that cannot be read says so', async () => {
+    const net = async () => ({ networkReads: { rows: async () => [{ code: 'a', name: 'Mortgage REITs' }, { code: 'b', name: 'Mortgage Banks' }, { code: 'T_q', name: 'Quantum', theme: true }], entity: async () => null } })
+    const h = makeForecastHandlers({ net }).get_forecast
+    assert.match(await h({ view: 'industry', name: 'mortgage' }), /Several match "mortgage": Mortgage REITs; Mortgage Banks/)
     assert.match(await h({ view: 'industry', name: 'quantum' }), /Could not read Quantum/)
-    assert.match(await h({ view: 'industry', name: 'shipping' }), /covers no industry or theme matching "shipping"\. Its themes: Quantum\./)
 })

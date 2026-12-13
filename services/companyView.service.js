@@ -5,9 +5,9 @@
  *               read on a company (prometheus-company-layer.md §11: the old coverage ended). A name with none is OFFERED
  *               the forecast (§10), never queued from here.
  *   technicals  the stored profile's scales, or built now (code only, one daily fetch, seconds) — stockProfile.profileFor.
- *   forecast    THE HOUSE'S FORECAST on the name (Roy, 2026-12-03) — the Forecast view's own company read
- *               (situation/forecast.companyStory): the call and odds near and far, the week's written story, what could
- *               lift it and what could sink it. Read only, no model.
+ *   forecast    THE HOUSE'S FORECAST on the name — the new network's read (network/story.companyOutlook, since
+ *               2026-12-13): its reading near and far (its own, else its industry's or theme's), what is happening, and
+ *               the ways up and down from its own questions. Read only, no model.
  *
  * Built as a factory so the tests run it with stand-ins.
  */
@@ -116,8 +116,8 @@ const TECH_SCALES = ['short', 'swing', 'long']   // v2: the short term swing too
 const _deps = {
     trade: async (s) => (await import('./prometheus/store.js')).liveTrade(s),
     profile: (s) => profileFor(s, { scales: TECH_SCALES }),
-    // The Forecast view's company read (loaded when first used: the network's modules are heavy).
-    forecast: async (s) => (await import('./situation/forecast.js')).companyStory(s),
+    // The new network's read on the company (network/story.js, since 2026-12-13; loaded when first used).
+    forecast: async (s) => (await import('./network/story.js')).companyOutlook(s),
 }
 
 export function makeCompanyView(deps = {}) {

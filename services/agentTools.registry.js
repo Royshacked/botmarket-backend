@@ -769,14 +769,7 @@ export const TOOL_SCHEMAS = {
         },
         "required": ["kind", "id"]
     },
-    // Axl's voice for the situation network (services/tools/situation.tools.js — Roy, 2026-11-23). Allow-listed users only.
-    get_situation: {
-        "type": "object",
-        "properties": {
-            "view": { "type": "string", "enum": ["summary", "industry", "question", "scorecard"], "description": "summary (default), one industry, one question, or the forward test's scorecard" },
-            "name": { "type": "string", "description": "the industry's name, or words from the question (for view industry / question)" }
-        }
-    },
+    // `get_situation` (the old situation network's explorer) left on 2026-12-13 with the move to the new network.
     // THE HOUSE'S FORECAST (services/tools/forecast.tools.js; forecast-view.md §5 — Roy, 2026-11-28): Axl for every user, and
     // Prometheus, in place of Pythia's industry views and case.
     get_forecast: {
