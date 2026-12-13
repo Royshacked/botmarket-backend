@@ -12,6 +12,7 @@ import { hydrateBlueprint as hydrateDraft, blueprintProblems } from '../../servi
 import { draftVerdict } from '../../services/setupVerdict.js'
 import { houseSetupsFor, askHouseSetup } from '../../services/setup.fromHouse.js'
 import { pickCompany } from '../../services/network/picks.js'
+import { answerChange } from '../../services/houseChange.service.js'
 import { SIZE_UNITS } from '../../services/positionSize.util.js'
 
 const LOG     = '[setups:controller]'
@@ -245,5 +246,14 @@ export const pickFromHouse = _handle('pickFromHouse', async (req, res) => {
     const { symbol, horizon = null } = req.body ?? {}
     const out = await pickCompany({ symbol, horizon, user_id: req.user?._id ? String(req.user._id) : null })
     if (!out.ok) return res.status(400).send({ error: 'pick', reason: out.reason })
+    res.send(out)
+})
+
+/** POST /api/setups/:id/house `{ action: confirm | dismiss, accounts?, mainAccountId?, balance? }` — the user's answer to the
+ *  card when the house's plan behind their setup changed or was retired (network-ui.md 9, 14; houseChange.service.js). */
+export const answerHouseChange = _handle('answerHouseChange', async (req, res) => {
+    const { action, accounts = [], mainAccountId = null, balance = null } = req.body ?? {}
+    const out = await answerChange(String(req.params.id ?? ''), req.user._id, action, { accounts, mainAccountId, balance: Number(balance) > 0 ? Number(balance) : null })
+    if (!out.ok) return sendReason(res, out.reason, { overrides: setupReason, fallbackMessage: 'action_failed' })
     res.send(out)
 })

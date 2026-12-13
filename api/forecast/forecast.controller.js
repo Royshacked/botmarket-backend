@@ -8,6 +8,7 @@ import { todayView, withSeen } from '../../services/today/view.js'
 import { todaySeenOf, markTodaySeen } from '../user/user.model.js'
 import { latestHeat } from '../../services/heat/store.js'
 import { heatView } from '../../services/heat/view.js'
+import { networkView, entityPage, houseList } from '../../services/network/view.js'
 
 /** A trader reads the view's written lines in plain words (axl-analysis-offer.md — never how); the admin, as they are. */
 const forReader = (req, out) => (req.user?.role === 'admin' ? out : plainLines(out))
@@ -94,3 +95,28 @@ export const getBook = handle('getBook', async (req, res) => {
 })
 
 // GET /api/forecast/echo and /echo/:id (Echo's events, the Event driven tab) went with Echo, 2026-11-30.
+
+// ─── THE NEW NETWORK (docs/design/network-ui.md; part 9) — beside the old reads until the frontend moves over ───────────
+
+/** A reading month the map may ask for (1–24). */
+const monthOf = (q) => { const m = Number(q); return Number.isInteger(m) && m >= 1 && m <= 24 ? m : undefined }
+const ENTITY = /^(macro|world|S_\d{2}|\d{4,8}|T_[a-z0-9_]{1,40}|C_[A-Z][A-Z0-9.-]{0,9})$/
+
+/** GET /api/forecast/network?month= — the heat map's rows, each read on its timeline. */
+export const getNetwork = handle('getNetwork', async (req, res) => {
+    res.json(forReader(req, await networkView({ month: monthOf(req.query?.month) })))
+})
+
+/** GET /api/forecast/network/:code — one entity (a sector, an industry, a theme or a company C_SYM). */
+export const getEntity = handle('getEntity', async (req, res) => {
+    const code = String(req.params.code ?? '')
+    if (!ENTITY.test(code)) throw httpError(400, 'not an entity code')
+    const out = await entityPage(code, { month: monthOf(req.query?.month) })
+    if (!out) throw httpError(404, 'the network does not hold that')
+    res.json(forReader(req, out))
+})
+
+/** GET /api/forecast/list — THE ONE LIST (no Swing / Long term): the house's live trades on the gated verdicts. */
+export const getList = handle('getList', async (req, res) => {
+    res.json({ rows: await houseList() })
+})

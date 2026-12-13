@@ -120,6 +120,7 @@ const _deps = {
     },
     save: (d) => saveSetups(d),
     asked: async (sym) => (await liveAsks()).get(sym) ?? [],
+    changed: async (c) => (await import('../houseChange.service.js')).onHouseSetups(c),
     live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
@@ -257,6 +258,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
         if (!cands.horizons.length) {
             // Every horizon held: the doc moves onto this trade with no run, no cost.
             const saved = await deps.save({ ...docOf([]), model: 'code' })
+            if (saved.ok) await Promise.resolve(deps.changed?.({ before: prev, after: saved.value })).catch(() => {})
             return saved.ok ? { ok: true, setups: saved.value, cost_usd: 0, attempts: 0, reply: 'every horizon held' } : { ok: false, reason: saved.reason, cost_usd: 0 }
         }
         const [state, report] = await Promise.all([
@@ -285,6 +287,8 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
             Object.assign(doc, combineSetups(doc) ?? {})
             const saved = await deps.save(doc)
             if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
+            // The users' setups built on his last doc are told (network-ui.md 9 — never fails his run).
+            await Promise.resolve(deps.changed?.({ before: prev, after: saved.value })).catch(() => {})
             out.doc = saved.value
             return savedLine(saved.value)
         }

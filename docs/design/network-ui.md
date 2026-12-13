@@ -41,3 +41,16 @@ every change there is driven in a browser before it is handed back.
     A change the user dismisses (item 9) leaves their setup as it is.
 
 Nothing left to decide before the UI session starts.
+
+## Built (2026-12-13)
+
+1. **The backend's reads** — services/network/view.js: GET /api/forecast/network (the map's rows, ?month= to colour by),
+   /network/:code (an entity's page: NOW, timeline to its last question, what is decided when, movers, companies),
+   /list (the one list, each row's diagonal `fill` = its horizon over 24 months). The old reads stay until the frontend
+   moves.
+2. **Setups show their odds** (win: the target first; lose: the stop first) and each horizon its `key` for Build trade.
+3. **The change and retired cards' backend** — services/houseChange.service.js, hooked into Proteus's save and retire;
+   POST /api/setups/:id/house answers them.
+
+Next: the frontend (the one list with its diagonal, the map on the timeline, the entity page, the company page's
+separate setups with Build trade and the form, the cards), For Today's read, Axl.

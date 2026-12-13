@@ -61,9 +61,10 @@ export async function save(record, docs, { why, run = null, model = null } = {})
     return out
 }
 
-/** Records of one kind matching `filter` (a Mongo filter on their fields), without the store's own `_id`. */
-export async function read(record, filter = {}) {
+/** Records of one kind matching `filter` (a Mongo filter on their fields), without the store's own `_id`. `projection`
+ *  narrows what comes back (a reader that needs a part of big records — the view: network/view.js). */
+export async function read(record, filter = {}, { projection = null } = {}) {
     if (!COLLECTIONS[record]) throw new Error(`no such record: ${record}`)
     const db = await _deps.db()
-    return (await db.collection(COLLECTIONS[record]).find(filter, { projection: { _id: 0 } }).toArray())
+    return (await db.collection(COLLECTIONS[record]).find(filter, { projection: { ...(projection ?? {}), _id: 0 } }).toArray())
 }

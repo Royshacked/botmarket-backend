@@ -1432,6 +1432,11 @@ services/
                             layers below read: chance through what it hangs under), its timeline (or its parent's);
                             openNodes / networkNodes (all open / open + answered, as nodes); companyCode, chanceOf, asNode
   network/control.js        the control: a plain model asked the chance each called entity is higher on each called day
+  network/view.js           THE FORECAST VIEW ON THE NEW NETWORK (network-ui.md; part 9): networkView (the heat map's rows,
+                            each read on its timeline at READ_MONTHS, coloured at ?month), entityPage (its NOW, its timeline up
+                            to its last question, what is decided when — set or assessed, its movers, its companies), houseList
+                            (THE ONE LIST: live trades on the gated verdicts, each with its horizon's diagonal `fill`).
+                            GET /api/forecast/network · /network/:code · /list (beside the old reads until the frontend moves)
   network/picks.js          A USER'S PICK (flow B): pickCompany (a company entity only — kept in `network_picks`, run now
                             in the latest week, queued for Prometheus with the waiting build), livePicks (PICK_DAYS = 30
                             from the last pick: held open at the company gate in week.js)
@@ -1787,6 +1792,10 @@ services/
                             unconditional full close. let_run went the same day (Talos dropped it
                             2026-09-17 — moving a target is an edit of the plan, not a monitor act;
                             neither database held a row). Each desk translates its own dialect in
+  houseChange.service.js    THE CARD WHEN THE HOUSE'S PLAN BEHIND A USER'S SETUP CHANGES (network-ui.md 9, 14): onHouseSetups
+                            (Proteus's save / retire → each open setup with `house` on the old doc: a redraw or retired card,
+                            the change kept on the setup), answerChange (confirm: re-sized redraw / targets + Talos's move_stop /
+                            close / exit_now; dismiss: kept). POST /api/setups/:id/house
   talos.handoff.service.js  Mentor's half: POST /api/setups/:id/action → accept (move_stop|take_partial|
                             exit_now) or dismiss. Translates Talos's {stop,why}/{leg,quantity,size_pct}
                             into the contract above — the partial's size is the WATCHED TARGET's own,

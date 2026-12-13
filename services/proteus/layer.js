@@ -193,7 +193,8 @@ const _deps = {
     db: () => situationWriteDb(), read: () => situationDb(),
     // Each trade carries the users' asks on it (store.liveAsks — flow C), so the setup gate sees them.
     trades: async () => { const asks = await liveAsks().catch(() => new Map()); return (await liveTrades()).map(t => ({ ...t, asked: asks.get(t.symbol) ?? [] })) },
-    setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
+    setups: () => allLiveSetups(),
+    changed: async (c) => (await import('../houseChange.service.js')).onHouseSetups(c), retire: (s, why) => retireSetups(s, why),
     bars: async (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     run: (s, o) => runSetups(s, o),
     // The new network's questions as they stand (open and answered; a dropped one is not there).
@@ -224,7 +225,11 @@ export async function proteusTick(deps = _deps) {
         const log = (await deps.db()).collection(RUNS)
         const [trades, setups] = await Promise.all([deps.trades(), deps.setups()])
         const { wakes, retire } = tradeWakes(trades, setups, today)
-        for (const s of retire) { await deps.retire(s, 'no live trade with a BUY / SELL horizon still running'); out.retired.push(s) }
+        for (const s of retire) {
+            await deps.retire(s, 'no live trade with a BUY / SELL horizon still running'); out.retired.push(s)
+            // The users' setups built on it are told it is gone (network-ui.md 14 — never fails his tick).
+            await Promise.resolve(deps.changed?.({ before: setups.find(d => d.symbol === s) ?? null, after: null })).catch(() => {})
+        }
         // The bars, once a day after the close: the due, died and expired wakes, kept until run. AND once on the first
         // tick after a restart (review 2026-12-08): the wakes lived in memory, so a restart before the evening lost them,
         // the queue read 0 and Today ran on setups never redrawn. What already ran is in its doc (a died / expired plan

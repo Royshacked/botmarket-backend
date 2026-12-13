@@ -130,7 +130,7 @@ test('closedOnly: today\'s bar before the close is dropped; after it, kept', () 
     assert.deepEqual(closedOnly([], midday), [])
 })
 
-test('the view: a carried horizon says so, with its own day and each plan\'s fill; no odds', async () => {
+test('the view: a carried horizon says so, with its own day and each plan\'s fill; its odds win / lose (Roy, 2026-12-13)', async () => {
     const { setupsView } = await import('../../services/proteus/view.js')
     const doc = { trade_id: 't1', made_at: '2026-12-10T23:00:00Z', horizons: [{ key: 'h1', ends_on: '2027-03-31', side: 'long', setup: true, carried: true, made_at: '2026-12-05T23:00:00Z',
         scenarios: [{ ...sc(), filled: { date: '2026-12-08', price: 95 }, odds: { fill: 1, target_first: 0.6, stop_first: 0.4 } }] }] }
@@ -138,5 +138,6 @@ test('the view: a carried horizon says so, with its own day and each plan\'s fil
     assert.equal(v.horizons[0].carried, true)
     assert.equal(v.horizons[0].made_at, '2026-12-05T23:00:00Z')
     assert.deepEqual(v.horizons[0].scenarios[0].filled, { date: '2026-12-08', price: 95 })
-    assert.equal(JSON.stringify(v).includes('0.6'), false)
+    assert.deepEqual(v.horizons[0].scenarios[0].odds, { fill: 1, win: 0.6, lose: 0.4 })
+    assert.equal(v.horizons[0].key, 'h1', 'the key Build trade names')
 })
