@@ -17,8 +17,11 @@
 //     scenario — never one per answer).
 // The event exit is Prometheus's "breaks if" (§2), the time exit the horizon's end — both from the trade, not from him.
 
-import { KEY } from '../situation/model.js'
-import { openBranches, MAX_DEPTH } from '../situation/followups.js'
+/** Answer ids: lower_snake. */
+const KEY = /^[a-z0-9_]{1,40}$/
+/** THE FOLLOW-UP RULE (the house's: an answer at FOLLOW_UP_MIN_P or more has a follow-up under it or its `ends`, at most
+ *  MAX_DEPTH levels) — his own copy since 2026-12-13, his questions being the setup's, not the network's. */
+export const FOLLOW_UP_MIN_P = 0.2, MAX_DEPTH = 4
 import { stopRoom, awaySigma, sessionsBetween, px } from './levels.js'
 
 export const SCALE_KEYS = Object.freeze(['short', 'swing', 'long', 'year'])
@@ -31,7 +34,7 @@ export const MAX_SCENARIOS = 4, MAX_QUESTIONS = 70, MAX_TARGETS = 2
 export const HOUSE_CONFIDENT = 0.65
 /** Reaction odds this close together (the largest − the smallest) are FLAT. */
 export const FLAT_SPREAD = 0.1
-/** How his answer leans on the house's: the network's link words (situation/network.js STRENGTH_SHIFT). */
+/** How his answer leans on the house's: raises / lowers, small / medium / large (network.OF_SHIFT — one way, from the house's). */
 export const OF_DIRECTIONS = Object.freeze(['raises', 'lowers'])
 export const OF_STRENGTHS = Object.freeze(['small', 'medium', 'large'])
 export const RELATIONS = Object.freeze(['alternatives', 'together'])
@@ -147,15 +150,14 @@ export function checkOf(q, house = [], { eps = null } = {}) {
         if (!OF_DIRECTIONS.includes(o.direction) || !OF_STRENGTHS.includes(o.strength)) return { ok: false, reason: `question ${q.id}: of — direction ${OF_DIRECTIONS.join(' / ')}, strength ${OF_STRENGTHS.join(' / ')}` }
         // Once each (review 2026-12-07: a repeated pair doubled its pull).
         if (out.some(x => x.node_id === h.node_id && x.option === o.option && x.answer === o.answer)) return { ok: false, reason: `question ${q.id}: of — ${h.handle} ${o.option} → ${o.answer} given twice` }
-        out.push({ node_id: h.node_id, handle: h.handle, option: o.option, answer: o.answer, direction: o.direction, strength: o.strength, why: str(o.why, 300) })
+        // `p0`: the house answer's chance as he wrote — what his tie moves from (network.oddsNow).
+        out.push({ node_id: h.node_id, handle: h.handle, option: o.option, answer: o.answer, direction: o.direction, strength: o.strength, why: str(o.why, 300), p0: h.options.find(x => x.key === o.option)?.p ?? null })
     }
     const pct = (p) => Math.round(p * 100)
     if (need && !out.some(x => x.node_id === need.node_id)) {
         const opts = need.options.map(o => `${o.key} ${pct(o.p)}%`).join(' · ')
         return { ok: false, reason: q.report === true || need.event?.kind === 'report' ? `question ${q.id}: a reaction to the report hangs off its EPS question — of: ${need.handle} (${opts})` : `question ${q.id}: a reaction to "${need.event?.what ?? need.question}" hangs off its question — of: ${need.handle} (${opts})` }
     }
-    // That link is the RULE's: the links model judges his `of`, but cannot leave it out (one-source.md §6 answer 3).
-    if (need) for (const x of out) if (x.node_id === need.node_id) x.required = true
     if (q.kind === 'reaction' && out.length) {
         const ps = (q.answers ?? []).map(a => a.odds)
         const flat = Math.max(...ps) - Math.min(...ps) <= FLAT_SPREAD
@@ -207,7 +209,7 @@ export function checkQuestions(raw, { cands, today, report = null, house = [] })
 
 /**
  * A question's `under` ("q1.up", or { q, option }) against his questions checked before it (`out`: parents first) →
- * `{ under }` (null: none) or `{ reason }`. At most MAX_DEPTH levels (the one follow-up rule, situation/followups.js). Pure.
+ * `{ under }` (null: none) or `{ reason }`. At most MAX_DEPTH levels (the follow-up rule above). Pure.
  */
 export function checkUnder(q, out = []) {
     if (q.under == null || q.under === '') return { under: null }
@@ -221,11 +223,15 @@ export function checkUnder(q, out = []) {
     return { under: { q: p.id, option } }
 }
 
-/** His questions' open branches (THE ONE FOLLOW-UP RULE, situation/followups.openBranches) — `{ q, answer, odds }`. Pure. */
+/** His questions' open branches (the follow-up rule above) — `{ q, answer, odds }`: an answer at FOLLOW_UP_MIN_P+ with no
+ *  follow-up under it and no `ends`, on a question less than MAX_DEPTH levels deep. Pure. */
 export function openOfMine(out = []) {
-    const nodes = out.map(q => ({ node_id: q.id, status: 'live', given: q.under ? { node_id: q.under.q, option: q.under.option } : null,
-        options: q.answers.map(a => ({ key: a.id, p: a.odds, ...(a.ends ? { ends: a.ends } : {}) })) }))
-    return openBranches(nodes).map(b => ({ q: b.node_id, answer: b.option, odds: b.p }))
+    const byId = new Map(out.map(q => [q.id, q]))
+    const under = new Set(out.filter(q => q.under).map(q => `${q.under.q}|${q.under.option}`))
+    const depth = (q) => { let d = 1; for (let g = q.under; g && d < 50; g = byId.get(g.q)?.under) d++; return d }
+    return out.filter(q => depth(q) < MAX_DEPTH).flatMap(q => q.answers
+        .filter(a => a.odds >= FOLLOW_UP_MIN_P && !a.ends && !under.has(`${q.id}|${a.id}`))
+        .map(a => ({ q: q.id, answer: a.id, odds: a.odds })))
 }
 
 /** The day a reaction to an event is read (the first close that holds it), or — no day set — its deadline. Pure. */

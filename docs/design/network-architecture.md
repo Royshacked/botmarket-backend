@@ -768,3 +768,8 @@ question as a node with its chance through what it hangs under, and its timeline
 find_question, his re-judging), writes a question he needs as an ordinary question on the company's entity (by_writer
 prometheus, his odds the first price, the next weekly run prices it again), and takes his queue from the network's gate.
 The S&P he compares against stays on the old network until the indices are decided. Details: prometheus-company-layer.md §12.
+
+- **2026-12-13 — Proteus on the new network** (proteus-setup-layer.md §9): his questions stay on the setup, tied one
+  way to the new network's answers by its link rule; the report's question matched within 3 days (the network's results
+  day is FMP's, his report Finnhub's); his calibration ended. Dry run (VKTX): a short setup resting on his reaction to the
+  February report, tied to the company's cash question, $0.002.

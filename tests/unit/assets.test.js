@@ -3,7 +3,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { assetOf, assetClasses, instrumentOfPart, STOCK } from '../../services/assets/index.js'
-import { partKey as proteusPart } from '../../services/proteus/network.js'
 import { EVENT_KINDS } from '../../services/prometheus/model.js'
 import { EPS_KEYS } from '../../services/situation/companyEarnings.js'
 
@@ -29,7 +28,6 @@ test('the registry: the stock is the default; a class not registered is none; a 
 })
 
 test('one source: the copies read the descriptor — the part key, the event kinds, the report\'s answers', () => {
-    assert.equal(proteusPart('acme'), STOCK.partKey('acme'))
     assert.equal(EVENT_KINDS, STOCK.EVENTS.kinds)
     assert.equal(EPS_KEYS, STOCK.EVENTS.report.answers)
     assert.deepEqual([...EPS_KEYS], ['beats', 'in_line', 'misses'])

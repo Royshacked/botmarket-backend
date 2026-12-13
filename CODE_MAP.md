@@ -1053,7 +1053,7 @@ services/
   assets/stock.js           THE STOCK, the first ASSET DESCRIPTOR (one-source.md §4, step 9), pure, no imports: CLASS, idOf,
                             keyOf (`stock:AVGO`), partKey (`pro:AVGO`) / idOfPart, EVENTS (the report's answers, the event
                             kinds), PLACE (GICS basket), BENCHMARK (SPY), RUNS (network, prometheus, proteus, trading).
-                            prometheus/questions + proteus/network partKey, prometheus/model EVENT_KINDS, companyEarnings
+                            prometheus/questions, prometheus/model EVENT_KINDS, companyEarnings
                             EPS_KEYS, prometheus/grading's benchmark and events.js's parts read it
   assets/index.js           THE ASSET REGISTRY: assetOf(cls = 'stock'), assetClasses, instrumentOfPart(part) → { cls, id };
                             a new class is a descriptor registered here (future-projects.md §6)
@@ -1175,30 +1175,21 @@ services/
                             refused), each hanging off the house's (checkOf: `of` H1/option → his answer, raises / lowers, small /
                             medium / large; a report reaction off the report's EPS question; flat reaction odds — spread ≤
                             FLAT_SPREAD — against a house answer ≥ HOUSE_CONFIDENT refused without `house_why`)
-  proteus/network.js        HIS QUESTIONS IN THE NETWORK (state-chain.md §11.3, step 3): housePicture (the report's EPS + story, the
-                            trade's — H1, H2, …, odds through the branch above) + houseText (his opening, his live ones too);
-                            toNetwork (through THE ONE WRITE PATH since one-source step 2 — odds.toNodes → checkNode, his fields
-                            as a layer's `extra`, a refused question in `dropped`, said on the doc's `network`; nodes in
-                            `pro:<SYM>`, `by: proteus`, no effects, `proteus` = the bars' resolution spec;
-                            each `of` a link BOTH WAYS at the same STRENGTH_SHIFT — equal weight from day one; one a name:
-                            sameKey re-sets a live node, fresh anchor); writeNetwork (nodes replaced/inserted, his old links on a
-                            re-set node replaced, a bare part when the name has none; since one-source step 3 his `of` are
-                            PROPOSALS judged by the links model — judgeOf (the model's links on his, turned down from the
-                            house's; the rule's `required` report link kept), ofNote, his as proposed when the call fails —
-                            written through situation/links.addLinks with the link back up `up: true`; the call's cost on
-                            the run); answered by code through
-                            situation/answers.answerStored (grading.js). The readers of the
-                            company's questions leave his out (companyNetDb.NOT_PROTEUS); the spreads and runParts keep them,
-                            runParts never reviews them on the news nor links the main questions to them
+  proteus/network.js        HIS QUESTIONS AND THE HOUSE'S, ONE WAY (proteus-setup-layer.md §9; 2026-12-13): his questions are the
+                            setup's — on its doc, never the network's. housePicture (the new network's nodes on the company, from
+                            companyState: the report's question — the company's own nearest the report's day, REPORT_WINDOW_DAYS,
+                            two calendars — EV1, the trade's `events` EV…, the rest the trade rests on H…) + houseText; oddsNow (his
+                            odds moved by each `of` through the network's link rule, OF_SHIFT small / medium / large, from `p0` =
+                            the house's chance when he drew it); sameKey + questionKey (`proteus|SYM|…`, one key across his docs)
   proteus/run.js            ONE RUN (step 4): runSetups(symbol, { trigger }) on Luna, one tool (submit_setups), no reading tools —
                             the trade, the calendar + the next report (Finnhub, its hour), facts, candidates in the opening;
                             blindSetups (the grader's yardstick, stored on the doc, never shown to him); his last setup and
                             each plan's fate in the opening (lastSetupText); HELD horizons (a filled plan open, the trade's
                             same key + side + end) carried with their filled plans, no run when all are held; `closes` —
                             an open fill on a horizon the trade changed (stamped `closed_at` on its doc by the store).
-                            The house's questions in the opening (network.houseText); his questions written into the network
-                            on the hand-in (network.writeNetwork — a failed write saves the setups unlinked, `network.ok: false`):
-                            the doc's `questions[].node_id`, each scenario's `rests_on.node_id`
+                            The house's questions in the opening (network.houseText, from the company state's nodes); his
+                            questions saved on the doc with their `key` (network.questionKey) and each tie's `p0`; the doc's
+                            `rests_on` = the house's questions his hang off; his last setup shows his questions then
   proteus/store.js          `situation_setups` (the network's database rule): saveSetups (one live a name, supersedes), liveSetups,
                             allLiveSetups, retireSetups
   proteus/track.js          THE PAPER TRACKER (steps 5–6), pure: trackScenario (waiting · armed · filled — a limit at it or the gap
@@ -1212,19 +1203,21 @@ services/
                             while a fill is open; bars from the oldest horizon's close), then gradePass; one run a day per
                             name and trade, RUNS_PER_TICK, PROTEUS_DAILY_USD ("0" off), MAX_FAILS since the last good run →
                             held, the log `situation_proteus_runs`; a trade whose BUY / SELL horizons all ended retires.
-                            QUESTION WAKES (state-chain.md §11.3, step 4), after the bar wakes, on plans not yet filled:
-                            questionWake — `resolved` (a question a plan rests on answered: his, or the house's it hangs off)
-                            · `odds_moved` (movedEv: target_first × the answer's odds now ÷ at the hand-in, the loss to
-                            stop_first; under MIN_EV → a wake; code withdraws nothing); once a doc and key (`resolved:<node>`,
-                            `ev:<h>:<s>` in the log's `due`); restsOnIds; the doc's `rests_on` written by run.js
+                            QUESTION WAKES (§9, after the bar wakes, on plans not yet filled; the new network's nodes read once a
+                            tick): questionWake — `resolved` (his question answered by code on the bars, or a house question his
+                            hangs off answered) · `odds_moved` (movedEv on network.oddsNow — under MIN_EV → a wake; never after a
+                            tied house question resolved, that was its own wake) · eventWake `event_unasked` (a trade event inside
+                            his horizons with no reaction of his); once a doc and key (`resolved:<key>`, `ev:<h>:<s>`, `event:<q>`)
   proteus/grading.js        HIS GRADES (§6 7, step 6): resolveQuestion on the bars, baseRate (the same question replayed on the
                             stock's past — the blind base rate), gradeHorizon (his R — alternatives: first fill, together:
                             mean — vs the blind setup; a superseded doc's unfilled cancelled, trackCut; a row `proteus|…` of the
                             one call table, edge = added), gradeQuestion (`rows` of the one question table, `base` beside;
                             questionKey), summary (sides, scales, kinds apart; questions on the one scorer); gradesCard → GET
                             /api/situation/proteus/grades (admin).
-                            The doc's questions (once a name) graded horizon-less, keyed by their node, their network node resolved
-                            by code first (a failed write: the question waits)
+                            The doc's questions graded horizon-less on the first doc that asked them (keyed by `key`), resolved by
+                            code on the bars; a follow-up under his question resolved from the doc; an `upon` on the new network's
+                            answer day. No calibration since 2026-12-13
+
   proteus/view.js           HIS SETUPS AS USERS SEE THEM: setupsView (only on the live trade; no ids / questions / EV) —
                             forecast.companyStory's `setups`, the company page's "How we would trade it" (FE HouseSetup)
   today/                    TODAY'S LIST (docs/design/today-list.md, 2026-12-08): the companies worth a user's attention

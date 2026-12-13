@@ -5,12 +5,14 @@
 //   due      a scenario's "when" came: its date reached, or its close past a level printed;
 //   died     every scenario of a horizon is over before or after a fill (the stop, ran away, closed) — redraw or drop;
 //   expired  every scenario of a horizon expired unfilled (valid_until);
-//   resolved    a question a plan not yet filled RESTS ON was answered — his own, or a house question it hangs off
-//               (state-chain.md §11.3: events, not drift) — he redraws or keeps;
-//   odds_moved  the answer a plan rests on moved in the network (the spread) so far that the plan's expected value, on
-//               the moved odds, fell under the floor (+MIN_EV R) — Roy, 2026-12-06: "wake him" (code withdraws nothing).
-//               THE RULE (movedEv): his target_first scales by the answer's odds now ÷ at the hand-in; what it loses goes
-//               to stop_first (the time exit's share kept);
+//   resolved    a question a plan not yet filled RESTS ON was answered — his own (by code, on the bars), or a house
+//               question it hangs off (the new network's answers) — he redraws or keeps;
+//   odds_moved  the answer a plan rests on moved through his ties to the house's (network.oddsNow: one way, the network's
+//               link rule) so far that the plan's expected value, on the moved odds, fell under the floor (+MIN_EV R) —
+//               Roy, 2026-12-06: "wake him" (code withdraws nothing). THE RULE (movedEv): his target_first scales by the
+//               answer's odds now ÷ at the hand-in; what it loses goes to stop_first (the time exit's share kept);
+//   event_unasked  a known event of the company's (the trade's `events`, its question live) inside his horizons with no
+//               reaction question of his — a new one since he drew;
 // the bar and question wakes once a day after the close (WAKE_HOUR_UTC) — each once per doc and its key (the run log's
 // doc_id + due: `h1:A` for a due, `resolved:<node>`, `ev:h1:A`) — then his grades (grading.js). A horizon with a FILLED scenario
 // still open wakes nothing: the paper trade runs to its own exits. A trade revised to no BUY / SELL retires its setups
@@ -25,9 +27,10 @@ import { allLiveSetups, retireSetups } from './store.js'
 import { runSetups } from './run.js'
 import { trackHorizon, closedRows } from './track.js'
 import { gradePass } from './grading.js'
-import { evOf, MIN_EV } from './model.js'
-import { readHead, readCompany } from '../situation/questionStore.js'
-import { readEvents, proteusWakes } from '../situation/events.js'
+import { evOf, MIN_EV, eventDue } from './model.js'
+import { oddsNow } from './network.js'
+import { resolveQuestion } from './grading.js'
+import { networkNodes } from '../network/company.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[proteusLayer]'
@@ -107,17 +110,18 @@ export function movedEv(s, p0, p1) {
     return { ev: evOf(tf, rr, sf), target_first: Math.round(tf * 1000) / 1000, stop_first: Math.round(sf * 1000) / 1000, from: p0, to: p1 }
 }
 
-/** The network questions a doc rests on: his questions' nodes and the house's they hang off. Pure. */
+/** The network questions a doc rests on: the house's his questions hang off. Pure. */
 export function restsOnIds(doc) {
-    return [...new Set((doc?.questions ?? []).flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
+    return [...new Set((doc?.questions ?? []).flatMap(q => (q.of ?? []).map(o => o.node_id)).filter(Boolean))]
 }
 
 /**
- * A setup doc against the network → the question wake (`{ symbol, kind: resolved | odds_moved, detail, doc_id, due }`)
- * or null. Only plans NOT yet filled (waiting, armed): a filled plan runs to its own exits. `nodes` Map node id → node;
- * `seen` the doc's keys already run. Pure.
+ * A setup doc against the network and the bars → the question wake (`{ symbol, kind: resolved | odds_moved, detail,
+ * doc_id, due }`) or null. Only plans NOT yet filled (waiting, armed): a filled plan runs to its own exits. `nodes` Map
+ * node id → the network's node as it stands; `seen` the doc's keys already run; `today` ET (his own questions resolve by
+ * code on `rows`). Pure.
  */
-export function questionWake(doc, rows, nodes = new Map(), seen = new Set()) {
+export function questionWake(doc, rows, nodes = new Map(), seen = new Set(), today = rows.at(-1)?.date ?? null) {
     const qs = new Map((doc.questions ?? []).map(q => [q.id, q]))
     const answerLabel = (n, k) => n.options?.find(o => o.key === k)?.label ?? k
     for (const h of doc.horizons ?? []) {
@@ -126,28 +130,52 @@ export function questionWake(doc, rows, nodes = new Map(), seen = new Set()) {
         if (t.open || t.done) continue
         for (const s of h.scenarios) {
             const x = t.scenarios[s.id]
-            if (!x || !['waiting', 'armed'].includes(x.state) || !s.rests_on?.node_id) continue
+            if (!x || !['waiting', 'armed'].includes(x.state) || !s.rests_on?.question) continue
             const q = qs.get(s.rests_on.question)
-            // Answered: his question, or a house question it hangs off.
-            for (const id of [s.rests_on.node_id, ...(q?.of ?? []).map(o => o.node_id)]) {
+            if (!q) continue
+            // Answered: his question (by code, on the bars).
+            const mineKey = `resolved:${q.key ?? q.id}`
+            const went = seen.has(mineKey) ? null : resolveQuestion(q, rows, h.as_of ?? doc.as_of, today)
+            if (went != null) {
+                return { symbol: doc.symbol, kind: 'resolved', trade_id: doc.trade_id, doc_id: doc.id, due: mineKey,
+                    detail: `${h.key} ${s.id} rests on your "${q.text}" — answered: ${went}${went === s.rests_on.answer ? ' (the answer it rests on)' : ` — not ${s.rests_on.answer}, the answer it rests on`}` }
+            }
+            // Answered: a house question it hangs off.
+            for (const id of (q.of ?? []).map(o => o.node_id)) {
                 const n = nodes.get(id)
                 if (n?.status !== 'resolved' || seen.has(`resolved:${id}`)) continue
-                const mine = id === s.rests_on.node_id
-                const went = n.resolved?.option
                 return { symbol: doc.symbol, kind: 'resolved', trade_id: doc.trade_id, doc_id: doc.id, due: `resolved:${id}`,
-                    detail: `${h.key} ${s.id} rests on ${mine ? `your "${n.question}"` : `the house's "${n.question}"`} — answered: ${answerLabel(n, went)}${mine ? (went === s.rests_on.answer ? ' (the answer it rests on)' : ` — not ${s.rests_on.answer}, the answer it rests on`) : ''}` }
+                    detail: `${h.key} ${s.id} rests on your "${q.text}", which hangs off the house's "${n.question}" — answered: ${answerLabel(n, n.resolved?.option)}` }
             }
-            // Moved: the EV on the answer's odds now.
-            const n = nodes.get(s.rests_on.node_id)
-            if (n?.status !== 'live' || seen.has(`ev:${h.key}:${s.id}`) || !(s.ev >= MIN_EV)) continue
-            const p0 = q?.answers?.find(a => a.id === s.rests_on.answer)?.odds
-            const p1 = n.options?.find(o => o.key === s.rests_on.answer)?.p
+            // Moved: the EV on his answer's odds now, through his ties to LIVE house questions (an answered one was its own
+            // wake, above — never a second, the next day, for the same change).
+            if (seen.has(`ev:${h.key}:${s.id}`) || !(s.ev >= MIN_EV) || (q.of ?? []).some(o => nodes.get(o.node_id)?.status === 'resolved')) continue
+            const p0 = q.answers?.find(a => a.id === s.rests_on.answer)?.odds
+            const p1 = oddsNow(q, nodes)[s.rests_on.answer]
             const m = movedEv(s, p0, p1)
             if (m && m.ev < MIN_EV) {
                 return { symbol: doc.symbol, kind: 'odds_moved', trade_id: doc.trade_id, doc_id: doc.id, due: `ev:${h.key}:${s.id}`,
-                    detail: `${h.key} ${s.id} rests on "${n.question}" → ${s.rests_on.answer}, now ${Math.round(p1 * 100)}% (${Math.round(p0 * 100)}% when you drew it): on those odds its expected value is ${m.ev}R (was ${s.ev}R) — under +${MIN_EV}R` }
+                    detail: `${h.key} ${s.id} rests on your "${q.text}" → ${s.rests_on.answer}, now ${Math.round(p1 * 100)}% through the house's questions it hangs off (${Math.round(p0 * 100)}% when you drew it): on those odds its expected value is ${m.ev}R (was ${s.ev}R) — under +${MIN_EV}R` }
             }
         }
+    }
+    return null
+}
+
+/**
+ * A known event of the company's with no reaction of his → the wake (`{ symbol, kind: 'event_unasked', detail, doc_id, due
+ * }`) or null: an event of the trade's (`events`, its question live in the network) inside the doc's horizons (eventDue) that
+ * none of the doc's questions reacts to. `seen` the doc's keys already run. Pure.
+ */
+export function eventWake(doc, trade, nodes = new Map(), seen = new Set(), today = null) {
+    const ends = (doc.horizons ?? []).map(h => h.ends_on).filter(Boolean).sort().at(-1)
+    if (!ends || !today) return null
+    const reacted = new Set((doc.questions ?? []).map(q => q.event).filter(Boolean))
+    for (const e of trade?.events ?? []) {
+        const due = `event:${e.question}`
+        if (!e.question || reacted.has(e.question) || seen.has(due) || nodes.get(e.question)?.status !== 'live') continue
+        if (!eventDue({ kind: e.kind, what: e.what, on: e.on ?? null, by: e.by ?? null }, { today, ends, report: doc.report ?? null })) continue
+        return { symbol: doc.symbol, kind: 'event_unasked', trade_id: doc.trade_id, doc_id: doc.id, due, detail: `the company's event "${e.what}" (${e.on ? `on ${e.on}` : `by ${e.by}`}) falls inside your horizons with no reaction question of yours` }
     }
     return null
 }
@@ -158,20 +186,9 @@ const _deps = {
     trades: () => liveTrades(), setups: () => allLiveSetups(), retire: (s, why) => retireSetups(s, why),
     bars: async (s, from, now) => fmpDaily(s, { timeSpan: 'day', multiplier: 1, from, to: now }),
     run: (s, o) => runSetups(s, o),
-    // The questions the docs rest on, as they stand: the parts' (any status) and the head's.
-    nodes: async (ids) => {
-        if (!ids.length) return new Map()
-        const [c, h] = await Promise.all([
-            readCompany({ status: null, ids }, { projection: { node_id: 1, status: 1, question: 1, options: 1, resolved: 1 } }),
-            readHead(),
-        ])
-        const want = new Set(ids)
-        return new Map([...(h?.nodes ?? []).filter(n => want.has(n.node_id)), ...c].map(n => [n.node_id, n]))
-    },
+    // The new network's questions as they stand (open and answered; a dropped one is not there).
+    nodes: async () => new Map((await networkNodes()).map(n => [n.node_id, n])),
     grade: () => gradePass(),
-    // The register's events without his reaction (one-source.md §3.2) — read only when its sources did (a failed calendar
-    // read is never "no reaction missing", nor a gap).
-    events: async () => { const r = await readEvents(); return r.sources?.trades === 'ok' && r.sources?.proteus === 'ok' ? proteusWakes(r) : new Map() },
     now: () => new Date(),
     pause: () => new Promise(r => setTimeout(r, 300)),
 }
@@ -210,9 +227,10 @@ export async function proteusTick(deps = _deps) {
             const tradeOf = new Map(trades.map(t => [t.symbol, t.id]))
             _pending = []
             const live = setups.filter(d => tradeOf.get(d.symbol) === d.trade_id)   // another trade: a trade wake re-runs it anyway
-            const seenRows = live.length ? await log.find({ trigger: { $in: ['due', 'resolved', 'odds_moved'] }, doc_id: { $in: live.map(d => d.id) } }, { projection: { _id: 0, doc_id: 1, due: 1 } }).toArray() : []
-            // The network's questions the docs rest on (state-chain.md §11.3); a failed read wakes nothing on them today.
-            const nodes = await Promise.resolve(deps.nodes?.([...new Set(live.flatMap(restsOnIds))]) ?? new Map()).catch(err => { logger.warn(LOG, 'the questions not read', err.message); return new Map() })
+            const seenRows = live.length ? await log.find({ trigger: { $in: ['due', 'resolved', 'odds_moved', 'event_unasked'] }, doc_id: { $in: live.map(d => d.id) } }, { projection: { _id: 0, doc_id: 1, due: 1 } }).toArray() : []
+            // The network's questions (what the docs hang off, the trades' events); a failed read wakes nothing on them today.
+            const nodes = await Promise.resolve(deps.nodes?.() ?? new Map()).catch(err => { logger.warn(LOG, 'the questions not read', err.message); return new Map() })
+            const tradeBy = new Map(trades.map(t => [t.symbol, t]))
             for (const d of live) {
                 try {
                     // From the OLDEST horizon's close: a carried horizon is tracked from its own (review 2026-12-06: the
@@ -221,16 +239,10 @@ export async function proteusTick(deps = _deps) {
                     const bars = await deps.bars(d.symbol, Date.parse(`${from}T00:00:00Z`) - 5 * 86_400_000, now.getTime())
                     const dueSeen = new Set(seenRows.filter(r => r.doc_id === d.id).map(r => r.due))
                     const rows = closedRows(bars, now.getTime())
-                    const w = barWake(d, rows, dueSeen) ?? questionWake(d, rows, nodes, dueSeen)
+                    const w = barWake(d, rows, dueSeen) ?? questionWake(d, rows, nodes, dueSeen, today) ?? eventWake(d, tradeBy.get(d.symbol), nodes, dueSeen, today)
                     if (w) _pending.push(w)
                 } catch (err) { logger.warn(LOG, 'bars not read', { symbol: d.symbol, error: err.message }) }
                 await deps.pause?.()
-            }
-            // An event of a name he sets up without his reaction (the register's gap): a wake, once a day.
-            const gapsOf = await Promise.resolve(deps.events?.() ?? new Map()).catch(err => { logger.warn(LOG, 'the register not read', err.message); return new Map() })
-            for (const [symbol, w] of gapsOf) {
-                if (!tradeOf.has(symbol) || _pending.some(x => x.symbol === symbol)) continue
-                _pending.push({ symbol, kind: w.kind === 'follow_up_gap' ? 'follow_up_gap' : 'event_unasked', trade_id: tradeOf.get(symbol), detail: w.detail })
             }
             if (_pending.length) logger.info(LOG, 'bar wakes', { n: _pending.length, kinds: _pending.map(w => `${w.symbol} ${w.kind}`) })
             // His grades, on the same day's bars (grading.js) — after the close only.

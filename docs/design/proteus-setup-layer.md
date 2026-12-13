@@ -210,3 +210,25 @@ The next full pass, from scratch on names without a last setup, is the real read
 Then FRESH (runSetups `fresh`: his last setup tracked and held as ever, not shown to him), the same six: breaks 2 of 6
 plans (ORC's and CVX's shorts — ORC's the best worth on its horizon); VKTX and COHR became dip limits; TCRX no setup (its
 confirmed entry sat over the analyst's target). His last setup anchors him — a prompt change reads true only fresh.
+
+## 9. On the new network (Roy, 2026-12-13)
+
+His input is the trade, his output is the setup (network-architecture.md). The old network held his questions in its
+company tree, linked both ways to the house's; the new network does not take links upward, price paths do not move a
+company's value, and its weekly steps price everything with the model. So (Roy, option (a)):
+
+1. **His questions are the setup's.** Saved on the doc with a `key` (`proteus|SYM|kind|day…`, one key across his docs),
+   resolved by code on the bars, graded against the blind base rate — never written into the network.
+2. **Tied one way.** Each `of` names a house answer (the new network's question ids, from the company's state: the
+   report's question — the company's own nearest the report's day, the two calendars a day or two apart — EV1, the trade's
+   events EV…, what the trade rests on H…), a direction and a strength, and keeps `p0`, the house's chance when he drew
+   it. When the house's chance moves, his answer moves by the network's link rule: shift × (p1 − p0) ÷ (1 − p0), shift
+   0.1 / 0.2 / 0.35 for small / medium / large (code's choice — the network's own small link is 0.1). His questions
+   never move the house's: the old "to above" (2026-12-06) is gone.
+3. **Wakes.** His question answered, a house question it hangs off answered, a plan's EV under +0.2R on the moved odds
+   (not again after the tied question resolved), or a trade event inside his horizons with no reaction of his.
+   The old `follow_up_gap` wake is gone (it read the old network's follow-up rule).
+4. **His calibration ended.** His odds stay graded against the blind base rate, his yardstick (§5b).
+
+The live setups made before 2026-12-13 rest on the old network's ids; they are redrawn as Prometheus re-models their
+trades (each new trade wakes him).

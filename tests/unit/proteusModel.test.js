@@ -186,7 +186,7 @@ test('questions once a name: at the top, never per horizon; the same reaction da
 test('of: the house\'s answer by name, raising or lowering his; a report reaction hangs off its EPS question', () => {
     const r = checkSetups({ questions: [REACT], horizons: [{ key: 'h1', setup: false, why: 'x' }] }, { cands: CANDS, trade: TRADE, today: TODAY, report: REPORT, house: HOUSE })
     assert.equal(r.ok, true, r.reason)
-    assert.deepEqual(r.value.questions[0].of, [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it', required: true }], "the rule's link, marked: the links model cannot leave it out")
+    assert.deepEqual(r.value.questions[0].of, [{ node_id: 'n_eps', handle: 'H1', option: 'beats', answer: 'up', direction: 'raises', strength: 'medium', why: 'a beat lifts it', p0: 0.9 }], "the house answer's chance as he wrote it: what his tie moves from")
     const bare = { ...REACT, of: [] }
     assert.match(checkOf(bare, HOUSE, { eps: HOUSE[0] }).reason, /hangs off its EPS question — of: H1 \(beats 90%/)
     assert.match(checkOf({ ...REACT, of: [{ ...REACT.of[0], node: 'H9' }] }, HOUSE).reason, /H9 is not one of the house's questions \(H1, H2\)/)
@@ -254,7 +254,7 @@ test('every known event within his horizons needs his reaction, hanging off its 
     const r = checkQuestions(all, ctx)
     assert.equal(r.ok, true, r.reason)
     assert.deepEqual(r.value.map(q => [q.event, q.on ?? null, q.upon ?? null]), [['n_eps', '2026-12-11', null], ['n_fda', '2027-01-18', null], ['n_deal', null, 'n_deal']])
-    assert.equal(r.value[1].of[0].required, true, "the event's link is the rule's")
+    assert.equal(r.value[1].of[0].node_id, 'n_fda', 'the reaction hangs off its event\'s question')
     assert.match(checkQuestions(all.slice(0, 2), ctx).reason, /missing: H3 \(the deal closes\)/)
     assert.match(checkQuestions(all.slice(1), ctx).reason, /missing: H1 \(the report\)/)
     assert.match(checkQuestions([all[0], react('q2', { event: 'H2', of: ofH('H3', 'closes') }), all[2]], ctx).reason, /reaction to "the FDA decision" hangs off its question — of: H2/)

@@ -7,11 +7,12 @@
 //     trigger   what made the run: trade (a new or revised trade), due (a setup's "when" came due), died (a setup died
 //               before a fill), expired (an unfilled limit reached its valid_until), asked (an admin)
 //
-// No reading tools: everything he judges from is in his first message — the trade, the HOUSE'S QUESTIONS on the name
-// (state-chain.md §11.3: the report's EPS and story, the trade's — named H1, H2, …, with their odds now), the calendar,
-// code's facts and code's candidates (§1). A trade with no BUY / SELL horizon needs no run (`no_horizons`, no cost).
-// His questions are asked ONCE a name, each hanging off the house's (`of`), and go into the network when the setups are
-// saved (network.js) — the doc's questions carry their node ids, a scenario's `rests_on` the node it rests on.
+// No reading tools: everything he judges from is in his first message — the trade, the HOUSE'S QUESTIONS on the name (the
+// new network's, through the company's state: the report's, the company's known events, what the trade rests on — named
+// EV1… / H1…, with their chance now), the calendar, code's facts and code's candidates (§1). A trade with no BUY / SELL
+// horizon needs no run (`no_horizons`, no cost). His questions are asked ONCE a name and are THE SETUP'S (§9, 2026-12-13):
+// saved on the doc, each tie to the house's (`of`) with the house answer's chance then (`p0`), each its key across his
+// docs (network.questionKey); a scenario's `rests_on` names his question and answer. Nothing is written to the network.
 
 import { randomUUID } from 'crypto'
 import { fileURLToPath } from 'url'
@@ -27,13 +28,11 @@ import { fmpDaily } from '../stockProfile.service.js'
 import { behaviourFacts, factsText } from './facts.js'
 import { candidateLevels, levelsText } from './levels.js'
 import { checkSetups, firstCloseAfter, HOUR_WORDS } from './model.js'
-import { housePicture, houseText, writeNetwork, withdrawNetwork, BY as PROTEUS_BY, partKey } from './network.js'
-import { headNodes, readCompany } from '../situation/questionStore.js'
+import { housePicture, houseText, questionKey } from './network.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { saveSetups, liveSetups } from './store.js'
 import { trackHorizon, rowsOf, closedOnly } from './track.js'
 import { logger } from '../logger.service.js'
-import { loadCalibration } from '../situation/calibration.js'
 
 const LOG = '[proteusRun]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -46,7 +45,7 @@ export const RUN_MODEL = modelFor('setup')
 export const MAX_ROUNDS = 14
 export const MAX_SUBMITS = 10
 export const AGENT = 'proteus'
-export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved', 'event_unasked', 'follow_up_gap'])
+export const TRIGGERS = Object.freeze(['trade', 'due', 'died', 'expired', 'asked', 'resolved', 'odds_moved', 'event_unasked'])
 /** Years of daily bars read: the weekly chart's six and the yearly scale's σ history before them. */
 export const BAR_YEARS = 8
 /** How far ahead the next report is looked for (a quarter and a half). */
@@ -117,15 +116,6 @@ const _deps = {
         const rows = (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && r.date >= today).sort((a, b) => a.date.localeCompare(b.date))
         return rows.length ? { date: rows[0].date, hour: rows[0].hour || null } : null
     },
-    // The network's live questions: the head's and the parts' (his own among them — `mine`).
-    nodes: async () => {
-        const [head, c] = await Promise.all([headNodes(), readCompany({}, { projection: { review: 0 } })])
-        return [...head, ...c]
-    },
-    // His correction (situation/calibration.js — the one step, on his own graded rows), read once a run.
-    calibration: () => loadCalibration('proteus'),
-    network: (qs, o) => writeNetwork(qs, o),
-    unnetwork: (ids, o) => withdrawNetwork(ids, o),
     save: (d) => saveSetups(d),
     live: (s) => liveSetups(s),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
@@ -158,6 +148,11 @@ export function lastSetupText(prev, tracks = {}) {
                 : t.died ? ` — ${t.died.why} ${t.died.date}` : t.armed_on ? ` — active since ${t.armed_on}` : ''
             L.push(`  · ${s.id} "${s.label}": ${s.entry.how ?? `${s.entry.kind} ${s.entry.price}`}, stop ${s.stop.price}, target ${(s.targets ?? []).map(x => x.price).join(' / ')}${s.when && s.when.kind !== 'now' ? `, when ${s.when.kind === 'date' ? s.when.on : `a ${s.when.chart} close ${s.when.dir} ${s.when.level}`}` : ''}${s.odds && s.ev != null ? `; your fill ${s.odds.fill}, value ${s.ev}R, worth ${s.worth ?? Math.round(s.ev * s.odds.fill * 100) / 100}R` : ''}; ${t ? STATE_WORDS[t.state] ?? t.state : 'not tracked'}${how}`)
         }
+    }
+    // His questions then (2026-12-13: the setup's own — asked again the same way, they stay one question).
+    if (prev.questions?.length) {
+        L.push('  Your questions then:')
+        for (const q of prev.questions) L.push(`  · ${q.id} (${q.kind}${q.on ? ` on ${q.on}` : ''}, by ${q.by}${q.under ? `, under ${q.under.q}.${q.under.option}` : ''}): "${q.text}" — ${(q.answers ?? []).map(a => `${a.id} ${Math.round(a.odds * 100)}%`).join(' · ')}`)
     }
     return L.join('\n')
 }
@@ -212,7 +207,6 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
     let cost = 0, payer = null
     const started = deps.now()
     try {
-        await Promise.resolve().then(() => deps.calibration?.()).catch(() => null)
         const trade = await deps.trade(sym)
         if (!trade) return { ok: false, reason: 'no live trade', cost_usd: 0 }
         if (!(trade.horizons ?? []).some(h => ['buy', 'sell'].includes(h.verdict))) return { ok: false, reason: 'no_horizons', cost_usd: 0 }
@@ -254,14 +248,12 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
             const saved = await deps.save({ ...docOf([]), model: 'code' })
             return saved.ok ? { ok: true, setups: saved.value, cost_usd: 0, attempts: 0, reply: 'every horizon held' } : { ok: false, reason: saved.reason, cost_usd: 0 }
         }
-        const [state, report, nodes] = await Promise.all([
+        const [state, report] = await Promise.all([
             Promise.resolve(deps.state(sym)).catch(() => null),
             Promise.resolve(deps.report ? deps.report(sym, today) : null).catch(() => null),
-            Promise.resolve().then(() => deps.nodes?.() ?? []).catch(() => []),
         ])
-        // THE HOUSE'S QUESTIONS on the name (H1, H2, …) and his own live ones (one a name).
-        const house = housePicture(trade, nodes, { symbol: sym, report })
-        const mine = nodes.filter(n => n.by === PROTEUS_BY && n.part === partKey(sym))
+        // THE HOUSE'S QUESTIONS on the name (EV1…, H1…): the company's state carries the network's nodes on it.
+        const house = housePicture(trade, state?.nodes ?? [], { symbol: sym, report })
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
 
@@ -272,25 +264,14 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; logger.error(LOG, 'the hand-in guard fired', { symbol: sym, submits: out.submits }); return 'Stopped: too many refused hand-ins. End now.' }
             const c = checkSetups(draft, { cands, trade, today, report, house })
             if (!c.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: c.reason }); return `Refused: ${c.reason}` }
-            // His questions into the network (once a name; a failed write keeps the setups, unlinked, and says so).
-            const net = c.value.questions.length ? await Promise.resolve(deps.network?.(c.value.questions, { symbol: sym, today, as_of: all.as_of, house: nodes }) ?? { ok: true, idOf: new Map() })
-                .catch(err => ({ ok: false, idOf: new Map(), reason: err.message })) : { ok: true, idOf: new Map() }
-            // The links model's judgment of his `of` (one-source.md §6 answer 3) is the run's cost too.
-            cost += net.cost_usd ?? 0
-            const nodeOf = (qid) => net.idOf?.get(qid) ?? null
-            const questions = c.value.questions.map(q => ({ ...q, node_id: nodeOf(q.id) }))
-            const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null,
-                scenarios: h.scenarios.map(s => (s.rests_on ? { ...s, rests_on: { ...s.rests_on, node_id: nodeOf(s.rests_on.question) } } : s)) }))
-            // What it RESTS ON in the network (§11.3): his questions' nodes and the house's they hang off.
-            const rests_on = [...new Set(questions.flatMap(q => [q.node_id, ...(q.of ?? []).map(o => o.node_id)]).filter(Boolean))]
-            // A question the one check refused (one-source.md §2.1) stands on the doc unlinked, said beside.
-            const doc = { ...docOf(horizons), report, questions, rests_on, ...(net.ok ? (net.dropped?.length ? { network: { ok: true, dropped: net.dropped } } : {}) : { network: { ok: false, reason: net.reason } }) }
+            // His questions are the doc's: each its key across his docs (graded once).
+            const questions = c.value.questions.map(q => ({ ...q, key: questionKey(sym, q, c.value.questions) }))
+            const horizons = c.value.horizons.map(h => ({ ...h, as_of: all.as_of, blind: blind[h.key] ?? null }))
+            // What it RESTS ON in the network: the house's questions his hang off (a change there wakes him — layer.js).
+            const rests_on = [...new Set(questions.flatMap(q => (q.of ?? []).map(o => o.node_id)).filter(Boolean))]
+            const doc = { ...docOf(horizons), report, questions, rests_on }
             const saved = await deps.save(doc)
-            if (!saved.ok) {
-                // His new questions out again: no doc would grade them (review 2026-12-07).
-                if (net.written?.length) await Promise.resolve(deps.unnetwork?.(net.written, { symbol: sym })).catch(() => null)
-                out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.`
-            }
+            if (!saved.ok) { out.fatal = saved.reason; return `Not saved: ${saved.reason}. End now.` }
             out.doc = saved.value
             return savedLine(saved.value)
         }
@@ -298,7 +279,7 @@ export async function runSetups(symbol, { trigger = { kind: 'trade' }, fresh = f
         let reply = ''
         try {
             reply = await deps.stream({
-                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev: fresh ? null : prev, tracks, held: held.map(h => h.key), house: houseText(house, mine) }) }],
+                promptOrMessages: [{ role: 'user', content: openingText({ trade, calendar: state?.calendar ?? [], report, facts, cands, today, trigger, prev: fresh ? null : prev, tracks, held: held.map(h => h.key), house: houseText(house) }) }],
                 systemPrompt: deps.system(), tools: [SUBMIT_SPEC], toolHandlers: handlers, maxContinuations: MAX_ROUNDS, onUsage,
             })
         } catch (err) {

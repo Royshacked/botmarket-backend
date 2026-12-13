@@ -212,36 +212,31 @@ test('a fill still open when the trade\'s revision ended its horizon exits at th
     assert.equal(g.his_r, 1.4, '(102 − 95) ÷ 5')
 })
 
-test('the doc\'s questions (once a name): graded once, horizon-less, after their node is resolved in the network', async () => {
-    const store = new Map(), resolved = [], qrows = []
-    const q = { ...FIRST, node_id: 'n_his', by: '2026-12-31' }
-    const docs = [DOC(H({ scenarios: [] , setup: false }), { questions: [q] })]
+test('the doc\'s questions (once a name): graded once on the doc\'s odds, keyed across his docs — a later doc asking the same is not graded again', async () => {
+    const store = new Map(), qrows = []
+    const q = { ...FIRST, key: 'proteus|ACME|first|2026-12-31|x', by: '2026-12-31' }
+    const docs = [DOC(H({ scenarios: [], setup: false }), { questions: [q] }), DOC(H({ scenarios: [], setup: false }), { id: 'd2', questions: [{ ...q, answers: q.answers.map(a => ({ ...a, odds: 0.5 })) }] })]
     const coll = (name) => ({
         find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : name === 'situation_forecasts' ? qrows.map(r => ({ run_id: r.run_id })) : [...store.keys()].map(k => ({ _id: k }))) }),
         replaceOne: async (x, doc) => { store.set(x._id, doc) },
     })
-    let fail = true
     const deps = {
         read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
         bars: async () => rows([...flat(100, 3), [100, 112, 99, 111]]).map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
         reports: async () => [], now: () => new Date('2026-12-11T23:00:00Z'),
-        // The one answer path: the first call fails (the question waits), then it answers and grades there.
-        answer: async (id, option, ctx) => { if (fail) { fail = false; throw new Error('db down') } resolved.push([id, option, ctx.on]); qrows.push({ run_id: `q|${id}`, node_id: id, option, outcome: 1, writer: 'proteus' }); return { ok: true, answered: true } },
         putRows: async (rs) => { qrows.push(...rs) },
     }
-    const first = await gradePass(deps)
-    assert.equal(qrows.length, 0, 'the node not resolved: the question waits')
-    assert.equal(first.waiting >= 1, true)
     await gradePass(deps)
-    assert.deepEqual(resolved, [['n_his', 'a', '2026-12-11']])
-    // Graded by the one answer path (not again here), keyed by its node.
-    assert.deepEqual(qrows.map(r => [r.run_id, r.option]), [['q|n_his', 'a']])
+    const runs = [...new Set(qrows.map(r => r.run_id))]
+    assert.deepEqual(runs, ['q|proteus|ACME|first|2026-12-31|x'], 'one question, once')
+    assert.equal(qrows.find(r => r.outcome === 1).option, 'a')
+    assert.deepEqual(qrows.map(r => r.p), FIRST.answers.map(a => a.odds), "the first doc's odds")
     await gradePass(deps)
-    assert.equal(resolved.length, 1, 'once')
+    assert.equal(new Set(qrows.map(r => r.run_id)).size, 1, 'never again')
 })
 
 // ─── one-source step 4: a reaction to an event with no day, read on the day its question is answered ───
-const UPON = { id: 'q2', kind: 'reaction', text: 'how the deal lands', by: '2027-03-01', upon: 'n_deal', node_id: 'n_his', answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }] }
+const UPON = { id: 'q2', kind: 'reaction', text: 'how the deal lands', by: '2027-03-01', upon: 'n_deal', key: 'k_his', answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }] }
 
 test(`uponDay: the answer's day (a weekend's, the next session); waiting while live; void when gone or ${UPON_GRACE_DAYS} days past its deadline`, () => {
     assert.equal(uponDay(UPON, { status: 'resolved', resolved: { on: '2027-01-13' } }, '2027-01-14').q.on, '2027-01-13')
@@ -252,11 +247,11 @@ test(`uponDay: the answer's day (a weekend's, the next session); waiting while l
     assert.match(uponDay(UPON, null, '2027-01-01').void, /gone/)
 })
 
-test("gradePass: an event with no day is graded on its answer's day; void ones dropped, never graded; a failed read waits", async () => {
+test("gradePass: an event with no day is graded on its answer's day (the new network's); void ones never graded; a failed read waits", async () => {
     const bars = rows([...flat(100, 60), [100, 112, 99, 111]], '2026-09-07')
     const day = bars.at(-1).date
-    const qrows = [], answered = [], dropped = []
-    const docs = [DOC(H({ scenarios: [], setup: false }), { as_of: '2026-11-02', questions: [UPON, { ...UPON, id: 'q3', node_id: 'n_his2', upon: 'n_gone' }, { ...UPON, id: 'q4', node_id: 'n_his3', upon: 'n_err' }] })]
+    const qrows = []
+    const docs = [DOC(H({ scenarios: [], setup: false }), { as_of: '2026-11-02', questions: [UPON, { ...UPON, id: 'q3', key: 'k_his2', upon: 'n_gone' }, { ...UPON, id: 'q4', key: 'k_his3', upon: 'n_err' }] })]
     const coll = (name) => ({
         find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : name === 'situation_forecasts' ? qrows.map(r => ({ run_id: r.run_id })) : []) }),
         replaceOne: async () => {},
@@ -265,15 +260,15 @@ test("gradePass: an event with no day is graded on its answer's day; void ones d
         read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
         bars: async () => bars.map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
         reports: async () => [], now: () => new Date(`${day}T23:00:00Z`),
-        node: async (id) => { if (id === 'n_err') throw new Error('down'); return id === 'n_deal' ? { node_id: id, status: 'resolved', resolved: { on: day } } : null },
-        drop: async (id, ctx) => { dropped.push([id, ctx.why]) },
-        answer: async (id, option) => { answered.push([id, option]); qrows.push({ run_id: `q|${id}` }); return { ok: true, answered: true } },
+        node: async (id) => { if (id === 'n_err') throw new Error('down'); return id === 'n_deal' ? { node_id: id, status: 'resolved', resolved: { option: 'closes', on: day } } : null },
         putRows: async (rs) => { qrows.push(...rs) },
     }
     const r = await gradePass(deps)
-    assert.deepEqual(answered, [['n_his', 'up']], "read on the answer's day: a jump of over a normal day")
-    assert.deepEqual(dropped, [['n_his2', "its event's question is gone"]])
+    assert.deepEqual([...new Set(qrows.map(row => row.run_id))], ['q|k_his'], 'only the one whose event was answered')
+    assert.equal(qrows.find(row => row.outcome === 1).option, 'up', "read on the answer's day: a jump of over a normal day")
     assert.equal(r.waiting, 1, 'the failed read waits')
+    await gradePass(deps)
+    assert.equal(new Set(qrows.map(row => row.run_id)).size, 1, 'the void one is never graded')
 })
 
 test('underState: THE MAIN RULE on his follow-ups — under the answer that happened it goes; another answer or a question gone drops it; live waits', () => {
@@ -286,40 +281,32 @@ test('underState: THE MAIN RULE on his follow-ups — under the answer that happ
     assert.match(underState(q, null).drop, /gone/)
 })
 
-test('gradePass: a follow-up of his waits for the question above it, is graded under the answer that happened, dropped under another', async () => {
+test('gradePass: a follow-up of his waits for his question above it (resolved by code on the bars), is graded under the answer that happened, never under another', async () => {
     const bars = rows([...flat(100, 60), [100, 112, 99, 111]], '2026-09-07')
     const day = bars.at(-1).date
-    const R = (id, node_id, under) => ({ id, kind: 'reaction', text: 'how it lands', by: '2027-03-01', on: day, node_id, under, answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }] })
-    // The parents were graded before (their rows are in): only the follow-ups are left.
-    const qrows = [{ run_id: 'q|n_p1' }, { run_id: 'q|n_p2' }, { run_id: 'q|n_p3' }], answered = [], dropped = []
+    const R = (id, under, on = day) => ({ id, key: `k_${id}`, kind: 'reaction', text: 'how it lands', by: '2027-03-01', on, under, answers: [{ id: 'up', odds: 0.5 }, { id: 'within', odds: 0.3 }, { id: 'down', odds: 0.2 }] })
+    // The parents' own rows are in already: only the follow-ups are left. p1 and p2 went up on `day`; p3's day is not yet.
+    const qrows = [{ run_id: 'q|k_p1' }, { run_id: 'q|k_p2' }, { run_id: 'q|k_p3' }]
     const docs = [DOC(H({ scenarios: [], setup: false }), { as_of: '2026-11-02', questions: [
-        R('p1', 'n_p1'), R('p2', 'n_p2'), R('p3', 'n_p3'),
-        R('c1', 'n_c1', { q: 'p1', option: 'up' }), R('c2', 'n_c2', { q: 'p2', option: 'up' }), R('c3', 'n_c3', { q: 'p3', option: 'up' })] })]
+        R('p1'), R('p2'), R('p3', undefined, '2027-02-01'),
+        R('c1', { q: 'p1', option: 'up' }), R('c2', { q: 'p2', option: 'down' }), R('c3', { q: 'p3', option: 'up' })] })]
     const coll = (name) => ({
         find: () => ({ toArray: async () => (name === 'situation_setups' ? docs : name === 'situation_forecasts' ? qrows.map(r => ({ run_id: r.run_id })) : []) }),
         replaceOne: async () => {},
     })
-    const parents = { n_p1: { status: 'resolved', resolved: { option: 'up' } }, n_p2: { status: 'resolved', resolved: { option: 'down' } }, n_p3: { status: 'live' } }
     const deps = {
         read: async () => ({ collection: coll }), write: async () => ({ collection: coll }),
         bars: async () => bars.map(b => ({ ...b, timestamp: Date.parse(`${b.date}T21:00:00Z`) / 1000 })),
         reports: async () => [], now: () => new Date(`${day}T23:00:00Z`),
-        node: async (id) => parents[id] ?? null,
-        drop: async (id, ctx) => { dropped.push([id, ctx.why]) },
-        answer: async (id, option) => { answered.push([id, option]); return { ok: true, answered: true } },
         putRows: async (rs) => { qrows.push(...rs) },
     }
     const r = await gradePass(deps)
-    assert.deepEqual(answered, [['n_c1', 'up']], 'under the answer that happened: graded as any')
-    assert.deepEqual(dropped, [['n_c2', 'the question it hung under was answered down, not up']])
-    assert.equal(r.waiting, 1, 'under a live question: waits')
+    assert.deepEqual([...new Set(qrows.slice(3).map(row => row.run_id))], ['q|k_c1'], 'under the answer that happened: graded as any; under another: never')
+    assert.equal(r.waiting, 1, 'under a question not answered yet: waits')
 })
 
-test('gradePass refits HIS correction once a pass (situation/calibration.js); a failed refit is named, never fatal', async () => {
+test('gradePass: no calibration since 2026-12-13 — his odds are graded against the blind base rate only', async () => {
     const coll = () => ({ find: () => ({ toArray: async () => [] }), replaceOne: async () => {} })
-    const base = { read: async () => ({ collection: coll }), write: async () => ({ collection: coll }), now: () => new Date('2027-01-10T23:00:00Z') }
-    const r = await gradePass({ ...base, refit: async () => ({ writer: 'proteus', applies: false }) })
-    assert.deepEqual(r.calibration, { writer: 'proteus', applies: false })
-    const bad = await gradePass({ ...base, refit: async () => { throw new Error('down') } })
-    assert.deepEqual([bad.ok, bad.calibration], [true, { error: 'down' }])
+    const r = await gradePass({ read: async () => ({ collection: coll }), write: async () => ({ collection: coll }), now: () => new Date('2027-01-10T23:00:00Z') })
+    assert.deepEqual(r, { ok: true, graded: 0, waiting: 0 })
 })

@@ -14,8 +14,10 @@
 // (situation/grades.CALLS, writer `proteus`, unit R, benchmark his blind setup — `edge` = added); a question is rows of
 // the one question table (situation_forecasts, writer `proteus`, his odds, the blind base rate the helper column `base`),
 // scored by the one scorer. Each written once. Daily, from his tick. Never throws.
-// His questions since state-chain.md §11.3 are the DOC's (once a name, `doc.questions`; a horizon's own on older docs):
-// a question's answer also RESOLVES its node in the network (by code, from the bars — situation/answers.answerStored), first.
+// His questions are the DOC's (once a name, `doc.questions`; a horizon's own on older docs) — the SETUP's since 2026-12-13
+// (§9): graded here only, never written to the network; a question asked in several docs (one key: network.questionKey)
+// is graded once, on the first doc that asked it (the forecast made furthest from its answer). His calibration ended with
+// the old network (2026-12-13): his odds are graded against the blind base rate.
 
 import { situationDb, situationWriteDb } from '../situation/sourceDb.js'
 import { COLLECTION as SETUPS } from './store.js'
@@ -25,10 +27,8 @@ import { atrSeries } from './facts.js'
 import { fmpDaily } from '../stockProfile.service.js'
 import { fetchEarningsCalendarByDate } from '../../providers/finnhub.provider.js'
 import { CALLS, FORECASTS, callRow, questionRows, putQuestionRows, nodeScores } from '../situation/grades.js'
-import { answerStored, dropStored } from '../situation/answers.js'
-import { readNode } from '../situation/questionStore.js'
+import { networkNodes } from '../network/company.js'
 import { logger } from '../logger.service.js'
-import { refitCalibration } from '../situation/calibration.js'
 
 const LOG = '[proteusGrades]'
 /** His horizons' grades: the one call table (rows `proteus|…`). */
@@ -211,9 +211,9 @@ export function uponDay(q, node, today) {
 }
 
 /**
- * A FOLLOW-UP of his (`under`: his own answer above it) against that question's node as it stands → `{ go: true }` (its
- * answer happened: graded as any), `{ wait: true }` (not answered yet), or `{ drop: why }` — answered another way, or gone:
- * THE MAIN NETWORK'S RULE (one-source.md §2.6; propagate.dropOrphans) — never graded. Pure.
+ * A FOLLOW-UP of his (`under`: his own answer above it) against that question as it stands (`parent`: `{ status: live |
+ * resolved, resolved: { option } }` — his own, resolved by code on the bars) → `{ go: true }` (its answer happened: graded
+ * as any), `{ wait: true }` (not answered yet), or `{ drop: why }` — answered another way, or gone: never graded. Pure.
  */
 export function underState(q, parent) {
     if (!q.under) return { go: true }
@@ -225,8 +225,9 @@ export function underState(q, parent) {
 /** The doc's own questions (once a name) graded as a horizon-less one: no key, side or scale. */
 export const DOC_LEVEL = Object.freeze({ key: null, side: null, scale: null })
 
-/** A doc question's key in the one question table: its node, or (an old one without) the doc's. Pure. */
-export const questionKey = (doc, h, q) => q.node_id ?? `${doc.id}|${h.key ?? 'q'}|${q.id}`
+/** A doc question's key in the one question table: its key across his docs (network.questionKey, since 2026-12-13), else
+ *  its old network node, else (older still) the doc's. Pure. */
+export const questionKey = (doc, h, q) => q.key ?? q.node_id ?? `${doc.id}|${h.key ?? 'q'}|${q.id}`
 
 /**
  * A question's grade, or null while open. `h` its horizon (an old doc's), or DOC_LEVEL. `rows` (on the result) are its
@@ -284,16 +285,11 @@ const _deps = {
         const cal = await fetchEarningsCalendarByDate(from, to, { symbol: s })
         return (cal?.earningsCalendar ?? []).filter(r => String(r?.symbol ?? '').toUpperCase() === s && /^\d{4}-\d{2}-\d{2}$/.test(r.date ?? '')).map(r => ({ date: r.date, hour: r.hour || null }))
     },
-    // His node answered in the network, by code, through THE ONE ANSWER PATH (situation/answers.js; one-source.md §2.7):
-    // saved over the node as read (still live: a node two docs asked is answered once), then graded there.
-    answer: (id, option, ctx) => answerStored(id, option, ctx),
     // His questions' rows, into the one question table (each once).
     putRows: (rows) => putQuestionRows(rows),
-    // His correction refitted on his graded rows (situation/calibration.js — the one step for every writer).
-    refit: () => refitCalibration('proteus'),
-    // A house question as it stands (the parts', else the head's) — the day an event with no day was answered.
-    node: (id) => readNode(id, { projection: { node_id: 1, status: 1, resolved: 1 } }),
-    drop: (id, ctx) => dropStored(id, ctx),
+    // The new network's question as it stands (open or answered; a dropped one is not there) — the day an event with no day
+    // was answered.
+    node: async (id) => (await networkNodes()).find(n => n.node_id === id) ?? null,
     now: () => new Date(),
 }
 /** Test seam. */
@@ -341,46 +337,26 @@ export async function gradePass(deps = _deps) {
                     if (!node) { out.waiting++; continue }
                     const u = uponDay(q0, node.n, today)
                     if (u.wait) { out.waiting++; continue }
-                    if (u.void) {
-                        if (q0.node_id) await Promise.resolve(deps.drop?.(q0.node_id, { on: today, why: u.void })).catch(err => logger.warn(LOG, 'a void question not dropped', { node_id: q0.node_id, error: err.message }))
-                        asked.add(questionKey(d, DOC_LEVEL, q0))
-                        continue
-                    }
+                    if (u.void) { asked.add(questionKey(d, DOC_LEVEL, q0)); continue }
                     q = u.q
                 }
-                // A follow-up waits for the question above it; under an answer that did not happen it is dropped.
+                // A follow-up waits for his question above it (resolved by code on the bars); under an answer that did not
+                // happen it is never graded.
                 if (q0.under) {
-                    const pid = (d.questions ?? []).find(x => x.id === q0.under.q)?.node_id
-                    const node = pid ? await Promise.resolve().then(() => deps.node(pid)).then(n => ({ n }), () => null) : { n: null }
-                    if (!node) { out.waiting++; continue }
-                    const s = underState(q0, node.n)
+                    const p = (d.questions ?? []).find(x => x.id === q0.under.q)
+                    const got = p ? resolveQuestion(p, rows, d.as_of, today) : null
+                    const s = underState(q0, p ? (got == null ? { status: 'live' } : { status: 'resolved', resolved: { option: got } }) : null)
                     if (s.wait) { out.waiting++; continue }
-                    if (s.drop) {
-                        if (q0.node_id) await Promise.resolve(deps.drop?.(q0.node_id, { on: today, why: s.drop })).catch(err => logger.warn(LOG, 'a follow-up not dropped', { node_id: q0.node_id, error: err.message }))
-                        asked.add(questionKey(d, DOC_LEVEL, q0))
-                        continue
-                    }
+                    if (s.drop) { asked.add(questionKey(d, DOC_LEVEL, q0)); continue }
                 }
                 const gq = gradeQuestion(d, DOC_LEVEL, q, rows, today, reports)
                 if (!gq) { out.waiting++; continue }
-                // The network's node answered through the one path, which grades it (his first odds, the base rate beside);
-                // a failed write leaves the question ungraded, tried again tomorrow. A node no longer live (withdrawn,
-                // answered already) — or none — is graded here, on the doc's odds.
-                let answered = false
-                if (q.node_id) {
-                    try {
-                        const r = await deps.answer(q.node_id, gq.answer, { on: today, by: 'code', evidence: `${d.symbol}: ${q.text} — answered ${gq.answer} on the closes (code).`, base: gq.base })
-                        if (!r.ok) logger.warn(LOG, 'a node not answered', { node_id: q.node_id, reason: r.reason })
-                        answered = r.answered === true
-                    } catch (err) { logger.warn(LOG, 'a node not answered', { node_id: q.node_id, error: err.message }); out.waiting++; continue }
-                }
-                if (!answered) await deps.putRows(gq.rows)
+                await deps.putRows(gq.rows)
                 asked.add(questionKey(d, DOC_LEVEL, q))
                 out.graded++
             }
         }
         if (out.graded) logger.info(LOG, 'grades', out)
-        if (deps.refit) out.calibration = await Promise.resolve().then(() => deps.refit()).catch(err => ({ error: err.message })) ?? null
         return out
     } catch (err) {
         logger.warn(LOG, 'the grading pass failed', err.message)
