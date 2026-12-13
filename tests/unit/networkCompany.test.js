@@ -106,7 +106,7 @@ test('companyView: its State, own questions, what reaches it, every named questi
     assert.deepEqual(v.own.map(q => q.id), ['qo'])
     assert.deepEqual(v.nodes.map(n => n.node_id).sort(), ['qf', 'qi', 'qo', 'qt', 'qx'])
     assert.equal(v.nodes.find(n => n.node_id === 'qi').options[0].p, 0.5, 'this week\'s odds, not last week\'s')
-    assert.deepEqual(v.timeline, { on: 'C_ACME', months: STATES[0].scored.months })
+    assert.deepEqual(v.timeline, { on: 'C_ACME', months: STATES[0].scored.months, near: null, far: null })
     const lone = await companyView('LONE', { gics: '35202010' })
     assert.equal(lone.entity, null)
     assert.deepEqual(lone.parents, ['T_ai'])

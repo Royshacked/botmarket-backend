@@ -123,15 +123,15 @@ export function questionsOf(lines, nodes) {
 }
 
 /**
- * What the network calls on it at `months` → `{ on, name, call, p }` or null: its timeline's month (its own, else its
- * parent's), the call's side and the chance of that side at the call's size. Pure.
+ * What the network calls on it in `window` (near = swing, far = long term; score.js) → `{ on, name, call, p, from, by }` or
+ * null: its own window, else its parent's, the call's side and the chance of that side at the call's size. Pure.
  */
-export function callAt(view, months) {
-    const t = view?.timeline, m = t?.months?.[Math.min(months, t.months.length) - 1]
+export function callAt(view, window) {
+    const t = view?.timeline, m = t?.[window]
     if (!m?.call) return null
     const k = ['small', 'medium', 'large'].indexOf(m.call.size)
     const on = t.on === view.code ? 'company' : view.byCode?.get(t.on)?.kind ?? 'parent'
-    return { on, name: view.byCode?.get(t.on)?.name ?? t.on, call: m.call.side, p: r3(m.call.side === 'up' ? m.win[k] : m.lose[k]), by: m.by }
+    return { on, name: view.byCode?.get(t.on)?.name ?? t.on, call: m.call.side, p: r3(m.call.side === 'up' ? m.win[k] : m.lose[k]), from: m.from ?? null, by: m.to ?? null }
 }
 
 /**
@@ -208,7 +208,8 @@ export function stateText(st, { handle = (id) => id } = {}) {
     if (!st.network) L.push('No network run could be read.')
     else {
         const say = (c, w) => (c ? `${w}: ${c.call} ${pct(c.p)} (on ${c.on === 'company' ? 'the company itself' : `its ${c.on} ${c.name}`})` : `${w}: no call`)
-        L.push(`${say(st.network.near, 'by 6 months')} · ${say(st.network.far, 'by 24 months')} — the network's week of ${st.network.as_of}`)
+        const span = (c) => (c?.from ? `, ${c.from} to ${c.by}` : '')
+        L.push(`${say(st.network.near, `near term (swing${span(st.network.near)})`)} · ${say(st.network.far, `long term${span(st.network.far) ? ` (${span(st.network.far).slice(2)})` : ''}`)} — the network's week of ${st.network.as_of}`)
         if (st.new_to_network) L.push('NEW TO THE NETWORK: the network does not run this company — its state is what reaches its industry and themes only.')
     }
     L.push('')
@@ -325,7 +326,7 @@ export async function companyState(symbol, deps = _deps) {
     const state = {
         symbol: sym, as_of: today, name: company?.name ?? null,
         classified: Boolean(company), baskets,
-        network: view ? { run_id: null, as_of: view.week, near: callAt(view, 6), far: callAt(view, 24), own_part: Boolean(view.entity), market: marketOf(head, sigmaOf(spyProfile)) } : null,
+        network: view ? { run_id: null, as_of: view.week, near: callAt(view, 'near'), far: callAt(view, 'far'), own_part: Boolean(view.entity), market: marketOf(head, sigmaOf(spyProfile)) } : null,
         new_to_network: !view?.entity,
         above, company: company_paths,
         questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], view?.nodes ?? []),

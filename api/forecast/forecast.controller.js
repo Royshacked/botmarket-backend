@@ -100,20 +100,19 @@ export const getBook = handle('getBook', async (req, res) => {
 
 // ─── THE NEW NETWORK (docs/design/network-ui.md; part 9) — beside the old reads until the frontend moves over ───────────
 
-/** A reading month the map may ask for (1–24). */
-const monthOf = (q) => { const m = Number(q); return Number.isInteger(m) && m >= 1 && m <= 24 ? m : undefined }
+
 const ENTITY = /^(macro|world|S_\d{2}|\d{4,8}|T_[a-z0-9_]{1,40}|C_[A-Z][A-Z0-9.-]{0,9})$/
 
-/** GET /api/forecast/network?month= — the heat map's rows, each read on its timeline. */
+/** GET /api/forecast/network?window=near|far — the heat map's rows, each with its near and far reading. */
 export const getNetwork = handle('getNetwork', async (req, res) => {
-    res.json(forReader(req, await networkView({ month: monthOf(req.query?.month) })))
+    res.json(forReader(req, await networkView({ window: req.query?.window })))
 })
 
 /** GET /api/forecast/network/:code — one entity (a sector, an industry, a theme or a company C_SYM). */
 export const getEntity = handle('getEntity', async (req, res) => {
     const code = String(req.params.code ?? '')
     if (!ENTITY.test(code)) throw httpError(400, 'not an entity code')
-    const out = await entityPage(code, { month: monthOf(req.query?.month) })
+    const out = await entityPage(code)
     if (!out) throw httpError(404, 'the network does not hold that')
     res.json(forReader(req, out))
 })

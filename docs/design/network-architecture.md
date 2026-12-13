@@ -789,3 +789,13 @@ The S&P he compares against stays on the old network until the indices are decid
   facts (on the house's loop), themes, dates. Left on the old network: Prometheus's S&P odds (the indices, still to
   decide — blocks the switch) and Atlas's book view (his session). Goes with it: the event register, the old news
   intake, the group stories, the old explorer tools.
+- **NEAR / FAR BACK (Roy, 2026-12-13 — "we should go back to near / far, it makes things easier"; the rule sharpened over
+  the same discussion).** The score keeps its monthly timeline (Prometheus reads it at his horizons) and adds two windows
+  per entity: its clock starts at its FIRST EFFECT (the earliest month any of its effects, or its parents', starts — not
+  today); NEAR = what acts in its first 6 months (swing), FAR = what acts after, to 24 months from the week (long term);
+  an effect counts ONLY WHILE IT ACTS — each answer's / influence's `starts` (now · ~3 months · next year) and `lasts`
+  (weeks ≈ 1 month · quarters ≈ 3 · years = to the end), all settings in policy.js. Nothing acting = null, "not clear".
+  The near / far calls are what the gate opens companies on (NETWORK_COMPANY_GATE_WINDOWS), what Prometheus's queue ranks,
+  what the control asks and what is graded (at each window's end). The UI shows two charts a week per entity, Near / Far
+  on the map, Swing / Long term lists (network-ui.md 1, 11). §10's "one dated timeline, no near / far" holds for the
+  monthly timeline only. When to go in is Proteus's — the timing step is next.

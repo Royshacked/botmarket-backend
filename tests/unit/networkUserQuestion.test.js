@@ -43,18 +43,18 @@ test('entityOf: a code, a company by its ticker in any case; unknown → null', 
     assert.ok(!('after' in s.properties.question.properties) && !s.properties.question.required.includes('because'))
 })
 
-const score = (win, lose, call = null) => ({ months: Array.from({ length: 24 }, () => ({ win: [win], lose: [lose], call })) })
+const score = (win, lose, call = null) => ({ near: { win: [win], lose: [lose], call }, far: { win: [win], lose: [lose], call } })
 
 test('previewMoves / buildSummary: a changed call or a side moved 5 points is named, the biggest first; nothing changed says so', () => {
     const names = new Map(ENTITIES.map(e => [e.code, e.name]))
     const before = new Map([['S_40', score(0.5, 0.3)], ['40101010', score(0.55, 0.1)]])
     const after = new Map([['S_40', score(0.52, 0.3)], ['40101010', score(0.66, 0.1, { side: 'up', size: 'small' })]])
     const moves = previewMoves(before, after, names)
-    assert.deepEqual(moves.map(m => [m.code, m.month]), [['40101010', 6], ['40101010', 24]])
+    assert.deepEqual(moves.map(m => [m.code, m.window]), [['40101010', 'near'], ['40101010', 'far']])
     const t = buildSummary({ ...FED, answers: FED.answers }, 'The US economy', { p: { cut: 0.4, hold: 0.6 } }, moves)
     assert.match(t, /on The US economy, decided on 2027-01-28/)
     assert.match(t, /- Cuts: 40% — moves The US economy up \(small\)\n- Holds: 60% — as today/)
-    assert.match(t, /- Diversified Banks, by 6 months: no call → UP small \(up 55% → 66%, down 10% → 10%\)/)
+    assert.match(t, /- Diversified Banks, near term \(swing\): no call → UP small \(up 55% → 66%, down 10% → 10%\)/)
     assert.match(buildSummary(FED, 'X', null, []), /It changes no call in the forecast/)
 })
 
@@ -96,7 +96,7 @@ test('buildUserQuestion: framed and held to the rules (asked again once), priced
     assert.deepEqual(priced, [['S_40', '2026-12-11', ['q_new']]])
     assert.deepEqual(mapped, [['S_40', ['q_new']]])
     assert.deepEqual([r.draft.kind, r.draft.entity, r.draft.question.asked_week, r.draft.question.by_writer, r.draft.question.event], ['question', 'S_40', '2026-12-11', 'user', 'q_new'])
-    assert.match(r.summary, /Financials, by 6 months: no call → UP small/)
+    assert.match(r.summary, /Financials, near term \(swing\): no call → UP small/)
     assert.equal(net.saved.length, 0)
     // The rules refuse what the asking step refuses: "does a sector rise" is the network's own answer.
     _setIO({ call: async () => ({ data: { ...FRAMED, refused: 'it asks whether banks rise' } }) })

@@ -30,7 +30,7 @@ const view = (over = {}) => ({
         nodeOf('n1', [opt('yes', 0.7, 'up', 'large'), opt('no', 0.3, 'down', 'small')]),
         nodeOf('c1', [opt('beat', 0.6, 'up', 'medium'), opt('inline', 0.1), opt('miss', 0.3, 'down', 'medium')], { resolve_by: '2027-02-01' }),
     ],
-    timeline: { on: 'C_ACME', months: [month('2027-01-12', { side: 'up', size: 'small' }, [0.72, 0.4, 0.1]), ...Array.from({ length: 23 }, (_, k) => month(`2027-${String(k % 12 + 1).padStart(2, '0')}-12`))] },
+    timeline: { on: 'C_ACME', months: [month('2027-01-12', { side: 'up', size: 'small' }, [0.72, 0.4, 0.1]), ...Array.from({ length: 23 }, (_, k) => month(`2027-${String(k % 12 + 1).padStart(2, '0')}-12`))] , near: { from: '2026-12-12', to: '2027-06-12', win: [0.72, 0.4, 0.1], lose: [0.1, 0.05, 0], call: { side: 'up', size: 'small' } }, far: null },
     ...over,
 })
 
@@ -53,11 +53,11 @@ test('the company\'s own questions: one line a moving answer, its chance from th
     assert.equal(own.up[0].decided_by, '2027-02-01')
 })
 
-test('what the network calls: its timeline\'s month, the side and that side\'s chance at the call\'s size; a parent\'s says so', () => {
-    assert.deepEqual(callAt(view(), 1), { on: 'company', name: 'Acme Corp', call: 'up', p: 0.72, by: '2027-01-12' })
-    assert.equal(callAt(view(), 6), null, 'no call that month')
-    assert.equal(callAt(view({ timeline: { on: '45103010', months: view().timeline.months } }), 1).on, 'industry')
-    assert.equal(callAt(view({ timeline: null }), 6), null)
+test('what the network calls: its near / far window, the side and that side\'s chance at the call\'s size; a parent\'s says so', () => {
+    assert.deepEqual(callAt(view(), 'near'), { on: 'company', name: 'Acme Corp', call: 'up', p: 0.72, from: '2026-12-12', by: '2027-06-12' })
+    assert.equal(callAt(view(), 'far'), null, 'not clear')
+    assert.equal(callAt(view({ timeline: { ...view().timeline, on: '45103010' } }), 'near').on, 'industry')
+    assert.equal(callAt(view({ timeline: null }), 'near'), null)
 })
 
 test('every cited question once, with every answer (the side that moves nothing too)', () => {

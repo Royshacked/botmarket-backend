@@ -70,21 +70,22 @@ export function callRows(states, { writer, calls, lines, byCode, today }) {
         if (!frozen(st.week)) continue
         const line = lines.get(st.entity), e = byCode.get(st.entity)
         if (!line || !e) continue
-        for (const { by, call } of calls(st)) {
+        for (const { by, call, window = null } of calls(st)) {
             if (!call || by > today || levelOn(line, by) === null || line.dates[line.dates.length - 1] < by) continue
             const ret = returnOf(line, st.week, by)
             if (ret === null) continue
             const side = call.side === 'up' ? 'long' : 'short', vs = beside ? returnOf(beside, st.week, by) : null
             rows.push(callRow({ id: `${st.entity}|${st.week}|${by}`, writer, kind: e.kind, symbol: e.facts?.symbol ?? null, made_on: st.week, side,
                 horizon: by, ends_on: by, ret, benchmark: Number.isFinite(vs) ? { name: 'SPY', ret: vs } : null,
-                edge: side === 'long' ? ret : -ret, graded_on: today, detail: { entity: st.entity, size: call.size } }))
+                edge: side === 'long' ? ret : -ret, graded_on: today, detail: { entity: st.entity, size: call.size, ...(window ? { window } : {}) } }))
         }
     }
     return rows
 }
 
-/** The network's calls on a State → `[{ by, call }]`. Pure. */
-export const networkCalls = (st) => (st.scored?.months ?? []).map(m => ({ by: m.by, call: m.call }))
+/** The network's calls on a State → `[{ by, call, window }]`: its near and far calls, each graded at its window's end, on the
+ *  move from the week it was made (Roy, 2026-12-13: near / far is what is shown, so it is what is graded). Pure. */
+export const networkCalls = (st) => ['near', 'far'].map(w => st.scored?.[w]).map((x, i) => x?.call ? { by: x.to, call: x.call, window: i ? 'far' : 'near' } : null).filter(Boolean)
 /** The control's calls on a State → `[{ by, call }]`. Pure. */
 export const controlCalls = (st) => (st.control?.months ?? []).map(m => ({ by: m.by, call: m.call }))
 

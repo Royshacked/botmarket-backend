@@ -5,10 +5,10 @@ import { summaryText, entityText, questionLine, rankQuestions, companyOutlook, s
 
 // The new network in words, for Axl (services/network/story.js).
 
-const rd = (month, p_win, p_lose, call = null) => ({ month, by: '2027-06-01', p_win, p_lose, call })
+const rd = (p_win, p_lose, call = null) => ({ from: '2026-12-11', to: '2027-06-11', p_win, p_lose, call })
 const VIEW = { week: '2026-12-11',
-    sectors: [{ code: 'S_10', name: 'Energy', readings: [rd(6, 0.2, 0.7, { side: 'down', size: 'medium' }), rd(24, 0.4, 0.5)] }],
-    industries: [{ code: 'i1', name: 'Pharmaceuticals', readings: [rd(6, 0.65, 0.1, { side: 'up', size: 'small' })] }, { code: 'i2', name: 'Biotech', readings: [rd(6, 0.8, 0.05, { side: 'up', size: 'large' })] }],
+    sectors: [{ code: 'S_10', name: 'Energy', near: rd(0.2, 0.7, { side: 'down', size: 'medium' }), far: rd(0.4, 0.5) }],
+    industries: [{ code: 'i1', name: 'Pharmaceuticals', near: rd(0.65, 0.1, { side: 'up', size: 'small' }), far: null }, { code: 'i2', name: 'Biotech', near: rd(0.8, 0.05, { side: 'up', size: 'large' }), far: null }],
     themes: [] }
 
 test('summaryText: per kind, near and far, the calls up and down, strongest first; no week says so', () => {
@@ -20,16 +20,18 @@ test('summaryText: per kind, near and far, the calls up and down, strongest firs
     assert.match(summaryText({ week: null }), /no scored week/)
 })
 
-const timeline = Array.from({ length: 24 }, (_, k) => ({ by: 'x', p_win: k === 5 ? 0.7 : 0.4, p_lose: 0.2, call: k === 5 ? { side: 'up', size: 'small' } : null }))
 const Q = { text: 'Will Q4 EPS beat?', date: '2027-01-28', dated: 'set', answers: [{ label: 'Beat', p: 0.6, moves: 'up', size: 'small' }, { label: 'Miss', p: 0.4, moves: 'down', size: 'medium' }] }
-const PAGE = { code: 'C_ACME', name: 'Acme', kind: 'company', week: '2026-12-11', parents: [{ code: 'i1', name: 'Pharmaceuticals' }], timeline,
+const PAGE = { code: 'C_ACME', name: 'Acme', kind: 'company', week: '2026-12-11', parents: [{ code: 'i1', name: 'Pharmaceuticals' }],
+    near: rd(0.7, 0.2, { side: 'up', size: 'small' }), far: { ...rd(0.4, 0.2), from: '2027-06-11', to: '2028-12-11' },
     now: [{ text: 'Raised guidance.', as_of: '2026-12-09' }], decided: [Q, { ...Q, text: 'Will the deal close?', date: '2027-06-30', dated: 'assessed', answers: [{ label: 'Yes', p: 0.3, moves: 'up', size: 'large' }, { label: 'No', p: 0.7, moves: 'none' }] }],
     movers: [{ text: 'Will the Fed cut?', helps: true, from: 'Economy', date: '2027-01-27', dated: 'set' }], companies: [] }
 
 test('entityText: its reading near and far, what is happening, what is decided when (set or about), what moves it', () => {
     const t = entityText(PAGE)
     assert.match(t, /Acme \(company\) — under Pharmaceuticals/)
-    assert.match(t, /By 6 months: called UP small \(win 70%, lose 20%\)\. By 24 months: no call \(win 40%, lose 20%\)/)
+    assert.match(t, /Near \(swing, 2026-12-11 to 2027-06-11\): called UP small \(win 70%, lose 20%\)\. Far \(long term, 2027-06-11 to 2028-12-11\): no call \(win 40%, lose 20%\)/)
+    assert.match(t, /counted from its first effect, not from today/)
+    assert.match(entityText({ ...PAGE, far: null }), /Far \(long term\): not clear/)
     assert.match(t, /- Raised guidance\. \(2026-12-09\)/)
     assert.match(t, /- Will Q4 EPS beat\? — decided on 2027-01-28: Beat 60% \(up small\) \/ Miss 40% \(down medium\)/)
     assert.match(t, /- Will the deal close\? — decided about 2027-06-30: Yes 30% \(up large\) \/ No 70%$/m)
@@ -41,10 +43,10 @@ test('entityText: its reading near and far, what is happening, what is decided w
 test('companyOutlook: its own reading and the ways up and down from its questions; unscored, its parent\'s; not held, null', async () => {
     const o = await companyOutlook('acme', { page: async (c) => (c === 'C_ACME' ? PAGE : null) })
     assert.deepEqual(o.odds.near, { on: 'company', name: 'Acme', call: 'win', p_win: 0.7, p_lose: 0.2 })
-    assert.deepEqual(o.story.up.map(w => [w.answer, w.p]), [['Beat', 0.6], ['Yes', 0.3]])
+    assert.deepEqual(o.story.up.map(w => [w.answer, w.p, w.window]), [['Beat', 0.6, 'near'], ['Yes', 0.3, 'far']])
     assert.deepEqual(o.story.down.map(w => w.answer), ['Miss'])
     const parent = { ...PAGE, code: 'i1', name: 'Pharmaceuticals', kind: 'industry' }
-    const o2 = await companyOutlook('ACME', { page: async (c) => (c === 'C_ACME' ? { ...PAGE, timeline: [] } : c === 'i1' ? parent : null) })
+    const o2 = await companyOutlook('ACME', { page: async (c) => (c === 'C_ACME' ? { ...PAGE, week: null } : c === 'i1' ? parent : null) })
     assert.deepEqual([o2.odds.near.on, o2.odds.near.name], ['industry', 'Pharmaceuticals'])
     assert.equal(await companyOutlook('ZZZ', { page: async () => null }), null)
 })
@@ -58,11 +60,4 @@ test('rankQuestions / searchQuestions: two words shared at least, best first; no
     assert.equal(r.found, true)
     assert.match(r.text, /Will the Fed cut rates in March 2027\?: Yes 60% \/ No 40% \[asked at The economy\]/)
     assert.deepEqual(await searchQuestions('bananas', { read }), { found: false })
-})
-
-test('entityText (code review 2026-12-13): the 6- and 24-month readings come from every month scored, not the timeline cut at the last question', () => {
-    const page = { ...PAGE, timeline: timeline.slice(0, 3), readings: timeline }
-    const t = entityText(page)
-    assert.match(t, /By 6 months: called UP small/)
-    assert.doesNotMatch(t, /By 6 months: not scored/)
 })

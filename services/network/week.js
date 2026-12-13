@@ -59,7 +59,7 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
             const shut = round.filter(e => KINDS[e.kind].gated && !companyOpen(e, scored, gate) && !held.has(e.code))
             round = round.filter(e => !shut.includes(e))
             out.closed.push(...shut.map(e => e.code))
-            logger.info(LOG, 'the gate', { open: round.length, closed: shut.length, sides: gate.gate.join(','), months: gate.months })
+            logger.info(LOG, 'the gate', { open: round.length, closed: shut.length, sides: gate.gate.join(','), windows: gate.windows.join(',') })
             if (!round.length) continue
         }
         const these = round.map(e => e.code), unread = round.filter(e => redo || !done.has(e.code))

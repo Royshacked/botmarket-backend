@@ -39,6 +39,9 @@ export function readControl(data, days) {
     return { why: String(data.why ?? ''), months: days.map(by => { const p = got.get(by); return { by, p_up: p, call: callOf([p, 0, 0], [1 - p, 0, 0]) } }) }
 }
 
+/** The days a State's near / far calls are graded on (their windows' ends): the control is asked about the same days. Pure. */
+export const calledDays = (st) => [...new Set(['near', 'far'].map(w => st.scored?.[w]).filter(x => x?.call).map(x => x.to))].sort()
+
 /**
  * The control for a frozen week → `{ asked, failed, cost_usd }`: every State of the week with a call and no control yet. With
  * `apply: false` nothing is saved (the calls are still made and paid). Never throws for one entity.
@@ -46,12 +49,12 @@ export function readControl(data, days) {
 export async function controlWeek(week, { apply = true, why = 'the week\'s control' } = {}) {
     if (!frozen(week)) return { asked: 0, failed: [], cost_usd: 0, skipped: 'not a frozen week' }
     const byCode = new Map((await _io.read('entity', { active_until: null })).map(e => [e.code, e]))
-    const states = (await _io.read('state', { week })).filter(s => !s.control && byCode.has(s.entity) && byCode.get(s.entity).sources?.price && (s.scored?.months ?? []).some(m => m.call))
+    const states = (await _io.read('state', { week })).filter(s => !s.control && byCode.has(s.entity) && byCode.get(s.entity).sources?.price && calledDays(s).length)
     let cost = 0
     const failed = [], docs = [], queue = [...states]
     const worker = async () => {
         for (let st = queue.shift(); st; st = queue.shift()) {
-            const e = byCode.get(st.entity), days = st.scored.months.filter(m => m.call).map(m => m.by)
+            const e = byCode.get(st.entity), days = calledDays(st)
             try {
                 const r = await stepCall('control', { system: _io.system(), user: controlPrompt(e, week, days), schema: controlSchema(), strict: true, call: _io.call })
                 cost += r.cost_usd

@@ -9,10 +9,9 @@ import { COLLECTION } from '../../services/heat/store.js'
 
 // HEATING UP · COOLING DOWN (docs/design/heating-cooling.md): the gatherer, the hand-in checked, the run.
 
-// The new network's states (2026-12-13): a group's reading at months 6 (near) and 24 (far) of its timeline.
-const months = (near, far) => Array.from({ length: 24 }, (_, k) => (k === 5 ? { win: [near[0], 0, 0], lose: [near[1], 0, 0], call: near[2] ? { side: near[2], size: 'small' } : null }
-    : k === 23 ? { win: [far[0], 0, 0], lose: [far[1], 0, 0], call: null } : { win: [0, 0, 0], lose: [0, 0, 0], call: null }))
-const st = (entity, week, near, far, events = []) => ({ entity, week, scored: { months: months(near, far), events } })
+// The new network's states (2026-12-13): a group's near (swing) and far (long term).
+const win = (x, call = null) => ({ from: '2027-01-01', to: '2027-07-01', win: [x[0], 0, 0], lose: [x[1], 0, 0], call: call ? { side: call, size: 'small' } : null })
+const st = (entity, week, near, far, events = []) => ({ entity, week, scored: { near: win(near, near[2]), far: win(far), events } })
 const WEEKS = ['2026-11-27', '2026-12-04', '2026-12-11']
 const ENTITIES = [{ code: '101010', name: 'Oil Drilling', kind: 'industry' }, { code: 'T_x', name: 'Robots', kind: 'theme' }, { code: 'C_ACME', name: 'Acme', kind: 'company' }]
 const STATES = [st('101010', WEEKS[0], [0.3, 0.5], [0.4, 0.4]), st('101010', WEEKS[1], [0.4, 0.4], [0.45, 0.4]),
@@ -20,7 +19,7 @@ const STATES = [st('101010', WEEKS[0], [0.3, 0.5], [0.4, 0.4]), st('101010', WEE
 const QUESTIONS = [{ id: 'q1', text: 'Will rigs rise?', by: '2027-03-01' }, { id: 'q2', text: 'Will OPEC cut?', by: '2027-01-15' }]
 const groups = () => groupBlocks({ weeks: WEEKS, states: STATES, entities: ENTITIES, questions: QUESTIONS })
 
-test('groups: one block per scored sector / industry / theme (no company), its odds week by week at 6 and 24 months, its drivers', () => {
+test('groups: one block per scored sector / industry / theme (no company), its odds week by week near and far, its drivers', () => {
     const b = groups()
     assert.deepEqual(b.map(x => [x.key, x.kind, x.name]), [['101010', 'industry', 'Oil Drilling'], ['T_x', 'theme', 'Robots']])
     assert.deepEqual(b[0].path.map(p => [p.as_of, p.near.p_win, p.far.p_win]), [['2026-11-27', 0.3, 0.4], ['2026-12-04', 0.4, 0.45], ['2026-12-11', 0.6, 0.5]])
@@ -28,7 +27,7 @@ test('groups: one block per scored sector / industry / theme (no company), its o
     assert.deepEqual(b[0].drivers.map(d => [d.question, d.helps]), [['Will rigs rise?', true], ['Will OPEC cut?', false]])
     assert.equal(b[1].path.length, 1)
     const t = groupText(b[0])
-    assert.match(t, /NOW: by 6 months win 60% \/ lose 30% \(called WIN\)/)
+    assert.match(t, /NOW: near win 60% \/ lose 30% \(called WIN\)/)
     assert.match(t, /2026-12-04: near 40%\/40%, far 45%\/40%/)
     assert.match(t, /"Will rigs rise": helps \(by 2027-03-01\)/)
 })

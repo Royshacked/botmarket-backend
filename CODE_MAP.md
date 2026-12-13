@@ -1423,7 +1423,11 @@ services/
                             mapInBatches: MAP_BATCH (8) questions a call, the rest link targets
   network/score.js          STEPS 7–8: 5,000 seeded worlds, links shift odds, moves down by ratio, one event once per entity;
                             each answer on its day: a TIMELINE of months, win / lose by each month and its CALL (60% and
-                            40 points ahead, by size), saved on the State; readingAt reads it at any date
+                            40 points ahead, by size), saved on the State; readingAt reads it at any date (Prometheus). And
+                            NEAR / FAR (Roy 2026-12-13): each entity's clock starts at its first effect (firstEffects); an
+                            effect counts only while it acts (actsOf: starts / lasts → months, policy().timing; actsIn);
+                            near = its first NETWORK_NEAR_MONTHS (swing), far = after (long term) — `scored.near|far`
+                            `{ from, to, win, lose, call }` or null (not clear); these are frozen, gated, controlled, graded
   network/grade.js          PART 8: grades what came due through house/grades.js (writer `forecast`): odds rows, call rows
                             against the entity's own price line (SPY beside); FORWARD_FROM / frozen / refuseRedo re-exported
   network/company.js        A COMPANY AS THE LAYERS BELOW READ IT (Prometheus now, Proteus next): companyView(symbol) — its
@@ -1433,14 +1437,15 @@ services/
                             openNodes / networkNodes (all open / open + answered, as nodes); companyCode, chanceOf, asNode
   network/control.js        the control: a plain model asked the chance each called entity is higher on each called day
   network/view.js           THE FORECAST VIEW ON THE NEW NETWORK (network-ui.md; part 9): networkView (the heat map's rows,
-                            each read on its timeline at READ_MONTHS, coloured at ?month), entityPage (its NOW, its timeline up
-                            to its last question, what is decided when — set or assessed, its movers, its companies), houseList
-                            (THE ONE LIST: live trades on the gated verdicts, each with its horizon's diagonal `fill` — only on
+                            each with its near / far, coloured by ?window=near|far), entityPage (its NOW, its near / far and
+                            their path week by week — pathOf, the two charts —, what is decided when — set or assessed, its
+                            movers, its companies), houseList (SWING / LONG TERM: live trades on the gated verdicts, each with
+                            its `term` and its horizon's diagonal `fill` — only on
                             companies read in the latest week, readSymbols; For Today's trades too, Roy 2026-12-13 option A).
                             GET /api/forecast/network · /network/:code · /list (beside the old reads until the frontend moves)
-  network/companyPage.js    THE COMPANY PAGE ON THE NEW NETWORK (Roy 2026-12-13): companyPage — its timeline month by month (no
-                            near / far charts), its story from its own questions (storyPaths: lift / sink), the house's trade
-                            and setups, how it moves; a company the gate kept closed shows its first read parent's timeline.
+  network/companyPage.js    THE COMPANY PAGE ON THE NEW NETWORK (Roy 2026-12-13): companyPage — its near / far and their path
+                            week by week (the two charts), its story from its own questions (storyPaths: lift / sink), the
+                            house's trade and setups, how it moves; a company the gate kept closed shows its first read parent's.
                             GET /api/forecast/companies/:symbol
   network/picks.js          A USER'S PICK (flow B): pickCompany (a company entity only — kept in `network_picks`, run now
                             in the latest week, queued for Prometheus with the waiting build), livePicks (PICK_DAYS = 30
@@ -1457,7 +1462,8 @@ services/
                             companyOutlook (get_company_view's forecast), searchQuestions (ask_forecast: the open questions
                             whose words match the user's, with their odds)
   network/policy.js         THE SETTINGS from .env (Roy turns them as the budget grows): the call (at, lead, or / and) and the
-                            company gate (which sides, by which month); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
+                            company gate (which sides, which windows — near / far; gatedCall); the windows and effect timing
+                            (NETWORK_NEAR_MONTHS, NETWORK_FAR_END_MONTHS, NETWORK_STARTS_* / NETWORK_LASTS_*); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
                             buy for now) read by proteus/model.gatedTrade, with the users' asks
   network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8; a gated round (companies) runs after scoring, only under parents with a gated call. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step

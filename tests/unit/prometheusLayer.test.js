@@ -50,7 +50,7 @@ async function withDaily(v, body) {
 }
 
 // The new network: its entities and the latest week's scored States (planNames reads them).
-const m = (call, win = [0.7, 0.3, 0.1], lose = [0.1, 0.05, 0.01]) => ({ by: '2027-01-12', call, win, lose })
+const m = (call, win = [0.7, 0.3, 0.1], lose = [0.1, 0.05, 0.01]) => ({ from: '2026-12-12', to: '2027-06-12', call, win, lose })
 const ENTITIES = [
     { code: '451020', kind: 'industry', name: 'Software', parents: ['45'] },
     { code: 'T1', kind: 'theme', name: 'Quantum', parents: [] },
@@ -60,19 +60,19 @@ const ENTITIES = [
     { code: 'C_OIL', kind: 'company', name: 'Oil co', parents: ['10'], facts: { symbol: 'OIL' } },
 ]
 const STATES = [
-    { entity: '451020', week: '2026-12-12', scored: { months: [m(null), m({ side: 'up', size: 'small' }, [0.65, 0.3, 0.1])] } },
-    { entity: 'T1', week: '2026-12-12', scored: { months: [m({ side: 'up', size: 'medium' }, [0.9, 0.82, 0.2])] } },
-    { entity: '10', week: '2026-12-12', scored: { months: [m({ side: 'down', size: 'small' }, [0.1, 0.05, 0], [0.7, 0.2, 0])] } },
-    { entity: 'T1', week: '2026-12-05', scored: { months: [m({ side: 'down', size: 'large' })] } },
+    { entity: '451020', week: '2026-12-12', scored: { near: m(null), far: m({ side: 'up', size: 'small' }, [0.65, 0.3, 0.1]) } },
+    { entity: 'T1', week: '2026-12-12', scored: { near: m({ side: 'up', size: 'medium' }, [0.9, 0.82, 0.2]), far: null } },
+    { entity: '10', week: '2026-12-12', scored: { near: m({ side: 'down', size: 'small' }, [0.1, 0.05, 0], [0.7, 0.2, 0]), far: null } },
+    { entity: 'T1', week: '2026-12-05', scored: { near: m({ side: 'down', size: 'large' }), far: null } },
 ]
 
 test('the plan: the companies the network\'s gate lets through, the strongest parent call first (Roy, 2026-12-13)', () => {
-    const names = planNames(ENTITIES, STATES, { gate: ['up'], months: 12 })
+    const names = planNames(ENTITIES, STATES, { gate: ['up'], windows: ['near', 'far'] })
     assert.deepEqual(names.map(n => [n.symbol, n.p, n.from]), [['QQ1', 0.82, 'T1'], ['AAA', 0.65, '451020']], 'OIL\'s industry is called down: not gated in')
-    assert.match(names[0].context, /its theme Quantum up medium by 2027-01-12 \(82%\) — the week of 2026-12-12/)
-    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up', 'down'], months: 12 }).map(n => n.symbol), ['QQ1', 'OIL', 'AAA'], 'the .env gate decides')
-    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up'], months: 1 }).map(n => n.symbol), ['QQ1'], 'inside its months only')
-    assert.equal(planNames(ENTITIES, STATES, { gate: null, months: 12 }).length, 3, 'the gate off: every company')
+    assert.match(names[0].context, /its theme Quantum up medium near term \(swing\), 2026-12-12 to 2027-06-12 \(82%\) — the week of 2026-12-12/)
+    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up', 'down'], windows: ['near', 'far'] }).map(n => n.symbol), ['QQ1', 'OIL', 'AAA'], 'the .env gate decides')
+    assert.deepEqual(planNames(ENTITIES, STATES, { gate: ['up'], windows: ['near'] }).map(n => n.symbol), ['QQ1'], 'in its windows only (AAA\'s up call is far)')
+    assert.equal(planNames(ENTITIES, STATES, { gate: null }).length, 3, 'the gate off: every company')
 })
 
 test('the feed queues the gate\'s names with no live trade; one already queued keeps its place', async () => {

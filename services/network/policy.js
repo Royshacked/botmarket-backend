@@ -7,7 +7,13 @@
 //   NETWORK_COMPANY_GATE=up      companies are run only under an industry or theme with a call on these sides
 //                                (`up`; `up,down`; `all` runs every company) — Roy, 2026-12-12: "company layer and questions
 //                                will be only from industries or themes with up calls"
-//   NETWORK_COMPANY_GATE_MONTHS=12   …a call by any month up to this one of its timeline
+//   NETWORK_COMPANY_GATE_WINDOWS=near,far   …a call in these windows (`near`; `far`; `near,far`)
+//   NEAR / FAR (Roy, 2026-12-13): an entity's story starts at its FIRST effect, not today; near = what acts in its first
+//   NETWORK_NEAR_MONTHS=6        months (swing), far = what acts after them (long term), to NETWORK_FAR_END_MONTHS=24 from
+//                                the week. An effect counts only WHILE IT ACTS — from its answer's day plus when it starts, for
+//                                as long as it lasts (the answer's `starts` / `lasts`, in months):
+//   NETWORK_STARTS_MONTHS=3      `months` (a few months later) · NETWORK_STARTS_NEXT_YEAR=12 `next_year` (`now` is 0)
+//   NETWORK_LASTS_WEEKS=1        `weeks` · NETWORK_LASTS_QUARTERS=3 `quarters` · `years`: to the end
 //   PROTEUS_SETUP_VERDICTS=buy   Proteus draws setups on the trade's horizons with these verdicts (`buy`; `buy,sell`) — or
 //                                on a horizon a user asked for (Roy, 2026-12-13: "one gate for now is up industry and buy
 //                                trade"; mentor-house-setups.md)
@@ -15,7 +21,8 @@
 const env = (name) => (process.env[name] ?? '').trim()
 const num = (name, fallback) => { const v = Number(env(name)); return env(name) && Number.isFinite(v) ? v : fallback }
 
-/** The settings in force → `{ call: { at, lead, rule }, companies: { gate: null | ['up', ...], months }, setups: { verdicts } }`.
+/** The settings in force → `{ call: { at, lead, rule }, companies: { gate: null | ['up', ...], windows }, windows: { near, end },
+ *  timing: { starts, lasts }, setups: { verdicts } }`.
  *  Read at each use. */
 export function policy() {
     const rule = env('NETWORK_CALL_RULE').toLowerCase() === 'and' ? 'and' : 'or'
@@ -23,18 +30,32 @@ export function policy() {
     return {
         call: { at: num('NETWORK_CALL_AT', 0.6), lead: num('NETWORK_CALL_LEAD', 0.4), rule },
         companies: { gate: gate === 'all' ? null : gate.split(',').map(s => s.trim()).filter(s => s === 'up' || s === 'down'),
-            months: Math.max(1, Math.round(num('NETWORK_COMPANY_GATE_MONTHS', 12))) },
+            windows: (env('NETWORK_COMPANY_GATE_WINDOWS').toLowerCase() || 'near,far').split(',').map(s => s.trim()).filter(s => s === 'near' || s === 'far') },
+        windows: { near: Math.max(1, Math.round(num('NETWORK_NEAR_MONTHS', 6))), end: Math.max(2, Math.round(num('NETWORK_FAR_END_MONTHS', 24))) },
+        timing: {
+            starts: { now: 0, months: Math.max(0, Math.round(num('NETWORK_STARTS_MONTHS', 3))), next_year: Math.max(0, Math.round(num('NETWORK_STARTS_NEXT_YEAR', 12))) },
+            lasts: { weeks: Math.max(1, Math.round(num('NETWORK_LASTS_WEEKS', 1))), quarters: Math.max(1, Math.round(num('NETWORK_LASTS_QUARTERS', 3))), years: Infinity },
+        },
         setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
 }
 
 /**
  * Is a company run this week → true when the gate is off, or one of its parents (an industry or a theme) has a call on a
- * gated side by any month up to `months` of its timeline. `scored`: Map(code → the State's `scored`). Pure.
+ * gated side in a gated window (near / far). `scored`: Map(code → the State's `scored`). Pure.
  */
-export function companyOpen(company, scored, { gate, months }) {
+export function companyOpen(company, scored, { gate, windows = ['near', 'far'] }) {
     if (!gate) return true
-    return company.parents.some(p => (scored.get(p)?.months ?? []).slice(0, months).some(m => m.call && gate.includes(m.call.side)))
+    return company.parents.some(p => gatedCall(scored.get(p), { gate, windows }) != null)
+}
+
+/** A score's call on a gated side in a gated window → `{ window, side, size, from }` (near first) or null. Pure. */
+export function gatedCall(scored, { gate, windows = ['near', 'far'] }) {
+    for (const w of windows) {
+        const x = scored?.[w]
+        if (x?.call && (!gate || gate.includes(x.call.side))) return { window: w, ...x.call, from: x.from ?? null }
+    }
+    return null
 }
 
 const TRUE = /^(1|true|yes|on)$/i

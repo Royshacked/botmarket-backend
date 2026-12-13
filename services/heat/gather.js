@@ -1,12 +1,11 @@
 // HEATING UP · COOLING DOWN — THE GATHERER (docs/design/heating-cooling.md §4): one block per contract — its context now,
 // its odds now and its odds over its last READS reads, with what changed between them. The DATA only: whether the
 // house's case is heating, cooling or neither is the judge's (run.js). Two levels, judged apart: the GROUPS (sectors,
-// industries, themes — read per network WEEK, on the new network since 2026-12-13: near = its timeline at NEAR_MONTHS,
-// far = at FAR_MONTHS) and the COMPANIES (the house's trade, with its setup riding in its block).
+// industries, themes — read per network WEEK, on the new network since 2026-12-13: its near and far (score.js — swing and
+// long term, from its first effect)) and the COMPANIES (the house's trade, with its setup riding in its block).
 
 import { situationDb } from '../house/sourceDb.js'
 import { read as networkRead } from '../network/store.js'
-import { NEAR_MONTHS, FAR_MONTHS } from '../today/gather.js'
 import { liveTrades, tradeHistory } from '../prometheus/store.js'
 import { tradeOdds } from '../prometheus/view.js'
 import { COLLECTION as SETUPS } from '../proteus/store.js'
@@ -28,9 +27,9 @@ const day = (iso) => String(iso ?? '').slice(0, 10)
 
 /** The groups the heat reads: the network's kinds with a timeline above the companies. */
 const GROUP_KINDS = new Set(['sector', 'industry', 'theme'])
-/** A state's reading at a month → `{ p_win, p_lose, call: 'win' | 'lose' | null }`, or null. Pure. */
-export function readingAt(scored, month) {
-    const m = scored?.months?.[month - 1]
+/** A state's near or far → `{ p_win, p_lose, call: 'win' | 'lose' | null }`, or null (not clear). Pure. */
+export function readingAt(scored, window) {
+    const m = scored?.[window]
     return m ? { p_win: m.win?.[0] ?? null, p_lose: m.lose?.[0] ?? null, call: m.call?.side === 'up' ? 'win' : m.call?.side === 'down' ? 'lose' : null } : null
 }
 
@@ -48,15 +47,15 @@ export function groupBlocks({ weeks, states, entities, questions = [] }) {
     const out = []
     for (const s of states.filter(x => x.week === head)) {
         const e = byCode.get(s.entity)
-        if (!e || !GROUP_KINDS.has(e.kind) || !s.scored?.months?.length) continue
-        const path = weeks.map(w => { const x = at.get(`${s.entity}|${w}`); return x?.scored ? { as_of: w, kind: null, near: readingAt(x.scored, NEAR_MONTHS), far: readingAt(x.scored, FAR_MONTHS) } : null }).filter(Boolean)
+        if (!e || !GROUP_KINDS.has(e.kind) || !(s.scored?.near || s.scored?.far)) continue
+        const path = weeks.map(w => { const x = at.get(`${s.entity}|${w}`); return x?.scored ? { as_of: w, kind: null, near: readingAt(x.scored, 'near'), far: readingAt(x.scored, 'far') } : null }).filter(Boolean)
         const drivers = (s.scored.events ?? []).slice(0, DRIVERS * 2).map(x => { const q = qById.get(x.event); return q ? { question: q.text, helps: x.v >= 0, resolve_by: q.by ?? null } : null }).filter(Boolean)
-        out.push({ key: e.code, kind: e.kind, name: e.name, near: readingAt(s.scored, NEAR_MONTHS), far: readingAt(s.scored, FAR_MONTHS), path, drivers, flags: [] })
+        out.push({ key: e.code, kind: e.kind, name: e.name, near: readingAt(s.scored, 'near'), far: readingAt(s.scored, 'far'), path, drivers, flags: [] })
     }
     return out
 }
 
-const oddsWords = (w) => (w ? `win ${pc(w.p_win)} / lose ${pc(w.p_lose)}${w.call ? ` (called ${w.call.toUpperCase()})` : ''}` : 'not scored')
+const oddsWords = (w) => (w ? `win ${pc(w.p_win)} / lose ${pc(w.p_lose)}${w.call ? ` (called ${w.call.toUpperCase()})` : ''}` : 'not clear')
 // Short: 161 groups on one page (2026-12-08: three whole drivers a window made it ~250k characters).
 const driverLine = (d) => `  · "${String(d.question).replace(/\?$/, '').slice(0, 130)}": ${d.helps ? 'helps' : 'hurts'}${d.resolve_by ? ` (by ${d.resolve_by})` : ''}`
 
@@ -64,14 +63,13 @@ const driverLine = (d) => `  · "${String(d.question).replace(/\?$/, '').slice(0
 export function groupText(b) {
     const L = [`## ${b.key} — ${b.name} (${b.kind})`, `NOW: near ${oddsWords(b.near)} · far ${oddsWords(b.far)}`]
     L.push(`ITS ODDS, read by read (oldest first): ${b.path.map(p => `${p.as_of}${p.kind && p.kind !== 'weekly' ? ` ${p.kind}` : ''}: near ${pc(p.near?.p_win)}/${pc(p.near?.p_lose)}, far ${pc(p.far?.p_win)}/${pc(p.far?.p_lose)}`).join(' → ')}`)
-    L[1] = `NOW: by ${NEAR_MONTHS} months ${oddsWords(b.near)} · by ${FAR_MONTHS} months ${oddsWords(b.far)}`
     if (b.drivers.length) L.push('What drives it most:', ...b.drivers.map(driverLine))
     if (b.flags.length) L.push(`Flags: ${b.flags.join(' | ')}`)
     return L.join('\n')
 }
 
 const _groupDeps = {
-    states: () => networkRead('state', {}, { projection: { _id: 0, entity: 1, week: 1, 'scored.months': { $slice: FAR_MONTHS }, 'scored.events': { $slice: DRIVERS * 2 } } }),
+    states: () => networkRead('state', {}, { projection: { _id: 0, entity: 1, week: 1, 'scored.near': 1, 'scored.far': 1, 'scored.events': { $slice: DRIVERS * 2 } } }),
     entities: () => networkRead('entity', { active_until: null }, { projection: { _id: 0, code: 1, name: 1, kind: 1 } }),
     questions: (ids) => networkRead('question', { id: { $in: ids } }, { projection: { _id: 0, id: 1, text: 1, by: 1 } }),
 }

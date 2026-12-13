@@ -124,19 +124,19 @@ test('a group text: IN SHORT first in plain words, then the detail; a theme just
     assert.match(t, /Nuclear power is proposed as a theme but not added: the search found too little/)
     // houseGroupRead on the NEW network since 2026-12-13 (network/story.groupRead): its own page, or the nearest groups'.
     const { groupRead } = await import('../../services/network/story.js')
-    const tl = Array.from({ length: 24 }, () => ({ by: 'x', p_win: 0.6, p_lose: 0.2, call: { side: 'up', size: 'small' } }))
-    const pages = { T_nuclear_power: { code: 'T_nuclear_power', name: 'Nuclear power', kind: 'theme', week: 'w', timeline: tl, parents: [] },
-        55105010: { code: '55105010', name: 'Independent Power Producers', kind: 'industry', week: 'w', timeline: tl, parents: [] } }
+    const near = { from: '2026-12-12', to: '2027-06-12', p_win: 0.6, p_lose: 0.2, call: { side: 'up', size: 'small' } }
+    const pages = { T_nuclear_power: { code: 'T_nuclear_power', name: 'Nuclear power', kind: 'theme', week: 'w', near, far: null, parents: [] },
+        55105010: { code: '55105010', name: 'Independent Power Producers', kind: 'industry', week: 'w', near, far: null, parents: [] } }
     let unscored = false
     const adds = []
-    const d = { net: async () => ({ groupRead: (g, o) => groupRead(g, o, { page: async (c) => (unscored && c === 'T_nuclear_power' ? { ...pages[c], timeline: [] } : pages[c] ?? null) }) }),
+    const d = { net: async () => ({ groupRead: (g, o) => groupRead(g, o, { page: async (c) => (unscored && c === 'T_nuclear_power' ? { ...pages[c], week: null, near: null } : pages[c] ?? null) }) }),
         addTheme: async (o) => { adds.push(o); return { ok: true, live: true, theme: { code: 'T_nuclear_power' } } } }
     const now = await houseGroupText({ group: { name: 'Nuclear power', code: null, related: ['55105010'] } }, { question: 'Q?', propose: true }, d)
     assert.deepEqual(adds, [{ name: 'Nuclear power', question: 'Q?' }])
-    assert.match(now, /Nuclear power \(theme\)[\s\S]*By 6 months: called UP small/)
+    assert.match(now, /Nuclear power \(theme\)[\s\S]*Near \(swing, 2026-12-12 to 2027-06-12\): called UP small/)
     unscored = true
     const notYet = await houseGroupText({ group: { name: 'Old', code: 'T_nuclear_power', related: ['55105010'] } }, {}, d)
-    assert.match(notYet, /Old: followed by the house, but not read yet[\s\S]*- Independent Power Producers \(industry\): by 6 months called UP small/)
+    assert.match(notYet, /Old: followed by the house, but not read yet[\s\S]*- Independent Power Producers \(industry\): near called UP small/)
     assert.equal(adds.length, 1, 'only the mode\'s own (propose: true) adds')
     const none = await houseGroupText({ group: { name: 'Shipping', code: null, related: [] } }, {}, d)
     assert.match(none, /Shipping is not a group the house follows/)

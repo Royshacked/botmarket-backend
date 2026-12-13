@@ -57,6 +57,8 @@ export const RECORDS = Object.freeze({
             [s.asked == null || (isList(s.asked.places) && s.asked.places.length === PLACES.length && isList(s.asked.under) && isList(s.asked.gaps)), 'what it asked is not whole'],
             [s.mapped == null || (isList(s.mapped.gaps) && (s.mapped.questions == null || typeof s.mapped.questions === 'object')), 'what it mapped is not whole'],
             [s.scored == null || (isList(s.scored.months) && s.scored.months.every(m => isDay(m.by) && isList(m.win) && m.win.length === 3 && isList(m.lose) && m.lose.length === 3)), 'its score is not a timeline of months, each with its chances at three sizes'],
+            // Near / far (2026-12-13): each window null (not clear) or its dates, chances at three sizes and call.
+            [s.scored == null || ['near', 'far'].every(w => s.scored[w] == null || (isDay(s.scored[w].from) && isDay(s.scored[w].to) && isList(s.scored[w].win) && s.scored[w].win.length === 3 && isList(s.scored[w].lose) && s.scored[w].lose.length === 3)), 'its near / far is not whole'],
         ]),
     },
     question: {

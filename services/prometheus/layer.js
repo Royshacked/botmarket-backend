@@ -63,7 +63,7 @@ const day = (d) => d.toISOString().slice(0, 10)
 
 /**
  * The week's names from the NEW network → `[{ symbol, p, from, context }]`, the strongest first: every company entity
- * that passes the gate (`gate`: policy().companies), with its parent's strongest gated call inside the gate's months.
+ * that passes the gate (`gate`: policy().companies), with its parent's strongest gated call in the gate's windows (near / far).
  * `entities` the active entities, `states` the latest week's States. Pure.
  */
 export function planNames(entities, states, gate = policy().companies) {
@@ -75,15 +75,16 @@ export function planNames(entities, states, gate = policy().companies) {
         if (!companyOpen(c, scored, gate)) continue
         let best = null
         for (const p of c.parents) {
-            for (const m of (scored.get(p)?.months ?? []).slice(0, gate.months)) {
-                if (!m.call || (gate.gate && !gate.gate.includes(m.call.side))) continue
+            for (const w of gate.windows ?? ['near', 'far']) {
+                const m = scored.get(p)?.[w]
+                if (!m?.call || (gate.gate && !gate.gate.includes(m.call.side))) continue
                 const k = ['small', 'medium', 'large'].indexOf(m.call.size)
                 const pr = m.call.side === 'up' ? m.win[k] : m.lose[k]
-                if (!best || pr > best.p) best = { p: pr, parent: p, side: m.call.side, size: m.call.size, by: m.by }
+                if (!best || pr > best.p) best = { p: pr, parent: p, side: m.call.side, size: m.call.size, window: w, from: m.from, to: m.to }
             }
         }
         const sym = up(c.facts.symbol), name = (code) => byCode.get(code)?.name ?? code
-        const context = best ? `The network calls its ${byCode.get(best.parent)?.kind ?? 'parent'} ${name(best.parent)} ${best.side} ${best.size} by ${best.by} (${Math.round(best.p * 100)}%) — the week of ${week}.` : `The network runs it (the gate is off) — the week of ${week}.`
+        const context = best ? `The network calls its ${byCode.get(best.parent)?.kind ?? 'parent'} ${name(best.parent)} ${best.side} ${best.size} ${best.window === 'near' ? 'near term (swing)' : 'long term'}, ${best.from} to ${best.to} (${Math.round(best.p * 100)}%) — the week of ${week}.` : `The network runs it (the gate is off) — the week of ${week}.`
         out.push({ symbol: sym, p: best?.p ?? 0, from: best?.parent ?? 'network', context, week })
     }
     return out.sort((a, b) => b.p - a.p)

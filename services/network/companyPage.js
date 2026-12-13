@@ -1,8 +1,8 @@
-// THE COMPANY PAGE ON THE NEW NETWORK (Roy, 2026-12-13: "1 ok, 3 ok, 4 ok for now"; network-ui.md 11): one company's read —
-// its timeline (each month's chance to rise and to fall, and its call), its story from its own questions (what could lift
-// it, what could sink it), the house's trade and setups on it, and how it moves. No near / far: the timeline replaces the
-// two charts. A company the network did not read (the gate kept it closed) shows the first of its industries / themes that
-// was read, said plainly. The old read (situation/forecast.companyStory) goes at the switch.
+// THE COMPANY PAGE ON THE NEW NETWORK (Roy, 2026-12-13): one company's read — its NEAR and FAR (swing / long term, score.js)
+// and their path week by week (the two charts), its story from its own questions (what could lift it, what could sink it),
+// the house's trade and setups on it, and how it moves. A company the network did not read (the gate kept it closed) shows
+// the first of its industries / themes that was read, said plainly. The old read (situation/forecast.companyStory) goes at
+// the switch.
 
 import { entityPage } from './view.js'
 import { read } from './store.js'
@@ -36,9 +36,9 @@ export function storyPaths(decided = []) {
 }
 
 /**
- * One company → `{ symbol, name, read, week, timeline, from, now, story, trade, trade_unread, setups, measured }`, or null
- * when the network does not hold it. `read` false: the gate kept it closed this week — `timeline` is then `from`'s (its
- * first industry / theme with a read), and the story is empty. Never throws.
+ * One company → `{ symbol, name, read, week, near, far, path, from, story, trade, trade_unread, setups, measured }`, or null
+ * when the network does not hold it. `read` false: the gate kept it closed this week — `near` / `far` / `path` are then
+ * `from`'s (its first industry / theme with a read), and the story's lines are empty. Never throws.
  */
 export async function companyPage(symbol) {
     const sym = String(symbol ?? '').toUpperCase().trim()
@@ -52,7 +52,7 @@ export async function companyPage(symbol) {
         if (!read) {
             for (const p of own.parents ?? []) {
                 const pp = await _io.page(p.code, { entities })
-                if (pp?.week) { from = { code: pp.code, name: pp.name, kind: pp.kind, week: pp.week, timeline: pp.timeline }; break }
+                if (pp?.week) { from = pp; break }
             }
         }
         const [trade, setupsDoc, profile, rowLines] = await Promise.all([
@@ -65,7 +65,8 @@ export async function companyPage(symbol) {
         const nowText = (own.now ?? []).slice(0, 3).map(n => n.text).join(' ') || null
         return {
             symbol: sym, name: own.name, read, week: own.week ?? from?.week ?? null,
-            timeline: read ? own.timeline : (from?.timeline ?? []), from: from ? { code: from.code, name: from.name, kind: from.kind } : null,
+            ...(() => { const x = read ? own : from; return { near: x?.near ?? null, far: x?.far ?? null, path: x?.path ?? [] } })(),
+            from: from ? { code: from.code, name: from.name, kind: from.kind } : null,
             // The story: his, when the house trades it (one name, one story); else the network's NOW of it.
             story: trade?.story
                 ? { text: trade.story, written_on: String(trade.modeled_at ?? trade.made_at ?? '').slice(0, 10) || null, by: 'prometheus', ...paths }

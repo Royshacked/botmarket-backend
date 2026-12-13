@@ -24,7 +24,6 @@ import { oddsEntity } from './odds.js'
 import { mapInBatches, mapContext } from './influence.js'
 import { previewScores } from './score.js'
 import { KINDS } from './kinds.js'
-import { NEAR_MONTHS, FAR_MONTHS } from '../today/gather.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network:userQuestion]'
@@ -198,24 +197,24 @@ export function entityOf(code, byCode) {
     return byCode.get(c) ?? byCode.get(c.toUpperCase()) ?? (/^c_/i.test(c) ? byCode.get(`C_${c.slice(2).toUpperCase()}`) : null) ?? null
 }
 
-/** A call at a month, as a line part. Pure. */
+/** A call in a window (near / far), as a line part. Pure. */
 const callAt = (m) => (!m ? 'no reading' : m.call ? `${m.call.side.toUpperCase()} ${m.call.size}` : 'no call')
 const sideP = (m) => ({ win: m?.win?.[0] ?? 0, lose: m?.lose?.[0] ?? 0 })
 
 /**
- * What the question changes → `[{ code, name, month, before, after, moved }]`, the biggest first: each scored entity's
+ * What the question changes → `[{ code, name, window, before, after, moved }]`, the biggest first: each scored entity's
  * reading near and far, where its call changed or a side moved MOVE_SHOWN or more. `before` / `after`: Map(code → score). Pure.
  */
 export function previewMoves(before, after, names) {
     const out = []
     for (const [code, a] of after) {
         const b = before.get(code)
-        for (const month of [NEAR_MONTHS, FAR_MONTHS]) {
-            const mb = b?.months?.[month - 1], ma = a.months?.[month - 1]
-            if (!ma) continue
+        for (const window of ['near', 'far']) {
+            const mb = b?.[window] ?? null, ma = a?.[window] ?? null
+            if (!ma && !mb) continue
             const pb = sideP(mb), pa = sideP(ma), moved = Math.max(Math.abs(pa.win - pb.win), Math.abs(pa.lose - pb.lose))
             if (callAt(mb) === callAt(ma) && moved < MOVE_SHOWN) continue
-            out.push({ code, name: names.get(code) ?? code, month, before: mb ?? null, after: ma, moved: callAt(mb) !== callAt(ma) ? 1 + moved : moved })
+            out.push({ code, name: names.get(code) ?? code, window, before: mb, after: ma, moved: callAt(mb) !== callAt(ma) ? 1 + moved : moved })
         }
     }
     return out.sort((x, y) => y.moved - x.moved).slice(0, MOVES_NAMED)
@@ -224,7 +223,7 @@ export function previewMoves(before, after, names) {
 /** The build's summary, for the user. Pure. */
 export function buildSummary(q, entityName, odds, moves) {
     const p = odds?.p ?? {}
-    const line = (m) => `- ${m.name}, by ${m.month} months: ${callAt(m.before)} → ${callAt(m.after)} (up ${pct(sideP(m.before).win)} → ${pct(sideP(m.after).win)}, down ${pct(sideP(m.before).lose)} → ${pct(sideP(m.after).lose)})`
+    const line = (m) => `- ${m.name}, ${m.window === 'near' ? 'near term (swing)' : 'long term'}: ${callAt(m.before)} → ${callAt(m.after)} (up ${pct(sideP(m.before).win)} → ${pct(sideP(m.after).win)}, down ${pct(sideP(m.before).lose)} → ${pct(sideP(m.after).lose)})`
     return [`**Your question, built for the house's forecast** — on ${entityName}, decided ${q.date === 'set' ? 'on' : 'about'} ${q.by}.`, '',
         `**${q.text}**`, ...q.answers.map(a => `- ${a.label}: ${pct(p[a.key])}${a.moves !== 'none' ? ` — moves ${entityName} ${a.moves} (${a.size})` : ' — as today'}`), '',
         moves.length ? '**What it changes in the forecast:**' : '**It changes no call in the forecast** (nothing moves 5 points or more).', ...moves.map(line), '',

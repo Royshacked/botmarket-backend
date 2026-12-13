@@ -12,7 +12,13 @@
 //     business effect and do not move the day.
 // The score is a TIMELINE: for every month up to the last answer's, the share of worlds where the entity's own value has
 // risen by at least a size (small 1, medium 2, large 3) by then, and fallen by at least it — counting every answer known by
-// then. The call at a reading: the largest size where one side is above 60% and 40 points ahead. Read at any date (readingAt).
+// then (Prometheus reads it at his horizons' dates). The call at a reading: the largest size where one side is above 60% and
+// 40 points ahead. Read at any date (readingAt).
+// NEAR / FAR (Roy, 2026-12-13) — what every user sees, what the gate opens on and what is graded: an entity's story starts
+// at its FIRST effect (the earliest month any effect on it can start), not today; NEAR is what acts in its first
+// policy().windows.near months (swing), FAR what acts after them, to the windows' end (long term). An effect counts only
+// WHILE IT ACTS: from its answer's month plus its `starts`, for its `lasts` (policy().timing; an answer with no timing — asked
+// before 2026-12-12 — acts in its own month only). FAR with nothing acting after the near window is null ("not clear").
 
 import { randomUUID } from 'crypto'
 import { logger } from '../logger.service.js'
@@ -85,7 +91,7 @@ export function drawOrder(questions, links = []) {
  * Everything a world needs, read once → the plan. `questions`: the open ones; `odds`: latestOdds; `influences`: the live ones;
  * `ratios`: Map(code → [{ with, ratio }]) from its State. Pure.
  */
-export function planOf(week, { entities, questions, odds, influences, ratios = new Map() }) {
+export function planOf(week, { entities, questions, odds, influences, ratios = new Map(), timing = policy().timing }) {
     const byCode = new Map(entities.map(e => [e.code, e]))
     const priced = questions.filter(q => odds.has(q.id))
     const order = drawOrder(priced, influences.filter(i => i.to.question).map(i => [i.from.question, i.to.question])), byId = new Map(order.map(q => [q.id, q]))
@@ -101,7 +107,7 @@ export function planOf(week, { entities, questions, odds, influences, ratios = n
             links.set(i.to.question, [...(links.get(i.to.question) ?? []), l])
         } else if (byCode.has(i.to.entity)) {
             const m = monthOf(week, byId.get(i.from.question).by)
-            reach.set(`${i.from.question}|${i.from.answer}`, [...(reach.get(`${i.from.question}|${i.from.answer}`) ?? []), { code: i.to.entity, v: (i.direction === 'up' ? 1 : -1) * SIZE_WEIGHT[i.size], m, event: i.event }])
+            reach.set(`${i.from.question}|${i.from.answer}`, [...(reach.get(`${i.from.question}|${i.from.answer}`) ?? []), { code: i.to.entity, v: (i.direction === 'up' ? 1 : -1) * SIZE_WEIGHT[i.size], m, event: i.event, ...actsOf(i, timing) }])
         }
     }
     // A link acts only when its source is drawn first.
@@ -110,13 +116,44 @@ export function planOf(week, { entities, questions, odds, influences, ratios = n
     const own = new Map()
     for (const q of order) for (const a of q.answers) {
         if (a.moves === 'none' || a.key === q.as_today) continue
-        own.set(`${q.id}|${a.key}`, { code: q.entity, v: (a.moves === 'up' ? 1 : -1) * SIZE_WEIGHT[a.size], m: monthOf(week, q.by), event: q.event })
+        own.set(`${q.id}|${a.key}`, { code: q.entity, v: (a.moves === 'up' ? 1 : -1) * SIZE_WEIGHT[a.size], m: monthOf(week, q.by), event: q.event, ...actsOf(a, timing) })
     }
     const rounds = roundsOf(entities, byCode)
     const parents = new Map(entities.map(e => [e.code, (ratios.get(e.code) ?? []).filter(r => e.parents.includes(r.with) && Number.isFinite(r.ratio))]))
     const months = Math.max(1, ...[...own.values()].map(o => o.m), ...[...reach.values()].flat().map(r => r.m))
-    return { week, order, odds, links, own, reach, rounds, parents, byId, gaps, months }
+    return { week, order, odds, links, own, reach, rounds, parents, byId, gaps, months, first: firstEffects(own, reach, rounds, parents) }
 }
+
+/** An answer's or influence's effect timing in months → `{ s, L }` (L Infinity: to the end). No timing: its own month only. Pure. */
+export function actsOf(x, timing = policy().timing) {
+    const s = timing.starts[x?.starts], L = timing.lasts[x?.lasts]
+    return s == null || L == null ? { s: 0, L: 1 } : { s, L }
+}
+
+/**
+ * Each entity's FIRST effect → Map(code → month): the earliest month any effect on it can start — its own answers, the
+ * influences sent to it, and its parents' (top down). Where its near / far clock starts. Pure.
+ */
+export function firstEffects(own, reach, rounds, parents) {
+    const first = new Map()
+    const at = (code, m) => { if (!first.has(code) || m < first.get(code)) first.set(code, m) }
+    for (const o of own.values()) at(o.code, o.m + o.s)
+    for (const r of [...reach.values()].flat()) at(r.code, r.m + r.s)
+    for (const round of rounds) for (const e of round) for (const { with: p } of parents.get(e.code) ?? []) if (first.has(p)) at(e.code, first.get(p))
+    return first
+}
+
+/**
+ * The near and far windows of an entity whose first effect is in month `first` → `{ near: [a, b], far: [a, b] }` (months).
+ * Far ends at the windows' `end` (NETWORK_FAR_END_MONTHS from the week) — never at a question decided years out, which would
+ * put its grading years away — and is one month at least. Pure.
+ */
+export function windowsOf(first, { near, end } = policy().windows) {
+    return { near: [first, first + near - 1], far: [first + near, Math.max(first + near, end)] }
+}
+
+/** Does an effect starting in month `start` for `L` months (Infinity: to the end) act in the window [a, b]? Pure. */
+export const actsIn = (start, L, [a, b]) => start <= b && start + L - 1 >= a
 
 /** One world's answers → Map(question id → answer key). `rand`: the random stream. Pure but for `rand`. */
 export function drawWorld(plan, rand) {
@@ -159,11 +196,11 @@ export function movesOf(plan, drawn) {
     }
     for (const [id, key] of drawn) {
         const o = plan.own.get(`${id}|${key}`)
-        if (o) add(o.code, o.event, ROUTE.own, [{ m: o.m, v: o.v }])
-        for (const r of plan.reach.get(`${id}|${key}`) ?? []) add(r.code, r.event, ROUTE.influence, [{ m: r.m, v: r.v }])
+        if (o) add(o.code, o.event, ROUTE.own, [{ m: o.m, v: o.v, s: o.s ?? 0, L: o.L ?? 1 }])
+        for (const r of plan.reach.get(`${id}|${key}`) ?? []) add(r.code, r.event, ROUTE.influence, [{ m: r.m, v: r.v, s: r.s ?? 0, L: r.L ?? 1 }])
     }
     for (const round of plan.rounds) for (const e of round) for (const { with: p, ratio } of plan.parents.get(e.code) ?? []) {
-        for (const [event, x] of parts.get(p) ?? []) add(e.code, event, ROUTE.parent, x.items.map(i => ({ m: i.m, v: i.v * ratio })))
+        for (const [event, x] of parts.get(p) ?? []) add(e.code, event, ROUTE.parent, x.items.map(i => ({ ...i, v: i.v * ratio })))
     }
     return new Map([...parts].map(([code, m]) => [code, new Map([...m].map(([event, x]) => [event, x.items]))]))
 }
@@ -186,15 +223,27 @@ export function callOf(win, lose, { at, lead, rule } = policy().call) {
  * [{ event, v }] }), for the entities that make a call: one reading a month, from the week to the last answer's month, each
  * counting every answer known by then. Pure.
  */
-export function simulate(plan, { samples = SAMPLES, seed = SEED, entities }) {
+export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windows = policy().windows }) {
     const calls = new Set(entities.filter(e => KINDS[e.kind].calls && KINDS[e.kind].layer !== null).map(e => e.code))
     const M = plan.months, tally = new Map(), rand = rng(seed)
+    const span = new Map([...(plan.first ?? new Map())].map(([code, f]) => [code, windowsOf(f, windows)]))
+    const blank = () => ({ win: [0, 0, 0], lose: [0, 0, 0], sum: 0, acts: 0 })
     for (let s = 0; s < samples; s++) {
         for (const [code, events] of movesOf(plan, drawWorld(plan, rand))) {
             if (!calls.has(code)) continue
-            if (!tally.has(code)) tally.set(code, { win: Array.from({ length: M }, () => [0, 0, 0]), lose: Array.from({ length: M }, () => [0, 0, 0]), sum: new Array(M).fill(0), events: new Map() })
+            if (!tally.has(code)) tally.set(code, { win: Array.from({ length: M }, () => [0, 0, 0]), lose: Array.from({ length: M }, () => [0, 0, 0]), sum: new Array(M).fill(0), events: new Map(), near: blank(), far: blank() })
             const t = tally.get(code), step = new Array(M + 1).fill(0)
             for (const [event, items] of events) for (const { m, v } of items) { step[m] += v; t.events.set(event, (t.events.get(event) ?? 0) + v) }
+            // Near / far: what acts in each window of its story (from its first effect).
+            const w = span.get(code)
+            if (w) for (const key of ['near', 'far']) {
+                let v = 0, acts = false
+                for (const items of events.values()) for (const i of items) if (actsIn(i.m + (i.s ?? 0), i.L ?? 1, w[key])) { v += i.v; acts = true }
+                const x = t[key]
+                if (acts) x.acts++
+                x.sum += v
+                for (let k = 0; k < CALL_SIZES.length; k++) { if (v >= k + 1 - 1e-9) x.win[k]++; else if (v <= -(k + 1) + 1e-9) x.lose[k]++ }
+            }
             let v = 0
             for (let m = 1; m <= M; m++) {
                 v += step[m]; t.sum[m - 1] += v
@@ -203,7 +252,16 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities }) {
         }
     }
     const share = (xs) => xs.map(x => Math.round(x / samples * 1000) / 1000)
+    const day = (m) => dayAfter(plan.week, Math.round((m - 1) * MONTH_DAYS))
+    // A window nothing acts in, in any world: null ("not clear").
+    const windowOf = (t, code, key) => {
+        const w = span.get(code), x = t[key]
+        if (!w || !x.acts) return null
+        const win = share(x.win), lose = share(x.lose)
+        return { from: day(w[key][0]), to: day(w[key][1] + 1), win, lose, call: callOf(win, lose), expected: Math.round(x.sum / samples * 1000) / 1000 }
+    }
     return new Map([...tally].map(([code, t]) => [code, {
+        near: windowOf(t, code, 'near'), far: windowOf(t, code, 'far'),
         months: t.win.map((w, i) => {
             const win = share(w), lose = share(t.lose[i])
             return { by: dayAfter(plan.week, Math.round((i + 1) * MONTH_DAYS)), win, lose, call: callOf(win, lose), expected: Math.round(t.sum[i] / samples * 1000) / 1000 }
@@ -262,7 +320,7 @@ export async function scoreWeek(week, { apply = true, final = false, samples = S
         docs.push({ ...states.get(code), scored: { ...s, samples, seed, run, final } })
     }
     if (apply && docs.length) await _io.save('state', docs, { why, run, model: null })
-    const called = [...scores.values()].filter(s => s.months.some(m => m.call)).length
+    const called = [...scores.values()].filter(s => s.near?.call || s.far?.call).length
     logger.info(LOG, 'the week scored', { scored: scores.size, called, questions: plan.order.length, unpriced: questions.length - plan.order.length })
     return { scored: scores.size, called, saved: apply ? docs.length : 0, kept, unsaved, unpriced: questions.length - plan.order.length, gaps: [...new Set(plan.gaps)], run }
 }

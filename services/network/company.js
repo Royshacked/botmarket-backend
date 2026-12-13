@@ -110,7 +110,8 @@ export function aboveOf(code, parents, { questions, influences, byId, odds, byCo
 
 /**
  * The company as the layers below read it (see the top) → `{ code, entity, parents, week, state, own, above, nodes,
- * timeline: { on, months } | null }`. `gics`: its GICS sub-industry code, for a name the network does not run.
+ * timeline: { on, months, near, far } | null }` (`near` / `far`: score.js's windows, swing and long term). `gics`: its GICS
+ * sub-industry code, for a name the network does not run.
  */
 export async function companyView(symbol, { gics = null } = {}) {
     const code = companyCode(symbol)
@@ -128,7 +129,8 @@ export async function companyView(symbol, { gics = null } = {}) {
     const nodes = [...named].map(id => byId.get(id)).filter(Boolean).map(q => asNode(q, byId, odds))
     const own_months = state?.scored?.months ?? null
     const parent = parents.map(p => ({ p, s: latest(p) })).find(x => x.s?.scored?.months?.length)
-    const timeline = own_months?.length ? { on: code, months: own_months } : parent ? { on: parent.p, months: parent.s.scored.months } : null
+    const timeline = own_months?.length ? { on: code, months: own_months, near: state.scored.near ?? null, far: state.scored.far ?? null }
+        : parent ? { on: parent.p, months: parent.s.scored.months, near: parent.s.scored.near ?? null, far: parent.s.scored.far ?? null } : null
     return { code, entity, parents, week, state, own, above, nodes, timeline, byCode }
 }
 

@@ -24,11 +24,8 @@ const r1 = (x) => (fin(x) ? Math.round(x * 10) / 10 : null)
 const pctOf = (from, to) => (fin(from) && fin(to) && from > 0 ? r1((to / from - 1) * 100) : null)
 const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
 
-/** Near and far on the new network's timeline (the months Prometheus reads it at — prometheus/state.js callAt). */
-export const NEAR_MONTHS = 6, FAR_MONTHS = 24
-
 /** The network's call the trade rides on (`network_call.near|far` → `{ on, name }`), read as it stands TODAY on the new
- *  network's view (network/view.js — its readings at NEAR_MONTHS and FAR_MONTHS) → `{ on, name, near, far }` with each
+ *  network's view (network/view.js — its near and far, swing and long term) → `{ on, name, near, far }` with each
  *  `{ p_win, p_lose, call: 'win' | 'lose' | null }`, or null. A call on the company itself is not on the view: no reading. Pure. */
 export function callNow(view, nc) {
     const ref = nc?.near ?? nc?.far
@@ -38,13 +35,13 @@ export function callNow(view, nc) {
     // A trade saved before 2026-12-11 holds a theme's name with its suffix ("Quantum (theme)"); the view's is plain.
     const name = String(ref.name).replace(/ \(theme\)$/, '')
     const row = (pool ?? []).find(x => x.name === name)
-    const at = (r, m) => {
-        const x = (r?.readings ?? []).find(y => y.month === m)
+    const at = (r, w) => {
+        const x = r?.[w]
         return x ? { p_win: x.p_win ?? null, p_lose: x.p_lose ?? null, call: x.call?.side === 'up' ? 'win' : x.call?.side === 'down' ? 'lose' : null } : null
     }
     const sector = row?.sector ? (view.sectors ?? []).find(s => s.code === row.sector) : null
-    return { on: ref.on, name, near: at(row, NEAR_MONTHS), far: at(row, FAR_MONTHS), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
-        sector: sector ? { name: sector.name, near: at(sector, NEAR_MONTHS), far: at(sector, FAR_MONTHS) } : null }
+    return { on: ref.on, name, near: at(row, 'near'), far: at(row, 'far'), at_trade: { near: nc.near ?? null, far: nc.far ?? null },
+        sector: sector ? { name: sector.name, near: at(sector, 'near'), far: at(sector, 'far') } : null }
 }
 
 /**
@@ -92,8 +89,7 @@ export function marketText(view) {
     if (!view?.week) return 'THE MARKET: no network run could be read.'
     // The indices are a separate discussion (Roy, 2026-12-13): the new network does not score them yet.
     const L = [`THE MARKET (the network of ${view.week}): the indices are not scored on the new network yet — judge each name on its own.`]
-    const called = (r) => (r.readings ?? []).find(x => x.month === NEAR_MONTHS)?.call
-    for (const s of view.sectors ?? []) { const c = called(s); if (c) L.push(`- ${s.name}: called ${c.side} ${c.size} by ${NEAR_MONTHS} months`) }
+    for (const s of view.sectors ?? []) for (const w of ['near', 'far']) { const c = s[w]?.call; if (c) L.push(`- ${s.name}: called ${c.side} ${c.size} ${w === 'near' ? 'near term (swing)' : 'long term'}`) }
     return L.join('\n')
 }
 

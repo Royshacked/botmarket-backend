@@ -59,12 +59,13 @@ test('odds: an answered question is graded on the odds it had the last week befo
     assert.equal(rows[0].symbol, 'XX')
 })
 
-test('calls: each called month of a frozen week, once its day has come, against its own price; the S&P beside', () => {
+test('calls: a frozen week\'s near and far calls, each at its window\'s end once its day has come, against its own price; the S&P beside', () => {
     const byCode = new Map([['X', E('X')], ['Y', E('Y')], ['macro', E('macro', 'economy')]])
     const lines = new Map([['X', LINE], ['Y', LINE], ['M_SPY', SPY]])
-    const months = (side) => [{ by: '2027-01-18', call: { side, size: 'small' } }, { by: '2027-02-17', call: { side, size: 'medium' } }, { by: '2027-03-18', call: { side, size: 'small' } }, { by: '2027-04-18', call: null }]
-    const states = [{ entity: 'X', week: W1, scored: { months: months('up') } }, { entity: 'Y', week: W1, scored: { months: months('down') } },
-        { entity: 'X', week: W0, scored: { months: months('up') } }, { entity: 'macro', week: W1, scored: { months: months('up') } }]
+    const nf = (side) => ({ near: { from: W1, to: '2027-01-18', call: { side, size: 'small' } }, far: { from: '2027-01-18', to: '2027-02-17', call: { side, size: 'medium' } } })
+    const states = [{ entity: 'X', week: W1, scored: nf('up') }, { entity: 'Y', week: W1, scored: nf('down') },
+        { entity: 'X', week: W0, scored: nf('up') }, { entity: 'macro', week: W1, scored: nf('up') },
+        { entity: 'X', week: W1, scored: { near: { to: '2027-03-18', call: { side: 'up', size: 'small' } }, far: null } }]
     const rows = callRows(states, { writer: 'forecast', calls: networkCalls, lines, byCode, today: '2027-03-20' })
     assert.deepEqual(rows.map(r => [r._id, r.side, Math.round(r.ret * 100), r.right]), [
         [`forecast|X|${W1}|2027-01-18`, 'long', 8, true], [`forecast|X|${W1}|2027-02-17`, 'long', -10, false],
@@ -74,6 +75,7 @@ test('calls: each called month of a frozen week, once its day has come, against 
     assert.ok(Math.abs(rows[0].benchmark.ret - 0.02) < 1e-9)
     assert.equal(rows[0].made_on, W1)
     assert.equal(rows[0].size, 'small')
+    assert.equal(rows[0].window, 'near'); assert.equal(rows[1].window, 'far')
 })
 
 test('the control: one chance per day; its call by the same rule; graded like the network', () => {
@@ -88,7 +90,7 @@ test('the control: one chance per day; its call by the same rule; graded like th
 
 test('controlWeek: asks only a frozen week\'s called entities without a control, and keeps the answer on the State', async () => {
     const saved = []
-    const st = (entity, called, control = null) => ({ entity, week: W1, control, scored: { months: [{ by: '2027-01-18', call: called ? { side: 'up', size: 'small' } : null }] } })
+    const st = (entity, called, control = null) => ({ entity, week: W1, control, scored: { near: { from: W1, to: '2027-01-18', call: called ? { side: 'up', size: 'small' } : null }, far: null } })
     _setControl({ read: async (r) => (r === 'entity' ? [E('A'), E('B'), E('C'), { ...E('macro', 'economy'), sources: { price: null } }] : [st('A', true), st('B', false), st('C', true, { months: [] }), st('macro', true)]),
         save: async (r, docs) => { saved.push(...docs) },
         call: async (a) => { a.onUsage?.(null); return { data: { why: 'w', days: [{ by: '2027-01-18', p_up: 0.4 }] } } }, system: () => 'S' })
@@ -100,7 +102,7 @@ test('controlWeek: asks only a frozen week\'s called entities without a control,
 
 test('gradeDue: rows from the frozen weeks, through the shared writers; a failure is reported, not thrown', async () => {
     const put = { q: [], c: [] }
-    _setGrade({ read: async (r) => (r === 'state' ? [{ entity: 'X', week: W1, scored: { months: [{ by: '2027-01-18', call: { side: 'up', size: 'small' } }] } }] : []),
+    _setGrade({ read: async (r) => (r === 'state' ? [{ entity: 'X', week: W1, scored: { near: { from: W1, to: '2027-01-18', call: { side: 'up', size: 'small' } }, far: null } }] : []),
         lines: async () => ({ byCode: new Map([['X', E('X')]]), lines: new Map([['X', LINE]]), today: '2027-02-01' }),
         putQuestions: async (rows) => { put.q.push(...rows); return rows.length }, putCalls: async (rows) => { put.c.push(...rows); return rows.length } })
     const r = await gradeDue()

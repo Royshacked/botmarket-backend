@@ -1,6 +1,6 @@
 // THE NEW NETWORK IN WORDS, FOR AXL (network-ui.md 10; Roy 2026-12-13 "go" on wiring the new network in): what his tools
 // read in place of the old network's (situation/forecast.js). Code only, no model:
-//   summaryText(view)       get_forecast "summary": the calls near (NEAR_MONTHS) and far (FAR_MONTHS), sectors, industries, themes;
+//   summaryText(view)       get_forecast "summary": the calls near (swing) and far (long term), sectors, industries, themes;
 //   entityText(page)        get_forecast "industry" / "company": an entity's NOW, its reading near and far, what is decided when,
 //                           what moves it most;
 //   companyOutlook(symbol)  get_company_view's forecast: the company's reading (its own, else its first parent's) and the ways
@@ -11,7 +11,7 @@ import { networkView, entityPage, questionView } from './view.js'
 import { read } from './store.js'
 import { latestOdds } from './outlook.js'
 import { companyCode } from './company.js'
-import { NEAR_MONTHS, FAR_MONTHS } from '../today/gather.js'
+import { policy } from './policy.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network:story]'
@@ -21,17 +21,18 @@ export const SUMMARY_CALLS = 8
 /** The questions an entity's text lists (decided when), and the matches a search returns. */
 export const QUESTIONS_SHOWN = 8, MATCHES = 3
 
-const at = (readings, month) => (readings ?? []).find(r => r.month === month) ?? null
-const callWords = (r) => (!r ? 'not scored' : r.call ? `called ${r.call.side.toUpperCase()} ${r.call.size} (win ${pct(r.p_win)}, lose ${pct(r.p_lose)})` : `no call (win ${pct(r.p_win)}, lose ${pct(r.p_lose)})`)
+const callWords = (r) => (!r ? 'not clear (nothing the network waits for acts in it)' : r.call ? `called ${r.call.side.toUpperCase()} ${r.call.size} (win ${pct(r.p_win)}, lose ${pct(r.p_lose)})` : `no call (win ${pct(r.p_win)}, lose ${pct(r.p_lose)})`)
+/** What near and far mean, for Axl (Roy, 2026-12-13). */
+const WINDOWS_LINE = () => `Near (swing) = what acts in the first ${policy().windows.near} months of its story, counted from its first effect, not from today; far (long term) = what acts after that. An effect counts only while it acts.`
 const HEAD = (week) => `THE HOUSE'S FORECAST (the network of ${week}) — a forecast in TEST, untested: give its numbers as the house's, dated; never advice to buy or sell. A call is ${'over 60% or 40 points ahead'} on its side (the house's call rule).`
 
 /** The view → the summary: per kind, the rows called up and down near and far, strongest first. Pure. */
 export function summaryText(view) {
     if (!view?.week) return "The house's forecast has no scored week yet."
-    const L = [HEAD(view.week), `Near = by ${NEAR_MONTHS} months; far = by ${FAR_MONTHS} months.`]
+    const L = [HEAD(view.week), WINDOWS_LINE()]
     for (const [kind, rows] of [['Sectors', view.sectors], ['Industries', view.industries], ['Themes', view.themes]]) {
-        for (const [label, month] of [['near', NEAR_MONTHS], ['far', FAR_MONTHS]]) {
-            const called = (rows ?? []).map(r => ({ r, x: at(r.readings, month) })).filter(({ x }) => x?.call)
+        for (const label of ['near', 'far']) {
+            const called = (rows ?? []).map(r => ({ r, x: r[label] })).filter(({ x }) => x?.call)
             const side = (s) => called.filter(({ x }) => x.call.side === s).sort((a, b) => (s === 'up' ? b.x.p_win - a.x.p_win : b.x.p_lose - a.x.p_lose)).slice(0, SUMMARY_CALLS)
                 .map(({ r, x }) => `${r.name} (${x.call.size}, ${pct(s === 'up' ? x.p_win : x.p_lose)})`)
             const up = side('up'), down = side('down')
@@ -50,9 +51,8 @@ export function questionLine(q) {
 /** An entity's page → its text. Pure. */
 export function entityText(page) {
     if (!page) return null
-    const near = (page.readings ?? page.timeline)?.[NEAR_MONTHS - 1] ?? null, far = (page.readings ?? page.timeline)?.[FAR_MONTHS - 1] ?? null
-    const L = [`${HEAD(page.week ?? 'latest')}`, `${page.name} (${page.kind})${page.parents?.length ? ` — under ${page.parents.map(p => p.name).join(', ')}` : ''}`,
-        `By ${NEAR_MONTHS} months: ${callWords(near)}. By ${FAR_MONTHS} months: ${callWords(far)}.`]
+    const L = [`${HEAD(page.week ?? 'latest')}`, WINDOWS_LINE(), `${page.name} (${page.kind})${page.parents?.length ? ` — under ${page.parents.map(p => p.name).join(', ')}` : ''}`,
+        `Near (swing${page.near?.from ? `, ${page.near.from} to ${page.near.to}` : ''}): ${callWords(page.near)}. Far (long term${page.far?.from ? `, ${page.far.from} to ${page.far.to}` : ''}): ${callWords(page.far)}.`]
     if (page.now?.length) L.push('What is happening:', ...page.now.slice(0, 5).map(n => `- ${n.text}${n.as_of ? ` (${n.as_of})` : ''}`))
     if (page.decided?.length) L.push('What is decided when (its own questions):', ...page.decided.slice(0, QUESTIONS_SHOWN).map(questionLine))
     if (page.movers?.length) L.push('What moves it most:', ...page.movers.map(m => `- ${m.text}: ${m.helps ? 'helps' : 'hurts'}${m.from ? ` (asked at ${m.from})` : ''}${m.date ? `, decided ${m.dated === 'set' ? 'on' : 'about'} ${m.date}` : ''}`))
@@ -73,17 +73,17 @@ export async function companyOutlook(symbol, deps = { page: (c, o) => entityPage
         const own = await deps.page(companyCode(sym))
         if (!own) return null
         let src = own, on = 'company', name = own.name
-        if (!own.timeline?.length) {
+        if (!own.week) {
             for (const p of own.parents ?? []) {
                 const pp = await deps.page(p.code)
-                if (pp?.timeline?.length) { src = pp; on = pp.kind; name = pp.name; break }
+                if (pp?.week) { src = pp; on = pp.kind; name = pp.name; break }
             }
         }
         const ways = (dir) => (own.decided ?? []).flatMap(q => q.answers.filter(a => a.moves === dir).map(a => ({ question: q.text, answer: a.label, p: a.p, size: a.size,
-            window: q.date && q.date <= nearDay() ? 'near' : 'far', decided_by: q.date, why: null }))).sort((a, b) => (b.p ?? 0) - (a.p ?? 0))
+            window: q.date && own.near?.to && q.date <= own.near.to ? 'near' : 'far', decided_by: q.date, why: null }))).sort((a, b) => (b.p ?? 0) - (a.p ?? 0))
         return {
             symbol: sym, run: { as_of: own.week ?? src.week ?? null },
-            odds: { near: reading((src.readings ?? src.timeline)?.[NEAR_MONTHS - 1], on, name), far: reading((src.readings ?? src.timeline)?.[FAR_MONTHS - 1], on, name) },
+            odds: { near: reading(src.near, on, name), far: reading(src.far, on, name) },
             story: own.decided?.length || own.now?.length ? { text: (own.now ?? []).slice(0, 3).map(n => n.text).join(' '), written_on: own.week, up: ways('up'), down: ways('down') } : null,
         }
     } catch (err) {
@@ -91,7 +91,6 @@ export async function companyOutlook(symbol, deps = { page: (c, o) => entityPage
         return { error: 'not read' }
     }
 }
-const nearDay = () => new Date(Date.now() + NEAR_MONTHS * 30.44 * 86_400_000).toISOString().slice(0, 10)
 
 const WORD = /[a-z0-9$%.]{3,}/g
 const STOP = new Set(['will', 'the', 'and', 'for', 'what', 'does', 'with', 'from', 'that', 'this', 'than', 'into', 'over', 'next', 'year', 'by', 'its', 'any'])
@@ -141,10 +140,10 @@ export async function groupRead(group, { question = null, addTheme = null } = {}
             if (added?.live && added.theme?.code) own = added.theme.code
         }
         const page = own ? await deps.page(own) : null
-        if (page?.timeline?.length) return { text: entityText(page), added }
+        if (page?.week) return { text: entityText(page), added }
         const near = (await Promise.all((group.related ?? []).map(c => deps.page(c)))).filter(Boolean)
         const head = own ? `${group.name}: followed by the house, but not read yet — what the nearest groups it sits in say:` : `${group.name} is not a group the house follows${added?.reasons?.length ? ` (${added.reasons.join('; ')})` : ''}. The nearest groups it follows:`
-        const lines = near.map(p => `- ${p.name} (${p.kind}): by ${NEAR_MONTHS} months ${callWords((p.readings ?? p.timeline)?.[NEAR_MONTHS - 1])}; by ${FAR_MONTHS} months ${callWords((p.readings ?? p.timeline)?.[FAR_MONTHS - 1])}`)
+        const lines = near.map(p => `- ${p.name} (${p.kind}): near ${callWords(p.near)}; far ${callWords(p.far)}`)
         return { text: [head, ...(lines.length ? lines : ['(none named)'])].join('\n'), added }
     } catch (err) {
         logger.warn(LOG, 'a group not read', { group: group.name, error: err.message })

@@ -1,10 +1,10 @@
 // The network's settings (services/network/policy.js) and the company gate in the week (week.js). No network call.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { policy, companyOpen } from '../../services/network/policy.js'
+import { policy, companyOpen, gatedCall } from '../../services/network/policy.js'
 import { runWeek, _setIO as _setWeek } from '../../services/network/week.js'
 
-const KEYS = ['NETWORK_CALL_AT', 'NETWORK_CALL_LEAD', 'NETWORK_CALL_RULE', 'NETWORK_COMPANY_GATE', 'NETWORK_COMPANY_GATE_MONTHS', 'PROTEUS_SETUP_VERDICTS']
+const KEYS = ['NETWORK_CALL_AT', 'NETWORK_CALL_LEAD', 'NETWORK_CALL_RULE', 'NETWORK_COMPANY_GATE', 'NETWORK_COMPANY_GATE_WINDOWS', 'PROTEUS_SETUP_VERDICTS', 'NETWORK_NEAR_MONTHS', 'NETWORK_FAR_END_MONTHS', 'NETWORK_STARTS_MONTHS', 'NETWORK_STARTS_NEXT_YEAR', 'NETWORK_LASTS_WEEKS', 'NETWORK_LASTS_QUARTERS']
 const withEnv = (vars, fn) => {
     const old = Object.fromEntries(KEYS.map(k => [k, process.env[k]]))
     for (const k of KEYS) delete process.env[k]
@@ -13,26 +13,31 @@ const withEnv = (vars, fn) => {
 }
 
 test('policy: the defaults for dev (Roy, 2026-12-12), each changed from .env', () => {
-    withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], months: 12 }, setups: { verdicts: ['buy'] } }))
-    withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_MONTHS: '24', PROTEUS_SETUP_VERDICTS: 'buy,sell' },
-        () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], months: 24 }, setups: { verdicts: ['buy', 'sell'] } }))
+    const TIMING = { starts: { now: 0, months: 3, next_year: 12 }, lasts: { weeks: 1, quarters: 3, years: Infinity } }
+    withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], windows: ['near', 'far'] },
+        windows: { near: 6, end: 24 }, timing: TIMING, setups: { verdicts: ['buy'] } }))
+    withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_WINDOWS: 'near', PROTEUS_SETUP_VERDICTS: 'buy,sell',
+        NETWORK_NEAR_MONTHS: '4', NETWORK_FAR_END_MONTHS: '18', NETWORK_STARTS_MONTHS: '2', NETWORK_STARTS_NEXT_YEAR: '9', NETWORK_LASTS_WEEKS: '2', NETWORK_LASTS_QUARTERS: '4' },
+        () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], windows: ['near'] },
+            windows: { near: 4, end: 18 }, timing: { starts: { now: 0, months: 2, next_year: 9 }, lasts: { weeks: 2, quarters: 4, years: Infinity } }, setups: { verdicts: ['buy', 'sell'] } }))
     withEnv({ NETWORK_COMPANY_GATE: 'all', NETWORK_CALL_AT: 'x' }, () => {
         assert.equal(policy().companies.gate, null, 'all: every company runs')
         assert.equal(policy().call.at, 0.6, 'a value that is not a number keeps the default')
     })
 })
 
-test('companyOpen: under an industry or a theme with a call on a gated side, by the months named', () => {
-    const month = (side) => ({ call: side ? { side, size: 'small' } : null })
-    const scored = new Map([['ind', { months: [month(null), month(null), month('up')] }], ['theme', { months: [month('down')] }]])
+test('companyOpen: under an industry or a theme with a call on a gated side, in a gated window (near / far)', () => {
+    const w = (side) => ({ from: '2027-01-01', call: side ? { side, size: 'small' } : null })
+    const scored = new Map([['ind', { near: w(null), far: w('up') }], ['theme', { near: w('down'), far: null }]])
     const co = (parents) => ({ code: 'C_X', parents })
-    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], months: 3 }), true)
-    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], months: 2 }), false, 'its up call is in month 3')
-    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up'], months: 12 }), false, 'a down call does not open it')
-    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up', 'down'], months: 12 }), true)
-    assert.equal(companyOpen(co(['ind', 'theme']), scored, { gate: ['up'], months: 12 }), true, 'one parent is enough')
-    assert.equal(companyOpen(co(['none']), scored, { gate: ['up'], months: 12 }), false, 'a parent not scored')
-    assert.equal(companyOpen(co([]), scored, { gate: null, months: 12 }), true, 'no gate')
+    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], windows: ['near', 'far'] }), true)
+    assert.equal(companyOpen(co(['ind']), scored, { gate: ['up'], windows: ['near'] }), false, 'its up call is far')
+    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up'], windows: ['near', 'far'] }), false, 'a down call does not open it')
+    assert.equal(companyOpen(co(['theme']), scored, { gate: ['up', 'down'], windows: ['near', 'far'] }), true)
+    assert.equal(companyOpen(co(['ind', 'theme']), scored, { gate: ['up'], windows: ['near', 'far'] }), true, 'one parent is enough')
+    assert.equal(companyOpen(co(['none']), scored, { gate: ['up'] }), false, 'a parent not scored')
+    assert.equal(companyOpen(co([]), scored, { gate: null }), true, 'no gate')
+    assert.deepEqual(gatedCall(scored.get('ind'), { gate: ['up'] }), { window: 'far', side: 'up', size: 'small', from: '2027-01-01' })
 })
 
 test('runWeek: the layers above are scored before the companies, and a company under no up call is not run', async () => {
@@ -41,7 +46,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
         E('C_A', 'company', 3, ['453010']), E('C_B', 'company', 3, ['451020'])]
     ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
-    const states = [{ entity: '453010', week: 'W', scored: { months: [{ call: { side: 'up', size: 'small' } }] } }, { entity: '451020', week: 'W', scored: { months: [{ call: null }] } }]
+    const states = [{ entity: '453010', week: 'W', scored: { near: { call: { side: 'up', size: 'small' } }, far: null } }, { entity: '451020', week: 'W', scored: { near: { call: null }, far: null } }]
     _setWeek({ runRow: async () => null, refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
@@ -67,7 +72,7 @@ test('runWeek: a company carrying an open question Prometheus wrote stays open a
     const ents = [E('S_45', 'sector', 1), E('451020', 'industry', 2, ['S_45']), E('C_B', 'company', 3, ['451020'])]
     ents[0].under = ['451020']; ents[1].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
-    const rows = { entity: ents, state: [{ entity: '451020', week: 'W', scored: { months: [{ call: null }] } }], question: [{ id: 'q', entity: 'C_B', status: 'open', by_writer: 'prometheus' }] }
+    const rows = { entity: ents, state: [{ entity: '451020', week: 'W', scored: { near: { call: null }, far: null } }], question: [{ id: 'q', entity: 'C_B', status: 'open', by_writer: 'prometheus' }] }
     _setWeek({ picks: async () => new Set(), read: async (r) => rows[r] ?? [],
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
@@ -82,7 +87,7 @@ test('runWeek: a company a user picked stays open at the gate (flow B)', async (
     const ents = [E('S_45', 'sector', 1), E('451020', 'industry', 2, ['S_45']), E('C_B', 'company', 3, ['451020'])]
     ents[0].under = ['451020']; ents[1].under = ['C_B']
     const order = [], step = () => async () => ({ cost_usd: 0 })
-    _setWeek({ picks: async () => new Set(['C_B']), read: async (r) => ({ entity: ents, state: [{ entity: '451020', week: 'W', scored: { months: [{ call: null }] } }] })[r] ?? [],
+    _setWeek({ picks: async () => new Set(['C_B']), read: async (r) => ({ entity: ents, state: [{ entity: '451020', week: 'W', scored: { near: { call: null }, far: null } }] })[r] ?? [],
         readWeek: async (es) => { order.push(es.map(e => e.code).join(',')); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step(), stateWeek: step(), askWeek: step(), oddsWeek: step(), influenceWeek: step(),
         scoreWeek: async () => ({}), controlWeek: async () => ({ cost_usd: 0 }), gradeDue: async () => ({}) })

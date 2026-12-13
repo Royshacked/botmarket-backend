@@ -6,9 +6,9 @@ every change there is driven in a browser before it is handed back.
 
 ## Decided
 
-1. **One list, not Swing / Long term.** There is no near / far any more (one dated timeline per entity, read at any
-   date — network-architecture.md §10), so the two lists become ONE. Each row gets an indication of its horizon's length
-   — **Roy decides its form**.
+1. **Swing and Long term** (back on 2026-12-13 — "we should go back to near / far, it makes things easier"; it was one
+   list for a day). A row a horizon of the house's trade: **Swing** when it ends within the near window (6 months),
+   **Long term** after. Each row keeps the diagonal of item 6.
 2. **Heating up / cooling down stays** (heating-cooling.md).
 3. **The heat map stays.**
 4. **Covered companies stays for now.**
@@ -27,8 +27,13 @@ every change there is driven in a browser before it is handed back.
 10. **Axl on "should I trade X":** his own opinion AND the house's on X. If the house does not cover X, Axl asks the user
     whether they want **the analysis department's verdict and monitoring** — a yes is the pick (flow B,
     services/network/picks.js).
-11. **An entity's timeline is shown by its questions' dates** — set or assessed (network-architecture.md §6): what is
-    decided when, and the reading it gives.
+11. **NEAR / FAR on every entity** (Roy, 2026-12-13 — replacing the timeline he saw the same day): industries, themes and
+    companies each show **two charts, near term (swing) and long term**, a point a network week. **The rule:** each
+    entity's clock starts at its **first effect**, not today; **near** = what acts in its first 6 months, **far** = what
+    acts after; **an effect counts only while it acts** (its answer's `starts` / `lasts`: now / ~3 months later / next
+    year; weeks ≈ 1 month, quarters ≈ 3, years = to the end — settings in policy.js). Nothing acting in a window says
+    **not clear**. The map toggles Near / Far. What is decided when (its questions by date, set or assessed) stays on the
+    page. **When to go in** is Proteus's (the timing step, next).
 12. **Odds on setups: shown as usual, win / lose** — Roy decides about them once he sees them (this overrides, for now,
     the 2026-12-06 removal).
 13. **For Today stays** (today-list.md: the day's setups). It reads Prometheus's trades and Proteus's setups, already on
@@ -40,10 +45,9 @@ every change there is driven in a browser before it is handed back.
     - **In a position:** **Dismiss** keeps going; **Confirm** goes out (closes the position).
     A change the user dismisses (item 9) leaves their setup as it is.
 
-15. **The company page on the new network** (Roy, 2026-12-13): the two near / far charts become its **timeline** (each
-    month's chance to rise and fall, and its call; the house's horizon ends marked); its story (lift / sink) from its own
-    questions. A company the network did not read this week shows the timeline of the first industry / theme it sits in
-    that was read, said plainly. A week-by-week history comes later, once weeks pile up.
+15. **The company page on the new network** (Roy, 2026-12-13): its **near / far charts** (item 11), its story (lift /
+    sink) from its own questions. A company the network did not read this week shows the charts of the first industry /
+    theme it sits in that was read, said plainly. (For a few hours the same day it showed a timeline instead — reversed.)
 16. **Only read companies on the list and For Today** (Roy, 2026-12-13, option A): a trade on a company the network did
     not read in its latest week (made on the old network, the gate keeps it closed) stays stored and comes back when the
     gate opens its company and Prometheus re-judges it.
@@ -71,3 +75,7 @@ Nothing left to decide before the UI session starts.
 6. **Axl**: a yes to the analysis department's offer puts the name in the company layer first (network/picks.js, `wait`),
    then the house analyst models it. His prompt already gives both views and the offer; the hand-off to the trader goes
    with retiring Mentor's chat (its own session).
+7. **Near / far (2026-12-13, decision 11):** the map toggles Near term (swing) / Long term (?window=); entity and company
+   pages show the two charts (OddsChart, back from git), a point a week, "not clear" when nothing acts; Swing and Long
+   term tabs by each row's `term`; Axl, For Today, heating / cooling and the Forecast mode's preview read near / far. The
+   month picker and the timeline are gone.

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { _setIO as _setCall } from '../../services/network/call.js'
-import { planOf, drawWorld, movesOf, simulate, callOf, drawOrder, readingAt, liveQuestions, rng, scoreWeek, _setIO as _setScore } from '../../services/network/score.js'
+import { planOf, drawWorld, movesOf, simulate, callOf, drawOrder, readingAt, liveQuestions, rng, scoreWeek, actsOf, windowsOf, actsIn, _setIO as _setScore } from '../../services/network/score.js'
 import { monthOf } from '../../services/network/windows.js'
 import { readAnswers, agreeAnswers, settle, answerWeek, _setIO as _setAnswer } from '../../services/network/answered.js'
 import { runWeek, _setIO as _setWeek } from '../../services/network/week.js'
@@ -171,4 +171,35 @@ test('scoreWeek in a frozen week: a State with a final score keeps it; one not f
     const r = await scoreWeek(W, { samples: 100, final: true })
     assert.deepEqual(r.kept, ['S_45'])
     assert.deepEqual(saved.map(s => [s.entity, s.scored.final]), [['S_10', true]])
+})
+
+// NEAR / FAR (Roy, 2026-12-13): the story starts at the first effect; an effect counts only while it acts.
+const TIMING = { starts: { now: 0, months: 3, next_year: 12 }, lasts: { weeks: 1, quarters: 3, years: Infinity } }
+const W = { near: 6, end: 24 }
+const timed = (id, entity, by, starts, lasts) => Q(id, entity, { by, answers: [{ ...A('up', 'up', 'medium', starts), lasts }, A('same', 'none', 'none'), { ...A('down', 'down', 'medium', starts), lasts }] })
+const nf = (questions, odds) => simulate(planOf(WEEK, { entities: ENTITIES, questions, odds: new Map(Object.entries(odds)), influences: [], timing: TIMING }), { samples: 500, seed: 1, entities: ENTITIES, windows: W })
+
+test('actsOf / windowsOf / actsIn: timing in months; no timing acts in its own month; the windows start at the first effect', () => {
+    assert.deepEqual(actsOf({ starts: 'months', lasts: 'quarters' }, TIMING), { s: 3, L: 3 })
+    assert.deepEqual(actsOf({}, TIMING), { s: 0, L: 1 })
+    assert.deepEqual(windowsOf(8, W), { near: [8, 13], far: [14, 24] }); assert.deepEqual(windowsOf(22, W), { near: [22, 27], far: [28, 28] }, 'far: one month at least, never past its end otherwise')
+    assert.equal(actsIn(6, 3, [1, 6], 24), true); assert.equal(actsIn(6, 3, [7, 24], 24), true, 'months 6–8 reach past month 6')
+    assert.equal(actsIn(2, 3, [7, 24], 24), false, 'a quarter from month 2 ends in month 4')
+    assert.equal(actsIn(2, Infinity, [7, 24], 24), true, 'years: to the end'); assert.equal(actsIn(30, Infinity, [30, 35]), true, 'starting past month 24 still acts in its own window')
+})
+
+test('near / far: a short effect is near only (far not clear); a lasting one is in both; the clock starts at the first effect', () => {
+    // Answered 2027-03-01 (month 3), lasting a quarter: months 3–5 — the story starts in month 3, near is months 3–8.
+    const short = nf([timed('a', 'S_45', '2027-03-01', 'now', 'quarters')], { a: sure('up') }).get('S_45')
+    assert.deepEqual(short.near.win, [1, 1, 0]); assert.deepEqual(short.near.call, { side: 'up', size: 'medium' })
+    assert.equal(short.far, null, 'nothing acts after its first six months: not clear')
+    assert.equal(short.near.from, '2027-02-10', 'month 3 starts on day 61')
+    const lasting = nf([timed('b', 'S_45', '2027-03-01', 'now', 'years')], { b: sure('down') }).get('S_45')
+    assert.deepEqual([lasting.near.call, lasting.far.call], [{ side: 'down', size: 'medium' }, { side: 'down', size: 'medium' }])
+    // A story that starts late is still a swing: answered in month 10, a quarter — near, far not clear.
+    const late = nf([timed('c', 'S_45', '2027-10-01', 'now', 'quarters')], { c: sure('up') }).get('S_45')
+    assert.equal(late.near.call.side, 'up'); assert.equal(late.far, null)
+    // Two events: one now-ish lasting weeks, one 9 months later lasting a quarter — the second is far (after month 1 + 6).
+    const two = nf([timed('d', 'S_45', '2027-01-01', 'now', 'weeks'), timed('e', 'S_45', '2027-10-01', 'now', 'quarters')], { d: sure('up'), e: sure('down') }).get('S_45')
+    assert.equal(two.near.call.side, 'up'); assert.equal(two.far.call.side, 'down')
 })
