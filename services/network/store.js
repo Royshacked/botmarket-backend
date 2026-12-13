@@ -6,6 +6,7 @@
 // moves here then.
 
 import { getDb } from '../../providers/mongodb.provider.js'
+import { frozen } from './windows.js'
 import { RECORDS } from './records.js'
 
 export const COLLECTIONS = Object.freeze({
@@ -44,6 +45,11 @@ export async function save(record, docs, { why, run = null, model = null } = {})
     for (const r of rows) {
         const old = before.get(r.id), fields = old ? changedFields(old, r) : Object.keys(r).filter(k => k !== 'id').sort()
         if (old && !fields.length) { out.same++; continue }
+        // THE FREEZE (grade.js): a frozen week's FINAL score (the end of its run) and its control are written once.
+        if (record === 'state' && old && frozen(r.week)) {
+            const kept = [['scored', old.scored?.final], ['control', old.control]].find(([f, set]) => set && fields.includes(f))?.[0]
+            if (kept) throw new Error(`state ${r.id}: its ${kept} is frozen (the forward test): it is written once`)
+        }
         out[old ? 'changed' : 'created']++
         writes.push([r, { record, key: r.id, change: old ? 'changed' : 'created', fields, at, why, run, model }])
     }

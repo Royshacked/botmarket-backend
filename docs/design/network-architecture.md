@@ -286,6 +286,12 @@ draws them together.
 - **Plain for now** ([Roy], 2026-12-11): a call is right when the entity's price moved its way over the window. The sizes get a
   price later, if needed (fixed percents or the entity's own σ).
 - **Stability:** the same week run twice gives nearly the same calls.
+- **THE FORWARD TEST STARTS 2026-12-18** ([Roy], 2026-12-13). From that week on a week's final score (the end of its run) and
+  its control are written once: no step runs a frozen week with `redo`, and the store refuses to change them. Rules, prompts
+  and settings may still change; every call carries the week it was made, so a change counts from then (dated in §17). The
+  weeks before 2026-12-18 stay open for testing and are never graded.
+- **Where the grades go:** the house's ONE grading system (situation/grades.js), as writer `forecast` (the control:
+  `forecast_control`); the old network's rows stay as writer `network`.
 
 ## 12. Models
 
@@ -742,4 +748,16 @@ NETWORK_COMPANY_GATE_MONTHS 12); score.callOf reads it; runWeek scores the layer
 runs a company only under a parent with a call on a gated side by that month (the registry's `gated`; `reports` for the
 results question, so no step names a kind). On the sample re-scored: 20 calls (13 under AND); Health Care and Pharmaceuticals
 are up small from January, so 2 of 416 companies would run (LLY, PFE).
+
+**Part 8: grading and the forward test (2026-12-13).** [Roy]: "Step 7 – I want the new network any way. Step 8 – let's do it.
+Model picking and reasoning effort is done. After that – before UI – we will go over Prometheus, Proteus, Mentor, Atlas."
+Built: grade.js (odds rows: the odds a question had the last week before its answer, only from a frozen week; call rows: each
+called month of a frozen week once its day has come, its own price line from the week to that day, right when it moved the
+call's way, SPY beside; `gradeDue` writes both, each row once); control.js (one call per called entity of a frozen week:
+the chance its price is higher on each called day, with only its name and what it is; its call by score.callOf; kept on the
+State); the freeze (windows.FORWARD_FROM 2026-12-18, refuseRedo in every step, the store refuses a changed final score or
+control, scoreWeek keeps a final score; the gate's mid-run score is not final). moves.readLines is the one reading of the
+price lines for the moves and the grades; grades.putCallRows the one writer of call rows that never grades twice. runWeek
+runs the control and grades after its final score; `network-week.mjs --grade` grades alone (free). First grades come when
+the first calls fall due (January 2027). Models: unchanged, Luna high (§12 done).
 

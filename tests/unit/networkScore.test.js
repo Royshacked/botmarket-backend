@@ -137,11 +137,11 @@ test('runWeek: steps 1–6 for one round before the next round starts, then the 
     _setWeek({ read: async (r) => (r === 'entity' ? ENTITIES.filter(e => ['macro', 'S_45', '453010'].includes(e.code)) : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
-        scoreWeek: async () => { order.push('score'); return {} } })
+        scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
     await runWeek(WEEK)
     assert.deepEqual(order, ['read:macro', 'answered:macro', 'state:macro', 'ask:macro', 'odds:macro', 'recentre:macro', 'influences:macro',
         'read:S_45', 'answered:S_45', 'state:S_45', 'ask:S_45', 'odds:S_45', 'recentre:S_45', 'odds:S_45', 'influences:S_45',
-        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'recentre:453010', 'influences:453010', 'score'])
+        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'recentre:453010', 'influences:453010', 'score', 'control', 'grade'])
 })
 
 test('liveQuestions: an outcome whose event happened is a root; one under an answer that did not come is left out', () => {
@@ -163,3 +163,12 @@ test('settle and the State: an answer carries the week it was recorded; a follow
     assert.equal(docs[0].answered.week, WEEK)
 })
 
+test('scoreWeek in a frozen week: a State with a final score keeps it; one not final (the gate\'s, mid-run) is written over, and the end of the run is final', async () => {
+    const W = '2026-12-18', st = (entity, final) => ({ entity, week: W, now: { happening: [], decides: [], undecided: [] }, measured: [], parent_moves: [], nothing_new_since: null, model: 'm', scored: { final, months: [] } })
+    const stored = { entity: ENTITIES, state: [st('S_45', true), st('S_10', false)], question: [Q('a', 'S_45'), Q('b', 'S_10')],
+        odds: [{ question: 'a', week: WEEK, ...sure('up') }, { question: 'b', week: WEEK, ...sure('up') }], influence: [] }, saved = []
+    _setScore({ read: async (r) => stored[r], save: async (r, docs) => { saved.push(...docs); return {} } })
+    const r = await scoreWeek(W, { samples: 100, final: true })
+    assert.deepEqual(r.kept, ['S_45'])
+    assert.deepEqual(saved.map(s => [s.entity, s.scored.final]), [['S_10', true]])
+})

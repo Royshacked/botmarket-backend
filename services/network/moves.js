@@ -124,20 +124,29 @@ async function readPrices(edb, symbols, today) {
 }
 
 /**
+ * Every active entity's price line as of today → `{ entities, byCode, lines, groups, gaps, today }` (linesOf over the engine's
+ * closes): ONE reading for the moves and for grading the calls (grade.js). Throws when the engine cannot be read.
+ */
+export async function readLines() {
+    const entities = await _deps.read('entity', { active_until: null }), byCode = new Map(entities.map(e => [e.code, e]))
+    const edb = await _deps.engineDb(), companies = await readCompanies(edb), today = _deps.now().toISOString().slice(0, 10)
+    const memberOf = new Map(entities.filter(e => KINDS[e.kind].members).map(e => [e.code, KINDS[e.kind].members(e, { companies, byCode })]))
+    const symbols = [...new Set([...entities.map(e => e.sources.price?.symbol).filter(Boolean), ...[...memberOf.values()].flat()])]
+    const { prices, gaps } = await readPrices(edb, symbols, today)
+    // Only a company that trades enough counts in a group's move.
+    const liquid = (s) => !prices.get(s)?.volume || (dollarVolume(prices.get(s), today) ?? 0) >= MIN_DOLLAR_VOLUME
+    const members = new Map([...memberOf].map(([c, ss]) => [c, ss.filter(liquid)]))
+    return { entities, byCode, ...linesOf(entities, prices, members), gaps, today }
+}
+
+/**
  * Measure every active entity against what it moves with, and keep them, one row an entity → `{ ok, rows, gaps }`, or `{ ok:
  * false, reason }` (nothing is saved; the last measurement stands). `save: false` measures only. Never throws.
  */
 export async function measureMoves({ save = true } = {}) {
     try {
-        const entities = await _deps.read('entity', { active_until: null }), byCode = new Map(entities.map(e => [e.code, e]))
-        const edb = await _deps.engineDb(), companies = await readCompanies(edb), today = _deps.now().toISOString().slice(0, 10)
-        const memberOf = new Map(entities.filter(e => KINDS[e.kind].members).map(e => [e.code, KINDS[e.kind].members(e, { companies, byCode })]))
-        const symbols = [...new Set([...entities.map(e => e.sources.price?.symbol).filter(Boolean), ...[...memberOf.values()].flat()])]
-        const { prices, gaps } = await readPrices(edb, symbols, today)
-        // Only a company that trades enough counts in a group's move; every entity is measured.
-        const liquid = (s) => !prices.get(s)?.volume || (dollarVolume(prices.get(s), today) ?? 0) >= MIN_DOLLAR_VOLUME
-        const members = new Map([...memberOf].map(([c, ss]) => [c, ss.filter(liquid)]))
-        const rows = movesOf(entities, byCode, linesOf(entities, prices, members)).map(r => ({ ...r, on: today }))
+        const { entities, byCode, lines, groups, gaps, today } = await readLines()
+        const rows = movesOf(entities, byCode, { lines, groups }).map(r => ({ ...r, on: today }))
         if (save && rows.length) await (await _deps.db()).collection(MOVES).bulkWrite(rows.map(r => ({ replaceOne: { filter: { _id: r._id }, replacement: r, upsert: true } })), { ordered: false })
         logger.info(LOG, 'the moves measured', { entities: rows.length, gaps: gaps.length, saved: save })
         return { ok: true, rows, gaps }

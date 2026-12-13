@@ -19,6 +19,7 @@ import { readWeek } from './read.js'
 import { articleLines, isNoise } from './news.js'
 import { measuredText } from './series.js'
 import { readMoves, parentMovesOf, moveLine } from './moves.js'
+import { refuseRedo } from './windows.js'
 
 const LOG = '[network.state]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -145,6 +146,7 @@ export const layersOf = (entities) => [...new Set(entities.map(e => e.layer))].s
  * writes nothing. `read`: the week already read (step 1, Map(code → read)), else it is read here. Never stops on one entity's failure.
  */
 export async function stateWeek(week, { codes = null, redo = false, apply = true, read: given = null, why = 'the week\'s NOW' } = {}) {
+    refuseRedo(week, redo)
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e])), names = new Map(all.map(e => [e.code, e.name]))
     const states = await _io.read('state', {})
     const done = new Set(states.filter(s => s.week === week).map(s => s.entity)), last = lastStates(states, week)

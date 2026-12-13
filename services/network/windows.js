@@ -10,6 +10,14 @@ const DAY = 864e5
 /** Whole days from one ISO day to another. Pure. */
 export const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY)
 
+/** The forward test starts with this week ([Roy], 2026-12-13): from it a week's calls are written once (grade.js, store.js). */
+export const FORWARD_FROM = '2026-12-18'
+/** Is this week's record frozen. Pure. */
+export const frozen = (week) => week >= FORWARD_FROM
+/** A step asked to run a frozen week again → throws (the forward test's record is written once). */
+export function refuseRedo(week, redo) {
+    if (redo && frozen(week)) throw new Error(`the week of ${week} is frozen (the forward test from ${FORWARD_FROM}): it is not run again`)
+}
 /** The ISO day `days` after `from`. Pure. */
 export const dayAfter = (from, days) => new Date(Date.parse(`${from}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10)
 

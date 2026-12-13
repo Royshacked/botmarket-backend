@@ -20,7 +20,7 @@ import { KINDS } from './kinds.js'
 import { read, save } from './store.js'
 import { latestOdds } from './outlook.js'
 import { roundsOf } from './entities.js'
-import { monthOf, dayAfter, MONTH_DAYS } from './windows.js'
+import { monthOf, dayAfter, MONTH_DAYS, frozen } from './windows.js'
 import { policy } from './policy.js'
 
 const LOG = '[network.score]'
@@ -228,7 +228,7 @@ export function readingAt(scored, week, date) {
  * clears its score: what it changed makes the old score stale until this step writes it again. An entity with no State this week is scored but
  * not saved (`unsaved`). `apply: false` writes nothing.
  */
-export async function scoreWeek(week, { apply = true, samples = SAMPLES, seed = SEED, why = 'the week\'s score' } = {}) {
+export async function scoreWeek(week, { apply = true, final = false, samples = SAMPLES, seed = SEED, why = 'the week\'s score' } = {}) {
     const entities = await _io.read('entity', { active_until: null })
     const states = new Map((await _io.read('state', { week })).map(s => [s.entity, s]))
     const questions = liveQuestions((await _io.read('question', { status: 'open' })).filter(q => q.asked_week <= week),
@@ -239,11 +239,16 @@ export async function scoreWeek(week, { apply = true, samples = SAMPLES, seed = 
     const plan = planOf(week, { entities, questions, odds, influences, ratios })
     const scores = simulate(plan, { samples, seed, entities })
     const run = `run_${randomUUID()}`, docs = [], unsaved = []
+    const kept = []
     for (const [code, s] of scores) {
-        if (states.has(code)) docs.push({ ...states.get(code), scored: { ...s, samples, seed, run } }); else unsaved.push(code)
+        if (!states.has(code)) { unsaved.push(code); continue }
+        // A frozen week's FINAL score is written once (grade.js): a State with one keeps it. The gate's score in the middle of
+        // a run (week.js) is not final, so the end of the run writes over it.
+        if (frozen(week) && states.get(code).scored?.final) { kept.push(code); continue }
+        docs.push({ ...states.get(code), scored: { ...s, samples, seed, run, final } })
     }
     if (apply && docs.length) await _io.save('state', docs, { why, run, model: null })
     const called = [...scores.values()].filter(s => s.months.some(m => m.call)).length
     logger.info(LOG, 'the week scored', { scored: scores.size, called, questions: plan.order.length, unpriced: questions.length - plan.order.length })
-    return { scored: scores.size, called, saved: apply ? docs.length : 0, unsaved, unpriced: questions.length - plan.order.length, gaps: [...new Set(plan.gaps)], run }
+    return { scored: scores.size, called, saved: apply ? docs.length : 0, kept, unsaved, unpriced: questions.length - plan.order.length, gaps: [...new Set(plan.gaps)], run }
 }

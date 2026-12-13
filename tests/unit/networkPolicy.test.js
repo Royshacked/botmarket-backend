@@ -45,7 +45,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     _setWeek({ read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
-        scoreWeek: async () => { order.push('score'); return {} } })
+        scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
     const r = await withEnv({}, () => runWeek('W'))
     assert.deepEqual(r.closed, ['C_B'])
     assert.ok(order.includes('read:C_A') && !order.some(x => x.includes('C_B')), 'only the company under an up call is read')

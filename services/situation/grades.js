@@ -22,7 +22,9 @@ const LOG = '[situation.grades]'
 export const FORECASTS = 'situation_forecasts'
 export const CALLS = 'situation_call_grades'
 /** Who writes a question or a call. A main-network row from before step 1 has none: the network's. */
-export const WRITERS = Object.freeze(['network', 'user', 'company', 'prometheus', 'proteus'])
+// `forecast` the network of docs/design/network-architecture.md (services/network/), `forecast_control` its control (§11);
+// `network` the old situation network's rows, kept as they are.
+export const WRITERS = Object.freeze(['network', 'user', 'company', 'prometheus', 'proteus', 'forecast', 'forecast_control'])
 export const BUCKET_EDGES = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1.0001])
 
 export const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
@@ -111,6 +113,18 @@ export async function putQuestionRows(rows, deps = _deps) {
     let n = 0
     for (const r of rows) {
         const w = await coll.updateOne({ forecast_id: r.forecast_id }, { $setOnInsert: r }, { upsert: true })
+        if (w?.upsertedCount) n++
+    }
+    return n
+}
+
+/** Call rows stored, each once (a row already there is left as it is: a graded call is never graded again). → how many were new. Throws on a failed write. */
+export async function putCallRows(rows, deps = _deps) {
+    if (!rows.length) return 0
+    const coll = (await deps.write()).collection(CALLS)
+    let n = 0
+    for (const r of rows) {
+        const w = await coll.updateOne({ _id: r._id }, { $setOnInsert: r }, { upsert: true })
         if (w?.upsertedCount) n++
     }
     return n

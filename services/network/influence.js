@@ -29,6 +29,7 @@ import { latestOdds } from './outlook.js'
 import { neighboursOf, roundsOf } from './entities.js'
 import { SIZE_WEIGHT } from './score.js'
 import { refOf, answerOf } from './refs.js'
+import { refuseRedo } from './windows.js'
 
 const LOG = '[network.influence]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -322,6 +323,7 @@ export async function mapInBatches(entity, week, { state, only, mine, names, odd
  * which maps all its questions again. Saved as each entity is mapped. `apply: false` writes nothing.
  */
 export async function influenceWeek(week, { codes = null, redo = false, apply = true, why = 'the week\'s influences' } = {}) {
+    refuseRedo(week, redo)
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e])), names = new Map(all.map(e => [e.code, e.name]))
     const allStates = await _io.read('state', {}), states = new Map(allStates.filter(s => s.week === week).map(s => [s.entity, s]))
     // Its latest record of what was mapped, this week or before.

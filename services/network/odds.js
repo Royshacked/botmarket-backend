@@ -23,7 +23,7 @@ import { readSeries } from './series.js'
 import { stateLines } from './state.js'
 import { neighboursOutlook, outlookLines } from './outlook.js'
 import { roundsOf } from './entities.js'
-import { daysBetween } from './windows.js'
+import { daysBetween, refuseRedo } from './windows.js'
 import { refOf, answerOf } from './refs.js'
 
 const LOG = '[network.odds]'
@@ -164,6 +164,7 @@ export async function oddsEntity(entity, week, { state, measured = [], questions
  * false` writes nothing. Never stops on one's failure.
  */
 export async function oddsWeek(week, { codes = null, redo = false, apply = true, why = 'the week\'s odds' } = {}) {
+    refuseRedo(week, redo)
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e])), names = new Map(all.map(e => [e.code, e.name]))
     const states = new Map((await _io.read('state', { week })).map(s => [s.entity, s]))
     const open = (await _io.read('question', { status: 'open' })).filter(q => q.asked_week <= week)

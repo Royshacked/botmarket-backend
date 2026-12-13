@@ -26,6 +26,7 @@ import { stateLines } from './state.js'
 import { outlookOf, outlookLines, latestOdds } from './outlook.js'
 import { neighboursOf, roundsOf } from './entities.js'
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
+import { refuseRedo } from './windows.js'
 
 const LOG = '[network.ask]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -368,6 +369,7 @@ function withFollowUps(ids, questions) {
  * questions and what it asked are saved as soon as it is asked. `apply: false` writes nothing. Never stops on one's failure.
  */
 export async function askWeek(week, { codes = null, redo = false, recentre = false, apply = true, why = 'the week\'s questions' } = {}) {
+    refuseRedo(week, redo)
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e])), names = new Map(all.map(e => [e.code, e.name]))
     const allStates = await _io.read('state', {}), states = new Map(allStates.filter(s => s.week === week).map(s => [s.entity, s]))
     // The week each entity was last asked before this one: what is new is what came since.

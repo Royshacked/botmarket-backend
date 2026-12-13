@@ -65,7 +65,7 @@ export const STEPS = Object.freeze({
     risk_flags:       { model: LUNA, effort: 'low' },
     forecast_note:    { model: LUNA, effort: 'medium', follows: 'test' },
     analysis_summary: { model: LUNA, effort: 'low' },
-    // The control: the same week asked of a model without the network.
+    // The control: the same week asked of a model without the network (situation/control.js; network/control.js).
     control:          { model: LUNA, effort: 'high' },
     // The layers below the network, each run saving its own model.
     trade:            { model: LUNA, follows: 'none' },
