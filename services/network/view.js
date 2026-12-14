@@ -17,6 +17,7 @@
 
 import { read } from './store.js'
 import { KINDS, INDICES } from './kinds.js'
+import { photoUrl, storedKeys } from '../media/photos.js'
 import { latestOdds } from './outlook.js'
 import { policy } from './policy.js'
 import { latestWarnings } from './warnings.js'
@@ -31,6 +32,7 @@ export const MOVERS_SHOWN = 6
 const _io = {
     read: (...a) => read(...a),
     trades: async () => (await import('../prometheus/store.js')).liveTrades(),
+    photos: () => storedKeys(),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -122,7 +124,9 @@ export async function networkView({ window = 'near' } = {}) {
             return { code: e.code, name: e.name, kind: e.kind, ...(e.kind === 'index' ? { symbol: e.facts?.symbol ?? null } : {}), sector: e.kind === 'industry' ? (e.parents.find(p => p.startsWith('S_')) ?? null) : null,
                 near: windowView(s?.scored?.near), far: windowView(s?.scored?.far), heat: windowView(s?.scored?.[window]), week: s?.week ?? null }
         }
-        const of = (kind) => entities.filter(e => e.kind === kind && KINDS[kind]?.calls !== false).map(row)
+        // Each tile's PHOTO (media/photos.js): the hand-picked file, else the one kept for it, else none.
+        const stored = await _io.photos().catch(() => new Set())
+        const of = (kind) => entities.filter(e => e.kind === kind && KINDS[kind]?.calls !== false).map(e => ({ ...row(e), photo: photoUrl(e.code, stored) }))
         // THE HOUSE'S WEEKLY READ on top (Roy, 2026-12-14): the economy's and the world's stories (stories.js), latest first.
         const top = entities.filter(e => e.kind === 'economy' || e.kind === 'world')
         const told = await _io.read('state', { entity: { $in: top.map(e => e.code) } }, { projection: { entity: 1, week: 1, story: 1 } })

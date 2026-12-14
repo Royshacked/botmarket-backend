@@ -858,3 +858,9 @@ The S&P he compares against stays on the old network until the indices are decid
   symbol (facts.symbol) and a live setup, its call found on whatever kind the view shows. STILL ON THE OLD DATA (their own
   sessions): Mentor (desk, mentorPicks, bookTiming) and Atlas (houseBook, allocationChecks, portfolioChat, the scorecard,
   get_forecast's book view) — frozen at the old network's last run until they move; the old board (/api/situation).
+  PHOTOS, PLUG-IN (Roy, 2026-12-14: "when there's a new card it will come with a suitable img … plug and play"):
+  services/media/photos.js gives any subject a photo — the model's search phrase, Pixabay's top hits, the model's choice
+  among them by their tags (a wrong photo is worse than none: "chips" brought French fries), never one another subject
+  has; kept in situation_photos with its credit. A kind opts in with `photo: true` (kinds.js); the weekly run fills any
+  entity without one after the refresh (not awaited). The map's tiles: the hand-picked file, else the stored photo, else
+  plain. Pixabay's image server refuses bursts (429): a pause of 6 s between photos.

@@ -1474,6 +1474,11 @@ services/
                             their fund's sector weights (fundWeights, FUND_SECTORS; entities.readIndexWeights); a NOW and their own
                             questions (concentration, index events); read with the industries; send nothing. Prometheus's S&P bar
                             reads M_SPY (prometheus/state.spyHead).
+  media/photos.js           PHOTOS — THE ONE PLACE A SUBJECT'S PICTURE COMES FROM (2026-12-14, plug-in): any key; the model's
+                            search phrase → Pixabay's top hits → the model's choice by tags (or none) → downloaded, kept in
+                            `situation_photos` with its credit; a hand-picked public/heatmap file wins; no two share a photo.
+                            Weekly for every entity whose kind has `photo: true` (network/kinds.js); served at /api/photos/:key
+                            (admin POST replaces one by a phrase). The map's rows carry `photo`.
   network/houseRead.js      THE FORECAST VIEW'S "The view" AND "Covered" ON THE NEW NETWORK (2026-12-14, the old network off):
                             houseRead() — the economy's and world's stories, the week's calls near / far, every warning (also
                             Themis's tranche pause); houseBook() — every live trade's horizons on a read name, by term, any verdict.
@@ -1800,6 +1805,8 @@ services/
                             calibration, companyLook (its lookTick on monitoring/houseLayers), themes.
   tools/longRunReturns.tools.js  get_long_run_returns (Atlas): longRunReturns.service formatted, each block shown, what is
                             left out said.
+  api/photos/               GET /:key a subject's stored photo (a day's browser cache; 404 → a plain tile); POST /:key (admin)
+                            `{ name, about?, query? }` replaces it.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list
                             gate (404 off it): GET / (latest run whole + runs), /runs/:id,
                             /nodes/:id/history, /scorecard; POST /nodes/:id/override (admin) → review.overrideNode.

@@ -75,6 +75,7 @@ import { calendarRoutes }    from './api/calendar/calendar.routes.js'
 import { situationRoutes }   from './api/situation/situation.routes.js'
 import { forecastRoutes }    from './api/forecast/forecast.routes.js'
 import { logoRoutes }        from './api/logo/logo.routes.js'
+import { photosRoutes }      from './api/photos/photos.routes.js'
 import { talosService }     from './monitoring/talos.monitor.service.js'
 // import (asleep — Pythia, 2026-11-28) { industryViewMonitorService } from './monitoring/industryView.monitor.service.js'
 import { ensureIndustryViewIndexes } from './api/strategy/industryView.service.js'
@@ -225,6 +226,7 @@ app.use('/api/calendar',    calendarRoutes)
 app.use('/api/situation',   situationRoutes)   // the situation network's board — allow-listed users only (SITUATION_USERS)
 app.use('/api/forecast',    forecastRoutes)    // the Forecast view — the network's results, read-only, every user (forecast-view.md)
 app.use('/api/logo',        logoRoutes)        // company logos: FMP, then Massive for its gaps (forecast-view.md §8e)
+app.use('/api/photos',      photosRoutes)      // a subject's photo: the map's tiles and whatever shows one next (media/photos.js)
 app.use('/api/chat',        chatRoutes)
 
 attachChatWs(server)

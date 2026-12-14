@@ -61,6 +61,8 @@ export const STEPS = Object.freeze({
     read_company:     { model: LUNA, effort: 'medium' },
     // Stories, flags and notes.
     story:            { model: LUNA, effort: 'low' },
+    // A photo's search phrase (media/photos.js, 2026-12-14): a few words, no judgement.
+    photo_query:      { model: LUNA, effort: 'low' },
     scenario:         { model: LUNA, effort: 'low' },
     building:         { model: LUNA, effort: 'medium' },
     risk_flags:       { model: LUNA, effort: 'low' },

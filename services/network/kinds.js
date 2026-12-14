@@ -88,9 +88,12 @@ export const sectorCode = (gics) => `S_${String(gics).replace(/^S_/, '').slice(0
 /** The industry a GICS sub-industry code falls in: the most specific of its 8, 6 and 4 digits the network has. Pure. */
 export const basketOf = (gics, byCode) => [8, 6, 4].map(n => String(gics ?? '').slice(0, n)).find(c => c.length >= 4 && byCode.get(c)?.kind === 'industry') ?? null
 
+// `photo: true` — the kind's entities get a photo (media/photos.js, 2026-12-14): the map's tiles, and whatever shows one
+// next. A new kind sets it and its entities are given one on the next weekly refresh — nothing else to change.
 export const KINDS = Object.freeze({
     economy: {
         layer: 1, word: 'economy', sends: true, calls: false, code: /^macro$/,
+        photo: true,
         find: () => [{ code: ECONOMY, name: 'The US economy', facts: {},
             about: "US companies as a whole and what moves them all: growth and jobs, inflation, the Fed and long-term yields, consumer spending, the whole market's earnings and margins, AI spending, credit, oil, the government's budget, the dollar." }],
         parents: () => [],
@@ -99,6 +102,7 @@ export const KINDS = Object.freeze({
     },
     world: {
         layer: 1, word: 'world', sends: true, calls: false, code: /^world$/,
+        photo: true,
         find: () => [{ code: WORLD, name: 'The world', facts: {},
             about: 'what happens between countries that can move US companies: wars and ceasefires, sanctions and export controls, trade disputes and tariffs abroad, shipping lanes, elections and governments abroad, China and Taiwan.' }],
         parents: () => [],
@@ -107,6 +111,7 @@ export const KINDS = Object.freeze({
     },
     sector: {
         layer: 1, word: 'sector', sends: true, calls: true, code: /^S_\d{2}$/,
+        photo: true,
         find: () => SECTORS.map(s => ({ code: sectorCode(s.gics), name: s.name, about: s.about, facts: { gics: s.gics, symbol: s.symbol, terms: [...s.terms] } })),
         parents: () => [ECONOMY, WORLD],
         sources: (e) => ({ news: [e.name, ...(e.facts.terms ?? [])], series: [], price: { symbol: e.facts.symbol } }),
@@ -114,6 +119,7 @@ export const KINDS = Object.freeze({
     },
     industry: {
         layer: 2, word: 'industry', sends: true, calls: true, code: /^\d{4}(?:\d{2}){0,2}$/,
+        photo: true,
         // The baskets the network covers are kept as recorded: one is added or ended by hand.
         find: null,
         parents: (e) => [sectorCode(e.code)],
@@ -123,6 +129,7 @@ export const KINDS = Object.freeze({
     },
     theme: {
         layer: 2, word: 'theme', sends: true, calls: true, code: /^T_[a-z0-9_]+$/,
+        photo: true,
         find: (facts) => (facts.themes ?? []).map(t => ({ code: t.code, name: t.name, about: t.description ?? '', facts: { members: t.members.map(m => ({ symbol: m.symbol, sector: facts.gics?.get(m.symbol)?.sector ?? null })) } })),
         parents: (e) => {
             const members = e.facts.members ?? [], count = new Map()
@@ -153,6 +160,7 @@ export const KINDS = Object.freeze({
     // their own (only what the sectors cannot see), are read with the industries, after the sectors, and send nothing.
     index: {
         layer: 2, word: 'index', sends: false, calls: true, code: /^M_[A-Z]+$/,
+        photo: true,
         find: (facts) => INDICES.map(i => ({ code: i.code, name: i.name, about: i.about, facts: { symbol: i.symbol, weights: facts.indexWeights?.get(i.code) ?? null } })),
         parents: (e) => Object.keys(e.facts.weights ?? {}),
         sources: (e) => ({ news: [e.name, e.facts.symbol], series: [], price: { symbol: e.facts.symbol } }),

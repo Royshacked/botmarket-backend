@@ -22,7 +22,8 @@ import { situationDb } from '../house/sourceDb.js'
 
 const LOG = '[network.week]'
 
-const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o), find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue,
+const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o),
+    photos: async () => { const p = await import('../media/photos.js'); return p.ensurePhotos(await p.entityPhotos()) }, find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue,
     storyWeek: async (week, o) => (await import('./stories.js')).storyWeek(week, o) }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -43,6 +44,9 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         // this week; its possibilities are asked by the entities they move. A failure is logged and the run goes on.
         try { found = await _io.find(week, { apply: true }) } catch (err) { logger.warn(LOG, 'the finder did not run (the run goes on)', err.message) }
         try { refreshed = await _io.refresh({ day: week, apply: true }) } catch (err) { logger.warn(LOG, 'the entities were not refreshed (the run goes on)', err.message) }
+        // A PHOTO for every entity of a kind that shows one and has none yet — a new theme, a new index (media/photos.js;
+        // Roy, 2026-12-14). Never in the run's way: not awaited, a failure is logged.
+        Promise.resolve().then(() => _io.photos()).catch(err => logger.warn(LOG, 'the photos were not fetched', err.message))
     }
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e]))
     const states = await _io.read('state', {}), last = lastStates(states, week)

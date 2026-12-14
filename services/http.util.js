@@ -166,7 +166,8 @@ export async function getJson(url, { headers, timeoutMs = 10000, label, retries 
         let res, data, errBody
         try {
             res = await fetch(url, { ...init, signal: ac.signal })
-            if (res.ok) data = as === 'text' ? await res.text() : await res.json()
+            // `as: 'buffer'`: the body's bytes (a photo — media/photos.js), with its content type beside them.
+            if (res.ok) data = as === 'text' ? await res.text() : as === 'buffer' ? { bytes: Buffer.from(await res.arrayBuffer()), type: res.headers?.get?.('content-type') ?? null } : await res.json()
             else errBody = await _errorBody(res)
         } finally {
             clearTimeout(timer)
