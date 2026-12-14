@@ -19,6 +19,7 @@ import { read } from './store.js'
 import { KINDS } from './kinds.js'
 import { latestOdds } from './outlook.js'
 import { policy } from './policy.js'
+import { latestWarnings } from './warnings.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network.view]'
@@ -110,7 +111,14 @@ export async function networkView({ window = 'near' } = {}) {
                 near: windowView(s?.scored?.near), far: windowView(s?.scored?.far), heat: windowView(s?.scored?.[window]), week: s?.week ?? null }
         }
         const of = (kind) => entities.filter(e => e.kind === kind && KINDS[kind]?.calls !== false).map(row)
-        return { week, window, sectors: of('sector'), industries: of('industry'), themes: of('theme') }
+        // THE HOUSE'S WEEKLY READ on top (Roy, 2026-12-14): the economy's and the world's stories (stories.js), latest first.
+        const top = entities.filter(e => e.kind === 'economy' || e.kind === 'world')
+        const told = await _io.read('state', { entity: { $in: top.map(e => e.code) } }, { projection: { entity: 1, week: 1, story: 1 } })
+        const house = top.map(e => {
+            const s = told.filter(x => x.entity === e.code && x.story?.text).sort((a, b) => b.week.localeCompare(a.week))[0]
+            return s ? { code: e.code, kind: e.kind, name: e.name, text: s.story.text, week: s.story.week } : null
+        }).filter(Boolean).sort((a, b) => (a.kind === 'economy' ? -1 : 1) - (b.kind === 'economy' ? -1 : 1))
+        return { week, window, house, sectors: of('sector'), industries: of('industry'), themes: of('theme') }
     } catch (err) {
         logger.warn(LOG, 'the view was not read', err.message)
         return { week: null, error: 'not read' }
@@ -139,7 +147,8 @@ export async function entityPage(code, { entities = null } = {}) {
         const week = s?.week ?? null
         const mine = open
         // The questions moving it most: its own or above it (its score's events).
-        const moverIds = (s?.scored?.events ?? []).slice(0, MOVERS_SHOWN).map(x => x.event).filter(id => !mine.some(q => q.id === id))
+        const carriers = latestWarnings(own).flatMap(w => w.carried_by)
+        const moverIds = [...new Set([...(s?.scored?.events ?? []).slice(0, MOVERS_SHOWN).map(x => x.event), ...carriers])].filter(id => !mine.some(q => q.id === id))
         const above = moverIds.length ? await _io.read('question', { id: { $in: moverIds } }) : []
         const odds = latestOdds(await _io.read('odds', { question: { $in: mine.map(q => q.id) } }), week ?? '9999')
         const qById = new Map([...mine, ...above].map(q => [q.id, q]))
@@ -147,6 +156,9 @@ export async function entityPage(code, { entities = null } = {}) {
         return {
             code, name: e.name, kind: e.kind, week, parents: e.parents.map(p => ({ code: p, name: byCode.get(p)?.name ?? p })),
             now: nowLines(s?.now),
+            // Its weekly story (stories.js) and its warnings (warnings.js), each question carrying one by its text.
+            story: s?.story?.text ? { text: s.story.text, week: s.story.week } : null,
+            warnings: latestWarnings(own).map(w => ({ ...w, carried_by: w.carried_by.map(id => qById.get(id)?.text ?? null).filter(Boolean) })),
             near: windowView(s?.scored?.near), far: windowView(s?.scored?.far), path: pathOf(own),
             decided: mine.filter(q => q.by).sort((a, b) => a.by.localeCompare(b.by)).map(q => questionView(q, odds.get(q.id))),
             movers: (s?.scored?.events ?? []).slice(0, MOVERS_SHOWN).map(x => {

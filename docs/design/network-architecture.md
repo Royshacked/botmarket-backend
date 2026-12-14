@@ -815,3 +815,16 @@ The S&P he compares against stays on the old network until the indices are decid
   entity a possibility moves most in the highest layer is the one to ask it (a timing question and its outcome, or one
   question on a set day; `because: "finder: …"`) or says why not; the others see it and use that question. Dry run on dev:
   12 found, OpenAI IPO among them, $0.34.
+- **2026-12-14 — the weekly stories and the warnings** (Roy: "each entity in the old network had a story including the macro
+  and geopolitics … there were warnings against a possible crisis or a possible very positive move"). STORIES
+  (services/network/stories.js): once a whole run is scored, one short call per entity writes its paragraph — the bottom
+  line near / far, why (its own drivers, the economy and the world among them), any warning, what to watch — saved on its
+  State, on its page and in Axl's text; a company the house trades keeps Prometheus's story. WARNINGS (warnings.js, code):
+  a window's chance of a LARGE move at 50% or more, or up 15 points since the last closed week from 35%; with the questions
+  carrying it. The old network's 25% does not carry over: "large" here is a sum of many effects, reached in a quarter of all
+  windows (at 25% almost every entity warned; at 50% 29 of 406 windows on 2026-12-12 — Financials, Real Estate and banks far
+  down, Automobiles near down, the satellite-broadband names up).
+  THE ECONOMY'S AND THE WORLD'S STORY (Roy: "in the old network we had the economy story. I want it."): they have no
+  forecast of their own, so theirs is written from their NOW, their open questions with odds by the day decided, and what
+  they push on each sector (each live influence of their answers: chance × size, added up), with the sectors' warnings. On
+  their pages (no odds chart there) and at the top of the Forecast view's map, the house's weekly read.

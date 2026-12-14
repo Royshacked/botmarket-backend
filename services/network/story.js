@@ -53,6 +53,8 @@ export function entityText(page) {
     if (!page) return null
     const L = [`${HEAD(page.week ?? 'latest')}`, WINDOWS_LINE(), `${page.name} (${page.kind})${page.parents?.length ? ` — under ${page.parents.map(p => p.name).join(', ')}` : ''}`,
         `Near (swing${page.near?.from ? `, ${page.near.from} to ${page.near.to}` : ''}): ${callWords(page.near)}. Far (long term${page.far?.from ? `, ${page.far.from} to ${page.far.to}` : ''}): ${callWords(page.far)}.`]
+    if (page.story?.text) L.push(`The house's story (${page.story.week}): ${page.story.text}`)
+    if (page.warnings?.length) L.push('WARNINGS:', ...page.warnings.map(w => `- a chance of a LARGE ${w.kind === 'crisis' ? 'FALL' : 'RISE'} ${w.window === 'near' ? 'near (swing)' : 'far (long term)'}: ${Math.round(w.p * 100)}%${w.rise > 0 ? ` (up from ${Math.round(w.was * 100)}% last week)` : ''}${w.carried_by?.length ? `; carried by: ${w.carried_by.join(' | ')}` : ''}`))
     if (page.now?.length) L.push('What is happening:', ...page.now.slice(0, 5).map(n => `- ${n.text}${n.as_of ? ` (${n.as_of})` : ''}`))
     if (page.decided?.length) L.push('What is decided when (its own questions):', ...page.decided.slice(0, QUESTIONS_SHOWN).map(questionLine))
     if (page.movers?.length) L.push('What moves it most:', ...page.movers.map(m => `- ${m.text}: ${m.helps ? 'helps' : 'hurts'}${m.from ? ` (asked at ${m.from})` : ''}${m.date ? `, decided ${m.dated === 'set' ? 'on' : 'about'} ${m.date}` : ''}`))

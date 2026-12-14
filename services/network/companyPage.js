@@ -65,12 +65,14 @@ export async function companyPage(symbol) {
         const nowText = (own.now ?? []).slice(0, 3).map(n => n.text).join(' ') || null
         return {
             symbol: sym, name: own.name, read, week: own.week ?? from?.week ?? null,
-            ...(() => { const x = read ? own : from; return { near: x?.near ?? null, far: x?.far ?? null, path: x?.path ?? [] } })(),
+            ...(() => { const x = read ? own : from; return { near: x?.near ?? null, far: x?.far ?? null, path: x?.path ?? [], warnings: x?.warnings ?? [] } })(),
             from: from ? { code: from.code, name: from.name, kind: from.kind } : null,
-            // The story: his, when the house trades it (one name, one story); else the network's NOW of it.
+            // The story: his, when the house trades it (one name, one story); else the network's weekly story of it
+            // (stories.js), else its NOW.
             story: trade?.story
                 ? { text: trade.story, written_on: String(trade.modeled_at ?? trade.made_at ?? '').slice(0, 10) || null, by: 'prometheus', ...paths }
-                : { text: nowText, written_on: own.week ?? null, by: 'network', ...paths },
+                : read && own.story ? { text: own.story.text, written_on: own.story.week, by: 'network', ...paths }
+                    : { text: nowText, written_on: own.week ?? null, by: 'network', ...paths },
             ...(trade === undefined ? { trade: null, trade_unread: true } : { trade: trade ? tradeView(trade) : null }),
             setups: trade && setupsDoc ? setupsView(setupsDoc, trade) : null,
             measured: profile && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(profile, s)?.bottom?.text ?? null])) : null,

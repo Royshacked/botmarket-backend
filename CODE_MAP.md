@@ -1470,6 +1470,15 @@ services/
                             events that might happen, searched in FOCUSES passes → `possibility` records naming the entities they
                             move; the most-moved entity of the highest layer asks each, ask.js possibilitiesOf). Add an area: one
                             entry in AREAS. prompts/network_find_possibilities.md; `network-week.mjs --find [--areas ...]`.
+  network/stories.js        THE WEEKLY STORIES (Roy, 2026-12-14): once a whole run is scored, one short call per entity read that week
+                            (prompts/network_story.md) writes its paragraph from its NOW, near / far, warnings and the questions moving
+                            it most, its own and those above it (the economy, the world): saved as the State's `story`, shown on its
+                            page and read by Axl. The ECONOMY and the WORLD (no value of their own) get theirs from their questions with
+                            odds and what they push on each sector (macroPrompt, prompts/network_story_macro.md), shown on top of the
+                            map (networkView `house`). `network-week.mjs --story [--codes ...]`.
+  network/warnings.js       THE WARNINGS (Roy, 2026-12-14): code only — a window's chance of a LARGE fall (crisis) or rise (upside) at
+                            NETWORK_WARN_AT (0.5), or up NETWORK_WARN_RISE (0.15) since the last week a whole run closed, from
+                            NETWORK_WARN_RISE_FROM (0.35); with the questions carrying it. On the entity and company pages and Axl's text.
   network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8; a gated round (companies) runs after scoring, only under parents with a gated call. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──

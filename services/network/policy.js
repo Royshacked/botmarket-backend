@@ -18,6 +18,10 @@
 //   NETWORK_SECTOR_MIN_OWN=8     a sector keeps at least this many open questions of its own (0: off)
 //   NETWORK_ECONOMY_NORMAL=on    the US economy's measures are set on their NORMAL range, not today's pace: an ordinary
 //                                reading moves nothing (off: today's pace, as every other entity)
+//   THE WARNINGS (warnings.js; Roy, 2026-12-14): a window's chance of a LARGE fall (crisis) or rise (upside)…
+//   NETWORK_WARN_AT=0.5          …at or past this (2026-12-14: "large" is a sum of many effects, reached in a quarter of all
+//                                windows — at 0.5 about 7% warn; the old network's 0.25 warned on nearly every entity)…
+//   NETWORK_WARN_RISE=0.15       …or up this much since last week, from NETWORK_WARN_RISE_FROM=0.35 or more
 //   PROTEUS_SETUP_VERDICTS=buy   Proteus draws setups on the trade's horizons with these verdicts (`buy`; `buy,sell`) — or
 //                                on a horizon a user asked for (Roy, 2026-12-13: "one gate for now is up industry and buy
 //                                trade"; mentor-house-setups.md)
@@ -41,6 +45,7 @@ export function policy() {
             lasts: { weeks: Math.max(1, Math.round(num('NETWORK_LASTS_WEEKS', 1))), quarters: Math.max(1, Math.round(num('NETWORK_LASTS_QUARTERS', 3))), years: Infinity },
         },
         own: { sector: Math.max(0, Math.round(num('NETWORK_SECTOR_MIN_OWN', 8))) },
+        warn: { at: num('NETWORK_WARN_AT', 0.5), rise: num('NETWORK_WARN_RISE', 0.15), from: num('NETWORK_WARN_RISE_FROM', 0.35) },
         economyNormal: (env('NETWORK_ECONOMY_NORMAL').toLowerCase() || 'on') !== 'off',
         setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
