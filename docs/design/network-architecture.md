@@ -807,3 +807,11 @@ The S&P he compares against stays on the old network until the indices are decid
   the economy's measures are set on their NORMAL range (`NETWORK_ECONOMY_NORMAL=on`). Re-asked the economy and the 11 sectors
   on dev: 6 / 9 near, 6 / 26 far; groups with an up call 8, a down call 31. Backup before: backups/network-before-economy-normal-2026-12-14.json.
   Next (Roy): the company gate will be made more sophisticated.
+- **2026-12-14 — the finder** (services/network/finder.js; Roy: "finds things that can emerge, finds big events that might
+  happen (openai ipo) … when finder finds something he goes for it … build it in a way that we can add areas"). At the start
+  of a whole run, before the refresh: AREAS `themes` (the theme finder, moved from the old network's watch; live at once when
+  reasonable, so the refresh adds it and the week asks it) and `possibilities` (seven focused search passes: listings, deals,
+  rulings, trade, conflicts, launches, credit → `possibility` records, set or assessed, naming the entities they move). The
+  entity a possibility moves most in the highest layer is the one to ask it (a timing question and its outcome, or one
+  question on a set day; `because: "finder: …"`) or says why not; the others see it and use that question. Dry run on dev:
+  12 found, OpenAI IPO among them, $0.34.

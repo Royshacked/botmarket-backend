@@ -6,6 +6,8 @@
 //   question   one of its open questions (§6)
 //   odds       one question's odds for one week (§8)
 //   influence  one answer → an entity's value, or another question's answer (§7); ended when a later mapping drops it
+//   possibility  something big that MIGHT happen (an IPO, a deal, a ruling, a conflict), found by the finder (finder.js), and
+//              the entities it would move: their asking turns it into questions (Roy, 2026-12-14)
 //   event      append only: what changed, when, why, by which run and model
 
 import { KINDS, kindOf } from './kinds.js'
@@ -20,6 +22,9 @@ export const TAGS = Object.freeze(['fact', 'reading'])
 export const CHANGES = Object.freeze(['created', 'changed'])
 /** The places an entity's asking accounts for: something that could make it win, and something that could make it lose. */
 export const PLACES = Object.freeze(['win', 'lose'])
+/** A possibility's date: SET (on a known day) or ASSESSED (no day: whether it happens by a day is its own question). */
+export const POSSIBILITY_DATES = Object.freeze(['set', 'assessed'])
+export const POSSIBILITY_STATUS = Object.freeze(['open', 'closed'])
 
 /** A real calendar day, YYYY-MM-DD. The one check of a day for every step. */
 export const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
@@ -97,6 +102,17 @@ export const RECORDS = Object.freeze({
             [!isAnswerRef(i.to) || (typeof i.shift === 'number' && i.shift >= -1 && i.shift <= 1 && i.shift !== 0), 'its shift on the answer is not between -1 and 1'],
             [isText(i.event) && isText(i.why) && isDay(i.week), 'it has no event, why or week'],
             [i.ended == null || (isDay(i.ended) && i.ended >= i.week), 'its end is not a day on or after its week'],
+        ]),
+    },
+    possibility: {
+        id: (p) => p.id,
+        check: (p) => firstBroken([
+            [isText(p.id) && isText(p.name) && isText(p.what), 'it has no id, name or what might happen'],
+            [POSSIBILITY_DATES.includes(p.date) && (p.date === 'set' ? isDay(p.on) : p.on === null), 'its date is not set on a day or assessed with none'],
+            [isList(p.touches) && p.touches.length > 0 && p.touches.every(t => isText(t.entity) && isText(t.why)), 'it moves no entity'],
+            [isList(p.evidence) && p.evidence.every(e => isDay(e.date) && isText(e.url) && isText(e.text)), 'its evidence is not dated items with links'],
+            [isDay(p.found_week) && POSSIBILITY_STATUS.includes(p.status), 'it has no week found or status'],
+            [p.status === 'open' || (isDay(p.closed?.week) && isText(p.closed?.why)), 'it is closed with no week or why'],
         ]),
     },
     event: {

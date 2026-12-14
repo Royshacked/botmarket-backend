@@ -4,6 +4,7 @@
 //   node scripts/network-week.mjs --codes macro,S_10 [--week ...] [--redo] [--apply]
 //   node scripts/network-week.mjs --score [--week ...] [--apply]       steps 7–8 alone (code, free)
 //   node scripts/network-week.mjs --show CODE [--week ...]              its score: the chances at each size, the call, why
+//   node scripts/network-week.mjs --find [--areas themes,possibilities] [--week ...] [--apply]   the finder alone (PAID)
 //   node scripts/network-week.mjs --grade                               grade what has come due (code, free; writes)
 import dns from 'node:dns'; dns.setServers(['8.8.8.8', '1.1.1.1'])
 import 'dotenv/config'
@@ -31,6 +32,7 @@ if (arg('--show')) {
     for (const e of s.scored.events) console.log(`  ${e.v > 0 ? '+' : ''}${e.v}  ${(events.get(e.event) ?? e.event).slice(0, 120)}`)
     process.exit(0)
 }
+if (args.includes('--find')) { const { findWeek } = await import('../services/network/finder.js'); const areas = arg('--areas')?.split(','); console.log(JSON.stringify({ week, ...(await findWeek(week, { apply, ...(areas ? { areas } : {}) })), applied: apply }, null, 1)); process.exit(0) }
 if (args.includes('--grade')) { const { gradeDue } = await import('../services/network/grade.js'); console.log(JSON.stringify(await gradeDue(), null, 1)); process.exit(0) }
 if (args.includes('--score')) { console.log(JSON.stringify({ week, ...(await scoreWeek(week, { apply })), applied: apply }, null, 1)); process.exit(0) }
 const codes = arg('--codes')?.split(',')

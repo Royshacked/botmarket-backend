@@ -22,6 +22,7 @@ export const STEPS = Object.freeze({
     find_news:        { model: LUNA },
     propose_theme:    { model: LUNA },
     find_themes:      { model: LUNA },
+    find_possibilities: { model: LUNA },
     // The daily look.
     daily_look:       { model: LUNA, effort: 'low' },
     company_look:     { model: LUNA, effort: 'low' },

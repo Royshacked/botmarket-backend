@@ -134,7 +134,7 @@ test('did it happen: two checks must agree; an answer settles its follow-ups und
 test('runWeek: steps 1–6 for one round before the next round starts, then the score once', async () => {
     // The asking step runs twice: its questions, and after the odds those off their middle asked again (one this time, then priced again).
     const order = [], step = (name) => async (week, { codes, recentre }) => { order.push(`${recentre ? 'recentre' : name}:${codes.join(',')}`); return { cost_usd: 0, questions: recentre && codes[0] === 'S_45' ? 1 : 0 } }
-    _setWeek({ runRow: async () => null, refresh: async () => ({}), read: async (r) => (r === 'entity' ? ENTITIES.filter(e => ['macro', 'S_45', '453010'].includes(e.code)) : []),
+    _setWeek({ runRow: async () => null, find: async () => ({ areas: {}, cost_usd: 0 }), refresh: async () => ({}), read: async (r) => (r === 'entity' ? ENTITIES.filter(e => ['macro', 'S_45', '453010'].includes(e.code)) : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })

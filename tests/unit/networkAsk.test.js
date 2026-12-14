@@ -274,3 +274,22 @@ test('the sectors\' own view and the economy\'s normal range (Roy, 2026-12-14): 
     const short = readAsked({ questions: [], places: [], under: [] }, WEEK, { ...ctx, minOwn: 8, own: [] })
     assert.ok(short.refused.some(r => /keeps at least 8 on its OWN business/.test(r)))
 })
+
+test('the finder\'s possibilities (Roy, 2026-12-14): the highest entity it moves asks it, the others use that question', async () => {
+    const { possibilitiesOf, possibilityLines } = await import('../../services/network/ask.js')
+    const by = new Map(ENTITIES.map(e => [e.code, e]))
+    const p = { id: 'p_ipo', name: 'OpenAI IPO', what: 'it may list', date: 'assessed', on: null, status: 'open', touches: [{ entity: 'S_45', why: 'AI spending' }, { entity: 'macro', why: 'the market' }] }
+    const [atSector] = possibilitiesOf(by.get('S_45'), by, [p]), [atEconomy] = possibilitiesOf(by.get('macro'), by, [p])
+    assert.equal(atSector.top, true, 'of the highest layer it moves, the first named (the most moved) asks it')
+    assert.deepEqual([atEconomy.top, atEconomy.by, atEconomy.why], [false, ['S_45'], 'the market'])
+    assert.equal(possibilitiesOf(by.get('S_45'), by, [{ ...p, status: 'closed' }]).length, 0)
+    assert.match(possibilityLines([atSector]).join('\n'), /YOURS TO ASK[\s\S]*TIMING question/)
+    assert.match(possibilityLines([atEconomy], (c) => c).join('\n'), /asked by S_45: use its question/)
+    assert.equal(whyNew('finder: OpenAI IPO', { week: WEEK, since: '2026-12-01', own: [], finder: [atSector] }), null)
+    assert.match(whyNew('finder: OpenAI IPO', { week: WEEK, since: '2026-12-01', own: [], finder: [] }), /no possibility/)
+    const ctx = { own: [], others: [], reaching: [], under: [], possibilities: [atSector] }
+    const missing = readAsked({ questions: [], places: [], under: [], possibilities: [] }, WEEK, ctx)
+    assert.ok(missing.refused.some(r => /P1 \(OpenAI IPO\): it is yours to ask/.test(r)))
+    const none = readAsked({ questions: [], places: [], under: [], possibilities: [{ ref: 'P1', answer: 'none', question: null, why: 'too small for the whole sector' }] }, WEEK, ctx)
+    assert.deepEqual(none.possibilities, [{ possibility: 'p_ipo', answer: 'none', question: null, why: 'too small for the whole sector', accounted: true }])
+})

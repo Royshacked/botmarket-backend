@@ -22,7 +22,7 @@ import { situationDb } from '../house/sourceDb.js'
 
 const LOG = '[network.week]'
 
-const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
+const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o), find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue }
 export function _setIO(io) { Object.assign(_io, io) }
 
 /**
@@ -36,15 +36,18 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
     // A WHOLE run brings the entities up to date first (2026-12-13): the companies Prometheus took on or dropped and the
     // themes made live since, each started or ended on the week's day (never deleted). A failure is logged and the run goes
     // on with the entities as recorded.
-    let refreshed = null
+    let refreshed = null, found = null
     if (!codes && apply) {
+        // THE FINDER first (finder.js; Roy, 2026-12-14): the themes it makes live are added by the refresh below and asked
+        // this week; its possibilities are asked by the entities they move. A failure is logged and the run goes on.
+        try { found = await _io.find(week, { apply: true }) } catch (err) { logger.warn(LOG, 'the finder did not run (the run goes on)', err.message) }
         try { refreshed = await _io.refresh({ day: week, apply: true }) } catch (err) { logger.warn(LOG, 'the entities were not refreshed (the run goes on)', err.message) }
     }
     const all = await _io.read('entity', { active_until: null }), byCode = new Map(all.map(e => [e.code, e]))
     const states = await _io.read('state', {}), last = lastStates(states, week)
     const done = new Set(states.filter(s => s.week === week).map(s => s.entity))
     const want = all.filter(e => KINDS[e.kind].hasState && (!codes || codes.includes(e.code)))
-    const out = { refreshed, rounds: [], score: null, closed: [], cost_usd: 0 }
+    const out = { found, refreshed, rounds: [], score: null, closed: [], cost_usd: found?.cost_usd ?? 0 }
     for (let round of roundsOf(want, byCode)) {
         // THE GATE (policy.js): a gated kind is run only under a parent with a call the settings name. The layers above are
         // scored first (code, free), so this week's calls decide. With `apply: false` the last saved scores decide.

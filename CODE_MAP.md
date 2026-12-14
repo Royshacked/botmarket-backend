@@ -1465,6 +1465,11 @@ services/
                             company gate (which sides, which windows — near / far; gatedCall); the windows and effect timing
                             (NETWORK_NEAR_MONTHS, NETWORK_FAR_END_MONTHS, NETWORK_STARTS_* / NETWORK_LASTS_*); companyOpen; the setup gate (PROTEUS_SETUP_VERDICTS:
                             buy for now) read by proteus/model.gatedTrade, with the users' asks
+  network/finder.js         THE FINDER (Roy, 2026-12-14): at the start of a whole run, AREAS each search one kind of thing and put it
+                            straight in the network — `themes` (theme finder → live at once when reasonable), `possibilities` (big
+                            events that might happen, searched in FOCUSES passes → `possibility` records naming the entities they
+                            move; the most-moved entity of the highest layer asks each, ask.js possibilitiesOf). Add an area: one
+                            entry in AREAS. prompts/network_find_possibilities.md; `network-week.mjs --find [--areas ...]`.
   network/week.js           runWeek: steps 1–6 round by round from the top (centring after the odds), then 7–8; a gated round (companies) runs after scoring, only under parents with a gated call. scripts/network-week.mjs (--codes,
                             --score, --show); scripts/network-ask.mjs, network-odds.mjs (--odds / --influences) for one step
   ── THE SITUATION NETWORK (docs/design/situation-network.md + -plan.md, 2026-11-23; industries only) ──

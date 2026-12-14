@@ -35,6 +35,8 @@ const _system = makePromptLoader(join(__dirname, '../../prompts/network_ask.md')
 /** Entities asked at the same time. */
 export const CONCURRENCY = 6
 export const PLACE_ANSWERS = Object.freeze(['new', 'existing', 'quiet'])
+/** How the entity a possibility of the finder's moves most highly accounts for it (Roy, 2026-12-14). */
+export const POSSIBILITY_ANSWERS = Object.freeze(['new', 'existing', 'none'])
 /** A question's date (Roy, 2026-12-12): SET (a calendar, a law, a contract) or ASSESSED (our estimate of when it happens). */
 export const DATES = Object.freeze(['set', 'assessed'])
 /** What a question asks about: a MEASURE that is always there (growth, a price, stocks) or a one-off EVENT (a readout, a
@@ -95,6 +97,7 @@ export const askSchema = () => obj({
     questions: list({ text: str, driver: str, today: str, answers: list({ key: str, label: str, moves: one(DIRECTIONS), size: one(SIZES), starts: maybeOne(STARTS), lasts: maybeOne(LASTS), then: str }),
         as_today: str, one_sided: str, by: str, date: one(DATES), asks: one(ASKS), timing: { type: 'boolean' }, decided_by: str, after: maybe, after_answer: maybe, because: str, why: str }),
     places: list({ side: one(PLACES), answer: one(PLACE_ANSWERS), question: maybe, why: str }),
+    possibilities: list({ ref: str, answer: one(POSSIBILITY_ANSWERS), question: maybe, why: str }),
     under: list({ entity: str, questions: { type: 'array', items: str }, why: str }),
 })
 
@@ -116,7 +119,21 @@ export function askContext(entity, byCode, week, records) {
     const beside = neighboursOf(entity, byCode).filter(c => !parents.has(c) && !under.has(c))
     const others = [...above, ...beside].flatMap(c => open.filter(q => q.entity === c).map(q => ({ q, from: c })))
     return { minOwn: entity.kind === 'sector' ? policy().own.sector : 0, own: open.filter(q => q.entity === entity.code), others, reaching: outlookOf(entity.code, week, records).reaching,
-        under: entity.under.filter(c => byCode.has(c)) }
+        under: entity.under.filter(c => byCode.has(c)), possibilities: possibilitiesOf(entity, byCode, records.possibilities ?? []) }
+}
+
+/**
+ * THE FINDER'S POSSIBILITIES that move an entity (finder.js; Roy, 2026-12-14) → `[{ p, why, top, by }]`: `top` when it is
+ * the ONE entity to ask it: of those it moves in the highest layer, the first the finder named (the most moved), so it is
+ * asked once and the others use that question, as an event asked above is never asked again. `why`: how it moves this
+ * one; `by`: the entity that asks it. Pure.
+ */
+export function possibilitiesOf(entity, byCode, possibilities) {
+    return possibilities.filter(p => p.status === 'open' && p.touches.some(t => t.entity === entity.code)).map(p => {
+        const known = p.touches.filter(t => byCode.has(t.entity)), layer = Math.min(...known.map(t => byCode.get(t.entity).layer))
+        const owner = known.find(t => byCode.get(t.entity).layer === layer)?.entity
+        return { p, why: p.touches.find(t => t.entity === entity.code).why, top: owner === entity.code, by: owner ? [owner] : [] }
+    })
 }
 
 const pct = (p) => (p == null ? '' : ` ${Math.round(p * 100)}%`)
@@ -144,9 +161,22 @@ export function askPrompt(entity, week, { state, measured = [], context, names =
         `ITS OWN QUESTIONS STILL OPEN (${own.length}):`, ...(own.length ? own.map((q, i) => askedLine(`Q${i + 1}`, q, odds)) : ['(none)']), '',
         `ASKED ABOVE IT AND BESIDE IT (${others.length}):`, ...(others.length ? others.map((o, i) => askedLine(`A${i + 1}`, o.q, odds, `[${name(o.from)}] `)) : ['(none)']), '',
         'WHAT REACHES IT FROM OTHERS\' QUESTIONS:', ...(reaching.length ? outlookLines({ entity: entity.code, questions: [], reaching }, names).slice(1) : ['(none)']), '',
+        ...possibilityLines(context.possibilities ?? [], name),
         `WHAT IS UNDER IT (${under.length}):`, ...(under.length ? under.map(c => `- ${c}: ${name(c)}`) : ['(nothing)']), '',
         ...(refused.length ? ['YOUR LAST ANSWER BROKE THESE RULES. Write the WHOLE answer again, with these put right:', ...refused.map(r => `- ${r}`), ''] : []),
         'Write its new questions, its two places and what is under it.'].filter(x => x !== null).join('\n')
+}
+
+/**
+ * The finder's possibilities in the prompt: what might happen, its date, why it moves this entity, and whose it is to ask.
+ * Pure.
+ */
+export function possibilityLines(possibilities, name = (c) => c) {
+    if (!possibilities.length) return []
+    const mine = possibilities.some(x => x.top)
+    return [`THE FINDER'S POSSIBILITIES (${possibilities.length}): big things that MIGHT happen, found on the web this week or before; not decided.`,
+        ...possibilities.map((x, i) => `P${i + 1}. ${x.p.name}: ${x.p.what} — ${x.p.date === 'set' ? `on ${x.p.on}` : 'no date: whether and when it happens is open'}; it moves this entity: ${x.why}${x.top ? ' [YOURS TO ASK]' : ` [asked by ${x.by.map(name).join(', ')}: use its question]`}`),
+        ...(mine ? ['Each one marked YOURS TO ASK is accounted for in `possibilities` (`ref` P1, P2, ...): `new` and the reference of your new question that asks it (no date: a TIMING question, "by <a day you assess>, will it have happened?", and its OUTCOME question under "it happens"; a set date: one question on that day; `because`: "finder: <its name>"); `existing` and a question already asked that asks it; or `none` and why it would not move its value after all.'] : []), '']
 }
 
 /** One written question held to the rules that need nothing but itself → `{ ok: true, value }` or `{ ok: false, reason }`. Pure. */
@@ -198,10 +228,12 @@ const moving = (q) => q.answers.filter(a => a.moves !== 'none')
  * ("place: win"); or a stretch of its timeline none of them is decided in ("gap: 2027-06-30": nothing of its own before it,
  * and this one is). An entity never asked before (`since` null) may ask anything. Pure.
  */
-export function whyNew(because, { week, since, happening = [], own = [], by = null, minOwn = 0 }) {
+export function whyNew(because, { week, since, happening = [], own = [], by = null, minOwn = 0, finder = [] }) {
     if (!since) return null
     const b = clean(because, 200)
     // A sector short of its own view may add to it (Roy, 2026-12-14).
+    // A possibility the finder found and that is this entity's to ask (Roy, 2026-12-14): no news item needed.
+    if (/^finder\s*:/i.test(b)) return finder.length ? null : 'it names no possibility of the finder\'s that is yours to ask: ask a new question only for what is new, or to fill an empty place'
     if (/^own view\b/i.test(b)) return minOwn && own.length < minOwn ? null : 'it already has the questions of its own it needs: ask a new question only for what is new, or to fill an empty place'
     const day = b.match(/^(\d{4}-\d{2}-\d{2})/)?.[1], place = b.match(/^place:\s*(win|lose)\b/i), gap = b.match(/^gap:\s*(\d{4}-\d{2}-\d{2})/i)
     if (day) return day > since && happening.some(i => i.as_of === day) ? null
@@ -234,7 +266,7 @@ export function readAsked(data, week, context, material = '') {
         if (!c.ok) { refused.push(`${name}: ${c.reason}.`); return null }
         const refs = refsIn(c.value.text, counts, material)
         if (refs.length) { refused.push(`${name}: its text names a reference (${refs.join(', ')}): a question is read without this list, so say what it hangs under in words.`); return null }
-        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own, by: c.value.by, minOwn: context.minOwn ?? 0 })
+        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own, by: c.value.by, minOwn: context.minOwn ?? 0, finder: (context.possibilities ?? []).filter(x => x.top) })
         if (stale) { refused.push(`${name}: ${stale}.`); return null }
         if (seen.has(same(c.value.text))) { refused.push(`${name} is already asked.`); return null }
         seen.add(same(c.value.text))
@@ -311,7 +343,17 @@ export function readAsked(data, week, context, material = '') {
         if (!ids.length && !why) { refused.push(`${code}, under it: neither a question nor why its own are enough.`); return { entity: code, questions: [], why, accounted: false } }
         return { entity: code, questions: ids, why, accounted: true }
     })
-    return { questions, places, under: below, refused }
+    // THE FINDER'S POSSIBILITIES (Roy, 2026-12-14): each one this entity is the highest to move is accounted for.
+    const found = (context.possibilities ?? []).map((x, i) => ({ ...x, ref: `P${i + 1}` })).filter(x => x.top).map(x => {
+        const a = (Array.isArray(data?.possibilities) ? data.possibilities : []).find(y => clean(y?.ref, 8) === x.ref), why = clean(a?.why)
+        const none = (reason) => { refused.push(`${x.ref} (${x.p.name}): ${reason}.`); return { possibility: x.p.id, answer: a?.answer ?? null, question: null, why, accounted: false } }
+        if (!a) return none('it is yours to ask and was not accounted for')
+        if (a.answer === 'none') return why ? { possibility: x.p.id, answer: 'none', question: null, why, accounted: true } : none('none without a reason')
+        const hit = named(a.question)
+        if (!hit || (a.answer === 'new') !== /^N\d+$/.test(clean(a.question, 12))) return none(`it names no ${a.answer === 'new' ? 'new' : 'existing'} question that stands`)
+        return { possibility: x.p.id, answer: a.answer, question: hit.id, why, accounted: true }
+    })
+    return { questions, places, under: below, possibilities: found, refused }
 }
 
 /** Is answer `a` better than `b`: more places filled, then more under accounted for, then less refused? Pure. */
@@ -344,7 +386,7 @@ export async function askEntity(entity, week, { state, measured = [], context, n
         return { ok: false, reason: `the asking call failed: ${why}`, cost_usd: cost }
     }
     const questions = best.questions.map(q => ({ ...q, entity: entity.code, asked_week: week, status: 'open', answered: null }))
-    return { ok: true, questions, asked: { places: best.places, under: best.under.map(({ accounted: _, ...u }) => u), gaps: best.refused, model, run }, cost_usd: cost }
+    return { ok: true, questions, asked: { places: best.places, under: best.under.map(({ accounted: _, ...u }) => u), possibilities: (best.possibilities ?? []).map(({ accounted: _, ...p }) => p), gaps: best.refused, model, run }, cost_usd: cost }
 }
 
 /**
@@ -385,7 +427,7 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
     // The week each entity was last asked before this one: what is new is what came since.
     const since = new Map()
     for (const s of allStates) if (s.week < week && s.asked && !(since.get(s.entity) >= s.week)) since.set(s.entity, s.week)
-    const [influences, oddsAll] = await Promise.all([_io.read('influence', {}), _io.read('odds', {})])
+    const [influences, oddsAll, possibilities] = await Promise.all([_io.read('influence', {}), _io.read('odds', {}), _io.read('possibility', {}).catch(() => [])])
     const odds = latestOdds(oddsAll, week)
     // `recentre`: once its questions are priced, an entity with a range question off its middle is asked again (offCentre).
     const off = recentre ? Map.groupBy(offCentre((await _io.read('question', { status: 'open' })).filter(q => q.asked_week <= week), odds), o => o.q.entity) : null
@@ -402,7 +444,7 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
                 const mine = off?.get(e.code) ?? [], gone = withFollowUps(mine.map(o => o.q.id), questions)
                 const again = recentre ? questions.filter(q => gone.has(q.id) && !q.by_writer) : redo ? questions.filter(q => q.entity === e.code && q.asked_week === week && !q.by_writer) : []
                 questions = questions.filter(q => !again.includes(q))
-                const context = askContext(e, byCode, week, { questions, odds: oddsAll, influences })
+                const context = askContext(e, byCode, week, { questions, odds: oddsAll, influences, possibilities })
                 const told = mine.map(o => `"${clean(o.q.text, 160)}" was dropped: its answer "${o.answer.label}" is priced ${Math.round(o.p * 100)}%, so its as-today range is not where it is likely to go on. Ask it again with as today on the path it is most likely on (its pace, the usual for that time of year) and the better and worse answers past it.`)
                 // With no open question of its own there is nothing to pile onto, and one asked again is not new: asked as if for the first time.
                 const symbol = KINDS[e.kind].reports ? e.facts?.symbol : null, results = symbol ? await _io.results(symbol, week) : null

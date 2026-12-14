@@ -47,7 +47,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     ents[0].under = ['453010', '451020']; ents[1].under = ['C_A']; ents[2].under = ['C_B']
     const order = [], step = (name) => async (week, { codes }) => { order.push(`${name}:${codes.join(',')}`); return { cost_usd: 0 } }
     const states = [{ entity: '453010', week: 'W', scored: { near: { call: { side: 'up', size: 'small' } }, far: null } }, { entity: '451020', week: 'W', scored: { near: { call: null }, far: null } }]
-    _setWeek({ runRow: async () => null, refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
+    _setWeek({ runRow: async () => null, find: async () => { order.push('find'); return { areas: {}, cost_usd: 0.25 } }, refresh: async () => { order.push('refresh'); return { created: 0 } }, picks: async () => new Set(), read: async (r) => (r === 'entity' ? ents : r === 'state' ? states : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
@@ -55,15 +55,18 @@ test('runWeek: the layers above are scored before the companies, and a company u
     assert.deepEqual(r.closed, ['C_B'])
     assert.ok(order.includes('read:C_A') && !order.some(x => x.includes('C_B')), 'only the company under an up call is read')
     assert.ok(order.indexOf('score') < order.indexOf('read:C_A'), 'scored before the companies are read')
-    assert.equal(order[0], 'refresh', 'a whole run brings the entities up to date first')
+    assert.deepEqual(order.slice(0, 2), ['find', 'refresh'], 'a whole run runs the finder, then brings the entities up to date')
+    assert.equal(r.cost_usd, 0.25, 'the finder\'s cost is the run\'s')
     assert.deepEqual(r.refreshed, { created: 0 })
     // A run of some codes (a pick, a theme) never refreshes; a failed refresh is logged and the run goes on.
     order.length = 0
     await withEnv({}, () => runWeek('W', { codes: ['453010'] }))
-    assert.ok(!order.includes('refresh'))
-    _setWeek({ refresh: async () => { throw new Error('db') } })
+    assert.ok(!order.includes('refresh') && !order.includes('find'))
+    _setWeek({ refresh: async () => { throw new Error('db') }, find: async () => { throw new Error('search') } })
     const failed = await withEnv({}, () => runWeek('W'))
     assert.equal(failed.refreshed, null)
+    assert.equal(failed.found, null, 'a failed finder is logged and the run goes on')
+    _setWeek({ find: async () => ({ areas: {}, cost_usd: 0 }) })
     _setWeek({ refresh: async () => { order.push('refresh'); return { created: 0 } } })
 })
 

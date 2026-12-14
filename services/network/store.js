@@ -12,7 +12,7 @@ import { RECORDS } from './records.js'
 
 export const COLLECTIONS = Object.freeze({
     entity: 'network_entities', state: 'network_states', question: 'network_questions',
-    odds: 'network_odds', influence: 'network_influences', event: 'network_events',
+    odds: 'network_odds', influence: 'network_influences', event: 'network_events', possibility: 'network_possibilities',
 })
 
 const _deps = { db: () => situationDb(), writeDb: () => situationWriteDb(), now: () => new Date().toISOString() }
