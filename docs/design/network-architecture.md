@@ -828,3 +828,23 @@ The S&P he compares against stays on the old network until the indices are decid
   forecast of their own, so theirs is written from their NOW, their open questions with odds by the day decided, and what
   they push on each sector (each live influence of their answers: chance × size, added up), with the sectors' warnings. On
   their pages (no odds chart there) and at the top of the Forecast view's map, the house's weekly read.
+- **2026-12-14 — the indices** (Roy: "the indices will have their state — the output of sectors and economy; they will have
+  their questions; their trade assessed by Prometheus and their setup by Proteus … on the level of industries, straight to
+  Prometheus"). Four: the S&P 500, Nasdaq-100, Russell 2000 and the Dow (DIA). An index's parents are its sectors and its
+  parent route their weights — its fund's look-through sector weights from FMP (kinds.fundWeights, refreshed with the
+  entities; a failed read keeps the recorded ones) — so its move is its sectors' moves, weighted: the economy and the world
+  reach it through them. It has a NOW and questions of its own, only what no sector sees (concentration, index events, rules
+  on index funds); it is read with the industries (layer 2), after its sectors; it sends nothing and is no one's neighbour
+  and under no one (it is still an output). Prometheus's S&P bar now reads the new network's M_SPY (state.spyHead) — the
+  old network's head is no longer read by him. Not yet: Prometheus's and Proteus's trades on the indices (how an index's
+  target is priced is open). First run on dev (2026-12-12): no index call; S&P near up 41% / down 29%, far 36 / 34.
+  THE INDICES TRADED (same day): Prometheus gets every index the network scored that week, ungated, first in his queue
+  (layer.planNames), and trades its fund (SPY, QQQ, IWM, DIA). It is priced like a company, a P/E × forward EPS: the fund's
+  forward EPS is its price × its members' forward earnings yield (network/indexEarnings.js) — the members APPROXIMATED from
+  our own data (Roy: "approximate from our own data … when we make money we will have the full FMP plan"; the member lists
+  and fund holdings are a paid FMP tier): the S&P the 500 largest US commons by cap, the Nasdaq-100 the 100 largest on Nasdaq
+  outside finance (its foreign members missed), the Russell 2000 ranks 1,001-3,000, the Dow its 30 by name (as known
+  2026-12-14), weighted by price; earnings the engine's analyst snapshots, next twelve months. Coverage on dev: 99.9 / 100 /
+  95.6 / 100%. Its verdict is judged against itself (Roy: "compare them to themselves" — pricing.marketWindow `self`: up at
+  60%+, likelier than down, a target above today's). Proteus sets it up as any trade. Its page is the fund's company page
+  (the map's market tiles open it). Dry run on SPY: HOLD on two horizons, PT about $703 and $712, $0.01.

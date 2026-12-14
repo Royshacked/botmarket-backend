@@ -21,6 +21,7 @@ function fakeDb() {
 }
 
 const FACTS = {
+    indexWeights: new Map([['M_SPY', { S_45: 0.6, S_40: 0.4 }]]),
     themes: [{ code: 'T_ai', name: 'AI', description: 'AI makers.', members: [{ symbol: 'NVDA' }, { symbol: 'MSFT' }, { symbol: 'AMD' }] }],
     covered: ['NVDA', 'JPM', 'ZZZ'],
     gics: new Map([['NVDA', { sub: '45301020', sector: '45', name: 'NVIDIA' }], ['MSFT', { sub: '45103020', sector: '45', name: 'Microsoft' }], ['AMD', { sub: '45301020', sector: '45', name: 'AMD' }], ['JPM', { sub: '40101010', sector: '40', name: 'JPMorgan' }]]),
@@ -38,7 +39,10 @@ test('every code has exactly one kind, and every kind an entry of the same shape
 
 test('linkEntities: each kind found the same way; parents exist; under is the other way round', () => {
     const all = linkEntities(FACTS, INDUSTRIES), by = new Map(all.map(e => [e.code, e]))
-    assert.deepEqual(Object.fromEntries(Object.keys(KINDS).map(k => [k, all.filter(e => e.kind === k).length])), { economy: 1, world: 1, sector: 11, industry: 2, theme: 1, company: 3, index: 3 })
+    assert.deepEqual(Object.fromEntries(Object.keys(KINDS).map(k => [k, all.filter(e => e.kind === k).length])), { economy: 1, world: 1, sector: 11, industry: 2, theme: 1, company: 3, index: 4 })
+    // THE INDICES (Roy, 2026-12-14): their parents are their sectors, by weight; they are under no one and no one's neighbour.
+    assert.deepEqual([by.get('M_SPY').parents, by.get('M_SPY').layer, by.get('M_QQQ').parents], [['S_45', 'S_40'], 2, []])
+    assert.ok(!by.get('S_45').under.includes('M_SPY'), 'an index is not under its sectors')
     assert.deepEqual(by.get('S_45').parents, ['macro', 'world'])
     assert.deepEqual(by.get('macro').under, by.get('world').under)
     assert.equal(by.get('macro').under.length, 11)
@@ -105,11 +109,14 @@ test('refreshEntities: the kept-by-hand added; a dry run writes nothing', async 
     const db = fakeDb()
     storeDeps({ db: async () => db, now: () => `${DAY}T10:00:00Z` })
     entityDeps({ db: async () => db, themes: async () => FACTS.themes, covered: async () => FACTS.covered,
-        engineDb: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [...FACTS.gics].map(([symbol, g]) => ({ symbol, name: g.name, sub_code: g.sub, sector_code: g.sector })) }) }) }) })
+        engineDb: async () => ({ collection: () => ({ find: () => ({ toArray: async () => [...FACTS.gics].map(([symbol, g]) => ({ symbol, name: g.name, sub_code: g.sub, sector_code: g.sector })) }) }) }),
+        fundSectors: async (s) => (s === 'SPY' ? [{ sector: 'Technology', weightPercentage: '60%' }, { sector: 'Financial Services', weightPercentage: 40 }] : null), recorded: async () => [] })
     const dry = await refreshEntities({ day: DAY, add: INDUSTRIES })
-    assert.deepEqual([dry.created, dry.by_kind.industry, (db.data.get(COLLECTIONS.entity) ?? []).length, db.data.has(COLLECTIONS.event)], [22, 2, 0, false])
+    assert.deepEqual([dry.created, dry.by_kind.industry, (db.data.get(COLLECTIONS.entity) ?? []).length, db.data.has(COLLECTIONS.event)], [23, 2, 0, false])
     const r = await refreshEntities({ day: DAY, add: INDUSTRIES, apply: true })
-    assert.deepEqual([r.created, r.by_kind.company], [22, 3])
-    assert.equal((await refreshEntities({ day: DAY, apply: true })).same, 22, 'the industries stay as recorded')
+    assert.deepEqual([r.created, r.by_kind.company], [23, 3])
+    assert.deepEqual(db.data.get(COLLECTIONS.entity).find(e => e.code === 'M_SPY').facts.weights, { S_45: 0.6, S_40: 0.4 }, 'the fund\'s sector weights')
+    entityDeps({ fundSectors: async () => { throw new Error('down') }, recorded: async () => db.data.get(COLLECTIONS.entity).filter(e => e.kind === 'index') })
+    assert.equal((await refreshEntities({ day: DAY, apply: true })).same, 23, 'the industries stay as recorded; an index not read keeps its weights')
     await assert.rejects(refreshEntities({ day: DAY, add: [{ code: 'T_x', name: 'x' }] }), /keeps by hand/)
 })

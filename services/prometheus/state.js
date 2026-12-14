@@ -21,7 +21,8 @@
 
 import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
-import { readHead } from '../situation/networkView.js'
+import { read as readNetwork } from '../network/store.js'
+import { indexOfSymbol } from '../network/kinds.js'
 import { LOOK, MIN_CAP, itemLabel } from '../house/companyLook.js'
 import { companyView } from '../network/company.js'
 import { getPriceTargetConsensus, getGradesConsensus, getRatingActions } from '../../providers/fmp.provider.js'
@@ -47,8 +48,9 @@ const up = (s) => String(s ?? '').trim().toUpperCase()
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS)
 
 const _deps = {
-    // The old network's head, read for its S&P only (marketOf) until the indices are decided.
-    head: () => readHead(),
+    // THE NEW NETWORK'S S&P (Roy, 2026-12-14: the indices are scored from their sectors): its latest scored State, in the
+    // shape marketOf reads.
+    head: async () => spyHead(await readNetwork('state', { entity: 'M_SPY' })),
     view: (symbol, gics) => companyView(symbol, { gics }),
     db: () => situationDb(),
     engineDb: () => getEngineDb(),
@@ -74,6 +76,18 @@ export function marketOf(head, spySigma = null) {
     const r = (head?.market ?? []).find(x => x.code === 'M_SPY')
     const w = (x) => (x && typeof x.p_win === 'number' ? { p_win: x.p_win, p_lose: x.p_lose } : null)
     return r ? { near: w(r.near), far: w(r.far), sigma: spySigma ?? null } : null
+}
+
+/**
+ * The S&P 500's States in the new network → `{ as_of, market: [{ code: 'M_SPY', near: { p_win, p_lose }, far }] }` from its
+ * latest scored week (its chance to rise / fall at all: the score's smallest size), or null with none. A window the network
+ * finds not clear is null (no BUY or SELL judged on it). Pure.
+ */
+export function spyHead(states) {
+    const st = [...(states ?? [])].filter(s => s.scored).sort((a, b) => b.week.localeCompare(a.week))[0]
+    if (!st) return null
+    const w = (x) => (x?.win && x?.lose ? { p_win: x.win[0], p_lose: x.lose[0] } : null)
+    return { as_of: st.week, market: [{ code: 'M_SPY', near: w(st.scored.near), far: w(st.scored.far) }] }
 }
 
 /** The S&P's own symbol: its profile's σ sizes the S&P's expected move. */
@@ -202,7 +216,8 @@ export function stateText(st, { handle = (id) => id } = {}) {
     const L = []
     L.push(`# ${st.symbol}${st.name ? ` — ${st.name}` : ''} (state as of ${st.as_of})`)
     L.push(`Price ${money(st.price)} · σ day ${pct(st.sigma?.day)} · swing (a month) ${pct(st.sigma?.swing)} · long ${pct(st.sigma?.long)}${st.illiquid ? ' · ILLIQUID (a mark, not a block)' : ''}`)
-    L.push(`Baskets: ${st.baskets.map(b => `${b.level} ${b.name}`).join(' · ') || 'none the network scores'}${st.classified ? '' : ' (not classified)'}`)
+    if (st.index) L.push('AN INDEX FUND: its index is the network\'s output of its sectors (weighted by its fund), the economy and the world, plus its own questions. It has no filings, calls or Street; price it on a P/E × its forward EPS (its members\' estimates, given in the base). Its verdict is judged against itself: no S&P bar.')
+    L.push(`${st.index ? 'Its sectors' : 'Baskets'}: ${st.baskets.map(b => `${b.level} ${b.name}`).join(' · ') || 'none the network scores'}${st.classified || st.index ? '' : ' (not classified)'}`)
     L.push('')
     L.push('## What the network calls')
     if (!st.network) L.push('No network run could be read.')
@@ -326,7 +341,10 @@ export async function companyState(symbol, deps = _deps) {
     const state = {
         symbol: sym, as_of: today, name: company?.name ?? null,
         classified: Boolean(company), baskets,
-        network: view ? { run_id: null, as_of: view.week, near: callAt(view, 'near'), far: callAt(view, 'far'), own_part: Boolean(view.entity), market: marketOf(head, sigmaOf(spyProfile)) } : null,
+        network: view ? { run_id: null, as_of: view.week, near: callAt(view, 'near'), far: callAt(view, 'far'), own_part: Boolean(view.entity),
+            // An index fund is judged against itself (pricing.marketWindow; Roy, 2026-12-14), a company against the S&P.
+            market: indexOfSymbol(sym) ? { self: true } : marketOf(head, sigmaOf(spyProfile)) } : null,
+        index: Boolean(indexOfSymbol(sym)),
         new_to_network: !view?.entity,
         above, company: company_paths,
         questions: questionsOf([...above, ...company_paths.up, ...company_paths.down], view?.nodes ?? []),

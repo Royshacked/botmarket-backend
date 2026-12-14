@@ -17,7 +17,7 @@
 
 import { read } from './store.js'
 import { latestOdds } from './outlook.js'
-import { basketOf } from './kinds.js'
+import { basketOf, indexOfSymbol } from './kinds.js'
 
 const _io = { read: (...a) => read(...a), now: () => Date.now() }
 export function _setIO(io) { Object.assign(_io, io); _snap = null }
@@ -114,7 +114,8 @@ export function aboveOf(code, parents, { questions, influences, byId, odds, byCo
  * sub-industry code, for a name the network does not run.
  */
 export async function companyView(symbol, { gics = null } = {}) {
-    const code = companyCode(symbol)
+    // AN INDEX FUND's view is its index's (Roy, 2026-12-14: SPY reads M_SPY — its sectors above it, its own questions).
+    const code = indexOfSymbol(symbol)?.code ?? companyCode(symbol)
     const { entities, states, open, answered, odds: allOdds, influences } = await snapshot()
     const byCode = new Map(entities.map(e => [e.code, e])), entity = byCode.get(code) ?? null
     const parents = entity ? entity.parents : parentsOf(symbol, gics ?? '', byCode)

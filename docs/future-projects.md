@@ -171,3 +171,11 @@ Roy, 2026-12-06: a third window could not be graded for years.
 - **And the finder:** a future AREA of services/network/finder.js — "where is the crowd piling in or out?" — one entry in
   AREAS.
 - Design it once the finder has run a few weeks.
+
+## 8. The full FMP plan: the real index members (Roy, 2026-12-14)
+
+"When we make money we will have the full FMP plan." Its fund holdings (`/etf/holdings`) and member lists
+(`/sp500-constituent`, `/nasdaq-constituent`, `/dowjones-constituent`) return 402 on our plan today, so the indices'
+members are approximated from the screener (services/network/indexEarnings.js) and their sector weights come from the
+look-through endpoint. With the plan: read the real members and weights there (the Nasdaq-100's foreign members, the
+Russell's real list, the Dow's current 30), one change in `membersOf`.

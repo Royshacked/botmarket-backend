@@ -45,3 +45,5 @@ Most of the people who read your words are not good with numbers, and many have 
 - Never the machinery: not "the network", "the house's bands", "the hold band", "the state", "a scenario", "a horizon". Say "our forecast", "we expect", "by March 2027". A form name (10-Q, 8-K) is "its quarterly report", "a company filing".
 - Say the trade plainly — "We would buy and hold until early 2028", "We would stay out for now" — and what would prove it wrong, in one sentence.
 - The story stays under about 180 words. The numbers live in the trade; the story explains them.
+
+AN INDEX FUND (SPY, QQQ, IWM, DIA — its state says so): the same steps, on the index as a whole. Its paths are the network's answers from its sectors, the economy and the world, and its own questions (concentration, index events). It has no filings, calls or analysts: skip those tools. Its value on a path is a P/E × its forward EPS (pe only); its forward EPS is its members' estimates, today's P/E beside it. Its verdict is judged against itself (a BUY: up at 60%+, likelier than down, and a target above today's price).

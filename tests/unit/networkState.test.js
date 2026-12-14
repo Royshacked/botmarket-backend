@@ -58,7 +58,7 @@ test('lastStates and layersOf', () => {
     assert.deepEqual(layersOf(ENTITIES.filter(e => e.layer !== null)), [1, 2])
 })
 
-test('stateWeek: the top layer first; the index writes none; one written this week is left; a failure stops nothing', async () => {
+test('stateWeek: the top layer first; the index writes its own now (2026-12-14); one written this week is left; a failure stops nothing', async () => {
     const order = [], saved = []
     _setIO({
         read: async (record) => (record === 'entity' ? ENTITIES : record === 'state' ? [{ entity: 'world', week: WEEK }] : []),
@@ -69,7 +69,8 @@ test('stateWeek: the top layer first; the index writes none; one written this we
     })
     const r = await stateWeek(WEEK)
     assert.deepEqual(order.map(l => [...new Set(l)]), [[1], [2]])
-    assert.equal(saved.some(s => s.entity === 'world' || s.entity.startsWith('M_')), false)
+    assert.equal(saved.some(s => s.entity === 'world'), false)
+    assert.ok(saved.some(s => s.entity.startsWith('M_')), 'an index has a NOW of its own')
     assert.deepEqual([r.written, r.failed.map(f => f.code)], [ENTITIES.filter(e => e.layer !== null).length - 2, ['451020']])
     assert.deepEqual(saved.find(s => s.entity === '453010').parent_moves.map(m => m.with), ['S_45', 'M_SPY'], 'its parent and the index, not a neighbour')
     assert.ok(stateLines(saved.find(s => s.entity === '453010')).join('\n').includes('HOW IT MOVES WITH WHAT IS ABOVE IT (code):'))

@@ -31,8 +31,8 @@ test('basketOf and the members of a group kind', () => {
 })
 
 test('measuredWith: its parents, then every index', () => {
-    assert.deepEqual(measuredWith(by.get('C_NVDA'), by), ['453010', 'T_chips', 'M_SPY', 'M_QQQ', 'M_IWM'])
-    assert.deepEqual(measuredWith(by.get('M_SPY'), by), ['M_QQQ', 'M_IWM'])
+    assert.deepEqual(measuredWith(by.get('C_NVDA'), by), ['453010', 'T_chips', 'M_SPY', 'M_QQQ', 'M_IWM', 'M_DIA'])
+    assert.deepEqual(measuredWith(by.get('M_SPY'), by), ['M_QQQ', 'M_IWM', 'M_DIA'])
 })
 
 test('movesOf: a company against its group without itself; no line, no move', () => {
@@ -60,12 +60,23 @@ test('measureMoves: the engine\'s prices, a fund\'s from the router; a company t
         db: async () => ({ collection: () => ({ bulkWrite: async (ops) => saved.push(...ops) }) }) })
     const r = await measureMoves()
     assert.equal(r.ok, true)
-    assert.deepEqual(asked.filter(s => !s.startsWith('XL')).sort(), ['IWM', 'QQQ', 'SPY'], 'every fund from the router, every company from the engine')
-    assert.equal(asked.length, 3 + 11)
+    assert.deepEqual(asked.filter(s => !s.startsWith('XL')).sort(), ['DIA', 'IWM', 'QQQ', 'SPY'], 'every fund from the router, every company from the engine')
+    assert.equal(asked.length, 4 + 11)
     assert.deepEqual(r.gaps, ['IWM: no bars'])
     const nvda = r.rows.find(x => x._id === 'C_NVDA').moves.map(m => m.with)
     assert.equal(nvda.includes('T_chips'), false, 'AMD trades too little: the theme is NVDA alone')
     assert.equal(saved.length, r.rows.length)
     assert.deepEqual([isCommon({ symbol: 'FITB-PM' }), isCommon({ symbol: 'X', name: '7.25% notes due 2085' }), isCommon({ symbol: 'BRK-A' })], [false, false, true])
     assert.equal(dollarVolume({ dates: ['2026-01-01', '2026-01-02'], close: [10, 20], volume: [1, 1] }, '2026-01-01'), 10)
+})
+
+test('an index\'s parent moves are its fund\'s sector weights (Roy, 2026-12-14), told as shares', async () => {
+    const { parentMovesOf, moveLine } = await import('../../services/network/moves.js')
+    const { fundWeights } = await import('../../services/network/kinds.js')
+    const w = fundWeights([{ sector: 'Technology', weightPercentage: 30 }, { sector: 'Information Technology', weightPercentage: 10 }, { sector: 'Healthcare', weightPercentage: '60%' }, { sector: 'Crypto', weightPercentage: 5 }])
+    assert.deepEqual(w, { S_45: 0.4, S_35: 0.6 }, 'FMP\'s names read as GICS sectors; unknown ones left out; shares sum to 1')
+    assert.equal(fundWeights([]), null)
+    const moves = parentMovesOf({ code: 'M_SPY', kind: 'index', parents: ['S_45', 'S_35'], facts: { weights: w } }, new Map())
+    assert.deepEqual(moves.map(m => [m.with, m.ratio, m.weight]), [['S_45', 0.4, true], ['S_35', 0.6, true]])
+    assert.equal(moveLine(moves[0], 'Information Technology'), 'Information Technology is 40% of it (its fund\'s sector weight).')
 })

@@ -1470,6 +1470,13 @@ services/
                             events that might happen, searched in FOCUSES passes → `possibility` records naming the entities they
                             move; the most-moved entity of the highest layer asks each, ask.js possibilitiesOf). Add an area: one
                             entry in AREAS. prompts/network_find_possibilities.md; `network-week.mjs --find [--areas ...]`.
+  network/kinds.js (index)  THE INDICES (2026-12-14): S&P 500, Nasdaq-100, Russell 2000, Dow — parents their sectors, the parent route
+                            their fund's sector weights (fundWeights, FUND_SECTORS; entities.readIndexWeights); a NOW and their own
+                            questions (concentration, index events); read with the industries; send nothing. Prometheus's S&P bar
+                            reads M_SPY (prometheus/state.spyHead).
+  network/indexEarnings.js  AN INDEX FUND'S FORWARD EPS (2026-12-14): members approximated from FMP's screener by each index's rule
+                            (kinds.INDICES `members`), their next-twelve-months earnings from the engine's estimate snapshots → the
+                            fund's forward EPS and P/E (indexForward); Prometheus prices SPY/QQQ/IWM/DIA on it (pricing.valuationBase).
   network/stories.js        THE WEEKLY STORIES (Roy, 2026-12-14): once a whole run is scored, one short call per entity read that week
                             (prompts/network_story.md) writes its paragraph from its NOW, near / far, warnings and the questions moving
                             it most, its own and those above it (the economy, the world): saved as the State's `story`, shown on its

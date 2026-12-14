@@ -16,7 +16,7 @@
 // (swing), far what acts after (long term). Pure where it can be; the reads are in `_io`.
 
 import { read } from './store.js'
-import { KINDS } from './kinds.js'
+import { KINDS, INDICES } from './kinds.js'
 import { latestOdds } from './outlook.js'
 import { policy } from './policy.js'
 import { latestWarnings } from './warnings.js'
@@ -46,7 +46,9 @@ export async function readSymbols() {
     try {
         const states = await _io.read('state', {}, { projection: { entity: 1, week: 1 } })
         const week = states.map(s => s.week).sort().at(-1)
-        return new Set(states.filter(s => s.week === week && /^C_/.test(s.entity)).map(s => s.entity.slice(2)))
+        // An index read this week counts as its fund (Roy, 2026-12-14: SPY, QQQ, IWM, DIA are traded).
+        const funds = new Map(INDICES.map(i => [i.code, i.symbol]))
+        return new Set(states.filter(s => s.week === week && (/^C_/.test(s.entity) || funds.has(s.entity))).map(s => funds.get(s.entity) ?? s.entity.slice(2)))
     } catch (err) {
         logger.warn(LOG, 'the read companies were not read', err.message)
         return new Set()
@@ -107,7 +109,7 @@ export async function networkView({ window = 'near' } = {}) {
         if (!week) return { week: null }
         const row = (e) => {
             const s = last.get(e.code)
-            return { code: e.code, name: e.name, kind: e.kind, sector: e.kind === 'industry' ? (e.parents.find(p => p.startsWith('S_')) ?? null) : null,
+            return { code: e.code, name: e.name, kind: e.kind, ...(e.kind === 'index' ? { symbol: e.facts?.symbol ?? null } : {}), sector: e.kind === 'industry' ? (e.parents.find(p => p.startsWith('S_')) ?? null) : null,
                 near: windowView(s?.scored?.near), far: windowView(s?.scored?.far), heat: windowView(s?.scored?.[window]), week: s?.week ?? null }
         }
         const of = (kind) => entities.filter(e => e.kind === kind && KINDS[kind]?.calls !== false).map(row)
@@ -118,7 +120,7 @@ export async function networkView({ window = 'near' } = {}) {
             const s = told.filter(x => x.entity === e.code && x.story?.text).sort((a, b) => b.week.localeCompare(a.week))[0]
             return s ? { code: e.code, kind: e.kind, name: e.name, text: s.story.text, week: s.story.week } : null
         }).filter(Boolean).sort((a, b) => (a.kind === 'economy' ? -1 : 1) - (b.kind === 'economy' ? -1 : 1))
-        return { week, window, house, sectors: of('sector'), industries: of('industry'), themes: of('theme') }
+        return { week, window, house, indices: of('index'), sectors: of('sector'), industries: of('industry'), themes: of('theme') }
     } catch (err) {
         logger.warn(LOG, 'the view was not read', err.message)
         return { week: null, error: 'not read' }

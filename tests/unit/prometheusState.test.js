@@ -186,3 +186,13 @@ test('companyState: the network\'s S&P carries SPY\'s σ — the size of its exp
     const gone = await companyState('ACME', fakeDeps({ head: async () => ({ ...head(), market: [spyRow] }), profile: async (s) => { if (s === 'SPY') throw new Error('no bars'); return profile(s) } }))
     assert.deepEqual([gone.gaps, gone.network.market.sigma], [['spy_sigma'], null])
 })
+
+test('spyHead: the new network\'s S&P (Roy, 2026-12-14) — its latest scored week, its chance to rise / fall at all', async () => {
+    const { spyHead, marketOf } = await import('../../services/prometheus/state.js')
+    const st = [{ entity: 'M_SPY', week: '2026-12-05', scored: { near: { win: [0.1, 0, 0], lose: [0.9, 0, 0] }, far: null } },
+        { entity: 'M_SPY', week: '2026-12-12', scored: { near: { win: [0.62, 0.3, 0.1], lose: [0.3, 0.1, 0.02] }, far: null } }, { entity: 'M_SPY', week: '2026-12-19' }]
+    const h = spyHead(st)
+    assert.deepEqual(h, { as_of: '2026-12-12', market: [{ code: 'M_SPY', near: { p_win: 0.62, p_lose: 0.3 }, far: null }] })
+    assert.deepEqual(marketOf(h, 0.05), { near: { p_win: 0.62, p_lose: 0.3 }, far: null, sigma: 0.05 })
+    assert.equal(spyHead([]), null)
+})

@@ -37,11 +37,47 @@ export const SECTORS = Object.freeze([
 ])
 
 /** The indices: an output, scored and never sending. */
+// `members`: how its member list is APPROXIMATED from our own data (Roy, 2026-12-14: "approximate from our own data and note
+// for the future — when we make money we will have the full FMP plan"; the member lists and fund holdings are not on our
+// plan) — the US common stocks of FMP's screener by market cap (`top`: the largest n, on `exchange` if named, without
+// `without` sectors; `rank`: from…to), or a fixed list weighted by price (the Dow). Read by indexEarnings.js.
 export const INDICES = Object.freeze([
-    { code: 'M_SPY', symbol: 'SPY', name: 'S&P 500', about: 'the 500 largest US companies, weighted by size: the US stock market as a whole; about a third in a handful of mega-cap tech names.' },
-    { code: 'M_QQQ', symbol: 'QQQ', name: 'Nasdaq-100', about: 'the 100 largest Nasdaq companies outside finance: large tech and growth, AI spending and chips, long-duration and so rate-sensitive.' },
-    { code: 'M_IWM', symbol: 'IWM', name: 'Russell 2000', about: 'about 2,000 small US companies: domestic sales, more floating-rate and high-yield debt, sensitive to rates, credit and US growth.' },
+    { code: 'M_SPY', symbol: 'SPY', name: 'S&P 500', about: 'the 500 largest US companies, weighted by size: the US stock market as a whole; about a third in a handful of mega-cap tech names.',
+        members: { rule: 'top', n: 500 } },
+    { code: 'M_QQQ', symbol: 'QQQ', name: 'Nasdaq-100', about: 'the 100 largest Nasdaq companies outside finance: large tech and growth, AI spending and chips, long-duration and so rate-sensitive.',
+        members: { rule: 'top', n: 100, exchange: 'NASDAQ', without: ['Financial Services'] } },
+    { code: 'M_IWM', symbol: 'IWM', name: 'Russell 2000', about: 'about 2,000 small US companies: domestic sales, more floating-rate and high-yield debt, sensitive to rates, credit and US growth.',
+        members: { rule: 'rank', from: 1000, to: 3000 } },
+    // The Dow's 30 as known on 2026-12-14 (changes are rare; check them when the full FMP plan gives the list).
+    { code: 'M_DIA', symbol: 'DIA', name: 'Dow Jones Industrial Average', about: '30 large US blue chips, weighted by share price, not size: heavier in financials, industrials and health care than the S&P, lighter in tech.',
+        members: { rule: 'list', weight: 'price', symbols: ['AAPL', 'AMGN', 'AMZN', 'AXP', 'BA', 'CAT', 'CRM', 'CSCO', 'CVX', 'DIS', 'GS', 'HD', 'HON', 'IBM', 'JNJ',
+            'JPM', 'KO', 'MCD', 'MMM', 'MRK', 'MSFT', 'NKE', 'NVDA', 'PG', 'SHW', 'TRV', 'UNH', 'V', 'VZ', 'WMT'] } },
 ])
+
+/**
+ * THE INDICES' SECTORS (Roy, 2026-12-14): an index's move is its sectors', weighted by its fund's sector weights (FMP's
+ * look-through, refreshed with the entities) — so it is an OUTPUT of the sectors, the economy and the world, never an input.
+ * FMP names its sectors its own way; this is the GICS sector each is read as.
+ */
+export const FUND_SECTORS = Object.freeze({
+    'Technology': 'S_45', 'Information Technology': 'S_45', 'Financial Services': 'S_40', 'Financials': 'S_40', 'Healthcare': 'S_35', 'Health Care': 'S_35',
+    'Consumer Cyclical': 'S_25', 'Consumer Discretionary': 'S_25', 'Communication Services': 'S_50', 'Industrials': 'S_20', 'Consumer Defensive': 'S_30',
+    'Consumer Staples': 'S_30', 'Energy': 'S_10', 'Utilities': 'S_55', 'Real Estate': 'S_60', 'Basic Materials': 'S_15', 'Materials': 'S_15',
+})
+
+/** A fund's sector weights (FMP rows `[{ sector, weightPercentage }]`) → `{ S_xx: share }` summing to 1, or null without any. Pure. */
+export function fundWeights(rows) {
+    const w = {}
+    for (const r of Array.isArray(rows) ? rows : []) {
+        const code = FUND_SECTORS[r?.sector], pct = Number(String(r?.weightPercentage ?? '').replace('%', ''))
+        if (code && Number.isFinite(pct) && pct > 0) w[code] = (w[code] ?? 0) + pct
+    }
+    const sum = Object.values(w).reduce((a, b) => a + b, 0)
+    return sum > 0 ? Object.fromEntries(Object.entries(w).map(([k, v]) => [k, Math.round((v / sum) * 10000) / 10000])) : null
+}
+
+/** An index by its fund's symbol (SPY → its entry), or null. Pure. */
+export const indexOfSymbol = (symbol) => INDICES.find(i => i.symbol === String(symbol ?? '').trim().toUpperCase()) ?? null
 
 /** A theme sits under every sector holding at least this share of its members (§2). */
 export const THEME_SECTOR_SHARE = 1 / 3
@@ -113,12 +149,14 @@ export const KINDS = Object.freeze({
         // It is run in a week only under a parent with a call the settings name (policy.companyOpen).
         gated: true,
     },
+    // THE INDICES (Roy, 2026-12-14): their move is their sectors', weighted (FUND_SECTORS); they have a NOW and questions of
+    // their own (only what the sectors cannot see), are read with the industries, after the sectors, and send nothing.
     index: {
-        layer: null, word: 'index', sends: false, calls: true, code: /^M_[A-Z]+$/,
-        find: () => INDICES.map(i => ({ code: i.code, name: i.name, about: i.about, facts: { symbol: i.symbol } })),
-        parents: () => [],
-        sources: (e) => ({ news: [], series: [], price: { symbol: e.facts.symbol } }),
-        hasState: false,
+        layer: 2, word: 'index', sends: false, calls: true, code: /^M_[A-Z]+$/,
+        find: (facts) => INDICES.map(i => ({ code: i.code, name: i.name, about: i.about, facts: { symbol: i.symbol, weights: facts.indexWeights?.get(i.code) ?? null } })),
+        parents: (e) => Object.keys(e.facts.weights ?? {}),
+        sources: (e) => ({ news: [e.name, e.facts.symbol], series: [], price: { symbol: e.facts.symbol } }),
+        hasState: true,
     },
 })
 

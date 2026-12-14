@@ -4,7 +4,7 @@
 //
 // An entity no longer found is ended (`active_until`), never deleted: its questions and its past stay readable.
 
-import { KINDS, kindOf } from './kinds.js'
+import { KINDS, kindOf, INDICES, fundWeights } from './kinds.js'
 import { save, read } from './store.js'
 import { situationDb } from '../house/sourceDb.js'
 import { getEngineDb } from '../engineDb.js'
@@ -13,6 +13,8 @@ const _deps = {
     db: () => situationDb(), engineDb: () => getEngineDb(),
     themes: async (db) => db.collection('situation_themes').find({ status: 'live' }, { projection: { _id: 0, code: 1, name: 1, description: 1, members: 1 } }).toArray(),
     covered: async (db) => (await db.collection('situation_trades').find({ status: 'live' }, { projection: { _id: 0, symbol: 1 } }).toArray()).map(t => t.symbol),
+    fundSectors: async (symbol) => (await import('../../providers/fmp.price.provider.js')).fmpGet(`/etf/sector-weightings?symbol=${symbol}`),
+    recorded: async () => read('entity', { kind: 'index' }),
 }
 export function _setDeps(d) { Object.assign(_deps, d) }
 
@@ -25,7 +27,22 @@ export async function readFacts() {
     const symbols = [...new Set([...covered, ...themes.flatMap(t => t.members.map(m => m.symbol))])]
     const rows = await (await _deps.engineDb()).collection('gics_companies').find({ symbol: { $in: symbols }, stale: { $ne: true }, duplicate_of: null },
         { projection: { _id: 0, symbol: 1, name: 1, sub_code: 1, sector_code: 1 } }).toArray()
-    return { themes, covered, gics: new Map(rows.map(r => [r.symbol, { sub: r.sub_code ?? null, sector: r.sector_code ?? null, name: r.name ?? r.symbol }])) }
+    return { themes, covered, gics: new Map(rows.map(r => [r.symbol, { sub: r.sub_code ?? null, sector: r.sector_code ?? null, name: r.name ?? r.symbol }])),
+        indexWeights: await readIndexWeights() }
+}
+
+/**
+ * Each index's sector weights now → Map(code → { S_xx: share }): its fund's from FMP; one not read keeps the weights it was
+ * recorded with (an index never loses its sectors to a failed call).
+ */
+export async function readIndexWeights() {
+    const kept = new Map((await _deps.recorded().catch(() => [])).map(e => [e.code, e.facts?.weights ?? null]))
+    const out = new Map()
+    for (const i of INDICES) {
+        const w = fundWeights(await _deps.fundSectors(i.symbol).catch(() => null))
+        out.set(i.code, w ?? kept.get(i.code) ?? null)
+    }
+    return out
 }
 
 /**
@@ -39,7 +56,8 @@ export function linkEntities(facts, recorded = []) {
     const byCode = new Map(found.map(e => [e.code, e]))
     const withParents = found.map(e => ({ ...e, parents: KINDS[e.kind].parents(e, byCode).filter(c => byCode.has(c) && c !== e.code) }))
     const under = new Map(withParents.map(e => [e.code, []]))
-    for (const e of withParents) for (const p of e.parents) under.get(p).push(e.code)
+    // An index is an output (it sends nothing): it reads its sectors, but it is not UNDER them, nor anyone's neighbour.
+    for (const e of withParents) if (KINDS[e.kind].sends !== false) for (const p of e.parents) under.get(p).push(e.code)
     return withParents.map(e => ({ ...e, under: under.get(e.code).sort(), sources: KINDS[e.kind].sources(e) }))
 }
 
@@ -48,10 +66,10 @@ export function linkEntities(facts, recorded = []) {
  * sharing a parent, or both with none). Never itself; an entity with no layer (an index) has none. Pure.
  */
 export function neighboursOf(entity, byCode) {
-    if (entity.layer === null) return []
-    const beside = [...byCode.values()].filter(o => o.code !== entity.code && o.layer === entity.layer && !o.active_until
+    if (entity.layer === null || KINDS[entity.kind]?.sends === false) return []
+    const beside = [...byCode.values()].filter(o => o.code !== entity.code && o.layer === entity.layer && !o.active_until && KINDS[o.kind]?.sends !== false
         && (entity.parents.length ? o.parents.some(p => entity.parents.includes(p)) : !o.parents.length)).map(o => o.code)
-    return [...new Set([...entity.parents, ...entity.under, ...beside])].filter(c => c !== entity.code && byCode.has(c))
+    return [...new Set([...entity.parents, ...entity.under, ...beside])].filter(c => c !== entity.code && byCode.has(c) && KINDS[byCode.get(c).kind]?.sends !== false)
 }
 
 /**

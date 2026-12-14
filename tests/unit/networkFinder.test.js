@@ -57,7 +57,8 @@ test('findWeek: every area in turn; possibilities saved once, never twice; a fai
     assert.match(user, /ALREADY ON THE LIST.*A vote on chip export rules/)
     assert.match(user, /C_MSFT \| company \| Microsoft/)
     assert.deepEqual(Object.keys(AREAS), ['themes', 'possibilities'])
-    assert.equal(entityLines([{ code: 'M_SPY', kind: 'index', name: 'S&P' }]).length, 0, 'an index is an output: never moved by a possibility')
+    // Since 2026-12-14 an index asks its own index events (a big listing joining it): a possibility may name it.
+    assert.equal(entityLines([{ code: 'M_SPY', kind: 'index', name: 'S&P' }]).length, 1)
 })
 
 test('donePossibilities: closed when its asker rules it out, or its question is answered or dropped; the latest accounting counts', () => {

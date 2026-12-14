@@ -120,8 +120,11 @@ test('askContext: its own open questions, those above (every layer up) and besid
 })
 
 test('roundsOf: each entity after everything above it, the economy and the world before the sectors', () => {
-    const rounds = roundsOf(ENTITIES.filter(e => e.layer !== null), by).map(r => r.map(e => e.kind))
+    const rounds = roundsOf(ENTITIES.filter(e => e.kind !== 'index'), by).map(r => r.map(e => e.kind))
     assert.deepEqual(rounds.map(r => [...new Set(r)].sort()), [['economy', 'world'], ['sector'], ['industry']])
+    // An index with its sectors is read after them (Roy, 2026-12-14).
+    const spy = { code: 'M_SPY', kind: 'index', layer: 2, parents: ['S_45', 'S_40'] }
+    assert.deepEqual(roundsOf([...ENTITIES.filter(e => e.kind !== 'index'), spy], new Map([...by, ['M_SPY', spy]])).findIndex(r => r.includes(spy)), 2)
 })
 
 test('askPrompt: one message for every kind, the timeline with no end, a kind with no value told so', () => {

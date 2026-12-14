@@ -87,6 +87,11 @@ export function planNames(entities, states, gate = policy().companies) {
         const context = best ? `The network calls its ${byCode.get(best.parent)?.kind ?? 'parent'} ${name(best.parent)} ${best.side} ${best.size} ${best.window === 'near' ? 'near term (swing)' : 'long term'}, ${best.from} to ${best.to} (${Math.round(best.p * 100)}%) — the week of ${week}.` : `The network runs it (the gate is off) — the week of ${week}.`
         out.push({ symbol: sym, p: best?.p ?? 0, from: best?.parent ?? 'network', context, week })
     }
+    // THE INDICES (Roy, 2026-12-14: "straight to Prometheus"): every index the network scored this week, no gate — its fund
+    // traded (SPY, QQQ, IWM, DIA), first in the queue.
+    for (const ix of entities.filter(e => e.kind === 'index' && e.facts?.symbol && scored.has(e.code))) {
+        out.push({ symbol: up(ix.facts.symbol), p: 1, from: ix.code, context: `The network scored the ${ix.name} this week (its sectors' moves, weighted, and its own questions); its fund ${up(ix.facts.symbol)} is traded.`, week })
+    }
     return out.sort((a, b) => b.p - a.p)
 }
 

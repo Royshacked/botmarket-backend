@@ -162,8 +162,12 @@ export async function readMoves() {
     return new Map(rows.map(r => [r._id, { moves: r.moves ?? [], on: r.on ?? null }]))
 }
 
-/** An entity's moves as its state holds them → `[{ with, ratio, fit, days, on }]`: with its parents and the indices. Pure. */
+/**
+ * An entity's moves as its state holds them → `[{ with, ratio, fit, days, on }]`: with its parents and the indices. AN INDEX's
+ * are its sector weights (Roy, 2026-12-14: its move is its sectors', weighted), not a measurement. Pure.
+ */
 export function parentMovesOf(entity, moves) {
+    if (entity.kind === 'index') return Object.entries(entity.facts?.weights ?? {}).map(([w, ratio]) => ({ with: w, ratio, fit: null, days: 0, on: null, weight: true }))
     const row = moves.get(entity.code)
     if (!row) return []
     return row.moves.filter(m => entity.parents.includes(m.with) || kindOf(m.with) === 'index')
@@ -172,6 +176,7 @@ export function parentMovesOf(entity, moves) {
 
 /** A move in a plain line: "It moves about 1.40% for each 1% Energy moves; that explains 41% of its daily moves." Pure. */
 export function moveLine(m, name = m.with) {
+    if (m.weight) return `${name} is ${Math.round(m.ratio * 1000) / 10}% of it (its fund's sector weight).`
     const told = `It moves about ${m.ratio.toFixed(2)}% for each 1% ${name} moves`
     return m.fit === null ? `${told} (too few days to tell; ${m.days} days).` : `${told}; that explains ${Math.round(m.fit * 100)}% of its daily moves (${m.days} days).`
 }

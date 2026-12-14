@@ -24,6 +24,8 @@ import { ratingBand, stickyBand, SIGMA_MARGIN } from '../ratingBands.js'
 import { getAnalystEstimates, getFinancialSnapshot } from '../../providers/fmp.provider.js'
 import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
 import { chances } from './view.js'
+import { indexForward } from '../network/indexEarnings.js'
+import { indexOfSymbol } from '../network/kinds.js'
 /** A path side counts at 60% (absolute-odds.md §6) — his own rule, kept here since the old network's constant goes at the switch. */
 export const CALL_AT = 0.6
 
@@ -38,6 +40,9 @@ export const TYPICAL_MOVE = Math.sqrt(2 / Math.PI)
  * questions, only the size from SPY's own bars (no assumed drift); null without SPY's σ. Pure.
  */
 export function marketWindow(market, months) {
+    // AN INDEX IS JUDGED AGAINST ITSELF (Roy, 2026-12-14: "compare them to themselves"): no S&P bar — a BUY needs its own
+    // paths up at 60%+, likelier than down, and an expected return above zero.
+    if (market?.self) return { p_win: null, p_lose: null, exp: 0 }
     const w = (months <= 6 ? market?.near : market?.far) ?? null
     if (!w) return null
     const sig = horizonSigma(market?.sigma, months)
@@ -214,8 +219,9 @@ export function horizonNumbers(scenarios, { price, months, sigma, conviction, pr
  * null (never judged blind). `now` ISO. Pure.
  */
 export function ruleRevision(trade, now, { market = null, price = null } = {}) {
-    // No S&P size (SPY's σ) is no read either: every horizon would fall to HOLD on a missing profile.
-    if (!market || !market.sigma || !(price > 0)) return null
+    // No S&P size (SPY's σ) is no read either: every horizon would fall to HOLD on a missing profile. An index is judged
+    // against itself (marketWindow).
+    if (!market || (!market.sigma && !market.self) || !(price > 0)) return null
     const today = String(now).slice(0, 10), changed = []
     const horizons = (trade.horizons ?? []).map(h => {
         if (h.quiet || h.ends_on <= today || !h.scenarios?.length || !Number.isFinite(h.pt)) return h
@@ -339,7 +345,14 @@ export const marginPct = (sigma_pct) => (sigma_pct > 0 ? Math.round(SIGMA_MARGIN
  * Street's next twelve months (getAnalystEstimates' ntm, else the year ending next) and the latest quarter's equity
  * bridge. A failed read is that piece null — priceScenario says what is missing. Never throws.
  */
-export async function valuationBase(symbol, price, deps = { estimates: getAnalystEstimates, snapshot: getFinancialSnapshot }) {
+export async function valuationBase(symbol, price, deps = { estimates: getAnalystEstimates, snapshot: getFinancialSnapshot, index: indexForward }) {
+    // AN INDEX FUND (Roy, 2026-12-14): its forward EPS from its members' estimates (network/indexEarnings.js) — priced on a
+    // P/E alone; no shares or net debt, so no enterprise multiple.
+    if (indexOfSymbol(symbol)) {
+        const ix = await Promise.resolve(deps.index?.(symbol, price)).catch(() => null)
+        return { price: price > 0 ? price : null, fwd: { pe: ix?.eps ?? null, ev_sales: null, ev_ebitda: null },
+            fwd_label: ix ? `next 12 months, its members' estimates (${Math.round(ix.coverage * 100)}% of ${ix.members} covered; today ${ix.pe}× forward)` : null, shares: null, net_debt: null }
+    }
     const [est, snap] = await Promise.all([
         Promise.resolve(deps.estimates(symbol)).catch(() => null),
         Promise.resolve(deps.snapshot(symbol)).catch(() => null),
