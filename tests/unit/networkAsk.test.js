@@ -254,3 +254,23 @@ test('the centring check never drops a question a layer below wrote (Prometheus\
     assert.equal(offCentre([q()], odds).length, 1)
     assert.equal(offCentre([q({ by_writer: 'prometheus' })], odds).length, 0)
 })
+
+test('the sectors\' own view and the economy\'s normal range (Roy, 2026-12-14): a short sector is told and may add "own view"; the economy is set on its normal range', () => {
+    const at = { week: WEEK, since: '2026-12-01', own: [{ by: '2027-01-01', answers: [] }] }
+    assert.equal(whyNew('own view: its margins', { ...at, minOwn: 8 }), null, 'short of its own view: may add')
+    assert.match(whyNew('own view: its margins', { ...at, minOwn: 0 }), /already has the questions of its own/)
+    const by = new Map(ENTITIES.map(e => [e.code, e])), ctx = { own: [], others: [], reaching: [], under: [] }
+    const sector = askPrompt(by.get('S_45'), WEEK, { state: STATE, context: { ...ctx, minOwn: 8 } })
+    assert.match(sector, /keeps at least 8 open questions of its OWN business.*add 8 or more/)
+    assert.ok(!askPrompt(by.get('S_45'), WEEK, { state: STATE, context: { ...ctx, minOwn: 0 } }).includes('ITS OWN VIEW'))
+    const saved = process.env.NETWORK_ECONOMY_NORMAL
+    try {
+        delete process.env.NETWORK_ECONOMY_NORMAL
+        assert.match(askPrompt(by.get('macro'), WEEK, { state: STATE, context: ctx }), /SET ON THEIR NORMAL RANGE/)
+        assert.ok(!askPrompt(by.get('S_45'), WEEK, { state: STATE, context: ctx }).includes('NORMAL RANGE'), 'the economy only')
+        process.env.NETWORK_ECONOMY_NORMAL = 'off'
+        assert.ok(!askPrompt(by.get('macro'), WEEK, { state: STATE, context: ctx }).includes('NORMAL RANGE'), 'off: today\'s pace')
+    } finally { if (saved === undefined) delete process.env.NETWORK_ECONOMY_NORMAL; else process.env.NETWORK_ECONOMY_NORMAL = saved }
+    const short = readAsked({ questions: [], places: [], under: [] }, WEEK, { ...ctx, minOwn: 8, own: [] })
+    assert.ok(short.refused.some(r => /keeps at least 8 on its OWN business/.test(r)))
+})

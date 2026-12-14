@@ -799,3 +799,11 @@ The S&P he compares against stays on the old network until the indices are decid
   what the control asks and what is graded (at each window's end). The UI shows two charts a week per entity, Near / Far
   on the map, Swing / Long term lists (network-ui.md 1, 11). §10's "one dated timeline, no near / far" holds for the
   monthly timeline only. When to go in is Proteus's — the timing step is next.
+- **2026-12-14 — the sectors' own view and the economy's normal range** (Roy: "keep it"). The down lean (week 2026-12-12: 5 up / 42
+  down near, 7 / 62 far) was not "as today" in general: the questions were balanced, but a sector's forecast was only 1–24% its
+  own questions, the rest sent in, mostly by the US economy, whose measures were set on today's (strong) pace, so a return to
+  normal counted as a medium drop, sent to every sector and passed to every industry. Two settings (policy.js): a sector keeps
+  at least `NETWORK_SECTOR_MIN_OWN=8` questions of its own business (refused below it; `because: "own view"` may add them);
+  the economy's measures are set on their NORMAL range (`NETWORK_ECONOMY_NORMAL=on`). Re-asked the economy and the 11 sectors
+  on dev: 6 / 9 near, 6 / 26 far; groups with an up call 8, a down call 31. Backup before: backups/network-before-economy-normal-2026-12-14.json.
+  Next (Roy): the company gate will be made more sophisticated.

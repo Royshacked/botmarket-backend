@@ -14,6 +14,10 @@
 //                                as long as it lasts (the answer's `starts` / `lasts`, in months):
 //   NETWORK_STARTS_MONTHS=3      `months` (a few months later) · NETWORK_STARTS_NEXT_YEAR=12 `next_year` (`now` is 0)
 //   NETWORK_LASTS_WEEKS=1        `weeks` · NETWORK_LASTS_QUARTERS=3 `quarters` · `years`: to the end
+//   THE SECTORS' OWN VIEW (Roy, 2026-12-14 — the down lean: sectors were 1–24% their own questions, the rest the economy's):
+//   NETWORK_SECTOR_MIN_OWN=8     a sector keeps at least this many open questions of its own (0: off)
+//   NETWORK_ECONOMY_NORMAL=on    the US economy's measures are set on their NORMAL range, not today's pace: an ordinary
+//                                reading moves nothing (off: today's pace, as every other entity)
 //   PROTEUS_SETUP_VERDICTS=buy   Proteus draws setups on the trade's horizons with these verdicts (`buy`; `buy,sell`) — or
 //                                on a horizon a user asked for (Roy, 2026-12-13: "one gate for now is up industry and buy
 //                                trade"; mentor-house-setups.md)
@@ -36,6 +40,8 @@ export function policy() {
             starts: { now: 0, months: Math.max(0, Math.round(num('NETWORK_STARTS_MONTHS', 3))), next_year: Math.max(0, Math.round(num('NETWORK_STARTS_NEXT_YEAR', 12))) },
             lasts: { weeks: Math.max(1, Math.round(num('NETWORK_LASTS_WEEKS', 1))), quarters: Math.max(1, Math.round(num('NETWORK_LASTS_QUARTERS', 3))), years: Infinity },
         },
+        own: { sector: Math.max(0, Math.round(num('NETWORK_SECTOR_MIN_OWN', 8))) },
+        economyNormal: (env('NETWORK_ECONOMY_NORMAL').toLowerCase() || 'on') !== 'off',
         setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
 }

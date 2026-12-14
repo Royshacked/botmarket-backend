@@ -27,6 +27,7 @@ import { outlookOf, outlookLines, latestOdds } from './outlook.js'
 import { neighboursOf, roundsOf } from './entities.js'
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
 import { refuseRedo } from './windows.js'
+import { policy } from './policy.js'
 
 const LOG = '[network.ask]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -114,7 +115,7 @@ export function askContext(entity, byCode, week, records) {
     const above = aboveOf(entity, byCode), parents = new Set(entity.parents), under = new Set(entity.under)
     const beside = neighboursOf(entity, byCode).filter(c => !parents.has(c) && !under.has(c))
     const others = [...above, ...beside].flatMap(c => open.filter(q => q.entity === c).map(q => ({ q, from: c })))
-    return { own: open.filter(q => q.entity === entity.code), others, reaching: outlookOf(entity.code, week, records).reaching,
+    return { minOwn: entity.kind === 'sector' ? policy().own.sector : 0, own: open.filter(q => q.entity === entity.code), others, reaching: outlookOf(entity.code, week, records).reaching,
         under: entity.under.filter(c => byCode.has(c)) }
 }
 
@@ -134,7 +135,11 @@ export function askPrompt(entity, week, { state, measured = [], context, names =
         KINDS[entity.kind].calls ? null : 'IT HAS NO VALUE OF ITS OWN: an answer moves the value of the US companies it moves.',
         `THE TIMELINE: a question is answered on a day after ${week}, as far ahead as it is decided; its value moves on the day the answer is known.`,
         results ? `ITS NEXT RESULTS: reported on ${results}. One question, its own or asked above, is answered on that day.` : null,
-        since ? `LAST ASKED: ${since}. A new question of its own needs an item of its state dated after that, or a place none of its questions fills.` : 'ASKED FOR THE FIRST TIME.', '',
+        since ? `LAST ASKED: ${since}. A new question of its own needs an item of its state dated after that, or a place none of its questions fills.` : 'ASKED FOR THE FIRST TIME.',
+        // THE SECTORS' OWN VIEW (Roy, 2026-12-14): a sector stands on questions of its own, the economy one input among several.
+        context.minOwn && own.length < context.minOwn ? `ITS OWN VIEW: a sector keeps at least ${context.minOwn} open questions of its OWN business — its earnings and margins, demand and prices, its rules and regulators, what its biggest companies decide — beyond what the economy and the world send it. It has ${own.length}: add ${context.minOwn - own.length} or more (\`because\`: "own view").` : null,
+        // THE ECONOMY'S MEASURES ON THEIR NORMAL RANGE (Roy, 2026-12-14): a return to the usual is not news.
+        entity.kind === 'economy' && policy().economyNormal ? 'ITS MEASURES ARE SET ON THEIR NORMAL RANGE, NOT TODAY\'S PACE: for growth, jobs, inflation, productivity, yields, oil and every other measure of the economy, the "as today" answer is the band where it USUALLY sits, by its past (MEASURED LEVELS AND THEIR PAST) — not this quarter\'s reading. A reading inside the usual band moves nothing, however far it is from the last one; only a clearly unusual reading moves, up or down. A strong last print that falls back to normal is "as today".' : null, '',
         'ITS STATE:', ...stateLines({ ...state, measured }, names), '',
         `ITS OWN QUESTIONS STILL OPEN (${own.length}):`, ...(own.length ? own.map((q, i) => askedLine(`Q${i + 1}`, q, odds)) : ['(none)']), '',
         `ASKED ABOVE IT AND BESIDE IT (${others.length}):`, ...(others.length ? others.map((o, i) => askedLine(`A${i + 1}`, o.q, odds, `[${name(o.from)}] `)) : ['(none)']), '',
@@ -193,9 +198,12 @@ const moving = (q) => q.answers.filter(a => a.moves !== 'none')
  * ("place: win"); or a stretch of its timeline none of them is decided in ("gap: 2027-06-30": nothing of its own before it,
  * and this one is). An entity never asked before (`since` null) may ask anything. Pure.
  */
-export function whyNew(because, { week, since, happening = [], own = [], by = null }) {
+export function whyNew(because, { week, since, happening = [], own = [], by = null, minOwn = 0 }) {
     if (!since) return null
-    const b = clean(because, 200), day = b.match(/^(\d{4}-\d{2}-\d{2})/)?.[1], place = b.match(/^place:\s*(win|lose)\b/i), gap = b.match(/^gap:\s*(\d{4}-\d{2}-\d{2})/i)
+    const b = clean(because, 200)
+    // A sector short of its own view may add to it (Roy, 2026-12-14).
+    if (/^own view\b/i.test(b)) return minOwn && own.length < minOwn ? null : 'it already has the questions of its own it needs: ask a new question only for what is new, or to fill an empty place'
+    const day = b.match(/^(\d{4}-\d{2}-\d{2})/)?.[1], place = b.match(/^place:\s*(win|lose)\b/i), gap = b.match(/^gap:\s*(\d{4}-\d{2}-\d{2})/i)
     if (day) return day > since && happening.some(i => i.as_of === day) ? null
         : `its reason (${day}) is no item of its NOW that came since it was last asked (${since}): ask a new question only for what is new, or to fill an empty place`
     if (place) {
@@ -226,7 +234,7 @@ export function readAsked(data, week, context, material = '') {
         if (!c.ok) { refused.push(`${name}: ${c.reason}.`); return null }
         const refs = refsIn(c.value.text, counts, material)
         if (refs.length) { refused.push(`${name}: its text names a reference (${refs.join(', ')}): a question is read without this list, so say what it hangs under in words.`); return null }
-        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own, by: c.value.by })
+        const stale = c.value.after ? null : whyNew(q?.because, { week, since, happening, own, by: c.value.by, minOwn: context.minOwn ?? 0 })
         if (stale) { refused.push(`${name}: ${stale}.`); return null }
         if (seen.has(same(c.value.text))) { refused.push(`${name} is already asked.`); return null }
         seen.add(same(c.value.text))
@@ -268,6 +276,7 @@ export function readAsked(data, week, context, material = '') {
         if (!a.then && !kept.some(f => f.after === q.ref && f.after_answer === a.key)) refused.push(`${q.name}: its answer "${a.label}" is neither followed up nor says why nothing that matters as much comes next.`)
     }
     // A company's next results (§6): the one event every company has on a set day.
+    if (context.minOwn && own.length + kept.length < context.minOwn) refused.push(`It has ${own.length + kept.length} questions of its own; a sector keeps at least ${context.minOwn} on its OWN business (its earnings and margins, demand and prices, its rules, what its biggest companies decide) — add ${context.minOwn - own.length - kept.length} more.`)
     if (results && ![...own, ...others.map(o => o.q), ...kept].some(q => q.by === results)) refused.push(`No question is answered on its next results day (${results}): ask what those results will show, answered that day.`)
     const questions = kept.map(q => ({ id: q.id, text: q.text, driver: q.driver, today: q.today, by: q.by, answers: q.answers, as_today: q.as_today,
         one_sided: q.one_sided, date: q.date, asks: q.asks, timing: q.timing, decided_by: q.decided_by, after: q.parent, event: q.event, why: q.why }))
