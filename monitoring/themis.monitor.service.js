@@ -205,13 +205,13 @@ const _deps = {
     post:           postCard,
 }
 
-// The network's crisis flags on the MARKET or a HELD SECTOR (`sectors` = its rows, S_45) for a window — one Mongo read,
-// no model (situation/flags.js). Either pauses the next tranche (atlas-on-network.md M1).
-async function _marketCrisis(window, sectors = []) {
-    const { readNetworkFlags } = await import('../services/situation/flags.js')
-    const doc = await readNetworkFlags(null)
+// The network's CRISIS WARNINGS on the MARKET (an index) or a HELD SECTOR (`sectors` = its rows, S_45) for a window — on
+// the new network since the old one went off (2026-12-14: network/houseRead's warnings; no model). Either pauses the
+// next tranche (atlas-on-network.md M1).
+export async function _marketCrisis(window, sectors = [], read = async () => (await import('../services/network/houseRead.js')).houseRead()) {
+    const r = await read()
     const held = new Set(sectors ?? [])
-    return (doc?.flags ?? []).filter(f => f.kind === 'crisis' && f.window === window && (f.level === 'market' || (f.level === 'sector' && held.has(f.code))))
+    return (r?.warnings ?? []).filter(f => f.warning === 'crisis' && f.window === window && (f.kind === 'index' || (f.kind === 'sector' && held.has(f.code))))
         .map(f => ({ code: f.code, name: f.name ?? null, p: f.p ?? null, line: `${f.name ?? f.code} ${Math.round((f.p ?? 0) * 100)}%` }))
 }
 

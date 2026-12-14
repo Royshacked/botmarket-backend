@@ -88,8 +88,10 @@ test('houseList: only companies the network read in its latest week (OLD was rea
 })
 
 test('readSymbols: the companies with a State in the latest week; a failed read is none', async () => {
-    _setIO({ read: async () => [{ entity: 'C_A', week: '2026-12-11' }, { entity: 'C_B', week: '2026-12-04' }, { entity: 'I_1', week: '2026-12-11' }] })
-    assert.deepEqual([...await readSymbols()], ['A'])
+    _setIO({ read: async (c) => c === 'entity' ? [{ code: 'X_GLD', facts: { symbol: 'gld' } }] : [{ entity: 'C_A', week: '2026-12-11' }, { entity: 'C_B', week: '2026-12-04' }, { entity: 'I_1', week: '2026-12-11' },
+        { entity: 'M_SPY', week: '2026-12-11' }, { entity: 'X_GLD', week: '2026-12-11' }] })
+    // Plug-in (Roy, 2026-12-14): a company, an index's fund, and any kind with a traded symbol.
+    assert.deepEqual([...await readSymbols()].sort(), ['A', 'GLD', 'SPY'])
     _setIO({ read: async () => { throw new Error('down') } })
     assert.equal((await readSymbols()).size, 0)
 })

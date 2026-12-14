@@ -848,3 +848,13 @@ The S&P he compares against stays on the old network until the indices are decid
   95.6 / 100%. Its verdict is judged against itself (Roy: "compare them to themselves" — pricing.marketWindow `self`: up at
   60%+, likelier than down, a target above today's). Proteus sets it up as any trade. Its page is the fund's company page
   (the map's market tiles open it). Dry run on SPY: HOLD on two horizons, PT about $703 and $712, $0.01.
+  THE OLD NETWORK SWITCHED OFF (Roy, 2026-12-14: "it creates confusion and I cannot judge the new network this way"):
+  SITUATION_NETWORK and SITUATION_COMPANY false in .env (its loop stops; its data stays); the house layers (Prometheus,
+  Proteus, For Today) on their own switch, HOUSE_LAYERS=true. Prometheus re-judged on the new network every live name it
+  reads (40 companies + the 4 index funds). The Forecast view's "The view" (the economy's and world's reads, the week's
+  calls and warnings) and "Covered" (every live trade's horizons) read network/houseRead.js; /api/forecast's old /lists,
+  /industries/:code and /note are gone. Axl's company read finds an index fund's index; Themis pauses a tranche on the new
+  crisis warnings; get_situation's dead code is deleted. FOR TODAY IS PLUG-IN: any entity read that week with a traded
+  symbol (facts.symbol) and a live setup, its call found on whatever kind the view shows. STILL ON THE OLD DATA (their own
+  sessions): Mentor (desk, mentorPicks, bookTiming) and Atlas (houseBook, allocationChecks, portfolioChat, the scorecard,
+  get_forecast's book view) — frozen at the old network's last run until they move; the old board (/api/situation).

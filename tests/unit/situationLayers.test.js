@@ -12,7 +12,6 @@ import { runUpdate, applyAnswer, numbered, _setIO as setUpdateIO } from '../../s
 import { eventLayers, triageSchema } from '../../services/situation/watch.js'
 import { anchorFor } from '../../services/situation/propagate.js'
 import { cardLines } from '../../services/situation/review.js'
-import { formatSummary } from '../../services/tools/situation.tools.js'
 
 // The missing-outcomes review never reaches the model from a test.
 setUpdateIO({ outcomes: async () => ({ ok: true, data: { changes: [] }, list: [], cost_usd: 0 }), check: async (items) => ({ ok: true, checks: items.map(() => ({ fits: true, unforeseen: null })), cost_usd: 0 }),
@@ -243,7 +242,6 @@ test('the card and Axl name a sector question\'s sector', () => {
     const c = cardLines(run)
     assert.match(c.title, /network is built/)
     assert.deepEqual(c.lines, ['• Q m? — a 50% / b 50%', '• [Health Care] Q h? — a 50% / b 50%'])
-    assert.match(formatSummary(run), /- \[Health Care\] Q h\?/)
     assert.equal(numbered(run.nodes).length, 2)
 })
 

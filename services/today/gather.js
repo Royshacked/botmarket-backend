@@ -30,8 +30,12 @@ const pc = (p) => (fin(p) ? `${Math.round(p * 100)}%` : '—')
 export function callNow(view, nc) {
     const ref = nc?.near ?? nc?.far
     if (!ref?.name || !view) return null
-    const lists = { industry: view.industries, theme: view.themes, sector: view.sectors }
-    const pool = lists[ref.on] ?? [...(view.industries ?? []), ...(view.themes ?? []), ...(view.sectors ?? [])]
+    // EVERY KIND THE VIEW SHOWS (Roy, 2026-12-14: "plug-in style — every entity that has a setup is read by For Today"): its
+    // rows of any kind, the call's own kind first — an index, a sector, an industry, a theme, and whatever kind comes next.
+    const listKind = { industries: 'industry', themes: 'theme', sectors: 'sector', indices: 'index' }
+    const all = Object.entries(view).filter(([, v]) => Array.isArray(v)).flatMap(([k, v]) => v.filter(r => r?.name).map(r => ({ row: r, kind: r.kind ?? listKind[k] ?? k })))
+    const own = all.filter(x => x.kind === ref.on).map(x => x.row)
+    const pool = own.length ? own : all.map(x => x.row)
     // A trade saved before 2026-12-11 holds a theme's name with its suffix ("Quantum (theme)"); the view's is plain.
     const name = String(ref.name).replace(/ \(theme\)$/, '')
     const row = (pool ?? []).find(x => x.name === name)

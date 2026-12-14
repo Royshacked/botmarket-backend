@@ -1474,6 +1474,9 @@ services/
                             their fund's sector weights (fundWeights, FUND_SECTORS; entities.readIndexWeights); a NOW and their own
                             questions (concentration, index events); read with the industries; send nothing. Prometheus's S&P bar
                             reads M_SPY (prometheus/state.spyHead).
+  network/houseRead.js      THE FORECAST VIEW'S "The view" AND "Covered" ON THE NEW NETWORK (2026-12-14, the old network off):
+                            houseRead() — the economy's and world's stories, the week's calls near / far, every warning (also
+                            Themis's tranche pause); houseBook() — every live trade's horizons on a read name, by term, any verdict.
   network/indexEarnings.js  AN INDEX FUND'S FORWARD EPS (2026-12-14): members approximated from FMP's screener by each index's rule
                             (kinds.INDICES `members`), their next-twelve-months earnings from the engine's estimate snapshots → the
                             fund's forward EPS and P/E (indexForward); Prometheus prices SPY/QQQ/IWM/DIA on it (pricing.valuationBase).
@@ -1797,8 +1800,6 @@ services/
                             calibration, companyLook (its lookTick on monitoring/houseLayers), themes.
   tools/longRunReturns.tools.js  get_long_run_returns (Atlas): longRunReturns.service formatted, each block shown, what is
                             left out said.
-  tools/situation.tools.js  get_situation (Axl; ALLOW-LIST only — axl.agent toolsForUser drops it for everyone else):
-                            summary / industry / question / scorecard, read-only from the latest run; "untested" said.
   api/situation/            the board's API: GET /access → { ok } for every signed-in user; the rest behind the allow-list
                             gate (404 off it): GET / (latest run whole + runs), /runs/:id,
                             /nodes/:id/history, /scorecard; POST /nodes/:id/override (admin) → review.overrideNode.

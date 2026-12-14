@@ -145,3 +145,11 @@ test('heatOn: the company\'s item and its call\'s / sector\'s group items, by na
     const text = bt({ symbol: 'ACME', price: 1, as_of: 'd', call: null, why: null, horizons: [], events: [], questions: [], heat: on })
     assert.match(text, /COOLING DOWN \(its setup, h1\): The entry ran away\.\nHEATING UP — its industry Oil & Gas Drilling: Rigs return\./)
 })
+
+test('callNow reads a call on any kind the view shows (Roy, 2026-12-14: plug-in style) — an index, and a kind to come', () => {
+    const view = { ...VIEW, indices: [{ code: 'M_SPY', name: 'S&P 500', kind: 'index', near: rd(0.65, 0.2, { side: 'up', size: 'small' }), far: null }],
+        currencies: [{ code: 'X_USD', name: 'US dollar', kind: 'currency', near: rd(0.3, 0.6, { side: 'down', size: 'small' }), far: null }] }
+    const spy = callNow(view, { near: { on: 'index', name: 'S&P 500' } })
+    assert.deepEqual([spy.on, spy.near.call, spy.sector], ['index', 'win', null])
+    assert.equal(callNow(view, { near: { on: 'currency', name: 'US dollar' } }).near.call, 'lose', 'a new kind on the view is read with no change here')
+})

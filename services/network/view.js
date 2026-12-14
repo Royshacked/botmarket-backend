@@ -38,17 +38,27 @@ export function _setIO(io) { Object.assign(_io, io) }
 const r3 = (x) => (Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null)
 
 /**
- * The companies the network READ in its latest week (a State that week — the gate opened them, or a user picked them) →
- * Set of symbols. The list and For Today show only trades on these (Roy, 2026-12-13, option A: a trade made on the old
+ * The traded symbols of every entity the network READ in its latest week (a State that week — the gate opened it, a user
+ * picked it, or it is never gated, like an index) → Set of symbols. The list and For Today show only trades on these (Roy, 2026-12-13, option A: a trade made on the old
  * network, on a company the gate keeps closed, stays stored and comes back when the gate opens it). Never throws.
  */
 export async function readSymbols() {
     try {
-        const states = await _io.read('state', {}, { projection: { entity: 1, week: 1 } })
+        const [states, entities] = await Promise.all([_io.read('state', {}, { projection: { entity: 1, week: 1 } }),
+            _io.read('entity', {}, { projection: { code: 1, facts: 1 } }).catch(() => [])])
         const week = states.map(s => s.week).sort().at(-1)
-        // An index read this week counts as its fund (Roy, 2026-12-14: SPY, QQQ, IWM, DIA are traded).
-        const funds = new Map(INDICES.map(i => [i.code, i.symbol]))
-        return new Set(states.filter(s => s.week === week && (/^C_/.test(s.entity) || funds.has(s.entity))).map(s => funds.get(s.entity) ?? s.entity.slice(2)))
+        // PLUG-IN (Roy, 2026-12-14: "every entity that has a setup is read by For Today"): any entity of any kind read
+        // this week that carries a traded symbol (`facts.symbol`) — a company, an index fund, and whatever kind comes
+        // next. A company with no stored symbol is its code's; the indices' funds known by their table.
+        const symbolOf = new Map(INDICES.map(i => [i.code, i.symbol]))
+        for (const e of entities ?? []) if (e?.facts?.symbol) symbolOf.set(e.code, String(e.facts.symbol).toUpperCase())
+        const out = new Set()
+        for (const s of states) {
+            if (s.week !== week) continue
+            const sym = symbolOf.get(s.entity) ?? (/^C_/.test(s.entity) ? s.entity.slice(2) : null)
+            if (sym) out.add(sym)
+        }
+        return out
     } catch (err) {
         logger.warn(LOG, 'the read companies were not read', err.message)
         return new Set()
@@ -190,9 +200,10 @@ export function monthsTo(end, today = new Date().toISOString().slice(0, 10)) {
  * the setup gate takes (policy().setups — BUY for now), one row each, the nearest end first. `fill` the diagonal's share:
  * the horizon's length over FULL_HORIZON_MONTHS (capped at 1). `today` for the tests. Never throws (a failed read: []).
  */
-export async function houseList({ today = new Date().toISOString().slice(0, 10) } = {}) {
+export async function houseList({ today = new Date().toISOString().slice(0, 10), verdicts = null } = {}) {
     try {
-        const verdicts = policy().setups.verdicts
+        // `verdicts`: Covered's (every verdict, houseRead.houseBook); the list's are the setup gate's.
+        verdicts = verdicts ?? policy().setups.verdicts
         const { tradeOdds } = await import('../prometheus/view.js')
         const rows = [], read = await readSymbols()
         for (const t of await _io.trades()) {

@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { linksFor, linksPrompt, _setIO } from '../../services/situation/network.js'
-import { formatIndustry } from '../../services/tools/situation.tools.js'
 
 const node = (node_id, opts, over = {}) => ({ node_id, tree: 't', question: `Q ${node_id}?`, status: 'live', options: Object.entries(opts).map(([key, p]) => ({ key, label: key, p })), ...over })
 
@@ -29,7 +28,3 @@ test('linksFor: only links touching a new node, between real options of two live
     assert.equal((await linksFor(nodes, ['b'])).ok, false)
 })
 
-test('formatIndustry with no name asks for one rather than matching the first industry', () => {
-    const run = { run: { as_of: '2025-01-07' }, nodes: [], industries: [{ code: 'G', name: 'Gold', p_win: 0.7, p_lose: 0.1, paths: [] }] }
-    assert.match(formatIndustry(run, ''), /^Name the industry/)
-})
