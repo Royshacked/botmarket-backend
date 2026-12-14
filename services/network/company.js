@@ -40,6 +40,11 @@ export function _forget() { _snap = null }
 
 /** A company's entity code. Pure. */
 export const companyCode = (symbol) => `C_${String(symbol ?? '').trim().toUpperCase()}`
+/**
+ * THE ENTITY A TRADED SYMBOL IS (2026-12-14): an index fund's is its index (SPY → M_SPY), any other a company's. The one
+ * place a symbol becomes a code — Prometheus's questions, Proteus's picture, the company view and outlook read it. Pure.
+ */
+export const entityCode = (symbol) => indexOfSymbol(symbol)?.code ?? companyCode(symbol)
 
 /** An answer's chance through every answer it hangs under (follow-ups are priced given what they hang under). Pure. */
 export function chanceOf(q, key, byId, odds) {
@@ -115,7 +120,7 @@ export function aboveOf(code, parents, { questions, influences, byId, odds, byCo
  */
 export async function companyView(symbol, { gics = null } = {}) {
     // AN INDEX FUND's view is its index's (Roy, 2026-12-14: SPY reads M_SPY — its sectors above it, its own questions).
-    const code = indexOfSymbol(symbol)?.code ?? companyCode(symbol)
+    const code = entityCode(symbol)
     const { entities, states, open, answered, odds: allOdds, influences } = await snapshot()
     const byCode = new Map(entities.map(e => [e.code, e])), entity = byCode.get(code) ?? null
     const parents = entity ? entity.parents : parentsOf(symbol, gics ?? '', byCode)

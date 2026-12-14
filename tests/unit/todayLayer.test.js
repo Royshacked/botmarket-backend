@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { todayTick, _reset, MAX_FAILS_DAY } from '../../services/today/layer.js'
+import { todayTick, _reset, MAX_FAILS_DAY, REMAKE_GAP_MIN, MAX_REMAKES_DAY } from '../../services/today/layer.js'
 
 // Today's daily loop (docs/design/today-list.md §2).
 
@@ -67,4 +67,22 @@ test('a failed heat retries next tick without the list; after MAX_FAILS_DAY the 
     for (let i = 0; i < MAX_FAILS_DAY - 1; i++) assert.deepEqual(await todayTick(x.d), { ran: 'heat', ok: false, reason: 'down' })
     assert.equal((await todayTick(x.d)).ok, true, 'the last failure lets the list run')
     assert.deepEqual([heats, x.runs], [MAX_FAILS_DAY, 1])
+})
+
+test('THE LIST FOLLOWS ITS INPUTS: re-made when a trade or setup on it changed, not sooner than the gap, not after the close', async () => {
+    let inputs = 'a', runs = []
+    const list = { date: '2026-12-08', made_at: '2026-12-08T10:00:00Z', version: 1, inputs: 'a', picks: [{ symbol: 'RBLX' }] }
+    const d = { on: async () => true, listOf: async () => list, pending: () => 0, inputs: async () => inputs,
+        run: async (o) => { runs.push(o); return { ok: true, list: { ...list, version: 2, picks: [], dropped: [{ symbol: 'RBLX' }] } } }, now: at('2026-12-08T11:00:00Z') }
+    assert.deepEqual(await todayTick(d), { done: '2026-12-08' }, 'nothing changed')
+    inputs = 'b'
+    assert.deepEqual(await todayTick({ ...d, now: at(`2026-12-08T10:${String(REMAKE_GAP_MIN - 1).padStart(2, '0')}:00Z`) }), { done: '2026-12-08' }, 'too soon: a burst is one run')
+    assert.deepEqual(await todayTick({ ...d, now: at('2026-12-08T21:30:00Z') }), { done: '2026-12-08' }, 'after the US close')
+    assert.match((await todayTick({ ...d, pending: () => 2 })).waiting, /redrawing/, 'Proteus first')
+    const r = await todayTick(d)
+    assert.deepEqual(r, { remade: true, ok: true, picks: [], dropped: ['RBLX'] })
+    assert.equal(runs[0].prev, list, 'the re-make knows the list it replaces')
+    assert.match((await todayTick({ ...d, listOf: async () => ({ ...list, version: MAX_REMAKES_DAY + 1 }) })).stopped, /re-makes today/)
+    // A failed inputs read never re-makes.
+    assert.deepEqual(await todayTick({ ...d, inputs: async () => { throw new Error('db') } }), { done: '2026-12-08' })
 })

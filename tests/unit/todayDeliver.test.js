@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { deliverTick, cardText, CARD_TYPE } from '../../services/today/deliver.js'
+import { deliverTick, cardText, updateText, CARD_TYPE, UPDATE_TYPE } from '../../services/today/deliver.js'
 
 // Today's delivery (docs/design/today-list.md §8 4): one card a user a day, in Axl's thread (the push goes with it).
 
@@ -44,4 +44,22 @@ test('"had it?" is THIS list\'s date on the card, not a clock window', async () 
     assert.equal(asked.type, CARD_TYPE)
     assert.deepEqual(asked.opts, { payloadDate: '2026-12-08' })
     assert.ok(asked.since < Date.parse('2026-12-08T00:00:00Z'), 'the window only bounds the scan, back past the ET evening before')
+})
+
+test('a RE-MADE list that dropped a pick: one follow-up to whoever had the day\'s card, once per re-make', async () => {
+    const list = { date: '2026-12-08', version: 2, picks: [{ symbol: 'ACME' }], dropped: [{ symbol: 'RBLX', why: 'the house no longer has a live buy or sell plan on it' }] }
+    assert.equal(updateText(list), 'RBLX is off today\'s list: the house no longer has a live buy or sell plan on it. Today\'s list now: ACME.')
+    const posted = []
+    const had = { [CARD_TYPE]: new Set(['u1', 'u2']), [UPDATE_TYPE]: new Set(['u2']) }
+    const r = await deliverTick({ list: async () => list, userIds: async () => ['u1', 'u2', 'u3'], recipients: async (type, since, o) => {
+        if (type === UPDATE_TYPE) assert.equal(o.payloadDate, '2026-12-08#2')
+        return had[type] ?? new Set()
+    }, post: async (c) => { posted.push(c); return { id: 'm' } }, now: () => Date.parse('2026-12-08T12:00:00Z') })
+    assert.deepEqual(posted.filter(c => c.type === UPDATE_TYPE).map(c => c.userId), ['u1'], 'u2 had it, u3 never had the day\'s card')
+    assert.deepEqual(posted.filter(c => c.type === CARD_TYPE).map(c => c.userId), ['u3'], 'u3 gets the list as it stands')
+    assert.equal(r.updated, 1)
+    // A first list (version 1) or a re-make that dropped nothing sends no follow-up.
+    posted.length = 0
+    await deliverTick({ list: async () => ({ ...list, version: 1 }), userIds: async () => ['u1'], recipients: async () => new Set(['u1']), post: async (c) => { posted.push(c); return {} }, now: () => Date.parse('2026-12-08T12:00:00Z') })
+    assert.equal(posted.length, 0)
 })

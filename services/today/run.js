@@ -65,20 +65,35 @@ export function openingText({ today, view, blocks }) {
     return [`TODAY: ${today}. ${blocks.length} covered companies with a live setup.`, '', marketText(view), '', ...blocks.map(blockText)].join('\n\n')
 }
 
-/** Run today's list → `{ ok, list, cost_usd }` or `{ ok: false, reason, cost_usd }`. Never throws. */
-export async function runToday(deps = _deps) {
+/**
+ * The picks a RE-MADE list no longer has, each with why (code's words) → `[{ symbol, why }]`. `blocks` the names still with
+ * a live BUY / SELL setup. Pure.
+ */
+export function droppedOf(prev, picks, blocks) {
+    const now = new Set((picks ?? []).map(p => p.symbol)), live = new Set((blocks ?? []).map(b => b.symbol))
+    return (prev?.picks ?? []).filter(p => !now.has(p.symbol)).map(p => ({ symbol: p.symbol,
+        why: live.has(p.symbol) ? 'no longer among today\'s picks' : 'the house no longer has a live buy or sell plan on it' }))
+}
+
+/**
+ * Run today's list → `{ ok, list, cost_usd }` or `{ ok: false, reason, cost_usd }`. Never throws. `prev`: the day's list
+ * this one RE-MAKES (layer.js, when its inputs changed) — the new one carries its version and the picks it dropped.
+ */
+export async function runToday(deps = _deps, { prev = null } = {}) {
     if (_busy) return { ok: false, reason: 'a run is in flight', cost_usd: 0 }
     _busy = true
     let cost = 0
     const started = deps.now()
     try {
         const g = await deps.gather()
-        const base = { id: `today_${randomUUID()}`, date: g.today, made_at: started.toISOString(), model: RUN_MODEL, gathered: g.blocks.map(b => b.symbol), skipped: g.skipped }
+        const again = prev?.date === g.today ? prev : null
+        const base = { id: `today_${randomUUID()}`, date: g.today, made_at: started.toISOString(), model: RUN_MODEL, gathered: g.blocks.map(b => b.symbol), skipped: g.skipped,
+            inputs: g.inputs ?? null, version: (again?.version ?? 1) + (again ? 1 : 0), first_made_at: again?.first_made_at ?? again?.made_at ?? started.toISOString() }
         // Nothing gathered because prices went unread (review 2026-12-08: FMP down at 10:00 saved the day empty, for
         // good): a failure, so the layer tries again. Every name skipped for its bars → nothing was really asked.
         if (!g.blocks.length && g.skipped.length) return { ok: false, reason: `prices unread for ${g.skipped.length} name(s)`, cost_usd: 0 }
         if (!g.blocks.length) {
-            const saved = await deps.save({ ...base, model: 'code', picks: [], none_why: 'no covered company has a live setup today', cost_usd: 0 })
+            const saved = await deps.save({ ...base, model: 'code', picks: [], none_why: 'no covered company has a live setup today', dropped: droppedOf(again, [], []), cost_usd: 0 })
             return { ok: true, list: saved.value, cost_usd: 0 }
         }
         let payer = null
@@ -91,7 +106,7 @@ export async function runToday(deps = _deps) {
             accept: async (value) => {
                 const names = value.picks.length ? await Promise.resolve(deps.names?.(value.picks.map(p => p.symbol)) ?? new Map()).catch(() => new Map()) : new Map()
                 const picks = value.picks.map(p => ({ ...p, name: names.get(p.symbol) ?? null }))
-                return (await deps.save({ ...base, ...value, picks, cost_usd: cost })).value
+                return (await deps.save({ ...base, ...value, picks, dropped: droppedOf(again, picks, g.blocks), cost_usd: cost })).value
             },
             saidOf: (list) => `Saved: ${list.picks.length ? list.picks.map(p => p.symbol).join(', ') : 'nothing for today'}.`,
             maxSubmits: MAX_SUBMITS, maxRounds: MAX_ROUNDS, onUsage, log: LOG,

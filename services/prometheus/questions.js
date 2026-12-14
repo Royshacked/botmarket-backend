@@ -16,7 +16,7 @@
 import { randomUUID } from 'crypto'
 import { logger } from '../logger.service.js'
 import { read, save } from '../network/store.js'
-import { companyCode, asNode, _forget } from '../network/company.js'
+import { entityCode, asNode, _forget } from '../network/company.js'
 import { latestOdds } from '../network/outlook.js'
 import { STARTS, LASTS } from '../network/records.js'
 
@@ -149,7 +149,7 @@ export function recordOf(q, { id, entity, week, after, event }) {
  */
 export async function commitQuestions(pending, { symbol }, deps = _deps) {
     if (!pending?.length) return { ok: true, idOf: new Map(), nodes: [], dropped: [], cost_usd: 0 }
-    const entity = companyCode(symbol)
+    const entity = entityCode(symbol)
     try {
         const [entities, states] = await Promise.all([deps.read('entity', { code: entity, active_until: null }), deps.read('state', { entity })])
         if (!entities.length) return { ok: false, reason: 'the network does not run this company — rest your scenarios on the questions it has' }

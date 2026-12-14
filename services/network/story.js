@@ -10,7 +10,7 @@
 import { networkView, entityPage, questionView } from './view.js'
 import { read } from './store.js'
 import { latestOdds } from './outlook.js'
-import { companyCode } from './company.js'
+import { entityCode } from './company.js'
 import { policy } from './policy.js'
 import { logger } from '../logger.service.js'
 
@@ -72,7 +72,7 @@ const reading = (r, on, name) => (r ? { on, name, call: r.call?.side === 'up' ? 
 export async function companyOutlook(symbol, deps = { page: (c, o) => entityPage(c, o) }) {
     try {
         const sym = String(symbol ?? '').toUpperCase().trim()
-        const own = await deps.page(companyCode(sym))
+        const own = await deps.page(entityCode(sym))
         if (!own) return null
         let src = own, on = 'company', name = own.name
         if (!own.week) {

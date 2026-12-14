@@ -14,7 +14,7 @@
 //   oddsNow(q, byId)                                   → his answers' odds now, through his ties (pure)
 //   questionKey(symbol, q, qs)                         → his question's one key across his docs (pure)
 
-import { companyCode } from '../network/company.js'
+import { entityCode } from '../network/company.js'
 
 /** How far apart two calendars may put one report (the network's results day is FMP's, his report Finnhub's — they
  *  differ by a day or two on most names, 2026-12-13). */
@@ -34,7 +34,7 @@ const up = (s) => String(s ?? '').toUpperCase()
  * label, p }], event? }]`. Pure.
  */
 export function housePicture(trade, nodes = [], { symbol, report = null } = {}) {
-    const code = companyCode(symbol ?? trade?.symbol)
+    const code = entityCode(symbol ?? trade?.symbol)
     const byId = new Map(nodes.map(n => [n.node_id, n]))
     const out = [], seen = new Set()
     const add = (n, what, event = null) => {

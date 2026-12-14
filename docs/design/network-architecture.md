@@ -864,3 +864,9 @@ The S&P he compares against stays on the old network until the indices are decid
   has; kept in situation_photos with its credit. A kind opts in with `photo: true` (kinds.js); the weekly run fills any
   entity without one after the refresh (not awaited). The map's tiles: the hand-picked file, else the stored photo, else
   plain. Pixabay's image server refuses bursts (429): a pause of 6 s between photos.
+  ONE SYMBOL, ONE ENTITY (2026-12-14): network/company.entityCode — an index fund is its index (QQQ → M_QQQ), any other a
+  company — the one place a traded symbol becomes a code (Prometheus's questions failed on C_QQQ). FOR TODAY FOLLOWS ITS
+  INPUTS (Roy: "is it a plaster fix or a core fix?" — RBLX and CNK stayed picked after their trades turned HOLD): the list
+  keeps a fingerprint of the trades and setups it is made from (today/gather.inputsOf); the daily loop re-makes it when it
+  changes (≥ 30 min apart, after Proteus's redraws, until the US close, ≤ 12 a day); a dropped pick sends one follow-up
+  card (today_list_update) to whoever had the day's; until the re-make, a changed pick reads "under review".

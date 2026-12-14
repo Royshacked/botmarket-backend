@@ -5,7 +5,7 @@
 // the switch.
 
 import { entityPage } from './view.js'
-import { indexOfSymbol } from './kinds.js'
+import { entityCode } from './company.js'
 import { read } from './store.js'
 import { tradeView } from '../prometheus/view.js'
 import { setupsView } from '../proteus/view.js'
@@ -47,7 +47,7 @@ export async function companyPage(symbol) {
         // The live entities read once for every page this reads (its own, then its parents').
         const entities = await _io.entities()
         // An index fund's page is its index's (Roy, 2026-12-14: SPY → M_SPY), with the fund's trade and setups.
-        const own = await _io.page(indexOfSymbol(sym)?.code ?? `C_${sym}`, { entities })
+        const own = await _io.page(entityCode(sym), { entities })
         if (!own) return null
         const read = Boolean(own.week)
         let from = null

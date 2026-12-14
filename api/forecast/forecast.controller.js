@@ -4,7 +4,7 @@ import { makeHandle } from '../_shared/handle.util.js'
 import { httpError } from '../../services/httpError.util.js'
 import { plainLines } from '../../services/plainWords.js'
 import { latestList } from '../../services/today/store.js'
-import { todayView, withSeen } from '../../services/today/view.js'
+import { todayView, withSeen, underReview } from '../../services/today/view.js'
 import { todaySeenOf, markTodaySeen } from '../user/user.model.js'
 import { latestHeat } from '../../services/heat/store.js'
 import { heatView } from '../../services/heat/view.js'
@@ -43,7 +43,10 @@ export const getCompany = handle('getCompany', async (req, res) => {
 /** GET /api/forecast/today — the day's list (today-list.md §5): the latest, yesterday's until today's is out. */
 export const getToday = handle('getToday', async (req, res) => {
     const [list, seen] = await Promise.all([latestList(), todaySeenOf(req.user?._id)])
-    res.json(withSeen(todayView(list, { admin: req.user?.role === 'admin' }), seen))
+    // The guard: a pick whose trade changed since the list was made shows as under review until the re-make (layer.js).
+    const trades = list?.picks?.length ? await (await import('../../services/prometheus/store.js')).liveTrades().catch(() => null) : null
+    const review = trades ? underReview(list, trades) : new Set()
+    res.json(withSeen(todayView(list, { admin: req.user?.role === 'admin', review }), seen))
 })
 
 /** GET /api/forecast/heat — Heating up · Cooling down (heating-cooling.md §5): the latest day's two lists. */

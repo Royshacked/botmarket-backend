@@ -102,9 +102,9 @@ test('the reader\'s view: the row\'s numbers and line, never how; the admin read
             plans: [{ id: 'A', label: 'a dip', way: 'limit', entry: 95, stop: 85, target: 130, fill: 0.6, target_first: 0.5, state: 'waiting' }] }] }
     const v = todayView(list)
     assert.deepEqual(Object.keys(v), ['date', 'made_at', 'none_why', 'picks'])
-    assert.deepEqual(v.picks[0], { rank: 1, symbol: 'ACME', name: 'Acme Corp', line: 'l', verdict: 'buy', ends_on: 'e', price: 102, pt: 130, gain_pct: 27.5, odds: 0.7,
+    assert.deepEqual(v.picks[0], { rank: 1, symbol: 'ACME', name: 'Acme Corp', line: 'l', under_review: false, verdict: 'buy', ends_on: 'e', price: 102, pt: 130, gain_pct: 27.5, odds: 0.7,
         plans: [{ id: 'A', label: 'a dip', way: 'limit', entry: 95, stop: 85, target: 130, fill: 0.6, target_first: 0.5, state: 'waiting' }] })
-    assert.equal(todayView(list, { admin: true }), list)
+    assert.deepEqual(todayView(list, { admin: true }), { ...list, under_review: [] })
     assert.deepEqual(todayView(null), { date: null, made_at: null, none_why: null, picks: [] })
 })
 
@@ -145,4 +145,31 @@ test('the lists live in a network collection, so prod reads dev\'s', async () =>
     const { COLLECTION } = await import('../../services/today/store.js')
     const { PREFIX } = await import('../../services/house/sourceDb.js')
     assert.ok(COLLECTION.startsWith(PREFIX), COLLECTION)
+})
+
+test('a RE-MADE list carries its version, when it was first made, and the picks it dropped with why', async () => {
+    const { droppedOf, runToday: run } = await import('../../services/today/run.js')
+    const prev = { date: '2026-12-08', made_at: '2026-12-08T10:00:00Z', version: 1, picks: [{ symbol: 'RBLX' }, { symbol: 'CNK' }, { symbol: 'ACME' }] }
+    assert.deepEqual(droppedOf(prev, [{ symbol: 'ACME' }], [{ symbol: 'ACME' }, { symbol: 'CNK' }]), [
+        { symbol: 'RBLX', why: 'the house no longer has a live buy or sell plan on it' }, { symbol: 'CNK', why: 'no longer among today\'s picks' }])
+    assert.deepEqual(droppedOf(null, [], []), [])
+    // Nothing left to gather: a code list, every old pick dropped.
+    const saved = []
+    const r = await run({ ...deps({ hands: [] }), gather: async () => ({ today: '2026-12-08', view: null, blocks: [], skipped: [], inputs: 'x' }), save: async (d) => { saved.push(d); return { ok: true, value: d } } }, { prev })
+    assert.equal(r.ok, true)
+    assert.equal(r.list.version, 2)
+    assert.equal(r.list.first_made_at, '2026-12-08T10:00:00Z')
+    assert.equal(r.list.inputs, 'x')
+    assert.deepEqual(r.list.dropped.map(d => d.symbol), ['RBLX', 'CNK', 'ACME'])
+})
+
+test('the guard: a pick whose live trade changed since the list and no longer backs it is under review', async () => {
+    const { underReview } = await import('../../services/today/view.js')
+    const list = { made_at: '2026-12-14T09:09:00Z', picks: [{ symbol: 'RBLX', verdict: 'buy', ends_on: '2027-08-15' }, { symbol: 'CNK', verdict: 'buy', ends_on: '2027-03-01' }, { symbol: 'ACME', verdict: 'buy', ends_on: '2027-06-30' }, { symbol: 'GONE', verdict: 'buy', ends_on: 'x' }] }
+    const trades = [
+        { symbol: 'RBLX', made_at: '2026-12-14T10:37:00Z', horizons: [{ ends_on: '2027-08-15', verdict: 'hold' }] },
+        { symbol: 'CNK', made_at: '2026-12-14T10:12:00Z', horizons: [{ ends_on: '2027-03-01', verdict: 'buy' }] },
+        { symbol: 'ACME', made_at: '2026-12-13T08:00:00Z', horizons: [{ ends_on: '2027-06-30', verdict: 'buy' }] },
+    ]
+    assert.deepEqual([...underReview(list, trades)], ['RBLX', 'GONE'])
 })

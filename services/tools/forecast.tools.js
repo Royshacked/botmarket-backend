@@ -13,7 +13,7 @@ import { makeToolHandler } from '../agentUtils.js'
 import { forecastView, forecastLists, industryStory, companyStory, groupRead, bookRead } from '../situation/forecast.js'
 import { networkViews, leadCall, forecastOf } from '../situation/networkView.js'
 import { sensText } from '../situation/exposure.js'
-import { indexOfSymbol } from '../network/kinds.js'
+import { entityCode } from '../network/company.js'
 import { heatView, heatText } from '../heat/view.js'
 
 const LOG = '[forecast.tools]'
@@ -332,7 +332,7 @@ export function makeForecastHandlers(deps = _deps) {
             const c = await uq.checkUserQuestion(String(question))
             return askText(c, {
                 match: c.match ? uq.matchText(c.match) : null,
-                company: c.verdict === 'company' && c.company ? await (await deps.net()).networkReads.entity(indexOfSymbol(c.company)?.code ?? `C_${c.company}`) : null,
+                company: c.verdict === 'company' && c.company ? await (await deps.net()).networkReads.entity(entityCode(c.company)) : null,
                 group: c.verdict === 'group' ? (await houseGroupRead(c, { question }, deps))?.text ?? null : null,
             })
         }, (err) => `Could not check the question: ${err.message}`, LOG),
@@ -350,7 +350,7 @@ export function makeForecastHandlers(deps = _deps) {
                 const sym = String(symbol ?? name ?? '').toUpperCase().trim()
                 if (!sym) return 'Pass `symbol`, one ticker.'
                 // An index fund reads its index (SPY → M_SPY, 2026-12-14).
-                return (await net.networkReads.entity(indexOfSymbol(sym)?.code ?? `C_${sym}`)) ?? `The house's forecast says nothing on ${sym} yet: the network does not follow it.`
+                return (await net.networkReads.entity(entityCode(sym))) ?? `The house's forecast says nothing on ${sym} yet: the network does not follow it.`
             }
             if (view === 'industry') {
                 const rows = await net.networkReads.rows()

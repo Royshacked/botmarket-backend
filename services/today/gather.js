@@ -142,7 +142,28 @@ export function heatOn(b, heat) {
 }
 
 /**
- * Every covered company with a live setup → `{ today, view, blocks, skipped }`. A name whose bars cannot be read is skipped
+ * WHAT THE LIST IS MADE FROM, as one string (Roy, 2026-12-14: "names for today say not to buy — how come?"; the core fix:
+ * the list re-made when it changes, layer.js): each read name's live trade (its id and its BUY / SELL horizons) and its
+ * setup (the doc's trade and when it was drawn). A revised trade, a redrawn or retired setup, a new setup — the string
+ * changes. Plans dying on the day's bars are the next morning's (the list is made before the open). Pure.
+ */
+export function inputsOf(trades = [], setups = []) {
+    const docOf = new Map(setups.map(d => [d.symbol, d]))
+    return trades.map(t => {
+        const sides = (t.horizons ?? []).filter(h => ['buy', 'sell'].includes(h.verdict)).map(h => `${h.key}:${h.verdict}:${h.ends_on}`).join(',')
+        const d = docOf.get(t.symbol)
+        return `${t.symbol}|${t.id}|${sides}|${d && d.trade_id === t.id ? d.made_at : '-'}`
+    }).sort().join(';')
+}
+
+/** The inputs now (no bars read) → inputsOf's string. Throws on a failed read (the caller waits). */
+export async function todayInputs(deps = _deps) {
+    const [trades, setups] = await Promise.all([deps.trades(), deps.setups()])
+    return inputsOf(trades, setups)
+}
+
+/**
+ * Every covered company with a live setup → `{ today, view, blocks, skipped, inputs }`. A name whose bars cannot be read is skipped
  * and said (`skipped`), never guessed.
  */
 export async function gatherToday(deps = _deps) {
@@ -172,5 +193,5 @@ export async function gatherToday(deps = _deps) {
             logger.warn(LOG, 'a name not gathered', { symbol: trade.symbol, error: err.message })
         }
     }
-    return { today, view, blocks, skipped }
+    return { today, view, blocks, skipped, inputs: inputsOf(trades, setups) }
 }

@@ -62,3 +62,15 @@ test('Themis pauses a tranche on the NEW network\'s crisis warnings: an index, o
     assert.deepEqual((await _marketCrisis('near', [], read)).map(f => f.code), ['M_IWM'])
     assert.deepEqual(await _marketCrisis('far', ['S_40'], read), [])
 })
+
+test('one symbol, one entity: an index fund is its index, any other symbol a company — and Prometheus writes on it', async () => {
+    const { entityCode } = await import('../../services/network/company.js')
+    assert.equal(entityCode('qqq'), 'M_QQQ')
+    assert.equal(entityCode('IWM'), 'M_IWM')
+    assert.equal(entityCode(' nvda '), 'C_NVDA')
+    const { commitQuestions } = await import('../../services/prometheus/questions.js')
+    const asked = []
+    const r = await commitQuestions([{ id: 'pq1' }], { symbol: 'QQQ' }, { read: async (kind, q) => { asked.push([kind, q.code ?? q.entity]); return [] } })
+    assert.equal(r.ok, false)
+    assert.deepEqual(asked.slice(0, 2), [['entity', 'M_QQQ'], ['state', 'M_QQQ']], 'it looks for the index, not C_QQQ')
+})

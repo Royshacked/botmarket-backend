@@ -153,3 +153,15 @@ test('callNow reads a call on any kind the view shows (Roy, 2026-12-14: plug-in 
     assert.deepEqual([spy.on, spy.near.call, spy.sector], ['index', 'win', null])
     assert.equal(callNow(view, { near: { on: 'currency', name: 'US dollar' } }).near.call, 'lose', 'a new kind on the view is read with no change here')
 })
+
+test('inputsOf: what the list is made from — a revised trade, a changed verdict, a redrawn or new setup change it; order does not', async () => {
+    const { inputsOf } = await import('../../services/today/gather.js')
+    const t = (symbol, id, verdict = 'buy') => ({ symbol, id, horizons: [{ key: 'h1', verdict, ends_on: '2027-06-30' }] })
+    const s = (symbol, trade_id, made_at) => ({ symbol, trade_id, made_at })
+    const base = inputsOf([t('A', 't1'), t('B', 't2')], [s('A', 't1', 'm1')])
+    assert.equal(inputsOf([t('B', 't2'), t('A', 't1')], [s('A', 't1', 'm1')]), base)
+    assert.notEqual(inputsOf([t('A', 't9'), t('B', 't2')], [s('A', 't1', 'm1')]), base, 'a revised trade')
+    assert.notEqual(inputsOf([t('A', 't1', 'hold'), t('B', 't2')], [s('A', 't1', 'm1')]), base, 'a verdict now HOLD')
+    assert.notEqual(inputsOf([t('A', 't1'), t('B', 't2')], [s('A', 't1', 'm2')]), base, 'a redrawn setup')
+    assert.notEqual(inputsOf([t('A', 't1'), t('B', 't2')], [s('A', 't1', 'm1'), s('B', 't2', 'm3')]), base, 'a new setup')
+})
