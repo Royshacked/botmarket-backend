@@ -32,6 +32,8 @@ const pct = (p) => `${Math.round((p ?? 0) * 100)}%`
 export function restsOn(trade) {
     const paths = new Set(), nodes = new Set()
     for (const h of trade?.horizons ?? []) for (const s of h.scenarios ?? []) for (const a of s.answers ?? []) { paths.add(keyOf(a)); nodes.add(a.node_id) }
+    // Priced on the worlds: the answers his effects name are his paths.
+    for (const h of trade?.horizons ?? []) for (const e of h.effects ?? []) { paths.add(keyOf(e)); nodes.add(e.node_id) }
     for (const q of trade?.questions ?? []) nodes.add(q)
     return { paths, nodes }
 }

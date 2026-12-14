@@ -70,9 +70,9 @@ test('what changed, written above the state, is said in the names the state give
 
 const BASE = { price: 100, fwd: { pe: 5, ev_sales: 1e10, ev_ebitda: null }, fwd_label: 'next 12 months', shares: 1e9, net_debt: 0 }
 const draft = (downOption) => ({
-    horizons: [{ ends_on: '2027-07-15', decided_by: 'the Fed in June', conviction: 'medium', breaks: 'the Fed holds', scenarios: [
-        { key: 'cut', label: 'the Fed cuts', direction: 'up', p: 0.6, answers: [{ node_id: 'N1', option: 'cut' }], forward_metric: 6, multiple: 20 },
-        { key: 'hold', label: 'the Fed holds', direction: 'down', p: 0.4, answers: [{ node_id: 'N1', option: downOption }], forward_metric: 4, multiple: 18 }] }],
+    horizons: [{ ends_on: '2027-07-15', decided_by: 'the Fed in June', conviction: 'medium', breaks: 'the Fed holds', effects: [
+        { node_id: 'N1', option: 'cut', on: 'eps', by: 10, why: 'cheaper debt' },
+        { node_id: 'N1', option: downOption, on: 'eps', by: -20, why: 'dearer debt' }] }],
     questions: ['N1'], why: 'rates', story: 'Acme borrows.', searched: 'its filings and news',
 })
 
@@ -83,6 +83,8 @@ test('a run in his names: a wrong key is refused in his names with the keys it h
     const r = await runTrade('ACME', { trigger: { kind: 'named' } }, {
         state: async () => ({ ...STATE, nodes: [FED] }), base: async () => BASE,
         commit: async () => ({ ok: true, idOf: new Map(), nodes: [], dropped: [] }),
+        worlds: async () => ({ week: '2026-12-04', questions: [{ id: UUID, by: '2027-06-30', after: null, answers: [{ key: 'cut', label: 'Cuts' }, { key: 'hold', label: 'Holds' }] }],
+            odds: new Map([[UUID, { p: { cut: 0.6, hold: 0.4 } }]]), influences: [] }),
         save: async (t) => { saved.push(t); return { ok: true, value: t } },
         stream: async ({ toolHandlers, promptOrMessages }) => {
             opening = promptOrMessages[0].content
@@ -95,9 +97,9 @@ test('a run in his names: a wrong key is refused in his names with the keys it h
     assert.equal(r.ok, true, r.reason)
     assert.ok(!opening.includes(UUID), 'his first message carries no node id')
     assert.match(opening, /- N1 .*hold "Holds"/)
-    assert.equal(said[0], 'Refused: horizon 1 (2027-07-15), scenario "hold": question N1 has no answer "yes" — its answers are "cut", "hold"')
+    assert.equal(said[0], 'Refused: horizon 1 (2027-07-15): question N1 has no answer "yes" — its answers are "cut", "hold"')
     assert.match(said[1], /^Saved: ACME/)
-    assert.deepEqual(saved[0].horizons[0].scenarios[1].answers, [{ node_id: UUID, option: 'hold', p: 0.4 }])
+    assert.deepEqual(saved[0].horizons[0].effects.map(e => [e.node_id, e.option]), [[UUID, 'cut'], [UUID, 'hold']])
     assert.deepEqual(saved[0].questions, [UUID])
     assert.equal(saved[0].model, RUN_MODEL)
 })

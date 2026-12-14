@@ -47,6 +47,18 @@ function _scenario(s, ratio) {
     }
 }
 
+/** A horizon priced on the worlds (worlds.js) through a split: today's price and a per-share EPS ÷ the ratio (the multiple holds). */
+function _worlds(w, ratio) {
+    const perShare = (w.base?.method ?? 'pe') === 'pe'
+    return { ...w, price: _ps(w.price, ratio), base: { ...w.base, ...(perShare ? { eps: _ps(w.base.eps, ratio) } : {}), bridge: w.base?.bridge?.shares ? { ...w.base.bridge, shares: w.base.bridge.shares * ratio } : w.base?.bridge ?? null } }
+}
+
+/** An effect through a split: a price it sets, or a per-share EPS it sets, ÷ the ratio; a % or a multiple holds. */
+function _effect(e, method, ratio) {
+    if (e.mode !== 'sets' || (e.on !== 'price' && !(e.on === 'eps' && method === 'pe'))) return e
+    return { ...e, to: _ps(e.to, ratio) }
+}
+
 /** The live trade through a split → the new trade state to save, or null when it does not apply. `now` ISO. Pure. */
 export function splitTrade(trade, split, now) {
     if (!needsSplit(trade, split)) return null
@@ -68,6 +80,8 @@ export function splitTrade(trade, split, now) {
         horizons: (trade.horizons ?? []).map(h => ({
             ...h, pt: _ps(h.pt, r), pt_low: _ps(h.pt_low, r), pt_high: _ps(h.pt_high, r),
             scenarios: (h.scenarios ?? []).map(s => _scenario(s, r)),
+            ...(h.worlds ? { worlds: _worlds(h.worlds, r) } : {}),
+            ...(h.effects ? { effects: h.effects.map(e => _effect(e, h.method ?? 'pe', r)) } : {}),
         })),
     }
 }

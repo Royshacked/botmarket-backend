@@ -2321,7 +2321,7 @@
         },
         {
             "name": "compute_valuation",
-            "description": "Price your SCENARIOS for one horizon before you hand them in — code's arithmetic, the same as the trade's: each scenario's price (its multiple × its forward metric; what it leaves out is TODAY'S — the Street's next-twelve-months metric, the multiple paid today; a flat scenario with neither is today's price), the PT (Σ odds × price), its σ band, and the verdict the house's rule gives it (your odds on the company, the network's S&P, the 60% floor). Fix what it refuses before submit_trade.",
+            "description": "Price one horizon's EFFECTS before you hand them in — code's draw, the same as the trade's: the network's worlds drawn with its odds and links, your effects applied to the answers decided by the horizon's end (to the Street's next-twelve-months metric and the multiple paid today), every world priced; then the paths it sums to (their share, their price, the answers in them), the PT (the mean), its σ band, and the verdict the house's rule gives it (the odds up and down, the network's S&P, the 60% floor). Fix what it refuses before submit_trade.",
             "input_schema": {
                 "type": "object",
                 "properties": {
@@ -2337,81 +2337,71 @@
                             "high"
                         ]
                     },
-                    "scenarios": {
+                    "method": {
+                        "type": "string",
+                        "enum": [
+                            "pe",
+                            "ev_sales",
+                            "ev_ebitda"
+                        ],
+                        "description": "what the value is read on: pe (EPS) by default; ev_sales / ev_ebitda for a loss-maker (then \"eps\" below means revenue / EBITDA)"
+                    },
+                    "effects": {
                         "type": "array",
-                        "description": "2–8 paths, odds summing to 1, at least one up and one down",
+                        "description": "2–16: what each ANSWER does to the company's value — never a chance; code draws the network's worlds and prices them. At least one answer that lifts the value and one that lowers it",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "key": {
+                                "node_id": {
                                     "type": "string",
-                                    "description": "lower_snake"
+                                    "description": "the NAME of the question (N1, N2, …) or your pq id"
                                 },
-                                "label": {
+                                "option": {
                                     "type": "string",
-                                    "description": "the path in words"
+                                    "description": "one of its answer keys"
                                 },
-                                "direction": {
-                                    "type": "string",
-                                    "enum": [
-                                        "up",
-                                        "down",
-                                        "flat"
-                                    ]
-                                },
-                                "p": {
-                                    "type": "number",
-                                    "description": "your odds for this path, 0–1"
-                                },
-                                "answers": {
-                                    "type": "array",
-                                    "description": "the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "node_id": {
-                                                "type": "string"
-                                            },
-                                            "option": {
-                                                "type": "string"
-                                            }
-                                        },
-                                        "required": [
-                                            "node_id",
-                                            "option"
-                                        ]
-                                    }
-                                },
-                                "method": {
+                                "on": {
                                     "type": "string",
                                     "enum": [
-                                        "pe",
-                                        "ev_sales",
-                                        "ev_ebitda"
-                                    ]
+                                        "eps",
+                                        "multiple",
+                                        "price"
+                                    ],
+                                    "description": "what it moves: the forward EPS (or the method's metric), the multiple, or — set only — the price"
                                 },
-                                "multiple": {
-                                    "type": "number",
-                                    "description": "the multiple on this path; omit for today's"
+                                "mode": {
+                                    "type": "string",
+                                    "enum": [
+                                        "adds",
+                                        "sets"
+                                    ],
+                                    "description": "adds (default): combines with the other effects; sets: overrides them (a deal closes at $X; a delisting)"
                                 },
-                                "forward_metric": {
+                                "by": {
                                     "type": "number",
-                                    "description": "EPS / revenue / EBITDA on this path (per method); omit for the Street's next twelve months"
+                                    "description": "with adds — eps: % of the forward EPS (+12, −8); multiple: points (+2, −3)"
+                                },
+                                "to": {
+                                    "type": "number",
+                                    "description": "with sets — the price, the EPS or the multiple it sets"
+                                },
+                                "why": {
+                                    "type": "string",
+                                    "description": "one line: why the answer moves the value by that much"
                                 }
                             },
                             "required": [
-                                "key",
-                                "label",
-                                "direction",
-                                "p",
-                                "answers"
+                                "node_id",
+                                "option",
+                                "on",
+                                "why"
                             ]
                         }
                     }
                 },
                 "required": [
                     "ends_on",
-                    "scenarios"
+                    "effects"
                 ]
             }
         },
@@ -2652,7 +2642,7 @@
                                 },
                                 "quiet": {
                                     "type": "string",
-                                    "description": "ONLY when there is no path up or down on this horizon: why. Then no scenarios, no conviction, no breaks."
+                                    "description": "ONLY when no answer decided by its end moves the value either way: why. Then no effects, no conviction, no breaks."
                                 },
                                 "conviction": {
                                     "type": "string",
@@ -2666,74 +2656,64 @@
                                     "type": "string",
                                     "description": "the answer that, if it lands, ends this horizon's call"
                                 },
-                                "scenarios": {
+                                "method": {
+                                    "type": "string",
+                                    "enum": [
+                                        "pe",
+                                        "ev_sales",
+                                        "ev_ebitda"
+                                    ],
+                                    "description": "what the value is read on: pe (EPS) by default; ev_sales / ev_ebitda for a loss-maker (then \"eps\" below means revenue / EBITDA)"
+                                },
+                                "effects": {
                                     "type": "array",
-                                    "description": "2–8 paths, odds summing to 1, at least one up and one down",
+                                    "description": "2–16: what each ANSWER does to the company's value — never a chance; code draws the network's worlds and prices them. At least one answer that lifts the value and one that lowers it",
                                     "items": {
                                         "type": "object",
                                         "properties": {
-                                            "key": {
+                                            "node_id": {
                                                 "type": "string",
-                                                "description": "lower_snake"
+                                                "description": "the NAME of the question (N1, N2, …) or your pq id"
                                             },
-                                            "label": {
+                                            "option": {
                                                 "type": "string",
-                                                "description": "the path in words"
+                                                "description": "one of its answer keys"
                                             },
-                                            "direction": {
-                                                "type": "string",
-                                                "enum": [
-                                                    "up",
-                                                    "down",
-                                                    "flat"
-                                                ]
-                                            },
-                                            "p": {
-                                                "type": "number",
-                                                "description": "your odds for this path, 0–1"
-                                            },
-                                            "answers": {
-                                                "type": "array",
-                                                "description": "the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.",
-                                                "items": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "node_id": {
-                                                            "type": "string"
-                                                        },
-                                                        "option": {
-                                                            "type": "string"
-                                                        }
-                                                    },
-                                                    "required": [
-                                                        "node_id",
-                                                        "option"
-                                                    ]
-                                                }
-                                            },
-                                            "method": {
+                                            "on": {
                                                 "type": "string",
                                                 "enum": [
-                                                    "pe",
-                                                    "ev_sales",
-                                                    "ev_ebitda"
-                                                ]
+                                                    "eps",
+                                                    "multiple",
+                                                    "price"
+                                                ],
+                                                "description": "what it moves: the forward EPS (or the method's metric), the multiple, or — set only — the price"
                                             },
-                                            "multiple": {
-                                                "type": "number",
-                                                "description": "the multiple on this path; omit for today's"
+                                            "mode": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "adds",
+                                                    "sets"
+                                                ],
+                                                "description": "adds (default): combines with the other effects; sets: overrides them (a deal closes at $X; a delisting)"
                                             },
-                                            "forward_metric": {
+                                            "by": {
                                                 "type": "number",
-                                                "description": "EPS / revenue / EBITDA on this path (per method); omit for the Street's next twelve months"
+                                                "description": "with adds — eps: % of the forward EPS (+12, −8); multiple: points (+2, −3)"
+                                            },
+                                            "to": {
+                                                "type": "number",
+                                                "description": "with sets — the price, the EPS or the multiple it sets"
+                                            },
+                                            "why": {
+                                                "type": "string",
+                                                "description": "one line: why the answer moves the value by that much"
                                             }
                                         },
                                         "required": [
-                                            "key",
-                                            "label",
-                                            "direction",
-                                            "p",
-                                            "answers"
+                                            "node_id",
+                                            "option",
+                                            "on",
+                                            "why"
                                         ]
                                     }
                                 }

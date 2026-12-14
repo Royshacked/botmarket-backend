@@ -14,23 +14,32 @@ const BASE = { price: 100, fwd: { pe: 5, ev_sales: 1e10, ev_ebitda: null }, fwd_
 
 const QUESTION = { question: 'Does the FDA approve Acme\'s lead drug by 2027-06-30?', decided_by: '2027-06-30', source: 'the FDA', asks: 'event', as_today: 'rejected', why: 'half the value',
     options: [{ key: 'approved', label: 'approved', p: 0.7, moves: 'up', size: 'large', starts: 'now', lasts: 'years', watch: 'a positive panel' }, { key: 'rejected', label: 'rejected', p: 0.3, moves: 'none', watch: 'a delayed inspection' }] }
-const draft = (answersUp = [{ node_id: 'pq1', option: 'approved' }], over = {}) => ({
-    horizons: [{ ends_on: '2027-07-15', decided_by: 'the FDA decision', conviction: 'medium', breaks: 'a rejection', scenarios: [
-        { key: 'approval', label: 'approved, earnings ramp', direction: 'up', p: 0.6, answers: answersUp, forward_metric: 6.5, multiple: 22 },
-        { key: 'rejection', label: 'rejected', direction: 'down', p: 0.3, answers: [{ node_id: 'pq1', option: 'rejected' }], forward_metric: 4, multiple: 15 },
-        { key: 'rest', label: 'the rest', direction: 'flat', p: 0.1, answers: [] }] }],
+const fx = (node_id, option, on, by) => ({ node_id, option, on, mode: 'adds', by, why: 'what it does to earnings' })
+const draft = (up = { node_id: 'pq1', option: 'approved' }, over = {}, down = { node_id: 'pq1', option: 'rejected' }) => ({
+    horizons: [{ ends_on: '2027-07-15', decided_by: 'the FDA decision', conviction: 'medium', breaks: 'a rejection', effects: [
+        fx(up.node_id, up.option, 'eps', 30), fx(down.node_id, down.option, 'eps', -10)] }],
     questions: ['pq1', 'n_fed'], why: 'approval is likelier than the price says', story: 'Acme waits on the FDA.', searched: 'its filings and news', ...over,
+})
+
+/** The network's worlds now: its question, and his once committed (as the commit names them). */
+const worldsOf = (committed) => () => ({
+    week: TODAY,
+    questions: [{ id: 'n_fed', by: '2027-06-30', after: null, answers: [{ key: 'cut', label: 'cut' }, { key: 'hold', label: 'hold' }] },
+        ...committed.map((q, i) => ({ id: `node_new${i + 1}`, by: q.decided_by, after: null, answers: q.options.map(o => ({ key: o.key, label: o.label })) }))],
+    odds: new Map([['n_fed', { p: { cut: 0.6, hold: 0.4 } }], ...committed.map((q, i) => [`node_new${i + 1}`, { p: Object.fromEntries(q.options.map(o => [o.key, o.p])) }])]),
+    influences: [],
 })
 
 function deps(script, over = {}) {
     const saved = [], committed = [], usage = []
     return {
         saved, committed, usage,
+        worlds: async () => worldsOf(committed)(),
         state: async () => STATE,
         base: async () => BASE,
         commit: async (pending) => {
             committed.push(...pending)
-            const nodes = pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', resolve_by: q.decided_by, given: null, options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p })) }))
+            const nodes = pending.map((q, i) => ({ node_id: `node_new${i + 1}`, question: q.question, status: 'live', resolve_by: q.decided_by, given: null, options: q.options.map(o => ({ key: o.key, label: o.label, p: o.p, moves: o.moves, size: o.size })) }))
             return { ok: true, idOf: new Map(pending.map((q, i) => [q.id, `node_new${i + 1}`])), nodes, dropped: [], cost_usd: 0.02 }
         },
         save: async (t) => { saved.push(t); return { ok: true, value: t } },
@@ -55,7 +64,7 @@ test('a run: he writes a question, a refused hand-in is fixed, the trade saved o
     _resetBusy()
     const d = deps([
         ['write_question', QUESTION],
-        ['submit_trade', draft([{ node_id: 'pq9', option: 'approved' }])],
+        ['submit_trade', draft({ node_id: 'pq9', option: 'approved' })],
         ['submit_trade', draft()],
         ['submit_trade', draft()],
     ])
@@ -72,9 +81,10 @@ test('a run: he writes a question, a refused hand-in is fixed, the trade saved o
     assert.equal(t.trigger.kind, 'named')
     assert.equal(t.prev, null)
     assert.equal(t.model, RUN_MODEL)
-    assert.deepEqual(t.horizons[0].scenarios[0].answers, [{ node_id: 'node_new1', option: 'approved', p: 0.7 }])
+    assert.deepEqual(t.horizons[0].effects.map(e => e.node_id), ['node_new1', 'node_new1'])
+    assert.ok(t.horizons[0].worlds, 'priced on the worlds')
     assert.deepEqual(t.questions, ['node_new1', 'n_fed'])
-    assert.equal(t.horizons[0].pt, Math.round((0.6 * 143 + 0.3 * 60 + 0.1 * 100) * 100) / 100)
+    assert.ok(Math.abs(t.horizons[0].pt - (0.7 * 130 + 0.3 * 90)) < 1.5, `pt ${t.horizons[0].pt}`)
     assert.deepEqual(r.questions, ['node_new1'])
     assert.ok(r.cost_usd > 0)
 })
@@ -95,7 +105,7 @@ test('a run that hands in nothing fails, saying so; one already running on the n
 })
 
 /** A draft resting on the network's question only. */
-const onNetwork = () => { const d = draft([{ node_id: 'n_fed', option: 'cut' }], { questions: ['n_fed'] }); d.horizons[0].scenarios[1].answers = [{ node_id: 'n_fed', option: 'hold' }]; return d }
+const onNetwork = () => draft({ node_id: 'n_fed', option: 'cut' }, { questions: ['n_fed'] }, { node_id: 'n_fed', option: 'hold' })
 
 test('a revision needs a live trade; it revises it (prev); a stale save ends the run', async () => {
     _resetBusy()
@@ -134,7 +144,7 @@ test('the opening: why, what the caller says, what changed, the base, the state'
 test('the draft\'s pq ids become the network\'s; the saved line', () => {
     const t = translateDraft(draft(), new Map([['pq1', 'node_x']]))
     assert.deepEqual(t.questions, ['node_x', 'n_fed'])
-    assert.equal(t.horizons[0].scenarios[1].answers[0].node_id, 'node_x')
+    assert.equal(t.horizons[0].effects[1].node_id, 'node_x')
     assert.match(savedLine({ symbol: 'ACME', has_trade: true, horizons: [{ ends_on: '2027-07-15', verdict: 'buy', pt: 120 }, { ends_on: '2028-01-01', verdict: 'hold', pt: null }] }), /2027-07-15 BUY PT \$120 · 2028-01-01 HOLD \(quiet\)/)
 })
 

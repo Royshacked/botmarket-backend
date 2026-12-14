@@ -88,24 +88,36 @@ export function drawOrder(questions, links = []) {
 }
 
 /**
- * Everything a world needs, read once → the plan. `questions`: the open ones; `odds`: latestOdds; `influences`: the live ones;
- * `ratios`: Map(code → [{ with, ratio }]) from its State. Pure.
+ * WHAT A WORLD IS DRAWN FROM → `{ order, odds, links, byId, marginal }`: the priced questions in drawing order and the links
+ * between their answers (each with `m`, the chance its source answer happens at all). The one draw — the score's worlds
+ * and Prometheus's priced worlds (prometheus/worlds.js) read it. Pure.
  */
-export function planOf(week, { entities, questions, odds, influences, ratios = new Map(), timing = policy().timing }) {
-    const byCode = new Map(entities.map(e => [e.code, e]))
+export function drawPlanOf({ questions, odds, influences }) {
     const priced = questions.filter(q => odds.has(q.id))
     const order = drawOrder(priced, influences.filter(i => i.to.question).map(i => [i.from.question, i.to.question])), byId = new Map(order.map(q => [q.id, q]))
     const answerOf = (id, key) => byId.get(id)?.answers.find(a => a.key === key)
     // The chance an answer happens at all: its own odds × the chain it hangs under.
     const marginal = (id, key) => { let p = odds.get(id)?.p[key] ?? 0; for (let q = byId.get(id); q?.after; q = byId.get(q.after.question)) p *= odds.get(q.after.question)?.p[q.after.answer] ?? 0; return p }
-    const links = new Map(), reach = new Map(), gaps = []
+    const links = new Map()
+    for (const i of influences) {
+        if (!i.to.question || !byId.has(i.from.question) || !answerOf(i.from.question, i.from.answer) || !byId.has(i.to.question)) continue
+        links.set(i.to.question, [...(links.get(i.to.question) ?? []), { ...i, m: marginal(i.from.question, i.from.answer) }])
+    }
+    return { order, odds, links, byId, marginal, answerOf }
+}
+
+/**
+ * Everything a world needs, read once → the plan. `questions`: the open ones; `odds`: latestOdds; `influences`: the live ones;
+ * `ratios`: Map(code → [{ with, ratio }]) from its State. Pure.
+ */
+export function planOf(week, { entities, questions, odds, influences, ratios = new Map(), timing = policy().timing }) {
+    const byCode = new Map(entities.map(e => [e.code, e]))
+    const { order, links, byId, answerOf } = drawPlanOf({ questions, odds, influences })
+    const reach = new Map(), gaps = []
     for (const i of influences) {
         if (!byId.has(i.from.question) || !answerOf(i.from.question, i.from.answer)) continue
-        if (i.to.question) {
-            if (!byId.has(i.to.question)) continue
-            const l = { ...i, m: marginal(i.from.question, i.from.answer) }
-            links.set(i.to.question, [...(links.get(i.to.question) ?? []), l])
-        } else if (byCode.has(i.to.entity)) {
+        if (i.to.question) continue
+        if (byCode.has(i.to.entity)) {
             const m = monthOf(week, byId.get(i.from.question).by)
             reach.set(`${i.from.question}|${i.from.answer}`, [...(reach.get(`${i.from.question}|${i.from.answer}`) ?? []), { code: i.to.entity, v: (i.direction === 'up' ? 1 : -1) * SIZE_WEIGHT[i.size], m, event: i.event, ...actsOf(i, timing) }])
         }

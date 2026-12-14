@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { realDate, KEY } from '../house/dates.js'
 import { VALUATION_METHODS } from '../valuation.engine.js'
 import { STOCK } from '../assets/index.js'
+import { checkEffects, BINS } from './worlds.js'
 
 /** The verdict on a horizon (Roy: "like the analysts' verdict today — buy/hold/sell"; a SELL is a short). */
 export const VERDICTS = Object.freeze(['buy', 'hold', 'sell'])
@@ -89,7 +90,7 @@ function checkAnswer(a = {}, where, { stored = false } = {}) {
  * One scenario of a horizon (§5): a path — the answers it needs, its valuation inputs, its odds. An `up` or `down` path
  * rests on at least one answer (predict the EVENT); `flat` (the rest of the world) may rest on none. Pure.
  */
-export function checkScenario(s = {}, where = 'scenario', { stored = false } = {}) {
+export function checkScenario(s = {}, where = 'scenario', { stored = false, worlds = false } = {}) {
     if (!KEY.test(String(s.key ?? ''))) return bad(`${where}: key must be lower_snake (1–40)`)
     const at = `${where} "${s.key}"`
     const label = text(s.label, 200)
@@ -105,7 +106,8 @@ export function checkScenario(s = {}, where = 'scenario', { stored = false } = {
         if (answers.some(x => x.node_id === c.value.node_id)) return bad(`${at}: two answers on ${c.value.node_id}`)
         answers.push(c.value)
     }
-    if (s.direction !== 'flat' && answers.length === 0) return bad(`${at}: an ${s.direction} path rests on at least one answer — the event that moves it`)
+    // A path summed from the worlds (worlds.js) may hold no named answer: today's price moved past the value with none.
+    if (!worlds && s.direction !== 'flat' && answers.length === 0) return bad(`${at}: an ${s.direction} path rests on at least one answer — the event that moves it`)
     const method = s.method == null ? 'pe' : s.method
     if (!VALUATION_METHODS.includes(method)) return bad(`${at}: method must be one of ${VALUATION_METHODS.join(', ')}`)
     if (s.multiple != null && !isPos(s.multiple)) return bad(`${at}: multiple must be a positive number`)
@@ -121,7 +123,7 @@ export function checkScenario(s = {}, where = 'scenario', { stored = false } = {
         value.valued = s.valued ? { multiple: s.valued.multiple, forward_metric: s.valued.forward_metric } : null
         value.joint = s.joint ?? null
         if (s.p_his != null && !isProb(s.p_his)) return bad(`${at}: p_his must be a probability 0–1`)
-        value.p_his = s.p_his ?? s.p
+        value.p_his = 'p_his' in s ? s.p_his : s.p
     }
     return ok(value)
 }
@@ -146,6 +148,26 @@ export function checkHorizonDraft(h = {}, { today, where = 'horizon', stored = f
     if (!quiet && !CONVICTION.includes(conviction)) return bad(`${at}: conviction must be low, medium or high`)
     const raw = Array.isArray(h.scenarios) ? h.scenarios : []
     if (quiet && raw.length) return bad(`${at}: a quiet horizon has no scenarios — drop them or drop quiet`)
+    // PRICED ON THE WORLDS (prometheus-world-pricing.md): he writes what each answer does to the value (`effects`); the
+    // paths are code's summary of the worlds — none from him in a draft; stored, 1–5 summing to 1, either side or none.
+    const hasEffects = Array.isArray(h.effects) && h.effects.length > 0
+    if (quiet && hasEffects) return bad(`${at}: a quiet horizon has no effects — drop them or drop quiet`)
+    if (!quiet && hasEffects) {
+        const e = checkEffects(h.effects, at)
+        if (!e.ok) return e
+        const method = h.method == null ? 'pe' : h.method
+        if (!VALUATION_METHODS.includes(method)) return bad(`${at}: method must be one of ${VALUATION_METHODS.join(', ')}`)
+        const scenarios = []
+        if (stored) {
+            if (!raw.length || raw.length > BINS.length) return bad(`${at}: 1–${BINS.length} paths summed from the worlds`)
+            for (const s of raw) { const c = checkScenario(s, at, { stored, worlds: true }); if (!c.ok) return c; scenarios.push(c.value) }
+            const sum = scenarios.reduce((t, s) => t + s.p, 0)
+            if (Math.abs(sum - 1) > SUM_TOLERANCE) return bad(`${at}: the paths' shares sum to ${sum.toFixed(3)}, not 1`)
+        } else if (raw.length) return bad(`${at}: no scenarios — write effects (what each answer does to the value); code prices the worlds into paths`)
+        const breaks = text(h.breaks, 400)
+        if (!breaks) return bad(`${at}: breaks — the answer that, if it lands, ends this horizon's call`)
+        return ok({ ends_on: h.ends_on, decided_by, quiet: null, conviction, breaks, method, effects: e.value, scenarios, ...(stored && h.worlds ? { worlds: h.worlds } : {}) })
+    }
     const scenarios = []
     if (!quiet) {
         if (raw.length < MIN_SCENARIOS || raw.length > MAX_SCENARIOS) return bad(`${at}: ${MIN_SCENARIOS}–${MAX_SCENARIOS} scenarios, or quiet with the reason`)
@@ -175,7 +197,7 @@ export function checkDraft(d = {}, { today, stored = false } = {}) {
     if (raw.length < MIN_HORIZONS || raw.length > MAX_HORIZONS) return bad(`${MIN_HORIZONS}–${MAX_HORIZONS} horizons, set for this company`)
     const horizons = []
     for (const [i, h] of raw.entries()) {
-        const c = checkHorizonDraft(h, { today, where: `horizon ${i + 1}` })
+        const c = checkHorizonDraft(h, { today, where: `horizon ${i + 1}`, stored })
         if (!c.ok) return c
         const last = horizons.at(-1)
         if (last && c.value.ends_on <= last.ends_on) return bad(`horizon ${i + 1}: horizons in date order, each ending after the one before`)

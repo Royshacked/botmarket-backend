@@ -17,6 +17,7 @@
 
 import { read } from './store.js'
 import { latestOdds } from './outlook.js'
+import { liveQuestions } from './score.js'
 import { basketOf, indexOfSymbol } from './kinds.js'
 
 const _io = { read: (...a) => read(...a), now: () => Date.now() }
@@ -35,6 +36,18 @@ async function snapshot() {
     value.catch(() => { _snap = null })
     return value
 }
+/**
+ * WHAT THE NETWORK'S WORLDS ARE DRAWN FROM, now → `{ week, questions, odds, influences, answered }` (score.drawPlanOf's
+ * input): the live questions as the score draws them, their latest odds, the live influences, and the answered questions
+ * (an answer that landed lands in every world — worlds.planFor). From the shared read. Prometheus's
+ * priced worlds (prometheus/worlds.js) read it.
+ */
+export async function worldInputs() {
+    const { states, open, answered, odds: allOdds, influences } = await snapshot()
+    const week = states.map(s => s.week).sort().at(-1) ?? '9999-12-31'
+    return { week, questions: liveQuestions(open, answered), odds: latestOdds(allOdds, week), influences, answered }
+}
+
 /** Forget the shared read (after a write: his committed questions are read at once). */
 export function _forget() { _snap = null }
 

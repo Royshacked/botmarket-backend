@@ -26,6 +26,7 @@ import { checkDraft, checkTrade, VERDICT_OF, newTradeId } from './model.js'
 import { chances } from './view.js'
 import { indexForward } from '../network/indexEarnings.js'
 import { indexOfSymbol } from '../network/kinds.js'
+import { planFor, priceWorlds, effectIds, sizeCheck } from './worlds.js'
 /** A path side counts at 60% (absolute-odds.md §6) — his own rule, kept here since the old network's constant goes at the switch. */
 export const CALL_AT = 0.6
 
@@ -253,6 +254,71 @@ export function againstDirection(direction, scenarioPrice, price) {
 }
 
 /**
+ * THE HORIZONS PRICED ON THE WORLDS (prometheus-world-pricing.md) → `{ ok, value: Map(key → { scenarios, worlds }) }` or a
+ * refusal said to him. Every effect's answer must be one he can rest on (`oddsOf`), and each horizon needs an answer decided
+ * by its end. One draw for all horizons: the network's now (`ctx.worlds.inputs`, company.worldInputs') and his questions
+ * not yet written (`ctx.worlds.pending`). Each horizon's base is today's valuation on its method (priceScenario's arithmetic).
+ * Each effect is sized against the network's reading of its answer for this name (`ctx.readings`, worlds.sizeCheck). Pure.
+ */
+export function worldsFor(horizons, ctx) {
+    const keyed = horizons.map((h, i) => ({ ...h, key: `h${i + 1}` })).filter(h => !h.quiet && h.effects?.length)
+    if (!keyed.length) return ok(new Map())
+    for (const h of keyed) for (const e of h.effects) {
+        if (typeof ctx.oddsOf(e.node_id, e.option) === 'number') continue
+        const keys = ctx.answersOf?.(e.node_id) ?? null
+        return bad(keys
+            ? `horizon ${h.key.slice(1)} (${h.ends_on}): question ${e.node_id} has no answer "${e.option}" — its answers are ${keys.map(k => `"${k}"`).join(', ')}`
+            : `horizon ${h.key.slice(1)} (${h.ends_on}): there is no live question ${e.node_id} — name one from the state or find_question (N1, N2, …), or write it first (write_question) and use the pq id it gives`)
+    }
+    const plan = planFor(ctx.worlds?.inputs, effectIds(keyed), ctx.worlds?.pending ?? [])
+    const set = []
+    for (const h of keyed) {
+        const at = `horizon ${h.key.slice(1)} (${h.ends_on})`
+        const missing = h.effects.find(e => !plan.byId.has(e.node_id))
+        if (missing) return bad(`${at}: question ${missing.node_id} has no odds in the network yet — rest on one it prices, or write it (write_question)`)
+        if (!h.effects.some(e => plan.byId.get(e.node_id).by <= h.ends_on)) return bad(`${at}: none of its answers is decided by ${h.ends_on} — end it later, name an answer decided by then, or make it quiet`)
+        const b = baseOn(h.method, ctx.base, at)
+        if (!b.ok) return b
+        const sized = sizeCheck(h.effects, { readings: ctx.readings, base: b.value.base, sigmaH: horizonSigma(ctx.state?.sigma, monthsTo(ctx.today, h.ends_on)), name: ctx.name })
+        if (sized.refusal) return bad(`${at}: ${sized.refusal}`)
+        set.push({ ...h, base: b.value.base, value: b.value.value, margin: pathMargin(ctx.state?.sigma, monthsTo(ctx.today, h.ends_on)) })
+    }
+    return ok(priceWorlds(set, { plan, price: ctx.price }))
+}
+
+/** The stored world-priced horizons drawn again on the network's odds now → Map(key → { scenarios, worlds }) (the light update). Pure. */
+export function repriceWorlds(horizons, { inputs, price, sigma, today }) {
+    const plan = planFor(inputs, effectIds(horizons))
+    const set = horizons.filter(h => h.effects.some(e => plan.byId.has(e.node_id))).map(h => {
+        const b = h.worlds.base
+        return { ...h, base: b, value: valueOn(b.method, b.bridge ?? {}), margin: pathMargin(sigma, monthsTo(today, h.ends_on)) }
+    })
+    return set.length ? priceWorlds(set, { plan, price }) : new Map()
+}
+
+/** A path's margin on a horizon, as a fraction of today's price: SIGMA_MARGIN × the stock's σ over it (null: worlds.js's default). Pure. */
+export const pathMargin = (sigma, months) => { const sg = horizonSigma(sigma, months); return sg ? SIGMA_MARGIN * sg : null }
+
+/** The price of `multiple` × `metric` on a method — the valuation engine's arithmetic; `bridge` { shares, net_debt } for an EV method. Pure. */
+export function valueOn(method, bridge) {
+    return (multiple, metric) => {
+        if (!(multiple > 0) || !(metric > 0)) return null
+        const v = computeValuation({ method, multiple, forward_metric: metric, shares_out: bridge.shares, net_debt: bridge.net_debt ?? 0 })
+        return v.ok && v.pt.base > 0 ? v.pt.base : null
+    }
+}
+
+/** Today's base on a method → `{ base: { method, eps, multiple }, value }`, refused as priceScenario refuses (no metric, a levered EV). Pure. */
+function baseOn(method = 'pe', base, at) {
+    const probe = priceScenario({ key: 'base', direction: 'up', method }, base, `${at}`)
+    if (!probe.ok) return probe
+    const eps = base.fwd[method], multiple = marketMultiple(method, base)
+    if (!(eps > 0) || !(multiple > 0)) return bad(`${at}: no forward ${method === 'pe' ? 'EPS' : 'metric'} and multiple to move — value it on another method`)
+    const bridge = { shares: base.shares ?? null, net_debt: base.net_debt ?? 0 }
+    return ok({ base: { method, eps, multiple, bridge }, value: valueOn(method, bridge) })
+}
+
+/**
  * HIS DRAFT completed by code → `{ ok: true, value: trade }` (checked by model.checkTrade) or `{ ok: false, reason }`
  * said back to him. Every scenario priced; every answer's odds read (`oddsOf(node_id, option)` → the network's
  * chance, or null when the question is unknown — refused: a scenario rests on questions the network asks, or on his own
@@ -265,9 +331,17 @@ export function completeTrade(draft, ctx) {
     if (!d.ok) return d
     const price = ctx.base?.price ?? ctx.state?.price
     if (!(price > 0)) return bad('no price today: nothing can be priced')
+    const w = worldsFor(d.value.horizons, { ...ctx, price })
+    if (!w.ok) return w
     const horizons = []
     for (const [i, h] of d.value.horizons.entries()) {
         const key = `h${i + 1}`, at = `horizon ${i + 1} (${h.ends_on})`
+        if (w.value.has(key)) {
+            const { scenarios, worlds } = w.value.get(key)
+            const months = monthsTo(ctx.today, h.ends_on)
+            horizons.push({ key, ...h, scenarios, worlds, ...horizonNumbers(scenarios, { price, months, sigma: ctx.state?.sigma, conviction: h.conviction, market: ctx.state?.network?.market ?? null }) })
+            continue
+        }
         if (h.quiet) {
             horizons.push({ key, ...h, pt: null, pt_low: null, pt_high: null, sigma_pct: null, implied_pct: null, band: 'hold', verdict: 'hold' })
             continue
@@ -315,10 +389,21 @@ export function completeTrade(draft, ctx) {
  * `price` and `sigma`, the months counted from `today`. A horizon that has ENDED is left as it is (its grade reads it).
  * Nothing is saved here. Pure.
  */
-export function lightUpdate(trade, { oddsOf, price, sigma, today, market = null }) {
+export function lightUpdate(trade, { oddsOf, price, sigma, today, market = null, inputs = null }) {
     const changed = []
     let moved = false
+    // Priced on the worlds: the worlds drawn again on the network's odds now, at today's price (no model).
+    const open = trade.horizons.filter(h => h.effects?.length && h.worlds && !h.quiet && h.ends_on > today)
+    const redrawn = open.length && inputs ? repriceWorlds(open, { inputs, price, sigma, today }) : new Map()
     const horizons = trade.horizons.map(h => {
+        if (redrawn.has(h.key)) {
+            const { scenarios, worlds } = redrawn.get(h.key)
+            const n = horizonNumbers(scenarios, { price, months: monthsTo(today, h.ends_on), sigma, conviction: h.conviction, prevBand: h.band, market })
+            if (n.pt !== h.pt) moved = true
+            if (n.verdict !== h.verdict) changed.push({ key: h.key, ends_on: h.ends_on, from: h.verdict, to: n.verdict })
+            return { ...h, scenarios, worlds, ...n }
+        }
+        if (h.effects?.length) return h
         if (h.quiet || h.ends_on <= today || !h.scenarios?.length) return h
         const ps = movedOdds(h.scenarios, oddsOf)
         // The scenario's answers and joint TODAY go with its new odds: the next update scales from them. Left at the

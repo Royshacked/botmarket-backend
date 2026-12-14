@@ -28,6 +28,8 @@ import { recordUsage, calcCost } from '../tokenUsage.service.js'
 import { companyState, stateText } from './state.js'
 import { valuationBase, completeTrade } from './pricing.js'
 import { questionBook, commitQuestions } from './questions.js'
+import { worldInputs } from '../network/company.js'
+import { readingsOf } from './worlds.js'
 import { etToday } from '../house/dates.js'
 import { saveTrade } from './store.js'
 import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
@@ -54,6 +56,7 @@ const _deps = {
     state: (s) => companyState(s),
     base: (s, price) => valuationBase(s, price),
     commit: (pending, o) => commitQuestions(pending, o),
+    worlds: () => worldInputs(),
     save: (t) => saveTrade(t),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
     system: () => _prompt(),
@@ -123,7 +126,8 @@ export function translateDraft(draft, idOf, handles = null, nodeOf = null) {
         ...draft,
         questions: (draft.questions ?? []).map(t),
         ...(Array.isArray(draft.events) ? { events: draft.events.map(e => ({ ...e, question: e?.question ? t(e.question) : e?.question })) } : {}),
-        horizons: (draft.horizons ?? []).map(h => ({ ...h, ...(nodeOf && typeof h.breaks === 'string' ? { breaks: breaksText(h.breaks, t, nodeOf) } : {}), scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })) })),
+        horizons: (draft.horizons ?? []).map(h => ({ ...h, ...(nodeOf && typeof h.breaks === 'string' ? { breaks: breaksText(h.breaks, t, nodeOf) } : {}), scenarios: (h.scenarios ?? []).map(s => ({ ...s, answers: (s.answers ?? []).map(a => ({ ...a, node_id: t(a.node_id) })) })),
+            ...(Array.isArray(h.effects) ? { effects: h.effects.map(e => ({ ...e, node_id: t(e?.node_id) })) } : {}) })),
     }
 }
 
@@ -166,10 +170,13 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             if (++out.submits > MAX_SUBMITS) { out.fatal = 'too many refused hand-ins'; return 'Stopped: too many refused hand-ins. End now.' }
             const made_at = deps.now().toISOString()
             const ctx = { symbol: sym, today, made_at, model: RUN_MODEL, trigger, prev, state, base }
+            // HIS HAND-IN IS EFFECTS ONLY (prometheus-world-pricing.md): the paths are code's, summed from the worlds.
+            const own = (draft?.horizons ?? []).findIndex(h => Array.isArray(h?.scenarios) && h.scenarios.length)
+            if (own >= 0) return `Refused: horizon ${own + 1} has scenarios — write effects instead (what each answer does to the value); code prices the worlds into paths`
             const e0 = eventRefusal({ draft: translateDraft(draft, out.idOf, handles), nodes: liveNodes(), pending: book.pending })
             if (e0) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: e0 }); return `Refused: ${say(e0)}` }
             // 1. Dry, against his pending questions too.
-            const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
+            const dry = completeTrade(translateDraft(draft, out.idOf, handles), { ...ctx, worlds: { inputs: await deps.worlds(), pending: book.pending }, readings: readingsOf(state, book.pending), oddsOf: (id, k) => book.oddsOf(id, k), answersOf: (id) => book.answersOf(id) })
             if (!dry.ok) { logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: dry.reason }); return `Refused: ${say(dry.reason)}` }
             // 2. His questions into the network — once.
             if (book.pending.length) {
@@ -189,7 +196,7 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
             // 3. For real, on the network's ids (a question the network dropped is unknown now: a scenario on it is refused).
             const now = questionBook(allNodes)
             const nodeOf = (id) => allNodes.find(n => n.node_id === id)
-            const real = completeTrade(translateDraft(draft, out.idOf, handles, nodeOf), { ...ctx, oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })
+            const real = completeTrade(translateDraft(draft, out.idOf, handles, nodeOf), { ...ctx, worlds: { inputs: await deps.worlds() }, readings: readingsOf(state, allNodes.filter(n => out.written.includes(n.node_id)).map(n => ({ id: n.node_id, options: n.options }))), oddsOf: (id, k) => now.oddsOf(id, k), answersOf: (id) => now.answersOf(id) })
             if (!real.ok) {
                 const note = out.dropped?.length ? ` Your questions in the network: ${[...out.idOf.keys()].join(', ') || 'none kept'}; dropped: ${out.dropped.map(d => `"${d.question}" (${d.note})`).join('; ')} — rest no scenario on a dropped one.` : ''
                 logger.info(LOG, 'a hand-in refused', { symbol: sym, n: out.submits, reason: real.reason })

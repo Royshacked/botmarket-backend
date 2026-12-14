@@ -1122,6 +1122,13 @@ services/
                             draft — 1–4 dated horizons, each 2–8 scenarios with answers + odds summing to 1, a path up
                             and down, or quiet), checkTrade (stored: priced scenarios, PT inside its σ band, verdict =
                             the band's side, has_trade, trigger + prev, the input snapshot the state diff reads)
+  prometheus/worlds.js      PRICED ON THE WORLDS (prometheus-world-pricing.md, 2026-12-14), pure: he writes what each ANSWER does
+                            to the value (checkEffects: eps % / multiple points, adds or sets; both sides), code draws the
+                            network's worlds (planFor → network/score.js drawPlanOf + drawWorld, the same draw as the score: only
+                            the questions his effects reach, their parents, their links' sources; his pending ones on their own
+                            odds), applies the effects of answers decided by each horizon's end (applyEffects), prices every
+                            world, and sums them as up to five paths (summary: large down … large up in ±SIGMA_MARGIN×σ margins,
+                            each with its share, mean price and commonest answers). pricing.worldsFor / repriceWorlds call it.
   prometheus/pricing.js     THE PRICE TARGET (§5; step 3): priceScenario (his multiple / forward metric, TODAY'S for what
                             he leaves out — the Street's NTM, the multiple paid today; a bare flat one = today's price;
                             valuation.engine's arithmetic), completeTrade (his draft → a stored trade: answers' odds read,

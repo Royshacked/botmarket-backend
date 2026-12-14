@@ -31,7 +31,7 @@ import { diffState, diffText, restsOn } from './diff.js'
 import { lightUpdate, horizonSigma, monthsTo } from './pricing.js'
 import { questionBook } from './questions.js'
 import { newTradeId } from './model.js'
-import { networkNodes } from '../network/company.js'
+import { networkNodes, worldInputs } from '../network/company.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[prometheusRevision]'
@@ -121,9 +121,9 @@ export function changesText(fired, diff) {
  * A light update to save, or null → the new trade state (`odds_moved`, model `code`) when a verdict changed or a PT left
  * its old band; `state` the company's now, `oddsOf` the network's odds now, `now` an ISO time. Pure.
  */
-export function lightRevision(trade, state, oddsOf, now) {
+export function lightRevision(trade, state, oddsOf, now, inputs = null) {
     const today = day(now)
-    const u = lightUpdate(trade, { oddsOf, price: state.price, sigma: state.sigma ?? trade.input?.sigma, today, market: state.network?.market ?? null })
+    const u = lightUpdate(trade, { oddsOf, price: state.price, sigma: state.sigma ?? trade.input?.sigma, today, market: state.network?.market ?? null, inputs })
     if (!u.moved) return null
     const left = trade.horizons.filter(h => h.pt).some(h => { const n = u.horizons.find(x => x.key === h.key); return n.pt < h.pt_low || n.pt > h.pt_high })
     if (!u.changed.length && !left) return null
@@ -143,6 +143,8 @@ const _deps = {
     state: (s) => companyState(s),
     // The network's questions now, open and answered, in its node shape (network/company.js).
     nodes: () => networkNodes(),
+    // What the network's worlds are drawn from now — a trade priced on the worlds is drawn again (the light update).
+    worlds: () => worldInputs(),
     run: (s, o) => runTrade(s, o),
     save: (t) => saveTrade(t),
     now: () => new Date(),
@@ -164,7 +166,7 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
     const out = { ok: true, looked: 0, full: [], light: [], waiting: [], cost_usd: 0 }
     try {
         const now = deps.now().toISOString(), today = day(now)
-        const [trades, nodes] = await Promise.all([deps.trades(), deps.nodes().catch(() => [])])
+        const [trades, nodes, inputs] = await Promise.all([deps.trades(), deps.nodes().catch(() => []), deps.worlds().catch(() => null)])
         const book = questionBook(nodes)
         if (_spent.day !== today) Object.assign(_spent, { day: today, usd: 0 })
         const due = []
@@ -177,7 +179,7 @@ export async function revisePass({ maxFull = MAX_FULL, maxUsd = MAX_USD } = {}, 
             const fullToday = day(t.modeled_at ?? t.made_at) === today
             if (r.full.length && !fullToday) { due.push({ trade: t, fired: r.full, diff: r.diff }); continue }
             if (r.light) {
-                const l = lightRevision(t, state, (id, k) => book.oddsOf(id, k), now)
+                const l = lightRevision(t, state, (id, k) => book.oddsOf(id, k), now, inputs)
                 if (l) {
                     const s = await deps.save(l)
                     if (s.ok) out.light.push(t.symbol)

@@ -870,3 +870,7 @@ The S&P he compares against stays on the old network until the indices are decid
   keeps a fingerprint of the trades and setups it is made from (today/gather.inputsOf); the daily loop re-makes it when it
   changes (≥ 30 min apart, after Proteus's redraws, until the US close, ≤ 12 a day); a dropped pick sends one follow-up
   card (today_list_update) to whoever had the day's; until the re-make, a changed pick reads "under review".
+  PROMETHEUS PRICES ANSWERS, CODE PRICES THE WORLDS (Roy, 2026-12-14, on NVIDIA's three horizons at one 75%: "it depends on
+  the relation between answers — and/or/nor — and on what happens if one happens and the other doesn't"):
+  prometheus-world-pricing.md. He writes each answer's effect on the value; his trade is priced on the network's own worlds
+  (score.drawPlanOf + drawWorld, shared), so the paths' chances are counted, not his.

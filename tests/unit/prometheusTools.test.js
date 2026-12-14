@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { checkQuestion, questionBook, commitQuestions, recordOf, MAX_PER_RUN } from '../../services/prometheus/questions.js'
-import { itemHeadings, passages, readText, foundText, valuationText, makeRunHandlers, RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
+import { itemHeadings, passages, readText, foundText, worldsText, makeRunHandlers, RUN_TOOL_SPECS } from '../../services/prometheus/tools.js'
 import { RECORDS } from '../../services/network/records.js'
 
 // His tools and his questions (prometheus-company-layer.md §2, §3; step 4).
@@ -100,33 +100,28 @@ test('find_question: the network\'s nearest open questions with their names, key
     assert.match(foundText('anything', [], () => null), /no open question/)
 })
 
-test('compute_valuation (his): each scenario priced, the PT, the band and the verdict; a refusal says why', () => {
-    const t = valuationText({ ends_on: '2027-06-04', scenarios: [
-        { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
-        { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 4.5 },
-    ] }, { base: BASE, today: TODAY, sigma: SIGMA, market: { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 }, sigma: { swing: 0.06, long: 0.1 } } })
-    assert.match(t, /beat \(up, 80%\): 22× on 6 \(pe\) → \$132/)
-    assert.match(t, /PT \(Σ odds × price\): \$123.6/)
-    // The house rule, said: his odds, the network's S&P in the window (6 months → near), what a BUY needs (Roy, 2026-12-08).
-    // ...and its expected move (Roy, 2026-12-09): (0.5 − 0.3) × √(2/π) × 6% × √6 ≈ +2.3%.
-    assert.match(t, /Your odds: up 80%, down 20% · the network's S&P over this window: rise 50%, fall 30%, expected move \+2\.3% — a BUY needs up at 60%\+, above down, and an expected return \(PT over today's price\) above 2\.3%; a SELL the mirror/)
+test('compute_valuation (his): his effects priced on the worlds — the paths, the PT, the odds and the verdict; a refusal says why', () => {
+    const inputs = { week: TODAY, questions: [{ id: 'n', by: '2027-03-01', after: null, answers: [{ key: 'a', label: 'Approved' }, { key: 'b', label: 'Rejected' }] }],
+        odds: new Map([['n', { p: { a: 0.8, b: 0.2 } }]]), influences: [] }
+    const ctx = { base: BASE, today: TODAY, sigma: SIGMA, inputs, oddsOf: (id, k) => inputs.odds.get(id)?.p?.[k] ?? null, answersOf: () => ['a', 'b'],
+        market: { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 }, sigma: { swing: 0.06, long: 0.1 } } }
+    const effects = [{ node_id: 'n', option: 'a', on: 'eps', by: 30, why: 'the drug sells' }, { node_id: 'n', option: 'b', on: 'eps', by: -20, why: 'no drug' }]
+    const t = worldsText({ ends_on: '2027-06-04', effects }, ctx)
+    assert.match(t, /2000 worlds; on pe: 5 × 20\.0 today/)
+    assert.match(t, /- large up \(up\), [78]\d% of the worlds, \$130: Approved/)
+    assert.match(t, /- large down \(down\), [12]\d% of the worlds, \$80: Rejected/)
+    assert.match(t, /PT \(the mean over the worlds\): \$1[12]\d/)
+    // The house rule, said: the odds, the network's S&P in the window (6 months → near), what a BUY needs.
+    assert.match(t, /the network's S&P over this window: rise 50%, fall 30%, expected move \+2\.3% — a BUY needs up at 60%\+, above down/)
     assert.match(t, /Verdict by the house's rule: BUY/)
     // No S&P read: said, and no BUY.
-    const blind = valuationText({ ends_on: '2027-06-04', scenarios: [
-        { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
-        { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 4.5 },
-    ] }, { base: BASE, today: TODAY, sigma: SIGMA })
+    const blind = worldsText({ ends_on: '2027-06-04', effects }, { ...ctx, market: null })
     assert.match(blind, /not read — no BUY or SELL can be given/)
     assert.match(blind, /Verdict by the house's rule: HOLD/)
-    assert.doesNotMatch(t, /REFUSED/)
-    // A down path priced over today is flagged here, before he submits (ABR, 2026-12-08).
-    const wrong = valuationText({ ends_on: '2027-06-04', scenarios: [
-        { key: 'beat', label: 'beat', direction: 'up', p: 0.8, answers: [{ node_id: 'n', option: 'a' }], forward_metric: 6, multiple: 22 },
-        { key: 'miss', label: 'miss', direction: 'down', p: 0.2, answers: [{ node_id: 'n', option: 'b' }], forward_metric: 6, multiple: 21 },
-    ] }, { base: BASE, today: TODAY, sigma: SIGMA })
-    assert.match(wrong, /miss \(down, 20%\).*\n {2}REFUSED at submit: a path DOWN prices at \$126/)
-    assert.match(valuationText({ ends_on: '2027-06-04', scenarios: [{ key: 'x', label: 'x', direction: 'up', p: 1, answers: [] }] }, { base: BASE, today: TODAY, sigma: SIGMA }), /rests on at least one answer/)
-    assert.match(valuationText({ ends_on: '2027-06-04', scenarios: [{ key: 'x', label: 'x', direction: 'flat', p: 0.5, answers: [] }] }, { base: BASE, today: TODAY, sigma: SIGMA }), /sum to 0.500/)
+    // In his names (N1 → the node id).
+    assert.match(worldsText({ ends_on: '2027-06-04', effects: effects.map(e => ({ ...e, node_id: 'N1' })) }, { ...ctx, name: (id) => (id === 'N1' ? 'n' : id) }), /Verdict/)
+    assert.match(worldsText({ ends_on: '2027-06-04', effects: effects.slice(0, 1) }, ctx), /^Not priced: .*2–16 effects/)
+    assert.match(worldsText({ ends_on: '2027-02-01', effects }, ctx), /^Not priced: .*none of its answers is decided by 2027-02-01/)
 })
 
 test('the tool set: kept, changed, new; nothing the design drops', () => {

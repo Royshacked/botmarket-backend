@@ -2,8 +2,8 @@
 //
 // KEPT from the coverage desk: web_search, get_fundamentals, get_sec_filings, get_earnings, get_consensus,
 // get_analyst_actions (his name only), get_stock_peers, get_options_context, get_short_interest, compute_event_delta.
-// CHANGED: compute_valuation — scenarios that carry ODDS, priced by code (pricing.js), the PT and the verdict a horizon
-// would get, before he hands it in.
+// CHANGED: compute_valuation — his EFFECTS priced on the network's worlds by code (worlds.js, pricing.worldsFor): the paths,
+// the PT and the verdict a horizon would get, before he hands it in (prometheus-world-pricing.md).
 // NEW: read_filing (a filing's or an earnings call's WORDS, by section or search), get_company_news, get_events (the
 // dated calendar), read_company_state (the network's state for his company or a neighbour), find_question (does the
 // network ask it already), write_question (a new question with his odds, held for the run — questions.js), and
@@ -24,10 +24,11 @@ import { fetchFedEvents } from '../../providers/fred.provider.js'
 import { rankCandidates } from '../network/userQuestion.js'
 import { isNoise } from '../network/news.js'
 import { companyState, stateText } from './state.js'
-import { priceScenario, horizonNumbers, monthsTo, againstDirection, marketWindow } from './pricing.js'
-import { checkScenario, EVENT_KINDS } from './model.js'
+import { horizonNumbers, monthsTo, marketWindow, worldsFor, horizonSigma } from './pricing.js'
+import { checkEffects, readingsOf, sizeCheck } from './worlds.js'
+import { EVENT_KINDS } from './model.js'
 import { checkQuestion } from './questions.js'
-import { openNodes } from '../network/company.js'
+import { openNodes, worldInputs } from '../network/company.js'
 
 const LOG = '[prometheusTools]'
 /** A filing is read in windows of this many characters. */
@@ -51,17 +52,19 @@ const DRAFT_SCHEMA = {
         horizons: { type: 'array', description: '1–4 horizons, in date order, set for THIS company (1–24 months; usually 1–3)', items: { type: 'object', properties: {
             ends_on: { type: 'string', description: 'YYYY-MM-DD — the date tied to what decides it' },
             decided_by: { type: 'string', description: 'what decides it (the print after next, the readout, the cycle)' },
-            quiet: { type: 'string', description: 'ONLY when there is no path up or down on this horizon: why. Then no scenarios, no conviction, no breaks.' },
+            quiet: { type: 'string', description: 'ONLY when no answer decided by its end moves the value either way: why. Then no effects, no conviction, no breaks.' },
             conviction: { type: 'string', enum: ['low', 'medium', 'high'] },
             breaks: { type: 'string', description: 'the answer that, if it lands, ends this horizon\'s call' },
-            scenarios: { type: 'array', description: '2–8 paths, odds summing to 1, at least one up and one down', items: { type: 'object', properties: {
-                key: { type: 'string', description: 'lower_snake' }, label: { type: 'string', description: 'the path in words' },
-                direction: { type: 'string', enum: ['up', 'down', 'flat'] }, p: { type: 'number', description: 'your odds for this path, 0–1' },
-                answers: { type: 'array', description: 'the answers it rests on: { node_id, option } — node_id is the NAME of the question as the state or find_question gives it (N1, N2, …) or your pq id from write_question; option is one of the answer keys listed for THAT question. An up or down path rests on at least one.', items: { type: 'object', properties: { node_id: { type: 'string' }, option: { type: 'string' } }, required: ['node_id', 'option'] } },
-                method: { type: 'string', enum: ['pe', 'ev_sales', 'ev_ebitda'] },
-                multiple: { type: 'number', description: 'the multiple on this path; omit for today\'s' },
-                forward_metric: { type: 'number', description: 'EPS / revenue / EBITDA on this path (per method); omit for the Street\'s next twelve months' },
-            }, required: ['key', 'label', 'direction', 'p', 'answers'] } },
+            method: { type: 'string', enum: ['pe', 'ev_sales', 'ev_ebitda'], description: 'what the value is read on: pe (EPS) by default; ev_sales / ev_ebitda for a loss-maker (then "eps" below means revenue / EBITDA)' },
+            effects: { type: 'array', description: '2–16: what each ANSWER does to the company\'s value — never a chance; code draws the network\'s worlds and prices them. At least one answer that lifts the value and one that lowers it', items: { type: 'object', properties: {
+                node_id: { type: 'string', description: 'the NAME of the question (N1, N2, …) or your pq id' },
+                option: { type: 'string', description: 'one of its answer keys' },
+                on: { type: 'string', enum: ['eps', 'multiple', 'price'], description: 'what it moves: the forward EPS (or the method\'s metric), the multiple, or — set only — the price' },
+                mode: { type: 'string', enum: ['adds', 'sets'], description: 'adds (default): combines with the other effects; sets: overrides them (a deal closes at $X; a delisting)' },
+                by: { type: 'number', description: 'with adds — eps: % of the forward EPS (+12, −8); multiple: points (+2, −3)' },
+                to: { type: 'number', description: 'with sets — the price, the EPS or the multiple it sets' },
+                why: { type: 'string', description: 'one line: why the answer moves the value by that much' },
+            }, required: ['node_id', 'option', 'on', 'why'] } },
         }, required: ['ends_on', 'decided_by'] } },
         questions: { type: 'array', items: { type: 'string' }, description: 'the names (N1, N2, …, or pq ids) of every question the trade rests on' },
         why: { type: 'string', description: 'one line: the trade, or why there is none' },
@@ -91,12 +94,13 @@ export const RUN_TOOL_SPECS = [
     ...VALUATION_TOOLS.filter(t => t.name !== 'compute_valuation'),
     {
         name: 'compute_valuation',
-        description: 'Price your SCENARIOS for one horizon before you hand them in — code\'s arithmetic, the same as the trade\'s: each scenario\'s price (its multiple × its forward metric; what it leaves out is TODAY\'S — the Street\'s next-twelve-months metric, the multiple paid today; a flat scenario with neither is today\'s price), the PT (Σ odds × price), its σ band, and the verdict the house\'s rule gives it (your odds on the company, the network\'s S&P, the 60% floor). Fix what it refuses before submit_trade.',
+        description: 'Price one horizon\'s EFFECTS before you hand them in — code\'s draw, the same as the trade\'s: the network\'s worlds drawn with its odds and links, your effects applied to the answers decided by the horizon\'s end (to the Street\'s next-twelve-months metric and the multiple paid today), every world priced; then the paths it sums to (their share, their price, the answers in them), the PT (the mean), its σ band, and the verdict the house\'s rule gives it (the odds up and down, the network\'s S&P, the 60% floor). Fix what it refuses before submit_trade.',
         input_schema: { type: 'object', properties: {
             ends_on: { type: 'string', description: 'YYYY-MM-DD — the horizon\'s end' },
             conviction: { type: 'string', enum: ['low', 'medium', 'high'] },
-            scenarios: DRAFT_SCHEMA.properties.horizons.items.properties.scenarios,
-        }, required: ['ends_on', 'scenarios'] },
+            method: DRAFT_SCHEMA.properties.horizons.items.properties.method,
+            effects: DRAFT_SCHEMA.properties.horizons.items.properties.effects,
+        }, required: ['ends_on', 'effects'] },
     },
     {
         name: 'read_filing',
@@ -221,30 +225,24 @@ export function foundText(question, nodes, oddsOf, name = (id) => id) {
         })].join('\n')
 }
 
-/** compute_valuation's answer for one horizon. Pure. */
-export function valuationText({ ends_on, conviction = 'medium', scenarios = [] }, { base, today, sigma, market = null }) {
-    const out = [], priced = []
-    for (const raw of scenarios) {
-        const c = checkScenario({ ...raw, answers: raw.answers ?? [] }, 'scenario')
-        if (!c.ok) return `Not priced: ${c.reason}`
-        const p = priceScenario(c.value, base)
-        if (!p.ok) return `Not priced: ${p.reason}`
-        priced.push({ ...c.value, price: p.value.price })
-        out.push(`- ${c.value.key} (${c.value.direction}, ${pct(c.value.p)}): ${p.value.valued ? `${p.value.valued.multiple}× on ${p.value.valued.forward_metric} (${c.value.method})` : 'today\'s price'} → $${p.value.price}`)
-        const against = againstDirection(c.value.direction, p.value.price, base.price)
-        if (against) out.push(`  REFUSED at submit: ${against}`)
-    }
-    const sum = priced.reduce((t, s) => t + s.p, 0)
-    if (!priced.length) return 'No scenarios to price.'
+/** compute_valuation's answer for one horizon priced on the worlds (prometheus-world-pricing.md). Pure. */
+export function worldsText({ ends_on, conviction = 'medium', method = 'pe', effects = [] }, { base, today, sigma, market = null, name = (id) => id, said = (id) => id, oddsOf, answersOf, inputs, pending = [], readings = new Map() }) {
     const months = monthsTo(today, ends_on)
     if (!(months > 0)) return 'Not priced: ends_on must be after today.'
-    const n = horizonNumbers(priced, { price: base.price, months, sigma, conviction, market })
+    const e = checkEffects((Array.isArray(effects) ? effects : []).map(x => ({ ...x, node_id: name(x?.node_id) })), `horizon to ${ends_on}`)
+    if (!e.ok) return `Not priced: ${e.reason}`
+    const w = worldsFor([{ ends_on, method, effects: e.value }], { base, today, price: base?.price, state: { sigma }, oddsOf, answersOf, worlds: { inputs, pending }, readings, name: said })
+    if (!w.ok) return `Not priced: ${w.reason}`
+    const { scenarios, worlds } = w.value.get('h1')
+    const sized = sizeCheck(e.value, { readings, base: worlds.base, sigmaH: horizonSigma(sigma, months), name: said })
+    const n = horizonNumbers(scenarios, { price: base.price, months, sigma, conviction, market })
     const mw = marketWindow(market, months)
-    return [`Horizon to ${ends_on} (${months.toFixed(1)} months), price today $${base.price}${base.fwd_label ? `, the Street's ${base.fwd_label}: EPS ${base.fwd.pe ?? 'n/a'}` : ''}:`, ...out,
-        Math.abs(sum - 1) > 0.011 ? `NOTE: the odds sum to ${sum.toFixed(3)} — they must sum to 1 (add a flat "rest of the world" scenario).` : null,
-        `PT (Σ odds × price): $${n.pt} — ${n.implied_pct >= 0 ? '+' : ''}${n.implied_pct}% · σ band $${n.pt_low}–$${n.pt_high}${n.sigma_pct ? ` (σ over the horizon ${n.sigma_pct}%)` : ''}`,
-        `Your odds: up ${Math.round(n.rise * 100)}%, down ${Math.round(n.fall * 100)}% · the network's S&P over this window: ${Number.isFinite(mw?.exp) ? `rise ${Math.round(mw.p_win * 100)}%, fall ${Math.round(mw.p_lose * 100)}%, expected move ${mw.exp >= 0 ? '+' : ''}${(mw.exp * 100).toFixed(1)}% — a BUY needs up at 60%+, above down, and an expected return (PT over today's price) above ${(mw.exp * 100).toFixed(1)}%; a SELL the mirror` : 'not read — no BUY or SELL can be given'}.`,
-        `Verdict by the house's rule: ${n.verdict.toUpperCase()} (${n.band.replace('_', ' ')}${conviction === 'low' ? ', low conviction: never strong' : ''}).`].filter(Boolean).join('\n')
+    return [`Horizon to ${ends_on} (${months.toFixed(1)} months), price today $${base.price}, ${worlds.samples} worlds; on ${method}: ${worlds.base.eps} × ${worlds.base.multiple.toFixed(1)} today. The paths (a path is ±${Math.round(worlds.margin * 1000) / 10}% of today's price):`,
+        ...scenarios.map(s => `- ${s.key.replace('_', ' ')} (${s.direction}), ${pct(s.p)} of the worlds, $${s.price}: ${s.label}`),
+        'Each effect on its own, against the network\'s reading of the answer for this name:', ...sized.lines,
+        `PT (the mean over the worlds): $${n.pt} — ${n.implied_pct >= 0 ? '+' : ''}${n.implied_pct}% · σ band $${n.pt_low}–$${n.pt_high}${n.sigma_pct ? ` (σ over the horizon ${n.sigma_pct}%)` : ''}`,
+        `Odds: up ${Math.round(n.rise * 100)}%, down ${Math.round(n.fall * 100)}% · the network's S&P over this window: ${Number.isFinite(mw?.exp) ? `rise ${Math.round(mw.p_win * 100)}%, fall ${Math.round(mw.p_lose * 100)}%, expected move ${mw.exp >= 0 ? '+' : ''}${(mw.exp * 100).toFixed(1)}% — a BUY needs up at 60%+, above down, and an expected return (PT over today's price) above ${(mw.exp * 100).toFixed(1)}%; a SELL the mirror` : 'not read — no BUY or SELL can be given'}.`,
+        `Verdict by the house's rule: ${n.verdict.toUpperCase()} (${n.band.replace('_', ' ')}${conviction === 'low' ? ', low conviction: never strong' : ''}).`].join('\n')
 }
 
 const _io = {
@@ -253,6 +251,7 @@ const _io = {
     latest: latestFiling, text: filingText, fed: () => fetchFedEvents({ days: 120 }), state: (s) => companyState(s),
     filings8k: (s, since) => get8kFilings(s, { since }),
     openNodes: () => openNodes(),
+    worlds: () => worldInputs(),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -269,7 +268,9 @@ export function makeRunHandlers(ctx, io = _io) {
         get_earnings: h('get_earnings', ({ ticker }) => io.earnings(ticker), 'fetch earnings'),
         get_stock_peers: h('get_stock_peers', ({ ticker }) => io.peers(ticker), 'fetch peers'),
         get_analyst_actions: h('get_analyst_actions', ({ symbols }) => io.actions((Array.isArray(symbols) && symbols.length ? symbols : [sym]).slice(0, 4)), 'fetch analyst actions'),
-        compute_valuation: h('compute_valuation', (a) => valuationText(a, { base: ctx.base, today: ctx.today, sigma: ctx.state?.sigma, market: ctx.state?.network?.market ?? null }), 'price the scenarios'),
+        compute_valuation: h('compute_valuation', async (a) => worldsText(a, { base: ctx.base, today: ctx.today, sigma: ctx.state?.sigma, market: ctx.state?.network?.market ?? null,
+            name: (id) => ctx.handles?.id?.(id) ?? id, said: (id) => ctx.handles?.of?.(id) ?? id, oddsOf: (id, k) => ctx.book?.oddsOf(id, k), answersOf: (id) => ctx.book?.answersOf(id),
+            inputs: await io.worlds(), pending: ctx.book?.pending ?? [], readings: readingsOf(ctx.state, ctx.book?.pending ?? []) }), 'price the effects'),
         read_filing: h('read_filing', async ({ ticker, form = '10-Q', url = null, find = null, offset = 0 }) => {
             const t = up(ticker)
             if (form === 'call' && !url) {
