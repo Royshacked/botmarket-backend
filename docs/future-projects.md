@@ -158,3 +158,16 @@ Roy, 2026-12-06: a third window could not be graded for years.
   → crypto → currencies.
 - **Before building:** a spec doc like prometheus-company-layer.md, agreed with Roy, and Roy's instrument list (Brent
   or WTI, gold, BTC, ETH, which pairs). Project 1 (a currencies desk) is the trading end of the currencies line.
+
+## 7. Crowd sentiment in the network (Roy, 2026-12-14)
+
+"How can we assess the sentiment, the big crowd — is it possible?" Yes; not designed yet. Noted for later.
+
+- **What to read:** surveys (AAII bull/bear; Michigan consumer sentiment is already an economy series), positioning
+  (put/call ratio, VIX and its term structure, short interest, fund flows, margin debt), attention (retail chatter on
+  Reddit / StockTwits, search trends, news tone).
+- **Where it fits:** measured series on the economy, sectors and companies, read like the others (§5 of
+  network-architecture.md); the extremes (euphoria, panic) asked as questions with their own odds.
+- **And the finder:** a future AREA of services/network/finder.js — "where is the crowd piling in or out?" — one entry in
+  AREAS.
+- Design it once the finder has run a few weeks.
