@@ -137,11 +137,12 @@ test('runWeek: steps 1–6 for one round before the next round starts, then the 
     _setWeek({ runRow: async () => null, find: async () => ({ areas: {}, cost_usd: 0 }), storyWeek: async () => ({ written: 0, cost_usd: 0 }), refresh: async () => ({}), read: async (r) => (r === 'entity' ? ENTITIES.filter(e => ['macro', 'S_45', '453010'].includes(e.code)) : []),
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
-        scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} } })
+        scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} },
+        ripple: async () => { order.push('ripple'); return { cost_usd: 0 } } })
     await runWeek(WEEK)
     assert.deepEqual(order, ['read:macro', 'answered:macro', 'state:macro', 'ask:macro', 'odds:macro', 'recentre:macro', 'influences:macro',
         'read:S_45', 'answered:S_45', 'state:S_45', 'ask:S_45', 'odds:S_45', 'recentre:S_45', 'odds:S_45', 'influences:S_45',
-        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'recentre:453010', 'influences:453010', 'score', 'control', 'grade'])
+        'read:453010', 'answered:453010', 'state:453010', 'ask:453010', 'odds:453010', 'recentre:453010', 'influences:453010', 'ripple', 'score', 'control', 'grade'], 'the ripple settles the week before its final score (§9a)')
 })
 
 test('liveQuestions: an outcome whose event happened is a root; one under an answer that did not come is left out', () => {

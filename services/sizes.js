@@ -1,0 +1,71 @@
+// SIZES — ONE SHARED MECHANISM (docs/design/network-architecture.md §9b; Roy, 2026-12-15: "a shared mechanism to all";
+// "the move should be effected from the effect itself (a big contract vs a small contract) and the regular move the way
+// Prometheus measures it").
+//
+// A size is read from two parts:
+//   1. THE EFFECT — the size the network gives an answer for an entity (small · medium · large), relative to that entity:
+//      the model's judgment, read elsewhere;
+//   2. THE REGULAR MOVE — the entity's own σ over the window, measured from its price line the way Prometheus measures a
+//      stock (stockProfile: σ a month / a quarter / a day, stretched with time). It turns a size into percent:
+//      small ≈ ¼σ, medium ≈ ½σ, large ≈ 1σ (SIZE_SIGMA — Prometheus's size guide, moved here so trades and the network read
+//      the same numbers).
+//
+// WHICH ENTITIES GET WHICH (Roy, 2026-12-15): the input says. A kind with `sizedByMove` (companies and the indices, which have
+// prices) reads the effect AND the move; the rest (sectors, industries, themes: no price line yet) the effect only, as words.
+// A kind switches by its flag (kinds.js), with no change here. Pure.
+
+/** A size as a share of the σ over the window. */
+export const SIZE_SIGMA = Object.freeze({ none: 0.25, small: 0.25, medium: 0.5, large: 1 })
+/** The sizes a window's ladder reads, smallest first (the score's win / lose arrays, by index). */
+export const LADDER_SIZES = Object.freeze(['small', 'medium', 'large'])
+/** A window is marked "a big move likely" when the chance of a LARGE move either way is at least this. A setting. */
+export const BIG_AT = 0.35
+
+/** A stored stock profile → its σ on the scales read: `{ day, swing, long }` as fractions per the scale's period, or null. Pure. */
+export function sigmaOfProfile(profile) {
+    const s = profile?.scales
+    if (!s) return null
+    const pick = (k) => (typeof s[k]?.sigma === 'number' && s[k].sigma > 0 ? s[k].sigma : null)
+    const out = { day: pick('day'), swing: pick('swing'), long: pick('long') }
+    return Object.values(out).some(Boolean) ? out : null
+}
+
+/**
+ * A σ over `months`, as a fraction → the month scale's × √months, else the quarter's × √(months / 3), else the day's
+ * × √(21 × months); null with none. `sigma`: `{ day, swing, long }` (prometheus/state.sigmaOf). Pure.
+ */
+export function horizonSigma(sigma, months) {
+    if (!(months > 0)) return null
+    if (sigma?.swing > 0) return sigma.swing * Math.sqrt(months)
+    if (sigma?.long > 0) return sigma.long * Math.sqrt(months / 3)
+    if (sigma?.day > 0) return sigma.day * Math.sqrt(21 * months)
+    return null
+}
+
+/**
+ * What each size is worth for an entity over `months` → `{ small, medium, large }` as fractions, or null (sized by the
+ * effect only: its kind is not sized by its move, or its σ is not known). `byMove`: the kind's flag. Pure.
+ */
+export function sizeMoves({ byMove, sigma, months }) {
+    if (!byMove) return null
+    const s = horizonSigma(sigma, months)
+    if (!(s > 0)) return null
+    return Object.fromEntries(LADDER_SIZES.map(k => [k, Math.round(SIZE_SIGMA[k] * s * 1000) / 1000]))
+}
+
+const pct = (x) => `${Math.round(x * 100)}%`
+
+/**
+ * A score's window (`{ win: [3], lose: [3] }`, the chance of rising and of falling by at least each size) → its LADDER:
+ * `{ up: [p…], down: [p…], moves: { small, medium, large } | null, big, line }`. `moves`: sizeMoves's, or null (words only).
+ * `big`: a large move either way at BIG_AT or more. `line`: the window in one line. Null with no window. Pure.
+ */
+export function ladderOf(w, moves = null) {
+    if (!w || !Array.isArray(w.win) || !Array.isArray(w.lose)) return null
+    const up = LADDER_SIZES.map((_, i) => w.win[i] ?? null), down = LADDER_SIZES.map((_, i) => w.lose[i] ?? null)
+    const big = (up[2] ?? 0) >= BIG_AT || (down[2] ?? 0) >= BIG_AT
+    const by = (k) => (moves?.[k] ? `${pct(moves[k])}+` : `a ${k} move`)
+    const side = (word, ps) => (ps[0] == null ? null : `${pct(ps[0])} ${word} (${pct(ps[1] ?? 0)} by ${by('medium')}, ${pct(ps[2] ?? 0)} by ${by('large')})`)
+    const line = [side('up', up), side('down', down)].filter(Boolean).join(' · ')
+    return { up, down, moves, big, line }
+}

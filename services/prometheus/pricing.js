@@ -27,6 +27,7 @@ import { chances } from './view.js'
 import { indexForward } from '../network/indexEarnings.js'
 import { indexOfSymbol } from '../network/kinds.js'
 import { planFor, priceWorlds, effectIds, sizeCheck } from './worlds.js'
+import { horizonSigma } from '../sizes.js'
 /** A path side counts at 60% (absolute-odds.md §6) — his own rule, kept here since the old network's constant goes at the switch. */
 export const CALL_AT = 0.6
 
@@ -83,17 +84,8 @@ export function monthsTo(today, ends_on) {
     return (Date.parse(`${ends_on}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY_MS / DAYS_PER_MONTH
 }
 
-/**
- * The stock's σ over `months`, as a fraction → the swing scale's (a month) × √months, else the long scale's (a quarter)
- * × √(months / 3), else the day's × √(21 × months); null with none. `sigma` is state.sigmaOf's. Pure.
- */
-export function horizonSigma(sigma, months) {
-    if (!(months > 0)) return null
-    if (sigma?.swing > 0) return sigma.swing * Math.sqrt(months)
-    if (sigma?.long > 0) return sigma.long * Math.sqrt(months / 3)
-    if (sigma?.day > 0) return sigma.day * Math.sqrt(21 * months)
-    return null
-}
+/** The stock's σ over `months` (state.sigmaOf's σ): the shared one (services/sizes.js, §9b), kept exported here for its callers. */
+export { horizonSigma }
 
 /**
  * The multiple the market pays TODAY on a method's forward metric → a positive number or null: price ÷ EPS (pe), or
@@ -310,7 +302,6 @@ export function valueOn(method, bridge) {
     }
 }
 
-/** Today's base on a method → `{ base: { method, eps, multiple }, value }`, refused as priceScenario refuses (no metric, a levered EV). Pure. */
 /**
  * THE NORMAL PATH IS THE MARKET'S (Roy, 2026-12-14): with no surprise a stock moves with the market as the network reads it
  * — the S&P's expected move over the window (marketWindow), not its earnings growth (today's price already pays for that:
@@ -324,6 +315,7 @@ export function driftOf(market, months) {
     return Number.isFinite(exp) ? Math.round((1 + exp) * 10000) / 10000 : 1
 }
 
+/** Today's base on a method → `{ base: { method, eps, multiple }, value }`, refused as priceScenario refuses (no metric, a levered EV). Pure. */
 function baseOn(method = 'pe', base, at) {
     const probe = priceScenario({ key: 'base', direction: 'up', method }, base, `${at}`)
     if (!probe.ok) return probe

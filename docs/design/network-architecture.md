@@ -250,6 +250,92 @@ sees their questions. Steps 7–8 run once on the whole network.
 **When:** the whole week once a week, for every entity ([Roy]). Between weeklies, a daily look runs steps 1–2 for every entity,
 and 3–6 only for those whose news or answered questions changed something; then 7–8.
 
+### 9a. The week is an UPDATE, and every change ripples until it settles (2026-12-15; built the same day)
+
+[Roy]: "we need to anchor all things - weekly run isn't re mapping everything, it's an update." Measured on dev: the same
+questions priced a day apart with almost no news between (2026-12-11 and 2026-12-12, each the median of 3 runs, 196
+answers) moved 3.4 points at the median, 8+ points for one answer in ten, 10+ for 6%. Priced from scratch every week, a
+company at 60% can read 55% or 65% with nothing new. The old network did not: its weekly run was an update (one decision
+per piece of news; untouched questions kept their numbers; only new options and questions mapped; a link moved its target
+by how much its source MOVED since the target was last set, `situation/propagate.js`; a full rebuild only monthly).
+
+**1. Anchors.** Every answer's odds and every link carry an ANCHOR: the value, when it was set, and why. A week starts from
+the anchors, never from scratch.
+
+**2. Carry forward unless there is news.** Steps 1–3 (read, did it happen, state) run every week as now: that is how we
+learn what changed. Then:
+- **Odds (step 5):** an entity is priced only if its state has a dated new item since its anchors were set, or a question's
+  date came close enough that time alone moves it (the prompt says so). The rest keep last week's odds with no call.
+- **A move needs a reason.** The model sees last week's odds and says, per question, what changed and which way. Code refuses
+  a move without a dated new item behind it. A move under the DEAD BAND (a setting, about 3–5 points) stays at the anchor:
+  it is within the measured noise.
+- **Influences (step 6):** only new questions, and those whose text or answers changed, are mapped. Existing links carry
+  forward.
+- **The repeated runs:** with anchors, one run on what changed may be enough (Roy decides; today odds and influence take the
+  median of 3).
+
+**3. THE RIPPLE: one shared mechanism for every change** ([Roy]: "So the ripple is true for all changes? Shared
+mechanism"). Every change reduces to the same input: **an answer's odds moved, or a link was added, changed or removed.**
+That is a new question priced and mapped, news moving a question, a question resolving (its answer 100%, the rest 0), a link
+added or dropped, a user's question or a theme added mid-week, the code-written earnings questions. Each hands its change
+to ONE service, the ripple, which:
+1. spreads it in CODE along the links: a link shifts its target by how much its source moved since the target's anchor
+   (log-odds, as `situation/propagate.js`), never by its level, so an unchanged source moves nothing;
+2. calls the model only where a spread move passes the RE-CHECK threshold (a setting, about 5 points): the model re-checks
+   that question once, told what moved and why, and its answer becomes the new anchor; smaller moves stay with code;
+3. repeats until no answer moves more than SETTLE_BY (1 point);
+4. rescores the entities it touched (steps 7–8);
+5. saves what moved, by how much, and from which change.
+
+Guards (runaway guards that log, not limits): the circle guard (an entity never reads its own outlook back, §4) and a round
+cap. Who DECIDES stays with its step: the odds step decides how news moves a question, the influence step decides a new
+question's links; the ripple only spreads ("share the pipe, not the judgment").
+
+Downstream follows the ripple's output the way it follows the week's now: Prometheus re-prices a trade when the odds it rests
+on move, For Today follows its inputs. Whatever caused a change, it reaches trades and the list the same way.
+
+**4. Costs per step.** The week records its cost by step (read, state, ask, odds, influence, ripple), so the first anchored
+week can be compared with the 2026-12-12 full run.
+
+**5. A rebuild.** A full re-price and re-map stays possible (`--redo`), for a changed prompt or rule, never as the weekly.
+
+**Built (2026-12-15):** odds.js (toPrice, settle, carried; the prompt shows LAST ODDS and asks `changed`; DEAD_BAND 0.04,
+TIME_DAYS 30), ripple.js (RECHECK 0.05, MAX_ROUNDS 5), week.js (the ripple before the final score; the cost by step logged).
+Influences were already an update (toMap: only new questions or odds moved 10 points). The repeated runs stay at 3 (Roy
+decides). Not yet: a user's question and the code-written earnings questions are priced when made and reach the rest at
+the next weekly run's ripple (a mid-week ripple would rescore the whole network on every one); the first anchored week
+is 2026-12-18.
+
+### 9b. Sizes: one shared mechanism, the effect and the regular move (2026-12-15; built the same day)
+
+[Roy]: "how do I know about size? Is semiconductors 55 percent up a little or 55 percent blow upwards?" The score already
+holds the ladder (the chance of rising, and of falling, by at least small / medium / large: semiconductors near 55 / 50 / 44
+up, 35 / 30 / 25 down, so when it moves it moves big), but the page shows one number and the sizes are units, not percent.
+
+**One service for every entity** ([Roy]: "a shared mechanism to all"). A size is read from two parts ([Roy]: "the move
+should be effected from the effect itself (a big contract vs a small contract) and the regular move the way Prometheus
+measures it"):
+1. **The effect:** the size the network gives each answer for each entity it reaches, small / medium / large, relative to
+   that entity (the model's judgment, as now).
+2. **The regular move:** the entity's own σ over the window, measured from its price line the way Prometheus measures a stock
+   (stockProfile: three scales, stretched with time). It turns a size into percent: small ≈ ¼σ, medium ≈ ½σ, large ≈ 1σ.
+   Prometheus's size guide (`SIZE_SIGMA`) moves into this service, so trades and the network use the same numbers.
+
+**Which entities get which, for now** ([Roy]): the service takes an input saying which kind it reads.
+- **Companies and the indices** (they have prices): the effect AND the move, so a size reads in percent of their own usual
+  move ("44% to rise 20%+").
+- **Sectors, industries, themes** (no price line yet): the effect only, as small / medium / large. When a group gets a
+  price line (a fund, or its members' basket), it switches to the first kind by its input, with no change to the mechanism.
+
+**Shown:** the ladder in one line per window ("Near: 55% up (44% by a lot) · 35% down (25% by a lot)"), in percent where the
+entity has a move; on the heat map a mark for a big move likely.
+
+**Built (2026-12-15):** services/sizes.js (SIZE_SIGMA, horizonSigma, sigmaOfProfile, sizeMoves, ladderOf; BIG_AT 0.35);
+kinds.js `sizedByMove` on company and index; Prometheus reads the guide and σ from it; network/view's windowView carries
+`ladder` and `big`, the entity page in percent for a company or index (its stored profile's σ over the window). On dev:
+semiconductors near 55% up (44% by a large move), BIG; SPY near 39% up (13% by 14%+); 44 of 166 map tiles BIG. A volatile
+name's far window reads large (NVDA ~120% over two years: its month σ 24.5% stretched): the same σ Prometheus uses.
+
 ## 10. The pass, the score, the call
 
 **The score is a simulation:** in each simulated world, every open question gets one answer, drawn by its odds (shifted by the

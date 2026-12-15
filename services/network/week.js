@@ -24,8 +24,12 @@ const LOG = '[network.week]'
 
 const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o),
     photos: async () => { const p = await import('../media/photos.js'); return p.ensurePhotos(await p.entityPhotos()) }, find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue,
-    storyWeek: async (week, o) => (await import('./stories.js')).storyWeek(week, o) }
+    storyWeek: async (week, o) => (await import('./stories.js')).storyWeek(week, o),
+    ripple: async (week, o) => (await import('./ripple.js')).ripple(week, o) }
 export function _setIO(io) { Object.assign(_io, io) }
+
+/** The cost by step, rounded to a cent for the log. Pure. */
+export const roundCosts = (costs) => Object.fromEntries(Object.entries(costs).map(([k, v]) => [k, Math.round(v * 100) / 100]))
 
 /**
  * The week for `codes` (default: every active entity with a NOW) → `{ rounds: [{ codes, read, answered, state, ask, odds,
@@ -53,6 +57,9 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
     const done = new Set(states.filter(s => s.week === week).map(s => s.entity))
     const want = all.filter(e => KINDS[e.kind].hasState && (!codes || codes.includes(e.code)))
     const out = { found, refreshed, rounds: [], score: null, closed: [], cost_usd: found?.cost_usd ?? 0 }
+    // THE COST BY STEP (§9a 4): so an anchored week can be compared with a full one.
+    const costs = { find: found?.cost_usd ?? 0 }
+    const spent = (step, usd) => { costs[step] = (costs[step] ?? 0) + (Number(usd) || 0) }
     for (let round of roundsOf(want, byCode)) {
         // THE GATE (policy.js): a gated kind is run only under a parent with a call the settings name. The layers above are
         // scored first (code, free), so this week's calls decide. With `apply: false` the last saved scores decide.
@@ -83,18 +90,27 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         if (r.recentred.questions) r.reodds = await _io.oddsWeek(week, { codes: these, apply })
         r.influences = await _io.influenceWeek(week, { codes: these, redo, apply })
         out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'odds', 'recentred', 'reodds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
+        spent('read', got.cost_usd)
+        for (const k of ['answered', 'state', 'ask', 'odds', 'recentred', 'reodds', 'influences']) spent(k === 'recentred' ? 'ask' : k === 'reodds' ? 'odds' : k, r[k]?.cost_usd)
         out.rounds.push(r)
         logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
     }
+    // THE RIPPLE (ripple.js, §9a): what changed spreads until it settles — before the final score, which a frozen week keeps.
+    out.ripple = await _io.ripple(week, { apply, why: 'the week\'s ripple' })
+    out.cost_usd += out.ripple?.cost_usd ?? 0
+    spent('ripple', out.ripple?.cost_usd)
+    out.costs = costs
     // A run of SOME entities (a pick, a theme) scores the week but writes no FINAL score, control or grades: only the whole
     // weekly run closes a week (code review 2026-12-13 — a pick's final score froze half a week mid-run).
     out.score = await _io.scoreWeek(week, { apply, final: !codes })
-    if (codes) return out
+    if (codes) { logger.info(LOG, 'the cost by step', { week, ...roundCosts(costs) }); return out }
     // THE WEEKLY STORIES (stories.js; Roy, 2026-12-14), once the week is scored. A failure is logged and the run goes on.
     try { out.stories = await _io.storyWeek(week, { apply }); out.cost_usd += out.stories.cost_usd } catch (err) { logger.warn(LOG, 'the stories were not written (the run goes on)', err.message) }
     // PART 8 (grade.js): a frozen week's control is asked once its calls are made; what has come due is graded.
     out.control = await _io.controlWeek(week, { apply })
     out.cost_usd += out.control?.cost_usd ?? 0
+    spent('stories', out.stories?.cost_usd); spent('control', out.control?.cost_usd)
+    logger.info(LOG, 'the cost by step', { week, ...roundCosts(costs) })
     if (apply) out.graded = await _io.gradeDue()
     return out
 }

@@ -21,6 +21,7 @@ import { photoUrl, storedKeys } from '../media/photos.js'
 import { latestOdds } from './outlook.js'
 import { policy } from './policy.js'
 import { latestWarnings } from './warnings.js'
+import { ladderOf, sizeMoves, sigmaOfProfile } from '../sizes.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network.view]'
@@ -34,6 +35,8 @@ const _io = {
     trades: async () => (await import('../prometheus/store.js')).liveTrades(),
     setups: async () => (await import('../proteus/store.js')).allLiveSetups(),
     photos: () => storedKeys(),
+    // The stored price profile (never built here): a kind sized by its move reads its σ from it (sizes.js, §9b).
+    profile: async (symbol) => (await import('../stockProfile.service.js')).storedProfile(symbol),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -68,12 +71,33 @@ export async function readSymbols() {
     }
 }
 
-/** A near / far window as the view shows it → `{ from, to, p_win, p_lose, heat, call }`, or null (not clear: nothing acts
- *  in it). `heat` is win − lose at the smallest size, the map's colour. Pure. */
-export function windowView(w) {
+/** A near / far window as the view shows it → `{ from, to, p_win, p_lose, heat, call, ladder, big }`, or null (not clear:
+ *  nothing acts in it). `heat` is win − lose at the smallest size, the map's colour. `ladder`: the chances at every size, in
+ *  percent of its own move when `moves` is given (sizes.js, §9b; Roy, 2026-12-15: "55 percent up a little or 55 percent blow
+ *  upwards?"); `big`: a large move either way is likely. Pure. */
+export function windowView(w, moves = null) {
     if (!w) return null
-    const p_win = r3(w.win?.[0] ?? null), p_lose = r3(w.lose?.[0] ?? null)
-    return { from: w.from ?? null, to: w.to ?? null, p_win, p_lose, heat: p_win == null || p_lose == null ? null : r3(p_win - p_lose), call: w.call ? { side: w.call.side, size: w.call.size } : null }
+    const p_win = r3(w.win?.[0] ?? null), p_lose = r3(w.lose?.[0] ?? null), ladder = ladderOf(w, moves)
+    return { from: w.from ?? null, to: w.to ?? null, p_win, p_lose, heat: p_win == null || p_lose == null ? null : r3(p_win - p_lose), call: w.call ? { side: w.call.side, size: w.call.size } : null,
+        ladder, big: ladder?.big ?? false }
+}
+
+/**
+ * What each size is worth for an entity in each window → `{ near, far }` (sizeMoves's, or null: words only), from its stored
+ * σ when its kind is sized by its move. A failed read is words only. Never throws.
+ */
+export async function windowMoves(e, scored, week) {
+    const none = { near: null, far: null }
+    if (!KINDS[e?.kind]?.sizedByMove || !e.facts?.symbol || !scored) return none
+    try {
+        const sigma = sigmaOfProfile(await _io.profile(e.facts.symbol))
+        if (!sigma) return none
+        const at = (w) => (w?.to ? sizeMoves({ byMove: true, sigma, months: Math.max(monthsTo(w.to, week ?? undefined) ?? 0, 0.5) }) : null)
+        return { near: at(scored.near), far: at(scored.far) }
+    } catch (err) {
+        logger.warn(LOG, 'its usual move was not read (sizes in words)', { code: e.code, error: err.message })
+        return none
+    }
 }
 
 /** The windows the view reads, and a valid one from a request (`near` by default). */
@@ -176,7 +200,8 @@ export async function entityPage(code, { entities = null } = {}) {
             // Its weekly story (stories.js) and its warnings (warnings.js), each question carrying one by its text.
             story: s?.story?.text ? { text: s.story.text, week: s.story.week } : null,
             warnings: latestWarnings(own).map(w => ({ ...w, carried_by: w.carried_by.map(id => qById.get(id)?.text ?? null).filter(Boolean) })),
-            near: windowView(s?.scored?.near), far: windowView(s?.scored?.far), path: pathOf(own),
+            ...await (async () => { const m = await windowMoves(e, s?.scored, week); return { near: windowView(s?.scored?.near, m.near), far: windowView(s?.scored?.far, m.far) } })(),
+            path: pathOf(own),
             decided: mine.filter(q => q.by).sort((a, b) => a.by.localeCompare(b.by)).map(q => questionView(q, odds.get(q.id))),
             movers: (s?.scored?.events ?? []).slice(0, MOVERS_SHOWN).map(x => {
                 const q = qById.get(x.event)

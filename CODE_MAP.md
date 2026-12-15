@@ -1333,6 +1333,9 @@ services/
                             sessionMoves (the day scale's one reading a session) · weeklyOf · scaleOf (horizon → scale)
                             · isDayTrade (DAY_TRADE_HORIZONS intraday · day — the one test mentor.desk/agent use).
                             MIN_N 10, MIN_LEGS 8; under them "too few to say", never borrowed from another scale
+  sizes.js                  SIZES, ONE MECHANISM (network-architecture §9b, 2026-12-15): SIZE_SIGMA (¼ / ½ / 1 σ), horizonSigma,
+                            sigmaOfProfile, sizeMoves (kinds' sizedByMove: companies + indices in %; the rest words), ladderOf
+                            (every size up / down, a line, `big` at BIG_AT 0.35). Prometheus and network/view read it
   stockProfile.service.js   profileFor(symbol, { scales, fresh }) — the profile FETCHED and KEPT in `stock_profiles`
                             ({ symbol, version, scales: {day, short, swing, long}, built: {…} }, makeMongoBackedCache):
                             VALID 7 days (short, swing, long), 1 day (day); a VERSION bump rebuilds. Bars (fetchScaleBars): 5-minute
@@ -1421,7 +1424,13 @@ services/
                             starts / lasts; the two places (win / lose) filled or with a reason; any date after the week
                             a company's next results (nextResults, FMP) answered on its day; offCentre + askWeek `recentre`:
                             a MEASURE (asks: measure | event) priced over half off its middle is dropped, its entity asked again once
-  network/odds.js           STEP 5, ODDS (prompts/network_odds.md): every open question every week, base rate first; median of runs
+  network/odds.js           STEP 5, ODDS (prompts/network_odds.md): base rate first; median of runs. AN UPDATE (§9a, 2026-12-15):
+                            toPrice — priced only with a reason (new, news after its anchor, its date within TIME_DAYS 30,
+                            rechecked, redo), the rest CARRIED with no call; settle — a move needs `changed` and DEAD_BAND
+                            (0.04), else the anchor stands; each record: anchor_week, seen (its neighbours' near / far)
+  network/ripple.js         THE RIPPLE (§9a): one mechanism for every change — score, re-price who saw a neighbour move by
+                            RECHECK (0.05) since its odds were set, remap what moved, again until settled (MAX_ROUNDS 5, a
+                            guard). Runs in runWeek before the final score; the week logs its cost by step (roundCosts)
   network/outlook.js        §4: built by code on read — open questions with odds + influences reaching it; never stored
   network/influence.js      STEP 6, INFLUENCES (prompts/network_influence.md): a verdict for every question × neighbour with a
                             value (a schema built per entity), at least small, one measure for both sides, down a ratio only

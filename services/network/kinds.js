@@ -15,6 +15,8 @@
 //              `{ symbol }` its own price, `{ group: true }` the equal-weight move of its members, null none
 //   members    (entity, { companies, byCode }) → the symbols of the companies in it, for a kind priced as a group
 //   hasState    whether it has a NOW (§4): every kind but the index, all from one prompt (prompts/network_state.md)
+//   sizedByMove its sizes read in percent of its own usual move (services/sizes.js, §9b): the kinds with a price line the
+//               house measures (companies, the indices — Roy, 2026-12-15); the rest read sizes as words. A kind switches here.
 
 /** The economy's measured series (§5): FRED ids; how each is read is series.js's. */
 export const ECONOMY_SERIES = Object.freeze(['GDPC1', 'UNRATE', 'PAYEMS', 'CPIAUCSL', 'PCEPILFE', 'DFEDTARU', 'DGS10', 'DGS2', 'DTWEXBGS', 'DCOILBRENTEU',
@@ -155,6 +157,7 @@ export const KINDS = Object.freeze({
         reports: true,
         // It is run in a week only under a parent with a call the settings name (policy.companyOpen).
         gated: true,
+        sizedByMove: true,
     },
     // THE INDICES (Roy, 2026-12-14): their move is their sectors', weighted (FUND_SECTORS); they have a NOW and questions of
     // their own (only what the sectors cannot see), are read with the industries, after the sectors, and send nothing.
@@ -165,6 +168,7 @@ export const KINDS = Object.freeze({
         parents: (e) => Object.keys(e.facts.weights ?? {}),
         sources: (e) => ({ news: [e.name, e.facts.symbol], series: [], price: { symbol: e.facts.symbol } }),
         hasState: true,
+        sizedByMove: true,
     },
 })
 

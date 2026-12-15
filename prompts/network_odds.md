@@ -13,6 +13,11 @@ FOR EVERY QUESTION, IN THIS ORDER:
    `reasoning`: two or three sentences.
 3. `p`: one chance per answer, by its key, adding up to 1.
 
+LAST ODDS. A question priced before shows its LAST ODDS and the week they were set. Start from them: this is an update, not a
+fresh start. Move a question only for a reason: something in the state dated after that week, an answer given since, a move
+in WHAT MOVED AROUND IT (when the message has it), or its date coming closer. `changed`: what moved it, in one sentence, with
+its date. Nothing new: leave `changed` empty and give the last odds back. A question with no last odds: `changed` empty.
+
 A FOLLOW-UP (shown under "IF ...") assumes what it hangs under HAPPENED: think yourself into that world first. Do not lower
 an answer because that world is unlikely; code multiplies the chain in. An OUTCOME question assumes its event happens.
 

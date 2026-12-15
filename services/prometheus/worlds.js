@@ -9,6 +9,7 @@
 
 import { drawPlanOf, drawWorld, rng, SEED } from '../network/score.js'
 import { KEY } from '../house/dates.js'
+import { SIZE_SIGMA } from '../sizes.js'
 
 /** What an answer moves. */
 export const EFFECT_ON = Object.freeze(['eps', 'multiple', 'price'])
@@ -179,7 +180,8 @@ export function summary(worlds, { price, path = price, base, plan, m, samples, s
  * further — past it, set a value (a deal's price) or it is refused. A direction against the network's is said, not refused
  * (he may disagree, saying why).
  */
-export const SIZE_SIGMA = Object.freeze({ none: 0.25, small: 0.25, medium: 0.5, large: 1 })
+// The size guide is the shared one (services/sizes.js, §9b): trades and the network read the same numbers.
+export { SIZE_SIGMA }
 export const SIZE_ROOM = 2
 
 /** The network's reading of each answer for this name → Map(`node|option` → { direction, size }): his state's lines from above

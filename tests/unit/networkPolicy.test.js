@@ -51,7 +51,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} },
-        storyWeek: async () => { order.push('stories'); return { written: 3, cost_usd: 0.5 } } })
+        storyWeek: async () => { order.push('stories'); return { written: 3, cost_usd: 0.5 } }, ripple: async () => { order.push('ripple'); return { cost_usd: 0 } } })
     const r = await withEnv({}, () => runWeek('W'))
     assert.ok(order.lastIndexOf('score') < order.indexOf('stories') && order.indexOf('stories') < order.indexOf('control'), 'the stories once the week is scored')
     assert.equal(r.stories.written, 3)

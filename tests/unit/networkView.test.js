@@ -6,7 +6,9 @@ import { windowView, windowOf, pathOf, latestStates, questionView, monthsTo, net
 const W = (w, l, call = null, from = '2027-01-01', to = '2027-07-01') => ({ from, to, win: w, lose: l, call })
 
 test('windowView: the chance up at all is the first size; heat = win − lose; not clear is null. pathOf: week by week', () => {
-    assert.deepEqual(windowView(W([0.4, 0.2, 0.05], [0.3, 0.1, 0.01], { side: 'up', size: 'small' })), { from: '2027-01-01', to: '2027-07-01', p_win: 0.4, p_lose: 0.3, heat: 0.1, call: { side: 'up', size: 'small' } })
+    const v = windowView(W([0.4, 0.2, 0.05], [0.3, 0.1, 0.01], { side: 'up', size: 'small' }))
+    assert.deepEqual({ ...v, ladder: undefined }, { from: '2027-01-01', to: '2027-07-01', p_win: 0.4, p_lose: 0.3, heat: 0.1, call: { side: 'up', size: 'small' }, ladder: undefined, big: false })
+    assert.deepEqual([v.ladder.up, v.ladder.down, v.ladder.moves], [[0.4, 0.2, 0.05], [0.3, 0.1, 0.01], null], 'the ladder: every size, in words')
     assert.equal(windowView(null), null)
     assert.deepEqual([windowOf('far'), windowOf('x'), windowOf()], ['far', 'near', 'near'])
     const path = pathOf([{ week: '2026-12-12', scored: { near: W([0.6, 0, 0], [0.1, 0, 0]), far: null } }, { week: '2026-12-05', scored: { near: W([0.5, 0, 0], [0.2, 0, 0]), far: null } }, { week: '2026-12-04' }])

@@ -28,6 +28,7 @@ import { companyView } from '../network/company.js'
 import { getPriceTargetConsensus, getGradesConsensus, getRatingActions } from '../../providers/fmp.provider.js'
 import { fetchLastPrice } from '../lastPrice.service.js'
 import { profileFor } from '../stockProfile.service.js'
+import { sigmaOfProfile } from '../sizes.js'
 import { liveTrade } from './store.js'
 import { MAX_PATHS, MAX_CALENDAR } from './model.js'
 import { logger } from '../logger.service.js'
@@ -271,14 +272,8 @@ export function stateText(st, { handle = (id) => id } = {}) {
     return L.join('\n')
 }
 
-/** σ on the scales he reads → `{ day, swing, long }` as fractions per the scale's own period, or null. Pure. */
-export function sigmaOf(profile) {
-    const s = profile?.scales
-    if (!s) return null
-    const pick = (k) => (typeof s[k]?.sigma === 'number' && s[k].sigma > 0 ? s[k].sigma : null)
-    const out = { day: pick('day'), swing: pick('swing'), long: pick('long') }
-    return Object.values(out).some(Boolean) ? out : null
-}
+/** σ on the scales he reads → `{ day, swing, long }`, or null: the shared reading (services/sizes.js, §9b). Pure. */
+export const sigmaOf = (profile) => sigmaOfProfile(profile)
 
 /**
  * The snapshot a trade keeps (model.checkInput): the run, the network's call, the Street's target, price and σ, every
