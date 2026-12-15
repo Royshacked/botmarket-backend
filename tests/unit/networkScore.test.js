@@ -207,3 +207,11 @@ test('near / far: a short effect is near only (far not clear); a lasting one is 
     assert.deepEqual([two.near.events.map(e => e.event), two.far.events.map(e => e.event)], [['d'], ['e']])
     assert.deepEqual(two.events.map(e => e.event).sort(), ['d', 'e'], 'the whole horizon keeps both')
 })
+
+test('the parent route passes the CORRELATION (Roy, 2026-12-15): sizes are in each entity\'s own σ', async () => {
+    const { passOf } = await import('../../services/network/score.js')
+    assert.equal(passOf({ ratio: 0.57, fit: 0.2304 }), 0.48, 'Disney ← Movies & Entertainment: √0.2304')
+    assert.equal(passOf({ ratio: -0.8, fit: 0.25 }), -0.5, 'the sign of the ratio')
+    assert.equal(passOf({ ratio: 0.3, fit: null }), 0.3, 'no fit (a weight): the ratio as it is')
+    assert.equal(passOf({ ratio: 1, fit: 1.2 }), 1, 'never past 1')
+})

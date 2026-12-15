@@ -32,6 +32,7 @@ import { sigmaOfProfile } from '../sizes.js'
 import { liveTrade } from './store.js'
 import { MAX_PATHS, MAX_CALENDAR } from './model.js'
 import { logger } from '../logger.service.js'
+import { normalMove } from '../normalMove.service.js'
 
 const LOG = '[prometheusState]'
 /** The answers from above kept, at most (the likeliest and largest first). */
@@ -57,7 +58,8 @@ const _deps = {
     engineDb: () => getEngineDb(),
     price: (s) => fetchLastPrice(s),
     // The stored profile when it is valid, else built now (a run needs σ for the band and the verdict).
-    profile: (s) => profileFor(s, { scales: ['day', 'swing', 'long'] }),
+    // …with its two-year normal move beside it (normalMove.service.js, §9c step 2: sizes.horizonSigma blends them by horizon).
+    profile: async (s) => { const p = await profileFor(s, { scales: ['day', 'swing', 'long'] }); return p ? { ...p, long_run: await normalMove(s) } : p },
     ptConsensus: (s) => getPriceTargetConsensus(s),
     grades: (s) => getGradesConsensus(s),
     actions: (s) => getRatingActions(s),
@@ -273,7 +275,7 @@ export function stateText(st, { handle = (id) => id } = {}) {
 }
 
 /** σ on the scales he reads → `{ day, swing, long }`, or null: the shared reading (services/sizes.js, §9b). Pure. */
-export const sigmaOf = (profile) => sigmaOfProfile(profile)
+export const sigmaOf = (profile) => sigmaOfProfile(profile, profile?.long_run ?? null)
 
 /**
  * The snapshot a trade keeps (model.checkInput): the run, the network's call, the Street's target, price and σ, every

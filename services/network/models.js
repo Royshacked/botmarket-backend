@@ -61,6 +61,8 @@ export const STEPS = Object.freeze({
     read_company:     { model: LUNA, effort: 'medium' },
     // Stories, flags and notes.
     story:            { model: LUNA, effort: 'low' },
+    // The memory (§9c): what happened to an entity in two years, each event as it was known then.
+    history:          { model: LUNA, effort: 'high' },
     // A photo's search phrase (media/photos.js, 2026-12-14): a few words, no judgement.
     photo_query:      { model: LUNA, effort: 'low' },
     scenario:         { model: LUNA, effort: 'low' },

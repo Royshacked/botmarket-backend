@@ -131,9 +131,21 @@ export function planOf(week, { entities, questions, odds, influences, ratios = n
         own.set(`${q.id}|${a.key}`, { code: q.entity, v: (a.moves === 'up' ? 1 : -1) * SIZE_WEIGHT[a.size], m: monthOf(week, q.by), event: q.event, ...actsOf(a, timing) })
     }
     const rounds = roundsOf(entities, byCode)
-    const parents = new Map(entities.map(e => [e.code, (ratios.get(e.code) ?? []).filter(r => e.parents.includes(r.with) && Number.isFinite(r.ratio))]))
+    const parents = new Map(entities.map(e => [e.code, (ratios.get(e.code) ?? []).filter(r => e.parents.includes(r.with) && Number.isFinite(r.ratio)).map(r => ({ ...r, ratio: passOf(r) }))]))
     const months = Math.max(1, ...[...own.values()].map(o => o.m), ...[...reach.values()].flat().map(r => r.m))
     return { week, order, odds, links, own, reach, rounds, parents, byId, gaps, months, first: firstEffects(own, reach, rounds, parents) }
+}
+
+/**
+ * How much of a parent's move passes to the child IN THE CHILD'S OWN SIZES (Roy, 2026-12-15: "do the correlations"). A size is
+ * a share of each entity's own normal move (sizes.js), so a parent's medium becomes, for the child, its medium × the
+ * CORRELATION (the ratio × σ parent ÷ σ child) — never the ratio, which is in percent (0.57% for each 1%) and passed about 1.6×
+ * too much (the route check: industry ← sector ratio 0.92 against correlation 0.60). The correlation is the sign of the ratio ×
+ * √fit (moves.js keeps fit = r²). No fit (a weight, an unmeasured pair): the ratio as it is. Pure.
+ */
+export function passOf({ ratio, fit }) {
+    if (!Number.isFinite(fit) || fit == null) return ratio
+    return Math.sign(ratio || 1) * Math.sqrt(Math.max(0, Math.min(1, fit)))
 }
 
 /** An answer's or influence's effect timing in months → `{ s, L }` (L Infinity: to the end). No timing: its own month only. Pure. */

@@ -179,3 +179,13 @@ Roy, 2026-12-06: a third window could not be graded for years.
 members are approximated from the screener (services/network/indexEarnings.js) and their sector weights come from the
 look-through endpoint. With the plan: read the real members and weights there (the Nasdaq-100's foreign members, the
 Russell's real list, the Dow's current 30), one change in `membersOf`.
+
+## 9. Our own model, trained on scheduled events (Roy, 2026-12-15)
+
+A model of our own that learns ODDS and SIZES from 10–20 years of SCHEDULED events — earnings, FDA decisions, Fed meetings,
+economic releases, court dates, elections, prediction-market archives (Kalshi, Polymarket) — questions known with their date
+and outcomes in advance, so no LLM writes the past with hindsight. Every feature as it stood before the event (the estimate
+that morning, the options market's expected move, the Fed futures' odds); the labels are what happened and the move beyond
+the market after it. Earnings first (~300,000 events, needs the fuller FMP plan — §8). It plugs in as a LEARNER, a challenger
+that goes live only by beating the live numbers on weeks it never trained on. Design: docs/design/network-architecture.md
+§9c, "The new model".

@@ -37,6 +37,7 @@ const _io = {
     photos: () => storedKeys(),
     // The stored price profile (never built here): a kind sized by its move reads its σ from it (sizes.js, §9b).
     profile: async (symbol) => (await import('../stockProfile.service.js')).storedProfile(symbol),
+    normal: async (symbol) => (await import('../normalMove.service.js')).normalMove(symbol),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -90,7 +91,7 @@ export async function windowMoves(e, scored, week) {
     const none = { near: null, far: null }
     if (!KINDS[e?.kind]?.sizedByMove || !e.facts?.symbol || !scored) return none
     try {
-        const sigma = sigmaOfProfile(await _io.profile(e.facts.symbol))
+        const sigma = sigmaOfProfile(await _io.profile(e.facts.symbol), await _io.normal(e.facts.symbol))
         if (!sigma) return none
         const at = (w) => (w?.to ? sizeMoves({ byMove: true, sigma, months: Math.max(monthsTo(w.to, week ?? undefined) ?? 0, 0.5) }) : null)
         return { near: at(scored.near), far: at(scored.far) }

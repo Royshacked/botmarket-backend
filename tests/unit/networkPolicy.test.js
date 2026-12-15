@@ -15,11 +15,11 @@ const withEnv = (vars, fn) => {
 test('policy: the defaults for dev (Roy, 2026-12-12), each changed from .env', () => {
     const TIMING = { starts: { now: 0, months: 3, next_year: 12 }, lasts: { weeks: 1, quarters: 3, years: Infinity } }
     withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], windows: ['near', 'far'] },
-        windows: { near: 6, end: 24 }, timing: TIMING, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, setups: { verdicts: ['buy'] } }))
+        windows: { near: 6, end: 24 }, timing: TIMING, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.07 }, setups: { verdicts: ['buy'] } }))
     withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_WINDOWS: 'near', PROTEUS_SETUP_VERDICTS: 'buy,sell',
-        NETWORK_NEAR_MONTHS: '4', NETWORK_FAR_END_MONTHS: '18', NETWORK_STARTS_MONTHS: '2', NETWORK_STARTS_NEXT_YEAR: '9', NETWORK_LASTS_WEEKS: '2', NETWORK_LASTS_QUARTERS: '4' },
+        NETWORK_NEAR_MONTHS: '4', NETWORK_FAR_END_MONTHS: '18', NETWORK_STARTS_MONTHS: '2', NETWORK_STARTS_NEXT_YEAR: '9', NETWORK_LASTS_WEEKS: '2', NETWORK_LASTS_QUARTERS: '4', NETWORK_MARKET_RETURN: '0.05' },
         () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], windows: ['near'] },
-            windows: { near: 4, end: 18 }, timing: { starts: { now: 0, months: 2, next_year: 9 }, lasts: { weeks: 2, quarters: 4, years: Infinity } }, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, setups: { verdicts: ['buy', 'sell'] } }))
+            windows: { near: 4, end: 18 }, timing: { starts: { now: 0, months: 2, next_year: 9 }, lasts: { weeks: 2, quarters: 4, years: Infinity } }, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.05 }, setups: { verdicts: ['buy', 'sell'] } }))
     withEnv({ NETWORK_COMPANY_GATE: 'all', NETWORK_CALL_AT: 'x' }, () => {
         assert.equal(policy().companies.gate, null, 'all: every company runs')
         assert.equal(policy().call.at, 0.6, 'a value that is not a number keeps the default')

@@ -1333,9 +1333,14 @@ services/
                             sessionMoves (the day scale's one reading a session) · weeklyOf · scaleOf (horizon → scale)
                             · isDayTrade (DAY_TRADE_HORIZONS intraday · day — the one test mentor.desk/agent use).
                             MIN_N 10, MIN_LEGS 8; under them "too few to say", never borrowed from another scale
-  sizes.js                  SIZES, ONE MECHANISM (network-architecture §9b, 2026-12-15): SIZE_SIGMA (¼ / ½ / 1 σ), horizonSigma,
+  sizes.js                  SIZES, ONE MECHANISM (network-architecture §9b, 2026-12-15): SIZE_SIGMA (0.65 / 0.7 / 1.1 σ, measured from the memory), horizonSigma,
                             sigmaOfProfile, sizeMoves (kinds' sizedByMove: companies + indices in %; the rest words), ladderOf
-                            (every size up / down, a line, `big` at BIG_AT 0.35). Prometheus and network/view read it
+                            (every size up / down, a line, `big` at BIG_AT 0.35). Prometheus and network/view read it.
+                            blendedMonthSigma (§9c step 2): the recent σ blended into the two-year one by horizon (NORMAL_HALF_LIFE 2 months)
+  normalMove.service.js     THE TWO-YEAR MEASURES (§9c steps 2 + 4), kept 7 days in `normal_moves`: normalMove (σ a month, daily
+                            returns capped at median ± 5 robust deviations) · marketPart (moves.js's M_SPY ratio, read hourly) · normalReturn
+                            (the ratio × the market's climb, policy().market.annual = NETWORK_MARKET_RETURN 0.07, the S&P's long-run
+                            PRICE return) — the market part of a user's return, never the market's news. Never throws
   stockProfile.service.js   profileFor(symbol, { scales, fresh }) — the profile FETCHED and KEPT in `stock_profiles`
                             ({ symbol, version, scales: {day, short, swing, long}, built: {…} }, makeMongoBackedCache):
                             VALID 7 days (short, swing, long), 1 day (day); a VERSION bump rebuilds. Bars (fetchScaleBars): 5-minute
@@ -1428,6 +1433,14 @@ services/
                             toPrice — priced only with a reason (new, news after its anchor, its date within TIME_DAYS 30,
                             rechecked, redo), the rest CARRIED with no call; settle — a move needs `changed` and DEAD_BAND
                             (0.04), else the anchor stands; each record: anchor_week, seen (its neighbours' near / far)
+  network/history.js        THE MEMORY (§9c step 3; full run 2026-12-15): earningsEvents (code, FMP, 5 years / 20 reports,
+                            the Street as it stood) · pastEvents (the model: half-year searches — a quarter for the economy
+                            and the world — plus the current year again and any empty quarter; then one call, prompts/
+                            network_history*.md: written as on their day, `expected` then, a group only what reaches most of
+                            it) · eventStudy (the move beyond the market at +1, +2, +5, +21, +63, +126 trading days × the
+                            entity's ratio with the S&P from moves.js; a group on its moves.js member line) · buildHistory →
+                            `network_history`, each entity's memory replaced (apart from the live network; nothing reads it
+                            yet). scripts/network-history.mjs (--all --companies …) runs it
   network/ripple.js         THE RIPPLE (§9a): one mechanism for every change — score, re-price who saw a neighbour move by
                             RECHECK (0.05) since its odds were set, remap what moved, again until settled (MAX_ROUNDS 5, a
                             guard). Runs in runWeek before the final score; the week logs its cost by step (roundCosts)

@@ -318,7 +318,8 @@ measures it"):
 1. **The effect:** the size the network gives each answer for each entity it reaches, small / medium / large, relative to
    that entity (the model's judgment, as now).
 2. **The regular move:** the entity's own σ over the window, measured from its price line the way Prometheus measures a stock
-   (stockProfile: three scales, stretched with time). It turns a size into percent: small ≈ ¼σ, medium ≈ ½σ, large ≈ 1σ.
+   (stockProfile: three scales, stretched with time). It turns a size into percent: small ≈ 0.65σ, medium ≈ 0.7σ, large ≈ 1.1σ
+   (measured from the memory, 2026-12-15 — §9c; first set at ¼ / ½ / 1σ).
    Prometheus's size guide (`SIZE_SIGMA`) moves into this service, so trades and the network use the same numbers.
 
 **Which entities get which, for now** ([Roy]): the service takes an input saying which kind it reads.
@@ -335,6 +336,144 @@ kinds.js `sizedByMove` on company and index; Prometheus reads the guide and σ f
 `ladder` and `big`, the entity page in percent for a company or index (its stored profile's σ over the window). On dev:
 semiconductors near 55% up (44% by a large move), BIG; SPY near 39% up (13% by 14%+); 44 of 166 map tiles BIG. A volatile
 name's far window reads large (NVDA ~120% over two years: its month σ 24.5% stretched): the same σ Prometheus uses.
+
+### 9c. Memory and learning: the network does not start from a blank page (2026-12-15; design, nothing built)
+
+[Roy]: "our system now works in a good way but it behaves like market began to trade the moment the network went live";
+"we agree on entity memory so we will not start from zero"; "the real test will be ahead of us and not behind us"; "the
+system should be accepting [our local model] as a plug in".
+
+**What it serves.**
+1. Context: every entity starts from what already happened to it, not from 2026-12-11.
+2. Sizes tuned on history: what small / medium / large really mean in percent, per kind of event and industry.
+3. Odds tuned: history tunes the BASE RATES the odds start from ("DIS beat 6 of the last 8"); whether "70%" means 70% is
+   learned only LIVE, from the frozen weeks (past odds rebuilt with hindsight are not predictions).
+4. Every entity or company that arrives later gets the same: two years backfilled on entry (a plug-in rule).
+5. The foundation of a learning system that trains on wide history and keeps training, a model of our own included.
+6. The user's return: past events still acting, and the market sensitivity that gives the normal return.
+7. A trustworthy normal move (σ): measured steadily over history (NVDA's 24.5% a month, measured over a crash, fixed).
+8. How long effects last: starts / lasts learned per kind of event, not guessed.
+9. Timing for Proteus: how much of an effect lands on the day and how much drifts after decides before / on / after.
+10. Charts and heating / cooling with a past instead of two points (HEAT_SHOWN can return sooner).
+
+**A company's move is three parts** ([Roy]: "a company's normal drift ... also made by the events that created the whole
+sentiment about the company. It's not just an automatic drift"):
+
+| Part | What it is | Explained by |
+|---|---|---|
+| Market | moving with the market × its sensitivity (beta) | code, from prices |
+| Events | what its results and events added or took away, including what is still acting | the memory (the event table) |
+| Mood | what is left after both: the story the crowd believes, re-rating | the measured LEFTOVER |
+
+- The NORMAL RETURN is the market part only. A stock's own past average is never the normal: it holds its events, which the
+  memory counts, so it would count them twice.
+- The mood is measured, not assumed: per company, the move neither the market nor the events explain. Tested (does a
+  strong leftover persist or reverse?) before it counts; a first measure of crowd sentiment (future-projects.md).
+- A user's expected return from a plan's entry to its exit: market + events still acting + mood (if it tests) + news ahead
+  (§9b), each shown as its own part.
+
+**Memory: what and how long.** Every entity except setups (a setup is a plan from its trade and the chart; it gets the memory
+through its trade, and its own past is already kept and graded). Two years back, the far window: anything older has finished
+acting on every scale we use, and two years gives 8 quarters of earnings to measure with. An answer in memory counts only
+WHILE IT ACTS (its starts / lasts), the same rule as the questions ahead.
+
+**Filling it, cheapest first.**
+
+| Part | How | Cost (estimate; the 2026-12-12 full weekly run was $16.57) |
+|---|---|---|
+| Earnings, 8 quarters, every company in the network's industries (not only those read) | code, FMP: results against the Street AS IT STOOD that day, guidance, dates | ~$0 in model calls |
+| The real effects (move beyond the market at +1 day, +1 week, +1 month, +3, +6 months) | code, prices | ~$0 |
+| Economy series | code | ~$0 |
+| What happened to each entity (deals, rulings, policy…) | the model, one pass per entity over past news; every question written AS IT WOULD HAVE BEEN ASKED THEN | ~1–2 weekly runs, ~$15–35 |
+| Links for past events still acting | the influence step, only those still acting | ~$5–10 |
+
+About $20–50 once, not a replay of 104 weeks (~$1,700): history records what happened, it does not re-price old odds.
+Measured first on the 11-entity sample (~$1–3) before the full build. Scope: every entity above companies (~167); earnings
+for every company in the network's industries; model-built events for the companies read today (40); a company the gate
+opens later is backfilled on entry.
+
+**Learning (documented methods, chosen to be readable).**
+- The event table: one row per answered question — entity, date, kind, answer, size label, what was expected then, and
+  the move beyond the market after it (event study: MacKinlay 1997).
+- The learned numbers: normal move (robust: a longer window, spikes capped, or EWMA / GARCH); market sensitivity; size in
+  percent per label, kind and industry; share priced on the day; drift and its half-life (post-earnings drift: Ball & Brown
+  1968, Bernard & Thomas 1989); how long it lasts; base rates; odds calibration (isotonic / Platt, the Brier score — live).
+- How: medians, not means; shrinkage stock → industry → all (empirical Bayes: few events pulled to their group); decay
+  curves per kind; nothing learns from its own calls, only from prices and real answers.
+- The check: walk-forward with a gap (purged; López de Prado 2018) — fit on year one, predict year two, live only if it
+  beats today's fixed rules (¼ / ½ / 1 σ, all on the day, no drift). History TUNES; the weeks ahead TEST.
+
+**Ongoing learning.** Each answered question and each week's prices join the table; numbers update with recent events
+weighted more (slow forgetting: markets change). Refit monthly on the latest two years, the newest month tested first; the
+old numbers kept if the new do worse. Each trade records which version priced it; one switch rolls back.
+
+**Deep learning: where it can earn a place.** Our own events stay too few for a neural network (hundreds to tens of
+thousands, and old ones lose value). The one deep, clean history is EARNINGS for the whole US market — 20+ years, ~300,000+
+events with the Street's estimate as it stood (data cost: an FMP plan that serves it; a separate, later project). On it:
+trees first (LightGBM / XGBoost — the strongest on tables), then a neural network, each as a challenger; our network's own
+events tune them on top. Other events stay statistics plus ongoing updates.
+
+**The new model: trained on SCHEDULED EVENTS (Roy, 2026-12-15 — a separate, later project).** The model is clean when it is
+trained step by step through history (it never sees past its date); what leaks is what an LLM writes for it about the past —
+which questions to ask (it knows what turned out to matter), the odds and sizes it gives, even the wording. So the long
+history is built only from questions nobody chose with hindsight: SCHEDULED events, known with their date and their possible
+outcomes in advance — earnings (beat / miss), FDA decisions (approve / reject), Fed meetings (cut / hold / hike), economic
+releases, court dates, elections; and prediction-market archives (Kalshi, Polymarket: questions written then, with the odds
+as they stood each day). On them the model learns BOTH:
+- ODDS — what was known before (features) → the chance of each outcome; the label is what happened.
+- SIZE — after each outcome, the move beyond the market at +1 day / +1 week / +1 month, and how much drifts after the day.
+THE CONDITION: every feature AS IT STOOD before the event — the Street's estimate that morning and its revisions, the beat
+record, the options market's expected move (the market's own size forecast: the model learns when it under- or over-reads),
+the Fed futures' odds that day (CME), a drug's phase and the agency's record; never a later revision, and the failed
+companies kept (survivorship). Earnings is the deep set (~300,000 events over 20 years, the fuller FMP plan); FDA, the Fed
+and releases add smaller clean ones. Its place: a LEARNER (the plug-in slot below), a challenger beside the live numbers on
+weeks it never trained on; recent years weigh more. The network keeps asking what may happen next (the LLM's job is the
+present); the model says what each answer is worth and how often such things happen, and corrects the network's odds once
+live weeks pile up. The one place it may give odds directly: scheduled events, earnings first.
+
+**Two plug-in slots** (one contract each, the house's plug-in rule):
+1. LEARNERS (new): an event's features in (entity, kind, size, industry, normal move, recent move, date); out: expected
+   effect, share on the day, drift and fade, how long it lasts, an odds correction. Behind it: the statistics first, then
+   trees, then OUR OWN MODEL — in the Python repo (pandas, statsmodels, scikit-learn) or as its own service, writing its
+   numbers to Mongo for the backend to read. A registry of learners with versions; CHAMPION live, CHALLENGERS run beside it on
+   the same live weeks touching no trade; a challenger takes over only by beating the champion on weeks it never trained on.
+2. LANGUAGE MODELS (exists): each step's model comes from one table (network/models.js) and the OpenAI-compatible provider
+   talks to any model served that way — a LOCAL language model (open weights on vLLM / Ollama, perhaps fine-tuned later on our
+   own questions and answers) plugs in by configuration (`local:…`), under the same champion / challenger rule.
+
+**Traps and guards.** Look-ahead (the estimate as it stood that day); hindsight in model-built history (earnings by code
+first; events with the outcome hidden, graded apart); too few events (shrinkage); events overlapping (split by expected size,
+windows marked); only today's companies (keep the failed ones FMP has, the bias noted); a changing market (two years,
+monthly refits).
+
+**Where it stands (2026-12-15).** Step 1 DONE: $0.08 an entity (two searches + one call), 15 entities measured. Step 2
+BUILT (normalMove.service.js + sizes.blendedMonthSigma). Step 3 BUILT and RUN IN FULL 2026-12-15 (network/history.js: every entity
+above companies + the 40 read companies; half-year searches, quarterly for the economy and the world, the current year
+searched again ([Roy]: "a last event check at 1.1.2026"), each empty quarter once more; earnings by code 5 years; a group
+keeps only what reaches most of it; each event's `expected` then; the study at +1 … +126 days × moves.js's ratio with the
+S&P — one measure; industries and themes on moves.js's member line, about 13 months of it). Step 4 BUILT: the ratio with the
+S&P is moves.js's `M_SPY` move — the same one the history reads, not measured again (normalMove.service.js marketPart), normal
+return = ratio × NETWORK_MARKET_RETURN (0.07, the S&P's long-run PRICE return) — the climb, never the market's news (the ripple
+carries that).
+
+**The full run (2026-12-15), $49.53 for 212 entities.** Saved: companies 40 (1,631 events, 1,592 priced), industries 143 (1,614,
+827 priced — the member lines' 13 months), sectors 11 (182, all priced), themes 11 (120, 80), indices 4 (96, 71), the economy
+(34) and the world (47) unpriced by design; Research & Consulting found nothing twice. What it says, companies:
+- HOW BIG — the move beyond the market, noise taken out, in the name's σ over the span (+21 / +63 days): news judged large
+  ≈ 1.2σ, medium ≈ 0.77σ, small ≈ 0.72σ; earnings ≈ 1σ whatever the surprise's size (on day 1 a large news event is 2.5× a
+  medium one). × 0.92 (σ beyond the market / the whole σ) → SIZE_SIGMA small 0.65 · medium 0.7 · large 1.1 (sizes.js). The
+  three labels stay ([Roy]: "in the future there will be an ongoing learning system") — re-measured as the memory grows.
+- WHICH WAY — weak once the event is known: the label's direction is right at +21 days 51–54% of the time, the median move
+  its way under 2%. What carries direction: guidance (+5.1% at 21 days), earnings (+2.0%, the known drift), surprises over
+  expected events. So the edge is in forecasting an event before it happens (the network's questions), not after it.
+- GROUPS barely move beyond the market after their events.
+
+**Order (each step Roy's go).** 1. Measure on the 11-entity sample (cost per entity). 2. The normal move fixed (all sizes
+rest on it). 3. Earnings memory by code + the event table + the event study. 4. Market sensitivity → the normal return.
+5. Model-built events for entities and the 40 companies; backfill on entry. 6. The learned numbers, walk-forward against
+today's rules. 7. The return line (market · events · mood · news ahead) on the company page and rows. 8. The learner slot,
+registry, champion / challenger, versions. 9. Later: the full-market earnings table; trees, then our own model, as
+challengers.
 
 ## 10. The pass, the score, the call
 

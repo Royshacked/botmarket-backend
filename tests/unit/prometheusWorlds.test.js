@@ -173,18 +173,18 @@ test('sizing is anchored on the network\'s reading for the name: shown, and refu
     assert.deepEqual(readings.get('pq1|same'), { direction: 'none', size: 'none' })
     const base = { eps: 5, multiple: 20 }
     assert.equal(effectMove(fx('x', 'y', 'multiple', -2), base), -0.1)
-    // σ over the horizon 20%: medium ≈ ±10%, small ≈ ±5%.
+    // σ over the horizon 20%: medium ≈ ±14% (0.7σ), small ≈ ±13% (0.65σ) — the measured guide (sizes.js).
     const ok = sizeCheck([fx('fda', 'yes', 'eps', 15), fx('fda', 'no', 'eps', -8)], { readings, base, sigmaH: 0.2 })
     assert.equal(ok.refusal, null)
-    assert.match(ok.lines[0], /fda \/ yes: \+15% of the price · the network reads it up, medium for this name: about ±10% \(0\.5σ\)/)
-    const big = sizeCheck([fx('fda', 'yes', 'eps', 15), fx('fda', 'no', 'eps', -12)], { readings, base, sigmaH: 0.2 })
-    assert.match(big.refusal, /fda \/ no moves the price −?-12% — past 2× the network's small reading/)
+    assert.match(ok.lines[0], /fda \/ yes: \+15% of the price · the network reads it up, medium for this name: about ±14% \(0\.7σ\)/)
+    const big = sizeCheck([fx('fda', 'yes', 'eps', 15), fx('fda', 'no', 'eps', -30)], { readings, base, sigmaH: 0.2 })
+    assert.match(big.refusal, /fda \/ no moves the price −?-30% — past 2× the network's small reading/)
     assert.match(sizeCheck([fx('fda', 'yes', 'eps', -5), fx('fda', 'no', 'eps', -5)], { readings, base, sigmaH: 0.2 }).lines[0], /AGAINST the network, which reads it up/)
     // A set value is never sized; no reading, no guide.
     assert.equal(sizeCheck([{ ...fx('fda', 'no', 'price', null), mode: 'sets', to: 1 }, fx('other', 'x', 'eps', 70)], { readings, base, sigmaH: 0.2 }).refusal, null)
     // The hand-in refuses it.
-    const r = completeTrade(draft([fx('fda', 'yes', 'eps', 30), fx('fda', 'no', 'eps', -10)]), ctx({ readings }))
-    assert.match(r.reason, /fda \/ yes moves the price \+30%/)
+    const r = completeTrade(draft([fx('fda', 'yes', 'eps', 60), fx('fda', 'no', 'eps', -10)]), ctx({ readings }))
+    assert.match(r.reason, /fda \/ yes moves the price \+60%/)
 })
 
 test('the normal path is the market\'s (Roy 2026-12-14): a quiet world moves with the S&P\'s expected move; counted against it; a set price is not moved', async () => {

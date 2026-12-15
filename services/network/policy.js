@@ -22,6 +22,9 @@
 //   NETWORK_WARN_AT=0.5          …at or past this (2026-12-14: "large" is a sum of many effects, reached in a quarter of all
 //                                windows — at 0.5 about 7% warn; the old network's 0.25 warned on nearly every entity)…
 //   NETWORK_WARN_RISE=0.15       …or up this much since last week, from NETWORK_WARN_RISE_FROM=0.35 or more
+//   NETWORK_MARKET_RETURN=0.07   the market's NORMAL CLIMB a year (§9c step 4): the S&P 500's long-run PRICE return (about 7%;
+//                                about 10% with dividends — our targets are prices). A stock's normal return is its beta × this
+//                                (normalMove.service.js marketPart) — the market part of a user's return, never the market's news
 //   PROTEUS_SETUP_VERDICTS=buy   Proteus draws setups on the trade's horizons with these verdicts (`buy`; `buy,sell`) — or
 //                                on a horizon a user asked for (Roy, 2026-12-13: "one gate for now is up industry and buy
 //                                trade"; mentor-house-setups.md)
@@ -47,6 +50,7 @@ export function policy() {
         own: { sector: Math.max(0, Math.round(num('NETWORK_SECTOR_MIN_OWN', 8))) },
         warn: { at: num('NETWORK_WARN_AT', 0.5), rise: num('NETWORK_WARN_RISE', 0.15), from: num('NETWORK_WARN_RISE_FROM', 0.35) },
         economyNormal: (env('NETWORK_ECONOMY_NORMAL').toLowerCase() || 'on') !== 'off',
+        market: { annual: num('NETWORK_MARKET_RETURN', 0.07) },
         setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
 }
