@@ -114,7 +114,7 @@ test('a trade priced on the worlds: the paths, the PT and the verdict are code\'
     assert.ok(h.worlds && h.effects.length === 2)
     const up = h.scenarios.filter(s => s.direction === 'up').reduce((t, s) => t + s.p, 0), down = h.scenarios.filter(s => s.direction === 'down').reduce((t, s) => t + s.p, 0)
     assert.ok(Math.abs(up - 0.5) < 0.04 && Math.abs(down - 0.5) < 0.04)
-    assert.ok(Math.abs(h.pt - 110) < 1.5, `pt ${h.pt}`)   // ½ × 130 + ½ × 90
+    assert.ok(h.pt / 110 > 1 && h.pt / 110 < 1.08, `pt ${h.pt}`)   // (½ × 130 + ½ × 90) on the normal path
     assert.equal(h.verdict, 'hold')                       // up 50%: under the 60% floor
     assert.ok(checkTrade(r.value).ok)
     const buy = completeTrade(draft([fx('fda', 'yes', 'eps', 30), fx('export', 'limits', 'eps', -5)]), ctx({ worlds: { inputs: { ...INPUTS, odds: odds([['fda', { yes: 0.8, no: 0.2 }], ['export', { limits: 0.1, none: 0.9 }]]) } }, oddsOf: () => 0.5 }))
@@ -162,7 +162,7 @@ test('an answer that landed lands in every world when the trade is redrawn', () 
     const u = lightUpdate(t, { oddsOf, price: 100, sigma: SIGMA, today: '2026-12-11', market: MARKET, inputs: after })
     assert.equal(u.horizons[0].scenarios.length, 1)
     assert.equal(u.horizons[0].scenarios[0].key, 'large_up')
-    assert.equal(u.horizons[0].pt, 130)
+    assert.ok(u.horizons[0].pt / 130 > 1.02 && u.horizons[0].pt / 130 < 1.08, `pt ${u.horizons[0].pt}`)   // 130 on the normal path
 })
 
 test('sizing is anchored on the network\'s reading for the name: shown, and refused past twice its size', async () => {
@@ -185,4 +185,21 @@ test('sizing is anchored on the network\'s reading for the name: shown, and refu
     // The hand-in refuses it.
     const r = completeTrade(draft([fx('fda', 'yes', 'eps', 30), fx('fda', 'no', 'eps', -10)]), ctx({ readings }))
     assert.match(r.reason, /fda \/ yes moves the price \+30%/)
+})
+
+test('the normal path is the market\'s (Roy 2026-12-14): a quiet world moves with the S&P\'s expected move; counted against it; a set price is not moved', async () => {
+    const { driftOf, marketWindow } = await import('../../services/prometheus/pricing.js')
+    const market = { near: { p_win: 0.5, p_lose: 0.3 }, far: { p_win: 0.55, p_lose: 0.3 }, sigma: { swing: 0.06, long: 0.1 } }
+    assert.equal(driftOf(market, 6), Math.round((1 + marketWindow(market, 6).exp) * 10000) / 10000, 'the S&P\'s expected move over the window')
+    assert.ok(driftOf(market, 6) > 1)
+    assert.equal(driftOf(null, 6), 1); assert.equal(driftOf({ self: true }, 6), 1, 'an index: against itself')
+    // A world on the path is flat: up and down count against the market's path, not today's price.
+    const onPath = priceWorlds([H([fx('fda', 'yes', 'eps', 0.5), fx('fda', 'no', 'eps', -0.5)], { drift: 1.08 })], { plan: planFor(INPUTS, ['fda']), price: 100, samples: 200 }).get('h1')
+    assert.equal(onPath.worlds.path, 108)
+    assert.ok(onPath.scenarios.every(sc => sc.direction !== 'flat' || sc.p > 0) && Math.abs(onPath.scenarios.filter(sc => sc.direction === 'up').reduce((t, sc) => t + sc.p, 0) - 0.5) < 0.1, 'half beat the path, half miss it')
+    const plan = planFor(INPUTS, ['fda'])
+    const quiet = priceWorlds([H([fx('fda', 'yes', 'eps', 0.0001), fx('fda', 'no', 'eps', -0.0001)], { drift: 1.08 })], { plan, price: 100, samples: 200 }).get('h1')
+    assert.ok(quiet.scenarios.every(sc => Math.abs(sc.price - 108) < 0.1), 'no surprise: 100 × 1.08')
+    const deal = priceWorlds([H([fx('fda', 'yes', 'price', null, { mode: 'sets', to: 150 }), fx('fda', 'no', 'eps', -0.0001)], { drift: 1.08 })], { plan, price: 100, samples: 200 }).get('h1')
+    assert.ok(deal.scenarios.some(sc => sc.price === 150), 'a deal\'s price stays its price')
 })

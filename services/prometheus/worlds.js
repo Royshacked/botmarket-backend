@@ -26,10 +26,13 @@ export const MIN_PRICE = 0.01
 /** A path's margin when σ is unknown (a fraction of today's price). */
 export const DEFAULT_MARGIN = 0.05
 /** The paths (bins) in order, their direction and their bounds in margins of today's price. */
+// ANY RISE COUNTS (Roy, 2026-12-14, option a): a world above today's price is UP, below is DOWN — the worlds carry no noise,
+// so a +3% world is the news adding 3%, not ordinary movement; the S&P bar stays the size test. FLAT is a world AT today's
+// price (none of his answers moving it, no normal path). The margin (in m) only splits a side into its large part.
 export const BINS = Object.freeze([
     { key: 'large_down', direction: 'down', below: -2 },
-    { key: 'down', direction: 'down', below: -1 },
-    { key: 'flat', direction: 'flat', below: 1 },
+    { key: 'down', direction: 'down', below: 0 },
+    { key: 'flat', direction: 'flat', below: 1e-9 },
     { key: 'up', direction: 'up', below: 2 },
     { key: 'large_up', direction: 'up', below: Infinity },
 ])
@@ -116,7 +119,7 @@ export function applyEffects(landed, base) {
 
 /**
  * The trade's horizons priced on ONE set of worlds → Map(key → `{ scenarios, worlds }`) for the horizons with effects.
- * `horizons` `[{ key, ends_on, effects, base: { eps, multiple, method }, value, margin }]` — `value(multiple, metric)` a
+ * `horizons` `[{ key, ends_on, effects, base: { eps, multiple, method }, value, margin, drift }]` — `value(multiple, metric)` a
  * price or null (pricing's valuation), `margin` the path margin (a fraction of today's price); `plan` planFor's; `price`
  * today's. Every horizon reads the same worlds, so a path's answers mean the same on each. Pure: the same plan and seed
  * give the same worlds.
@@ -126,10 +129,11 @@ export function priceWorlds(horizons, { plan, price, samples = WORLD_SAMPLES, se
     const rand = rng(seed), out = new Map()
     const tally = new Map(priced.map(h => [h.key, []]))
     const caches = new Map(priced.map(h => [h.key, new Map()]))
+    // The normal path (pricing.driftOf, the market's expected move): a valued world moves with it; a set price does not.
     const priceOf = (h, v) => {
         if (v.price != null) return Math.max(MIN_PRICE, v.price)
         const k = `${v.multiple.toFixed(4)}|${v.eps.toFixed(4)}`, cache = caches.get(h.key)
-        if (!cache.has(k)) cache.set(k, Math.max(MIN_PRICE, h.value(v.multiple, v.eps) ?? MIN_PRICE))
+        if (!cache.has(k)) cache.set(k, Math.max(MIN_PRICE, (h.value(v.multiple, v.eps) ?? MIN_PRICE) * (h.drift ?? 1)))
         return cache.get(k)
     }
     for (let n = 0; n < samples; n++) {
@@ -140,15 +144,16 @@ export function priceWorlds(horizons, { plan, price, samples = WORLD_SAMPLES, se
             tally.get(h.key).push({ price: priceOf(h, applyEffects(landed, h.base)), landed })
         }
     }
-    for (const h of priced) out.set(h.key, summary(tally.get(h.key), { price, base: h.base, plan, m: h.margin > 0 ? h.margin : DEFAULT_MARGIN, samples, seed }))
+    // Up and down are counted against the normal path (a world beating the market is UP); the paths' prices stay in dollars.
+    for (const h of priced) out.set(h.key, summary(tally.get(h.key), { price, path: price * (h.drift ?? 1), base: h.base, plan, m: h.margin > 0 ? h.margin : DEFAULT_MARGIN, samples, seed }))
     return out
 }
 
 /** A horizon's worlds as up to five paths (BINS), each with its share, its MEAN price (so Σ p × price is the mean) and its answers. Pure. */
-export function summary(worlds, { price, base, plan, m, samples, seed }) {
+export function summary(worlds, { price, path = price, base, plan, m, samples, seed }) {
     const n = worlds.length, bins = BINS.map(b => ({ ...b, worlds: [] }))
     for (const w of worlds) {
-        const move = (w.price / price - 1) / m
+        const move = Math.abs(w.price / path - 1) < 1e-6 ? 0 : (w.price / path - 1) / m
         bins.find(b => move < b.below).worlds.push(w)
     }
     const label = (e) => plan.answerOf?.(e.node_id, e.option)?.label ?? `${e.node_id} = ${e.option}`
@@ -164,7 +169,7 @@ export function summary(worlds, { price, base, plan, m, samples, seed }) {
             answers: named.map(e => ({ node_id: e.node_id, option: e.option, p: r4(plan.marginal?.(e.node_id, e.option) ?? 0) })),
             method: base.method ?? 'pe', multiple: null, forward_metric: null, valued: null, joint: null, p_his: null }
     })
-    return { scenarios, worlds: { samples, seed, margin: r4(m), price, base: { method: base.method ?? 'pe', eps: r4(base.eps), multiple: r4(base.multiple), bridge: base.bridge ?? null } } }
+    return { scenarios, worlds: { samples, seed, margin: r4(m), price, path: r2(path), base: { method: base.method ?? 'pe', eps: r4(base.eps), multiple: r4(base.multiple), bridge: base.bridge ?? null } } }
 }
 
 /**

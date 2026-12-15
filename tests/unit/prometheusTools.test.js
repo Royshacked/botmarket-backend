@@ -108,8 +108,8 @@ test('compute_valuation (his): his effects priced on the worlds — the paths, t
     const effects = [{ node_id: 'n', option: 'a', on: 'eps', by: 30, why: 'the drug sells' }, { node_id: 'n', option: 'b', on: 'eps', by: -20, why: 'no drug' }]
     const t = worldsText({ ends_on: '2027-06-04', effects }, ctx)
     assert.match(t, /2000 worlds; on pe: 5 × 20\.0 today/)
-    assert.match(t, /- large up \(up\), [78]\d% of the worlds, \$130: Approved/)
-    assert.match(t, /- large down \(down\), [12]\d% of the worlds, \$80: Rejected/)
+    assert.match(t, /- large up \(up\), [78]\d% of the worlds, \$13\d(\.\d+)?: Approved/)
+    assert.match(t, /- large down \(down\), [12]\d% of the worlds, \$8\d(\.\d+)?: Rejected/)
     assert.match(t, /PT \(the mean over the worlds\): \$1[12]\d/)
     // The house rule, said: the odds, the network's S&P in the window (6 months → near), what a BUY needs.
     assert.match(t, /the network's S&P over this window: rise 50%, fall 30%, expected move \+2\.3% — a BUY needs up at 60%\+, above down/)

@@ -281,17 +281,19 @@ export function worldsFor(horizons, ctx) {
         if (!b.ok) return b
         const sized = sizeCheck(h.effects, { readings: ctx.readings, base: b.value.base, sigmaH: horizonSigma(ctx.state?.sigma, monthsTo(ctx.today, h.ends_on)), name: ctx.name })
         if (sized.refusal) return bad(`${at}: ${sized.refusal}`)
-        set.push({ ...h, base: b.value.base, value: b.value.value, margin: pathMargin(ctx.state?.sigma, monthsTo(ctx.today, h.ends_on)) })
+        const months = monthsTo(ctx.today, h.ends_on)
+        set.push({ ...h, base: b.value.base, value: b.value.value, margin: pathMargin(ctx.state?.sigma, months), drift: driftOf(ctx.state?.network?.market ?? null, months) })
     }
     return ok(priceWorlds(set, { plan, price: ctx.price }))
 }
 
 /** The stored world-priced horizons drawn again on the network's odds now → Map(key → { scenarios, worlds }) (the light update). Pure. */
-export function repriceWorlds(horizons, { inputs, price, sigma, today }) {
+export function repriceWorlds(horizons, { inputs, price, sigma, today, market = null }) {
     const plan = planFor(inputs, effectIds(horizons))
     const set = horizons.filter(h => h.effects.some(e => plan.byId.has(e.node_id))).map(h => {
         const b = h.worlds.base
-        return { ...h, base: b, value: valueOn(b.method, b.bridge ?? {}), margin: pathMargin(sigma, monthsTo(today, h.ends_on)) }
+        const months = monthsTo(today, h.ends_on)
+        return { ...h, base: b, value: valueOn(b.method, b.bridge ?? {}), margin: pathMargin(sigma, months), drift: driftOf(market, months) }
     })
     return set.length ? priceWorlds(set, { plan, price }) : new Map()
 }
@@ -309,6 +311,19 @@ export function valueOn(method, bridge) {
 }
 
 /** Today's base on a method → `{ base: { method, eps, multiple }, value }`, refused as priceScenario refuses (no metric, a levered EV). Pure. */
+/**
+ * THE NORMAL PATH IS THE MARKET'S (Roy, 2026-12-14): with no surprise a stock moves with the market as the network reads it
+ * — the S&P's expected move over the window (marketWindow), not its earnings growth (today's price already pays for that:
+ * the Street's growth at today's multiple sent SPCX +146%) and not a fixed rate (8% a year beat the S&P bar on its own and
+ * made every quiet name a BUY). A world's value at a horizon's end is today's moved by the answers that land, × this; its
+ * paths count up / down against the same path (worlds.summary), so a BUY is the news expected to beat the market. A price
+ * SET outright (a deal's) is not moved. No market read: 1. An index fund (judged against itself): 1. Pure.
+ */
+export function driftOf(market, months) {
+    const exp = marketWindow(market, months)?.exp
+    return Number.isFinite(exp) ? Math.round((1 + exp) * 10000) / 10000 : 1
+}
+
 function baseOn(method = 'pe', base, at) {
     const probe = priceScenario({ key: 'base', direction: 'up', method }, base, `${at}`)
     if (!probe.ok) return probe
@@ -394,7 +409,7 @@ export function lightUpdate(trade, { oddsOf, price, sigma, today, market = null,
     let moved = false
     // Priced on the worlds: the worlds drawn again on the network's odds now, at today's price (no model).
     const open = trade.horizons.filter(h => h.effects?.length && h.worlds && !h.quiet && h.ends_on > today)
-    const redrawn = open.length && inputs ? repriceWorlds(open, { inputs, price, sigma, today }) : new Map()
+    const redrawn = open.length && inputs ? repriceWorlds(open, { inputs, price, sigma, today, market }) : new Map()
     const horizons = trade.horizons.map(h => {
         if (redrawn.has(h.key)) {
             const { scenarios, worlds } = redrawn.get(h.key)

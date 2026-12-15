@@ -239,7 +239,7 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
     const calls = new Set(entities.filter(e => KINDS[e.kind].calls && KINDS[e.kind].layer !== null).map(e => e.code))
     const M = plan.months, tally = new Map(), rand = rng(seed)
     const span = new Map([...(plan.first ?? new Map())].map(([code, f]) => [code, windowsOf(f, windows)]))
-    const blank = () => ({ win: [0, 0, 0], lose: [0, 0, 0], sum: 0, acts: 0 })
+    const blank = () => ({ win: [0, 0, 0], lose: [0, 0, 0], sum: 0, acts: 0, events: new Map() })
     for (let s = 0; s < samples; s++) {
         for (const [code, events] of movesOf(plan, drawWorld(plan, rand))) {
             if (!calls.has(code)) continue
@@ -250,8 +250,9 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
             const w = span.get(code)
             if (w) for (const key of ['near', 'far']) {
                 let v = 0, acts = false
-                for (const items of events.values()) for (const i of items) if (actsIn(i.m + (i.s ?? 0), i.L ?? 1, w[key])) { v += i.v; acts = true }
                 const x = t[key]
+                // What moves it IN THIS WINDOW (Roy, 2026-12-14, SPCX: near and far warnings named the same questions).
+                for (const [event, items] of events) for (const i of items) if (actsIn(i.m + (i.s ?? 0), i.L ?? 1, w[key])) { v += i.v; acts = true; x.events.set(event, (x.events.get(event) ?? 0) + i.v) }
                 if (acts) x.acts++
                 x.sum += v
                 for (let k = 0; k < CALL_SIZES.length; k++) { if (v >= k + 1 - 1e-9) x.win[k]++; else if (v <= -(k + 1) + 1e-9) x.lose[k]++ }
@@ -270,7 +271,8 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
         const w = span.get(code), x = t[key]
         if (!w || !x.acts) return null
         const win = share(x.win), lose = share(x.lose)
-        return { from: day(w[key][0]), to: day(w[key][1] + 1), win, lose, call: callOf(win, lose), expected: Math.round(x.sum / samples * 1000) / 1000 }
+        return { from: day(w[key][0]), to: day(w[key][1] + 1), win, lose, call: callOf(win, lose), expected: Math.round(x.sum / samples * 1000) / 1000,
+            events: eventsOf(x.events, samples) }
     }
     return new Map([...tally].map(([code, t]) => [code, {
         near: windowOf(t, code, 'near'), far: windowOf(t, code, 'far'),
@@ -278,10 +280,13 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
             const win = share(w), lose = share(t.lose[i])
             return { by: dayAfter(plan.week, Math.round((i + 1) * MONTH_DAYS)), win, lose, call: callOf(win, lose), expected: Math.round(t.sum[i] / samples * 1000) / 1000 }
         }),
-        events: [...t.events].map(([event, v]) => ({ event, v: Math.round(v / samples * 1000) / 1000 })).filter(x => x.v !== 0)
-            .sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, TOP_EVENTS),
+        events: eventsOf(t.events, samples),
     }]))
 }
+
+/** A tally's events → `[{ event, v }]` (v: its mean push a world), the strongest TOP_EVENTS. Pure. */
+const eventsOf = (m, samples) => [...m].map(([event, v]) => ({ event, v: Math.round(v / samples * 1000) / 1000 })).filter(x => x.v !== 0)
+    .sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, TOP_EVENTS)
 
 /**
  * A score read at a date → its reading (`{ by, win, lose, call, expected }`): the month the date falls in, or the last month

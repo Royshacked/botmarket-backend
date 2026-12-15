@@ -63,3 +63,13 @@ test('the economy\'s story (Roy, 2026-12-14): its questions by day with odds, wh
     assert.match(text, /Consumer Discretionary: weighs on \(-0.7\)[\s\S]*Financials: weighs on \(-0.5\)/, '0.4×2 − 0.5×3; only its own questions push')
     assert.match(text, /Financials: a large FALL long term, 55%/)
 })
+
+test('SPCX (Roy 2026-12-14): a warning names its OWN window\'s movers — near and far differ; an older score falls back to the whole horizon\'s', async () => {
+    const { warningsOf } = await import('../../services/network/warnings.js')
+    const w = (events) => ({ win: [0.7, 0.6, 0.55], lose: [0.1, 0.05, 0.02], events })
+    const latest = { near: w([{ event: 'launch', v: 0.4 }, { event: 'bill', v: 0.2 }]), far: w([{ event: 'phones', v: 0.5 }]), events: [{ event: 'phones', v: 0.5 }, { event: 'launch', v: 0.4 }] }
+    const out = warningsOf(latest, null, { at: 0.5, rise: 0.15, from: 0.35 })
+    assert.deepEqual(out.map(x => [x.window, x.carried_by]), [['near', ['launch', 'bill']], ['far', ['phones']]])
+    const old = warningsOf({ near: w(undefined), events: [{ event: 'phones', v: 0.5 }] }, null, { at: 0.5, rise: 0.15, from: 0.35 })
+    assert.deepEqual(old[0].carried_by, ['phones'])
+})

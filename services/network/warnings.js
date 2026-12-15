@@ -5,7 +5,7 @@
 //            at least NETWORK_WARN_RISE_FROM
 //   upside   the same for a large RISE
 //
-// Each says which questions carry it (its score's events that push that way, the strongest first). Every entity with a value
+// Each says which questions carry it (its window's events that push that way, the strongest first). Every entity with a value
 // of its own can have one (a sector, an industry, a theme, a company); the old network warned on the market and sectors only.
 
 import { policy } from './policy.js'
@@ -29,7 +29,8 @@ export function warningsOf(latest, before = null, { at, rise, from = 0 } = polic
             if (p == null) continue
             const up = was == null ? null : p - was
             if (p < at && !(up != null && up >= rise && p >= from)) continue
-            const carried_by = (latest.events ?? []).filter(e => Math.sign(e.v) === sign).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, CARRIERS).map(e => e.event)
+            // The window's own movers (a score from before 2026-12-14 has none: the whole horizon's).
+            const carried_by = (w.events ?? latest.events ?? []).filter(e => Math.sign(e.v) === sign).sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, CARRIERS).map(e => e.event)
             out.push({ kind, window, p: r3(p), was: r3(was), rise: r3(up), carried_by })
         }
     }

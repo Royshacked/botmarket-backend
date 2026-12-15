@@ -32,6 +32,7 @@ export const MOVERS_SHOWN = 6
 const _io = {
     read: (...a) => read(...a),
     trades: async () => (await import('../prometheus/store.js')).liveTrades(),
+    setups: async () => (await import('../proteus/store.js')).allLiveSetups(),
     photos: () => storedKeys(),
 }
 /** Test seam. */
@@ -209,16 +210,22 @@ export async function houseList({ today = new Date().toISOString().slice(0, 10),
         // `verdicts`: Covered's (every verdict, houseRead.houseBook); the list's are the setup gate's.
         verdicts = verdicts ?? policy().setups.verdicts
         const { tradeOdds } = await import('../prometheus/view.js')
+        const { setupsView } = await import('../proteus/view.js')
+        const { nowOn } = await import('../house/now.js')
         const rows = [], read = await readSymbols()
+        // WHAT TO DO NOW on each horizon (Roy, 2026-12-14, SPCX: the row said BUY, its page "wait…"): the trade's verdict,
+        // the setup's way in — house/now.js, the one rule the page says too.
+        const setups = new Map((await _io.setups().catch(() => [])).map(d => [String(d.symbol).toUpperCase(), d]))
         for (const t of await _io.trades()) {
             if (!read.has(String(t.symbol).toUpperCase())) continue
+            const sv = setupsView(setups.get(String(t.symbol).toUpperCase()) ?? null, t)
             for (const h of t.horizons ?? []) {
                 if (!verdicts.includes(h.verdict) || (h.ends_on && h.ends_on <= today)) continue
                 const months = monthsTo(h.ends_on, today)
                 rows.push({ symbol: t.symbol, verdict: h.verdict, ends_on: h.ends_on ?? null, months, fill: months == null ? null : r3(Math.min(1, months / FULL_HORIZON_MONTHS)),
                     // Swing (Roy, 2026-12-13): a horizon ending within the near window; long term after it.
                     term: months != null && months <= policy().windows.near ? 'swing' : 'long_term',
-                    pt: h.pt ?? null, implied_pct: h.implied_pct ?? null, odds: tradeOdds(h), made_at: t.modeled_at ?? t.made_at ?? null })
+                    pt: h.pt ?? null, implied_pct: h.implied_pct ?? null, odds: tradeOdds(h), now: nowOn(t, sv, h.key), made_at: t.modeled_at ?? t.made_at ?? null })
             }
         }
         rows.sort((a, b) => String(a.ends_on ?? '9').localeCompare(String(b.ends_on ?? '9')) || (b.odds ?? 0) - (a.odds ?? 0))

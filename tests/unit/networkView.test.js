@@ -95,3 +95,15 @@ test('readSymbols: the companies with a State in the latest week; a failed read 
     _setIO({ read: async () => { throw new Error('down') } })
     assert.equal((await readSymbols()).size, 0)
 })
+
+test('houseList: each horizon carries what to do NOW (house/now.js) — SPCX\'s long BUY after HOLDs with no setup is a wait, a BUY with an open way in is buy', async () => {
+    _setIO({ trades: async () => [
+        { id: 't1', symbol: 'SPCX', horizons: [{ key: 'h1', verdict: 'hold', ends_on: '2027-01-19' }, { key: 'h2', verdict: 'hold', ends_on: '2027-12-12' }, { key: 'h3', verdict: 'buy', ends_on: '2028-12-12', scenarios: [] }] },
+        { id: 't2', symbol: 'AAA', horizons: [{ key: 'h1', verdict: 'buy', ends_on: '2027-12-13', scenarios: [] }] },
+    ], setups: async () => [{ symbol: 'AAA', trade_id: 't2', made_at: '2026-12-14', horizons: [{ key: 'h1', ends_on: '2027-12-13', side: 'long', setup: true, scenarios: [
+        { id: 'A', label: 'now', entry: { kind: 'now', price: 50 }, stop: { price: 45 }, targets: [{ price: 60, rr: 2 }], when: { kind: 'now' }, valid_until: '2027-01-01' }] }] }],
+    read: async (kind) => kind === 'state' ? [{ entity: 'C_SPCX', week: '2026-12-11' }, { entity: 'C_AAA', week: '2026-12-11' }] : [] })
+    const rows = await houseList({ today: '2026-12-14' })
+    assert.deepEqual(Object.fromEntries(rows.map(r => [r.symbol, r.now])), { SPCX: { act: 'wait', for: 'horizon', until: '2027-12-12' }, AAA: { act: 'buy' } })
+    _setIO({ setups: async () => [] })
+})

@@ -36,6 +36,7 @@ import { RUN_TOOL_SPECS, makeRunHandlers } from './tools.js'
 import { TRIGGERS, REVISION_TRIGGERS } from './model.js'
 import { makeHandles } from './handles.js'
 import { logger } from '../logger.service.js'
+import { ensureStandard } from '../network/standard.js'
 
 const LOG = '[prometheusRun]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -56,6 +57,8 @@ const _deps = {
     state: (s) => companyState(s),
     base: (s, price) => valuationBase(s, price),
     commit: (pending, o) => commitQuestions(pending, o),
+    // The standard questions (network/standard.js: every report inside his horizons) written and priced before he reads.
+    standard: (s) => ensureStandard(s),
     worlds: () => worldInputs(),
     save: (t) => saveTrade(t),
     stream: (args) => { const r = resolveStreamFn(RUN_MODEL); return r.streamFn({ model: r.model, ...args }) },
@@ -148,6 +151,7 @@ export async function runTrade(symbol, { trigger = { kind: 'named' }, context = 
     try {
         try { payer = await deps.payer() } catch { /* unbooked */ }
         const onUsage = (usage, m = RUN_MODEL) => { cost += calcCost(m, usage); if (payer) Promise.resolve(deps.record(payer, m, usage)).catch(() => {}) }
+        if (deps.standard) { const st = await Promise.resolve(deps.standard(sym)).catch(() => null); cost += st?.cost_usd ?? 0 }
         const state = await deps.state(sym)
         if (!state) return { ok: false, reason: 'the house cannot read the company (no price)', cost_usd: 0 }
         const prev = state.past?.live?.id ?? null

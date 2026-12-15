@@ -84,7 +84,7 @@ test('a run: he writes a question, a refused hand-in is fixed, the trade saved o
     assert.deepEqual(t.horizons[0].effects.map(e => e.node_id), ['node_new1', 'node_new1'])
     assert.ok(t.horizons[0].worlds, 'priced on the worlds')
     assert.deepEqual(t.questions, ['node_new1', 'n_fed'])
-    assert.ok(Math.abs(t.horizons[0].pt - (0.7 * 130 + 0.3 * 90)) < 1.5, `pt ${t.horizons[0].pt}`)
+    assert.ok(t.horizons[0].pt / 118 > 0.95 && t.horizons[0].pt / 118 < 1.08, `pt ${t.horizons[0].pt}`)   // 0.7 × 130 + 0.3 × 90 on the market's path
     assert.deepEqual(r.questions, ['node_new1'])
     assert.ok(r.cost_usd > 0)
 })

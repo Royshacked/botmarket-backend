@@ -202,4 +202,7 @@ test('near / far: a short effect is near only (far not clear); a lasting one is 
     // Two events: one now-ish lasting weeks, one 9 months later lasting a quarter — the second is far (after month 1 + 6).
     const two = nf([timed('d', 'S_45', '2027-01-01', 'now', 'weeks'), timed('e', 'S_45', '2027-10-01', 'now', 'quarters')], { d: sure('up'), e: sure('down') }).get('S_45')
     assert.equal(two.near.call.side, 'up'); assert.equal(two.far.call.side, 'down')
+    // Each window names its own movers (Roy, 2026-12-14, SPCX's warnings): d in near only, e in far only.
+    assert.deepEqual([two.near.events.map(e => e.event), two.far.events.map(e => e.event)], [['d'], ['e']])
+    assert.deepEqual(two.events.map(e => e.event).sort(), ['d', 'e'], 'the whole horizon keeps both')
 })
