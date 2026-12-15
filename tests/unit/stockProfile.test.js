@@ -289,6 +289,16 @@ test('storedProfile never builds; an old version is not served', async () => {
     assert.equal(await storedProfile('KO', { deps: { cache } }), null)
 })
 
+test('a stored profile kept without its symbol is served with it (Axl read "How undefined moves", 2026-12-15)', async () => {
+    const cache = fakeCache(), { get } = fakeGet()
+    const now = Date.parse('2026-11-20T21:00:00Z')
+    const e = await profileFor('KO', { deps: { cache, get, now } })
+    const { symbol: _drop, ...kept } = e
+    cache.m.set('KO', kept)
+    assert.equal((await profileFor('KO', { deps: { cache, get, now: now + 3_600_000 } })).symbol, 'KO')
+    assert.equal((await storedProfile('ko', { deps: { cache, now: now + 3_600_000 } })).symbol, 'KO')
+})
+
 test('levelsFor: the horizon picks the scale', async () => {
     const cache = fakeCache(), { get } = fakeGet()
     const now = Date.parse('2026-11-20T21:00:00Z')

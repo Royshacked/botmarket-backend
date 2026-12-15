@@ -119,7 +119,7 @@ export async function storedProfile(symbol, { scale = null, deps = {} } = {}) {
     if (!hit || hit.version !== VERSION) return null
     const now = deps.now ?? Date.now()
     if (scale && !isValid(hit, scale, now)) return null
-    return hit
+    return { ...hit, symbol: hit.symbol ?? sym }
 }
 
 /**
@@ -135,7 +135,7 @@ export async function profileFor(symbol, { scales = ['day', 'short', 'swing', 'l
     const hit = await cache.read(sym)
     const have = hit?.version === VERSION ? hit : null
     const need = scales.filter(s => fresh || !isValid(have, s, now))
-    if (!need.length) return have
+    if (!need.length) return { ...have, symbol: have.symbol ?? sym }   // the cache keeps the entry by its symbol, not in it
     const key = `${sym}|${need.join(',')}`
     if (_inflight.has(key)) return _inflight.get(key)
     const run = (async () => {
