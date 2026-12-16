@@ -475,6 +475,74 @@ today's rules. 7. The return line (market · events · mood · news ahead) on th
 registry, champion / challenger, versions. 9. Later: the full-market earnings table; trees, then our own model, as
 challengers.
 
+### 9d. The memory read (2026-12-15; Roy: "a, build 5, 1 and 2 … show [the return] not as a separate part but the main part"; built the same day)
+
+The memory is FACTS — what happened, dated on its day, with what it did to the price beyond the market — never odds: no step
+reads its own past odds back (the circle guard holds). services/network/memory.js.
+
+1. **Context (state, ask, odds).** Each prompt carries WHAT ALREADY HAPPENED, chosen by code: the events still acting (date +
+   lasts_months past the week), then the latest large or surprising ones, MAX_LINES 10, and a company's record. The ask step
+   never asks what is in it again; the state step reads it as how it got here.
+2. **Base rates (odds).** A company's record against the Street, by code: its last 8 reports beat / missed, the median move
+   beyond the market by the second day, and from then to a month after. The odds prompt reads it as the base rate first.
+3. **Past events in the score (option a).** Learned every score from the whole memory (the ongoing learning): the trimmed
+   mean move beyond the market in the event's own direction at +1…+63 trading days, by its size (an earnings report its own
+   curve), companies only, at least 30 events a curve. What counts of a past event is ONLY what is still to come: the curve
+   at 63 days minus the curve at its age, never below 0 (the price already holds the rest). Certain, from the first month,
+   the company's own — never passed down (its memory is its own move beyond the market), never starting its near / far clock
+   (that stays its first FUTURE effect). Put in units on the event span's σ (sizes.EFFECT_MONTHS 3). Learned 2026-12-15:
+   earnings +1.75% by day 2, +1.92% at 63 days; large news +4.7% by day 2, +1.8% at 63 (gives back: nothing left); medium
+   +0.6% → +1.0%; small noise. So a past event adds little — 4 near calls of 83 moved a size on 2026-12-12.
+4. **The expected return — the size of return a user sees.** Buying today and holding to a date: the MARKET's part (the ratio
+   with the S&P × NETWORK_MARKET_RETURN) + the NETWORK's (the score's average move to that date in σ, each part's own size
+   added up — every answer known by then and the past events still moving it — × the name's σ over an event's span). On each
+   company / index window ("expected about +6% by Jun 13, 2027 · …"), on each of the house's horizons (company page: the
+   what-to-do text ends with it; the list rows: "target $X · expected +Y%", his target's % when there is none).
+   **Open (found building it):** the network leans up — over the 40 read companies the median expected move beyond the market
+   is +0.8σ by 6 months and +2.4σ by 24 (85% positive; NVDA +138% over two years, Disney +35%). Beyond the market should
+   average near nothing; the sum of many answers each priced and sized on its own overstates it. The calibration the memory
+   is for (§9c step 6: odds and sizes walked forward against what happened) is what fixes it — not done.
+5. **The memory keeps growing** (week.js, before the ripple and the score): the week's answered questions join it (the
+   network's own events), new reports join it (code), events younger than 126 trading days are measured again, and an entity
+   read with no memory gets its two years built (history.buildHistory, about $0.20; found empty: a marker, built once).
+
+**Changed 2026-12-16 (Roy: "history as a context … odds and sizes tuned from history leave for now … size — the future
+events' possible effect on price against itself, and the drift from solved questions that still have effect; market effect
+— put it aside for one go").**
+- **Point 3 is gone: the memory moves no score.** The learned curves were history tuning. Counted instead by rule (size ×
+  the share of its period still ahead), the memory's events piled up on the side each stock had already gone — NVDA 24
+  acting, 20 up; its 12-month return +95% → +388%, Disney +22% → +116% — because the price already holds most of each and the
+  history found mostly the stories of the way it went. History is context only (point 1, point 2); tuning it waits for the
+  learning model (§9c).
+- **Solved questions count** (score.solvedParts): the network's own answered questions, while their effect lasts, by their
+  size × the share of their period still ahead (windows.stillAhead: from the answer's day + `starts`, over `lasts`; "years"
+  is OPEN_ENDED_MONTHS 24), on their entity and on every entity their influences reached (those in force when answered),
+  passed down to children like any answer, never starting the near / far clock. Certain: it happened.
+- **The market's part is a setting, off** (NETWORK_RETURN_MARKET, policy market.in_return): the expected return is the
+  network's alone until Roy turns it back on.
+
+### 9e. A company asked as its analyst would (2026-12-16; Roy: "the earning questions should come out from the last earning reports … be more sophisticated"; "the agent should act like an analyst"; companies first)
+
+The problem it fixes: NVDA's +138% two-year network move was +2.44σ from eight future "does its EPS beat?" questions and
++1.23σ from eight "does it raise its guidance?" ones — each leaning the way its record leans, with nothing known of the far
+ones, and beating is not all a report is read for.
+1. **Its numbers, by code** (factSheet.js, one service read by the ask step, the odds step and the earnings set): its last 8
+   quarters (revenue, growth on the year and the quarter, gross and operating margin, EPS against the Street's), its next
+   report (the Street's revenue and EPS, the growth they imply on the year-ago quarter) and the Street's path by fiscal year
+   (revenue, EPS, implied growth). Only what was filed by the day; a failed read is no sheet, logged.
+2. **The ask step, for a company** (ask.ANALYST, in the message of kinds that report): ask what its analyst would — the debate
+   about it and what settles it; growth against its last reports and the Street's path; margins; customers, orders,
+   competitors; supply and execution; capital and management; dated catalysts — each resting on a number or fact in the
+   material. Never the reports' questions code already asks. Other kinds later, if it works.
+3. **The earnings set** (standard.js): every report inside 24 months asks whether its revenue grows faster than the Street's
+   path, about on it (within 3 points or 15% of it, the wider; "as today") or slower — the next report on the Street's
+   estimate for it, a later one on its fiscal year's growth; its "today" is the growth of its last reports and the path.
+   Only the NEXT report asks its EPS against the estimate and its guidance. A standard question the set no longer writes is
+   dropped when it runs again, unless its day has come.
+4. **Thin information** (odds prompt, every kind): the fewer facts a question rests on (far, no estimate, no set date,
+   nothing in the state), the closer its better and worse answers stay; a record or base rate alone never carries it far
+   from even; the odds move as facts arrive in later weeks.
+
 ## 10. The pass, the score, the call
 
 **The score is a simulation:** in each simulated world, every open question gets one answer, drawn by its odds (shifted by the

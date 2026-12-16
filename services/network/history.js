@@ -14,8 +14,8 @@
 //                            entity's return from the close before it minus its ratio with the S&P × the S&P's, at AFTER
 //                            trading days. The ratio is moves.js's (one measure of how a name moves with the market).
 //   buildHistory(entity)     all three for one entity → `{ events, beta, cost_usd, gaps }`; saved (`apply`) to
-//                            `network_history` IN PLACE of its earlier memory, apart from the live network (nothing reads
-//                            it yet).
+//                            `network_history` IN PLACE of its earlier memory, apart from the live network (read by memory.js,
+//                            §9d).
 // Never throws; a failed part is a gap.
 
 import { fileURLToPath } from 'url'

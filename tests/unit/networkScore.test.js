@@ -138,7 +138,7 @@ test('runWeek: steps 1–6 for one round before the next round starts, then the 
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} },
-        ripple: async () => { order.push('ripple'); return { cost_usd: 0 } } })
+        ripple: async () => { order.push('ripple'); return { cost_usd: 0 } }, memory: async () => ({ cost_usd: 0 }) })
     await runWeek(WEEK)
     assert.deepEqual(order, ['read:macro', 'answered:macro', 'state:macro', 'ask:macro', 'odds:macro', 'recentre:macro', 'influences:macro',
         'read:S_45', 'answered:S_45', 'state:S_45', 'ask:S_45', 'odds:S_45', 'recentre:S_45', 'odds:S_45', 'influences:S_45',

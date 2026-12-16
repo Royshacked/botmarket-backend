@@ -24,4 +24,7 @@ WRITE
 - `undecided`: what is open now, each one something an event or a reading will settle, with `when` it should be settled
   (a date, a month, or "no date"). Empty when nothing is.
 
+WHAT ALREADY HAPPENED is its memory: dated facts, each with what it did to the price beyond the market. Read it as how it
+got here — an effect still acting is part of its NOW only when the articles or the levels show it still at work.
+
 Plain English, short sentences. Answer in the JSON schema given.

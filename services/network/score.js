@@ -26,8 +26,9 @@ import { KINDS } from './kinds.js'
 import { read, save } from './store.js'
 import { latestOdds } from './outlook.js'
 import { roundsOf } from './entities.js'
-import { monthOf, dayAfter, MONTH_DAYS, frozen } from './windows.js'
+import { monthOf, dayAfter, MONTH_DAYS, frozen, stillAhead } from './windows.js'
 import { policy } from './policy.js'
+import { sigmaOfUnits } from '../sizes.js'
 
 const LOG = '[network.score]'
 /** A size's weight in a move, and the sizes a call can have. */
@@ -110,7 +111,7 @@ export function drawPlanOf({ questions, odds, influences }) {
  * Everything a world needs, read once → the plan. `questions`: the open ones; `odds`: latestOdds; `influences`: the live ones;
  * `ratios`: Map(code → [{ with, ratio }]) from its State. Pure.
  */
-export function planOf(week, { entities, questions, odds, influences, ratios = new Map(), timing = policy().timing }) {
+export function planOf(week, { entities, questions, odds, influences, ratios = new Map(), timing = policy().timing, solved = [] }) {
     const byCode = new Map(entities.map(e => [e.code, e]))
     const { order, links, byId, answerOf } = drawPlanOf({ questions, odds, influences })
     const reach = new Map(), gaps = []
@@ -133,7 +134,33 @@ export function planOf(week, { entities, questions, odds, influences, ratios = n
     const rounds = roundsOf(entities, byCode)
     const parents = new Map(entities.map(e => [e.code, (ratios.get(e.code) ?? []).filter(r => e.parents.includes(r.with) && Number.isFinite(r.ratio)).map(r => ({ ...r, ratio: passOf(r) }))]))
     const months = Math.max(1, ...[...own.values()].map(o => o.m), ...[...reach.values()].flat().map(r => r.m))
-    return { week, order, odds, links, own, reach, rounds, parents, byId, gaps, months, first: firstEffects(own, reach, rounds, parents) }
+    // Solved answers still acting (solvedParts) do not start its near / far clock: that is its first FUTURE effect.
+    return { week, order, odds, links, own, reach, rounds, parents, byId, gaps, months, solved: solved.filter(x => byCode.has(x.code)), first: firstEffects(own, reach, rounds, parents) }
+}
+
+/**
+ * THE NETWORK'S OWN ANSWERED QUESTIONS STILL ACTING (Roy, 2026-12-16: "questions that are still open or solved but still
+ * effect") → `[{ code, event, route, v, s, L }]`: each answer that came, on its entity (route own) and on each entity its
+ * influences reached (route influence), counted by its size × the share of its period still ahead (windows.stillAhead, from
+ * the answer's day + when it starts, for as long as it lasts). Certain — it happened. Passed down to children like any answer.
+ * `answered`: the answered questions; `influences`: theirs, the ones in force when each was answered. An "as today" answer
+ * moves nothing, as when open. Pure.
+ */
+export function solvedParts(week, { answered, influences = [], timing = policy().timing }) {
+    const out = []
+    const part = (code, event, route, x, on, sign, size) => {
+        const L = timing.lasts[x?.lasts], s = timing.starts[x?.starts]
+        const a = stillAhead(on, week, { starts: s ?? 0, lasts: L ?? 1 })
+        if (a && SIZE_WEIGHT[size]) out.push({ code, event, route, v: Math.round(sign * SIZE_WEIGHT[size] * a.share * 1000) / 1000, s: a.delay, L: a.months })
+    }
+    for (const q of answered) {
+        const on = q.answered?.on, key = q.answered?.answer
+        const a = q.answers?.find(x => x.key === key)
+        if (!on || on > week || !a) continue
+        if (a.moves !== 'none' && key !== q.as_today) part(q.entity, q.event, 'own', a, on, a.moves === 'up' ? 1 : -1, a.size)
+        for (const i of influences) if (i.from?.question === q.id && i.from.answer === key && !i.to?.question && i.to?.entity) part(i.to.entity, i.event ?? q.event, 'influence', i, on, i.direction === 'up' ? 1 : -1, i.size)
+    }
+    return out.filter(x => x.v)
 }
 
 /**
@@ -223,8 +250,10 @@ export function movesOf(plan, drawn) {
         if (o) add(o.code, o.event, ROUTE.own, [{ m: o.m, v: o.v, s: o.s ?? 0, L: o.L ?? 1 }])
         for (const r of plan.reach.get(`${id}|${key}`) ?? []) add(r.code, r.event, ROUTE.influence, [{ m: r.m, v: r.v, s: r.s ?? 0, L: r.L ?? 1 }])
     }
+    // Answered questions still acting: certain, on their routes, passed down like any answer (solvedParts).
+    for (const x of plan.solved ?? []) add(x.code, x.event, ROUTE[x.route], [{ m: 1, v: x.v, s: x.s ?? 0, L: x.L ?? 1 }])
     for (const round of plan.rounds) for (const e of round) for (const { with: p, ratio } of plan.parents.get(e.code) ?? []) {
-        for (const [event, x] of parts.get(p) ?? []) add(e.code, event, ROUTE.parent, x.items.map(i => ({ ...i, v: i.v * ratio })))
+        for (const [event, items] of parts.get(p) ?? []) add(e.code, event, ROUTE.parent, items.items.map(i => ({ ...i, v: i.v * ratio })))
     }
     return new Map([...parts].map(([code, m]) => [code, new Map([...m].map(([event, x]) => [event, x.items]))]))
 }
@@ -251,27 +280,28 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
     const calls = new Set(entities.filter(e => KINDS[e.kind].calls && KINDS[e.kind].layer !== null).map(e => e.code))
     const M = plan.months, tally = new Map(), rand = rng(seed)
     const span = new Map([...(plan.first ?? new Map())].map(([code, f]) => [code, windowsOf(f, windows)]))
-    const blank = () => ({ win: [0, 0, 0], lose: [0, 0, 0], sum: 0, acts: 0, events: new Map() })
+    const blank = () => ({ win: [0, 0, 0], lose: [0, 0, 0], sum: 0, sumS: 0, acts: 0, events: new Map() })
     for (let s = 0; s < samples; s++) {
         for (const [code, events] of movesOf(plan, drawWorld(plan, rand))) {
             if (!calls.has(code)) continue
-            if (!tally.has(code)) tally.set(code, { win: Array.from({ length: M }, () => [0, 0, 0]), lose: Array.from({ length: M }, () => [0, 0, 0]), sum: new Array(M).fill(0), events: new Map(), near: blank(), far: blank() })
-            const t = tally.get(code), step = new Array(M + 1).fill(0)
-            for (const [event, items] of events) for (const { m, v } of items) { step[m] += v; t.events.set(event, (t.events.get(event) ?? 0) + v) }
+            if (!tally.has(code)) tally.set(code, { win: Array.from({ length: M }, () => [0, 0, 0]), lose: Array.from({ length: M }, () => [0, 0, 0]), sum: new Array(M).fill(0), sumS: new Array(M).fill(0), events: new Map(), near: blank(), far: blank() })
+            const t = tally.get(code), step = new Array(M + 1).fill(0), stepS = new Array(M + 1).fill(0)
+            // The expected move in σ adds each part's own (sizes.sigmaOfUnits: one event's size on its measured span), never the sum's.
+            for (const [event, items] of events) for (const { m, v } of items) { step[m] += v; stepS[m] += sigmaOfUnits(v); t.events.set(event, (t.events.get(event) ?? 0) + v) }
             // Near / far: what acts in each window of its story (from its first effect).
             const w = span.get(code)
             if (w) for (const key of ['near', 'far']) {
                 let v = 0, acts = false
                 const x = t[key]
                 // What moves it IN THIS WINDOW (Roy, 2026-12-14, SPCX: near and far warnings named the same questions).
-                for (const [event, items] of events) for (const i of items) if (actsIn(i.m + (i.s ?? 0), i.L ?? 1, w[key])) { v += i.v; acts = true; x.events.set(event, (x.events.get(event) ?? 0) + i.v) }
+                for (const [event, items] of events) for (const i of items) if (actsIn(i.m + (i.s ?? 0), i.L ?? 1, w[key])) { v += i.v; x.sumS += sigmaOfUnits(i.v); acts = true; x.events.set(event, (x.events.get(event) ?? 0) + i.v) }
                 if (acts) x.acts++
                 x.sum += v
                 for (let k = 0; k < CALL_SIZES.length; k++) { if (v >= k + 1 - 1e-9) x.win[k]++; else if (v <= -(k + 1) + 1e-9) x.lose[k]++ }
             }
-            let v = 0
+            let v = 0, vs = 0
             for (let m = 1; m <= M; m++) {
-                v += step[m]; t.sum[m - 1] += v
+                v += step[m]; vs += stepS[m]; t.sum[m - 1] += v; t.sumS[m - 1] += vs
                 for (let k = 0; k < CALL_SIZES.length; k++) { if (v >= k + 1 - 1e-9) t.win[m - 1][k]++; else if (v <= -(k + 1) + 1e-9) t.lose[m - 1][k]++ }
             }
         }
@@ -284,13 +314,15 @@ export function simulate(plan, { samples = SAMPLES, seed = SEED, entities, windo
         if (!w || !x.acts) return null
         const win = share(x.win), lose = share(x.lose)
         return { from: day(w[key][0]), to: day(w[key][1] + 1), win, lose, call: callOf(win, lose), expected: Math.round(x.sum / samples * 1000) / 1000,
+            expected_sigma: Math.round(x.sumS / samples * 1000) / 1000,
             events: eventsOf(x.events, samples) }
     }
     return new Map([...tally].map(([code, t]) => [code, {
         near: windowOf(t, code, 'near'), far: windowOf(t, code, 'far'),
         months: t.win.map((w, i) => {
             const win = share(w), lose = share(t.lose[i])
-            return { by: dayAfter(plan.week, Math.round((i + 1) * MONTH_DAYS)), win, lose, call: callOf(win, lose), expected: Math.round(t.sum[i] / samples * 1000) / 1000 }
+            return { by: dayAfter(plan.week, Math.round((i + 1) * MONTH_DAYS)), win, lose, call: callOf(win, lose), expected: Math.round(t.sum[i] / samples * 1000) / 1000,
+                expected_sigma: Math.round(t.sumS[i] / samples * 1000) / 1000 }
         }),
         events: eventsOf(t.events, samples),
     }]))
@@ -313,12 +345,35 @@ export function readingAt(scored, week, date) {
 async function gather(week, extra = {}) {
     const entities = await _io.read('entity', { active_until: null })
     const states = new Map((await _io.read('state', { week })).map(s => [s.entity, s]))
-    const questions = liveQuestions([...(await _io.read('question', { status: 'open' })), ...(extra.questions ?? [])].filter(q => q.asked_week <= week),
-        await _io.read('question', { status: 'answered' }))
+    const answered = await _io.read('question', { status: 'answered' })
+    const questions = liveQuestions([...(await _io.read('question', { status: 'open' })), ...(extra.questions ?? [])].filter(q => q.asked_week <= week), answered)
     const odds = latestOdds([...(await _io.read('odds', {})), ...(extra.odds ?? [])], week)
     const influences = [...(await _io.read('influence', { ended: null })), ...(extra.influences ?? [])].filter(i => i.week <= week)
     const ratios = new Map([...states].map(([c, s]) => [c, s.parent_moves ?? []]))
-    return { entities, states, questions, plan: planOf(week, { entities, questions, odds, influences, ratios }) }
+    const solved = solvedParts(week, { answered, influences: await answeredInfluences(answered) })
+    return { entities, states, questions, plan: planOf(week, { entities, questions, odds, influences, ratios, solved }) }
+}
+
+/**
+ * The influences of the answered questions that were in force when each was answered → the latest of each: one still live, or
+ * one ended on or after a week before its answer (a mapping ends them when their question closes); one ended earlier (mapped
+ * away while it was open) is left out. Never throws (a failed read: none).
+ */
+async function answeredInfluences(answered) {
+    try {
+        const on = new Map(answered.filter(q => q.answered?.on).map(q => [q.id, q.answered.on]))
+        if (!on.size) return []
+        const last = new Map()
+        for (const i of await _io.read('influence', { 'from.question': { $in: [...on.keys()] } })) {
+            const since = dayAfter(on.get(i.from.question), -7)
+            if (i.ended && i.ended < since) continue
+            if (!last.has(i.id) || String(i.week) > String(last.get(i.id).week)) last.set(i.id, i)
+        }
+        return [...last.values()]
+    } catch (err) {
+        logger.warn(LOG, 'the answered questions\' influences were not read (their answers count on their own entities only)', err.message)
+        return []
+    }
 }
 
 /**

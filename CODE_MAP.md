@@ -1433,14 +1433,21 @@ services/
                             toPrice — priced only with a reason (new, news after its anchor, its date within TIME_DAYS 30,
                             rechecked, redo), the rest CARRIED with no call; settle — a move needs `changed` and DEAD_BAND
                             (0.04), else the anchor stands; each record: anchor_week, seen (its neighbours' near / far)
+  network/memory.js         THE MEMORY READ (§9d): memoryLines (state / ask / odds context: still acting, the large ones, the
+                            record) · earningsRecord (the base rate) · upkeepMemory (weekly: answers and reports join, recent
+                            events measured again, a read entity with none built once). CONTEXT ONLY since 2026-12-16: the
+                            memory moves no score (the score's solved answers: score.solvedParts, windows.stillAhead)
+  network/factSheet.js      A COMPANY'S NUMBERS (§9e): its last 8 quarters, its next report and the Street's path by fiscal
+                            year, by code (FMP), kept a day · sheetLines (ask + odds prompts) · pathGrowthAt / trendLine
+                            (standard.js's growth questions)
   network/history.js        THE MEMORY (§9c step 3; full run 2026-12-15): earningsEvents (code, FMP, 5 years / 20 reports,
                             the Street as it stood) · pastEvents (the model: half-year searches — a quarter for the economy
                             and the world — plus the current year again and any empty quarter; then one call, prompts/
                             network_history*.md: written as on their day, `expected` then, a group only what reaches most of
                             it) · eventStudy (the move beyond the market at +1, +2, +5, +21, +63, +126 trading days × the
                             entity's ratio with the S&P from moves.js; a group on its moves.js member line) · buildHistory →
-                            `network_history`, each entity's memory replaced (apart from the live network; nothing reads it
-                            yet). scripts/network-history.mjs (--all --companies …) runs it
+                            `network_history`, each entity's memory replaced (apart from the live network; read by
+                            memory.js, §9d). scripts/network-history.mjs (--all --companies …) runs it
   network/ripple.js         THE RIPPLE (§9a): one mechanism for every change — score, re-price who saw a neighbour move by
                             RECHECK (0.05) since its odds were set, remap what moved, again until settled (MAX_ROUNDS 5, a
                             guard). Runs in runWeek before the final score; the week logs its cost by step (roundCosts)

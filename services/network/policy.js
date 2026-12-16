@@ -50,7 +50,8 @@ export function policy() {
         own: { sector: Math.max(0, Math.round(num('NETWORK_SECTOR_MIN_OWN', 8))) },
         warn: { at: num('NETWORK_WARN_AT', 0.5), rise: num('NETWORK_WARN_RISE', 0.15), from: num('NETWORK_WARN_RISE_FROM', 0.35) },
         economyNormal: (env('NETWORK_ECONOMY_NORMAL').toLowerCase() || 'on') !== 'off',
-        market: { annual: num('NETWORK_MARKET_RETURN', 0.07) },
+        // `in_return`: the market's part in the expected return a user sees (Roy, 2026-12-16: "put it aside for one go" — off).
+        market: { annual: num('NETWORK_MARKET_RETURN', 0.07), in_return: env('NETWORK_RETURN_MARKET').toLowerCase() === 'true' },
         setups: { verdicts: (env('PROTEUS_SETUP_VERDICTS').toLowerCase() || 'buy').split(',').map(s => s.trim()).filter(s => s === 'buy' || s === 'sell') },
     }
 }

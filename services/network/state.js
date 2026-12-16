@@ -20,6 +20,7 @@ import { articleLines, isNoise } from './news.js'
 import { measuredText } from './series.js'
 import { readMoves, parentMovesOf, moveLine } from './moves.js'
 import { refuseRedo } from './windows.js'
+import { memoryBlock } from './memory.js'
 
 const LOG = '[network.state]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -31,6 +32,8 @@ const _io = {
     call: (args) => callStructured(args),
     system: () => _system(),
     read: (...a) => read(...a), save: (...a) => save(...a), readWeek: (...a) => readWeek(...a), moves: () => readMoves(),
+    // THE MEMORY (memory.js, §9d): each entity's dated past, as lines. A failed read is none.
+    memory: async (codes, week) => (await import('./memory.js')).memoryLinesOf(codes, week),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -70,12 +73,13 @@ const answeredLine = (q) => `- ${q.answered.on}: "${q.text}" was answered: ${q.a
  * The user message, the same for every kind. `read`: step 1's for this entity; `last`: its last State or null; `answered`: its
  * questions answered since. Pure.
  */
-export function statePrompt(entity, week, { articles, measured = [], parentMoves = [], last = null, answered = [], gaps = [], names = new Map() }) {
+export function statePrompt(entity, week, { articles, measured = [], parentMoves = [], last = null, answered = [], gaps = [], names = new Map(), memory = [] }) {
     const measures = measuredText(measured)
     return [`${KINDS[entity.kind].word.toUpperCase()}: ${entity.name}. THE WEEK'S DATE: ${week}. Nothing after it exists.`,
         entity.about ? `WHAT IT IS: ${entity.about}` : null, '',
         ...(measures ? [measures, ''] : []),
         ...(parentMoves.length ? ['HOW IT MOVES WITH WHAT IS ABOVE IT (code, facts):', ...parentMoves.map(m => `- ${moveLine(m, names.get(m.with))}`), ''] : []),
+        ...memoryBlock(memory),
         ...(last ? [`ITS LAST NOW (${last.week}):`, ...nowLines(last.now), ''] : []),
         ...(answered.length ? ['ANSWERED SINCE (now facts):', ...answered.map(answeredLine), ''] : []),
         ...(gaps.length ? [`MISSING FROM THE NEWS (say nothing that depends on these): ${gaps.join('; ')}`] : []),
@@ -106,7 +110,7 @@ export function shapeNow(data, week, articles) {
  * 1's read of it `{ articles, measured, gaps }` (its measures: only its OWN series are kept in its state); `moves` its parents'
  * moves. With no news and nothing answered, its last NOW is kept by code. Never throws.
  */
-export async function writeState(entity, week, { got, last = null, answered = [], moves = [], names = new Map(), run = null }) {
+export async function writeState(entity, week, { got, last = null, answered = [], moves = [], names = new Map(), run = null, memory = [] }) {
     let cost = 0
     const own = new Set(entity.sources.series), measured = got.measured.filter(m => own.has(m.id))
     const base = { entity: entity.code, week, measured, parent_moves: moves, run }
@@ -116,7 +120,7 @@ export async function writeState(entity, week, { got, last = null, answered = []
     }
     try {
         const r = await stepCall('state', { system: _io.system(), schema: stateSchema(), call: _io.call,
-            user: statePrompt(entity, week, { articles, measured, parentMoves: moves, last, answered, gaps, names }) })
+            user: statePrompt(entity, week, { articles, measured, parentMoves: moves, last, answered, gaps, names, memory }) })
         cost = r.cost_usd
         if (!r.data) return { ok: false, reason: `the state call returned no answer (${r?.stopReason ?? 'unknown'})`, gaps, cost_usd: cost }
         const { now, dropped } = shapeNow(r.data, week, articles)
@@ -153,6 +157,7 @@ export async function stateWeek(week, { codes = null, redo = false, apply = true
     const want = all.filter(e => KINDS[e.kind].hasState && (!codes || codes.includes(e.code)) && (redo || !done.has(e.code)))
     const questions = want.length ? await _io.read('question', { status: 'answered', entity: { $in: want.map(e => e.code) } }) : []
     const moves = await _io.moves(), run = `run_${randomUUID()}`, out = { written: 0, kept: 0, failed: [], cost_usd: 0 }
+    const memory = want.length ? await _io.memory(want.map(e => e.code), week).catch(() => new Map()) : new Map()
     for (const layer of layersOf(want)) {
         const these = want.filter(e => e.layer === layer)
         // `read`: step 1 already run by the week (week.js), shared with step 2; else read here.
@@ -165,7 +170,7 @@ export async function stateWeek(week, { codes = null, redo = false, apply = true
                 const prior = last.get(e.code) ?? null
                 // Answered since its last NOW: by the week the answer was RECORDED (the checks can agree a week after the day it happened).
                 const answered = questions.filter(q => q.entity === e.code && q.answered.on <= week && (!prior || (q.answered.week ?? q.answered.on) > prior.week))
-                const r = await writeState(e, week, { got: got.get(e.code), last: prior, answered, moves: parentMovesOf(e, moves), names, run })
+                const r = await writeState(e, week, { got: got.get(e.code), last: prior, answered, moves: parentMovesOf(e, moves), names, run, memory: memory.get(e.code) ?? [] })
                 out.cost_usd += r.cost_usd
                 if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); continue }
                 // Saved as soon as it is written: a run that stops halfway keeps what it paid for.

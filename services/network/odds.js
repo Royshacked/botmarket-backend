@@ -33,6 +33,7 @@ import { neighboursOutlook, outlookLines, latestOdds } from './outlook.js'
 import { roundsOf, neighboursOf } from './entities.js'
 import { daysBetween, refuseRedo } from './windows.js'
 import { refOf, answerOf } from './refs.js'
+import { memoryBlock } from './memory.js'
 
 const LOG = '[network.odds]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -50,6 +51,10 @@ const _io = {
     call: (args) => callStructured(args),
     system: () => _system(),
     read: (...a) => read(...a), save: (...a) => save(...a), series: (ids, asOf) => readSeries(ids, asOf),
+    // THE MEMORY (memory.js, §9d): each entity's dated past, as lines. A failed read is none.
+    memory: async (codes, week) => (await import('./memory.js')).memoryLinesOf(codes, week),
+    // A COMPANY'S NUMBERS (factSheet.js, §9e): its quarters, its next report and the Street's path, as lines. A failed read is none.
+    numbers: async (entities, week) => (await import('./factSheet.js')).sheetLinesOf(entities, week, KINDS),
 }
 export function _setIO(io) { Object.assign(_io, io) }
 
@@ -90,10 +95,13 @@ function questionLines(ref, q, week, byId, last = null) {
  * The user message, the same for every kind. `questions`: its open questions; `outlooks`: its neighbours' (never its own);
  * `refused`: what the first answer broke. Pure.
  */
-export function oddsPrompt(entity, week, { state, measured = [], questions, outlooks = [], names = new Map(), byId = new Map(questions.map(q => [q.id, q])), refused = [], last = new Map(), moved = [] }) {
+export function oddsPrompt(entity, week, { state, measured = [], questions, outlooks = [], names = new Map(), byId = new Map(questions.map(q => [q.id, q])), refused = [], last = new Map(), moved = [], memory = [], numbers = [] }) {
     return [`${KINDS[entity.kind].word.toUpperCase()}: ${entity.name}. THE WEEK'S DATE: ${week}. Nothing after it exists.`,
         entity.about ? `WHAT IT IS: ${entity.about}` : null, '',
         'ITS STATE:', ...stateLines({ ...state, measured }, names), '',
+        // ITS PAST, a base rate (§9d): its record against the Street, what moved it and how much.
+        ...memoryBlock(memory),
+        ...numbers,
         `ITS NEIGHBOURS' OUTLOOK (${outlooks.length}):`, ...(outlooks.length ? outlooks.flatMap(o => outlookLines(o, names)) : ['(none yet)']), '',
         ...(moved.length ? ['WHAT MOVED AROUND IT SINCE ITS ODDS WERE SET (code):', ...moved.map(m => `- ${m}`), ''] : []),
         `ITS QUESTIONS TO PRICE (${questions.length}):`, ...questions.flatMap((q, i) => questionLines(`Q${i + 1}`, q, week, byId, last.get(q.id) ?? null)), '',
@@ -202,7 +210,7 @@ export const carried = (last, week, run) => ({ question: last.question, week, p:
  * One entity's open questions priced → `{ ok: true, odds: [Odds record], gaps, cost_usd }` or `{ ok: false, reason, cost_usd }`.
  * Each run is asked again once when it broke a rule; what is still wrong is a gap. Never throws.
  */
-export async function oddsEntity(entity, week, { state, measured = [], questions, outlooks = [], names = new Map(), byId, run = null, last = new Map(), moved = [] }) {
+export async function oddsEntity(entity, week, { state, measured = [], questions, outlooks = [], names = new Map(), byId, run = null, last = new Map(), moved = [], memory = [], numbers = [] }) {
     let cost = 0, model = null
     const runs = runsFor('odds'), needed = neededOf(runs), gaps = []
     const one = async () => {
@@ -210,7 +218,7 @@ export async function oddsEntity(entity, week, { state, measured = [], questions
         for (let turn = 0; turn < 2 && (!best || best.refused.length); turn++) {
             try {
                 const r = await stepCall('odds', { system: _io.system(), schema: oddsSchema(), strict: true, call: _io.call,
-                    user: oddsPrompt(entity, week, { state, measured, questions, outlooks, names, byId, refused: best?.refused ?? [], last, moved }) })
+                    user: oddsPrompt(entity, week, { state, measured, questions, outlooks, names, byId, refused: best?.refused ?? [], last, moved, memory, numbers }) })
                 cost += r.cost_usd; model = r.model
                 if (!r.data) { why = `no answer (${r.stopReason ?? 'unknown'})`; continue }
                 const a = readOdds(r.data, questions)
@@ -254,6 +262,8 @@ export async function oddsWeek(week, { codes = null, redo = false, apply = true,
     const { measured } = await _io.series([...new Set([...ids.values()].flat())], week)
     const influences = await _io.read('influence', {}), byId = new Map(open.map(q => [q.id, q]))
     const run = `run_${randomUUID()}`, out = { priced: 0, carried: 0, kept: 0, moved: 0, questions: 0, failed: [], gaps: 0, cost_usd: 0 }
+    const memory = want.length ? await _io.memory(want.map(e => e.code), week).catch(() => new Map()) : new Map()
+    const numbers = want.length ? await _io.numbers(want, week).catch(() => new Map()) : new Map()
     for (const round of roundsOf(want, byCode)) {
         const queue = [...round]
         const worker = async () => {
@@ -270,7 +280,7 @@ export async function oddsWeek(week, { codes = null, redo = false, apply = true,
                     const odds = latestOdds(await _io.read('odds', {}), week)
                     const outlooks = neighboursOutlook(e, byCode, week, { questions: open, odds: [...odds.values()], influences })
                     const r = await oddsEntity(e, week, { state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)),
-                        questions: price, outlooks, names, byId, run, last: prior, moved: recheck.get(e.code) ?? [] })
+                        questions: price, outlooks, names, byId, run, last: prior, moved: recheck.get(e.code) ?? [], memory: memory.get(e.code) ?? [], numbers: numbers.get(e.code) ?? [] })
                     out.cost_usd += r.cost_usd
                     if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); if (!docs.length) continue }
                     else {

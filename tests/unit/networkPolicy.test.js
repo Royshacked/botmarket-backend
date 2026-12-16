@@ -15,11 +15,11 @@ const withEnv = (vars, fn) => {
 test('policy: the defaults for dev (Roy, 2026-12-12), each changed from .env', () => {
     const TIMING = { starts: { now: 0, months: 3, next_year: 12 }, lasts: { weeks: 1, quarters: 3, years: Infinity } }
     withEnv({}, () => assert.deepEqual(policy(), { call: { at: 0.6, lead: 0.4, rule: 'or' }, companies: { gate: ['up'], windows: ['near', 'far'] },
-        windows: { near: 6, end: 24 }, timing: TIMING, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.07 }, setups: { verdicts: ['buy'] } }))
+        windows: { near: 6, end: 24 }, timing: TIMING, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.07, in_return: false }, setups: { verdicts: ['buy'] } }))
     withEnv({ NETWORK_CALL_AT: '0.7', NETWORK_CALL_LEAD: '0.3', NETWORK_CALL_RULE: 'AND', NETWORK_COMPANY_GATE: 'up,down', NETWORK_COMPANY_GATE_WINDOWS: 'near', PROTEUS_SETUP_VERDICTS: 'buy,sell',
-        NETWORK_NEAR_MONTHS: '4', NETWORK_FAR_END_MONTHS: '18', NETWORK_STARTS_MONTHS: '2', NETWORK_STARTS_NEXT_YEAR: '9', NETWORK_LASTS_WEEKS: '2', NETWORK_LASTS_QUARTERS: '4', NETWORK_MARKET_RETURN: '0.05' },
+        NETWORK_NEAR_MONTHS: '4', NETWORK_FAR_END_MONTHS: '18', NETWORK_STARTS_MONTHS: '2', NETWORK_STARTS_NEXT_YEAR: '9', NETWORK_LASTS_WEEKS: '2', NETWORK_LASTS_QUARTERS: '4', NETWORK_MARKET_RETURN: '0.05', NETWORK_RETURN_MARKET: 'true' },
         () => assert.deepEqual(policy(), { call: { at: 0.7, lead: 0.3, rule: 'and' }, companies: { gate: ['up', 'down'], windows: ['near'] },
-            windows: { near: 4, end: 18 }, timing: { starts: { now: 0, months: 2, next_year: 9 }, lasts: { weeks: 2, quarters: 4, years: Infinity } }, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.05 }, setups: { verdicts: ['buy', 'sell'] } }))
+            windows: { near: 4, end: 18 }, timing: { starts: { now: 0, months: 2, next_year: 9 }, lasts: { weeks: 2, quarters: 4, years: Infinity } }, own: { sector: 8 }, warn: { at: 0.5, rise: 0.15, from: 0.35 }, economyNormal: true, market: { annual: 0.05, in_return: true }, setups: { verdicts: ['buy', 'sell'] } }))
     withEnv({ NETWORK_COMPANY_GATE: 'all', NETWORK_CALL_AT: 'x' }, () => {
         assert.equal(policy().companies.gate, null, 'all: every company runs')
         assert.equal(policy().call.at, 0.6, 'a value that is not a number keeps the default')
@@ -51,7 +51,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
         readWeek: async (es) => { order.push(`read:${es.map(e => e.code).join(',')}`); return { read: new Map(), cost_usd: 0 } },
         answerWeek: step('answered'), stateWeek: step('state'), askWeek: step('ask'), oddsWeek: step('odds'), influenceWeek: step('influences'),
         scoreWeek: async () => { order.push('score'); return {} }, controlWeek: async () => { order.push('control'); return { cost_usd: 0 } }, gradeDue: async () => { order.push('grade'); return {} },
-        storyWeek: async () => { order.push('stories'); return { written: 3, cost_usd: 0.5 } }, ripple: async () => { order.push('ripple'); return { cost_usd: 0 } } })
+        storyWeek: async () => { order.push('stories'); return { written: 3, cost_usd: 0.5 } }, memory: async () => ({ cost_usd: 0.1 }), ripple: async () => { order.push('ripple'); return { cost_usd: 0 } } })
     const r = await withEnv({}, () => runWeek('W'))
     assert.ok(order.lastIndexOf('score') < order.indexOf('stories') && order.indexOf('stories') < order.indexOf('control'), 'the stories once the week is scored')
     assert.equal(r.stories.written, 3)
@@ -59,7 +59,7 @@ test('runWeek: the layers above are scored before the companies, and a company u
     assert.ok(order.includes('read:C_A') && !order.some(x => x.includes('C_B')), 'only the company under an up call is read')
     assert.ok(order.indexOf('score') < order.indexOf('read:C_A'), 'scored before the companies are read')
     assert.deepEqual(order.slice(0, 2), ['find', 'refresh'], 'a whole run runs the finder, then brings the entities up to date')
-    assert.equal(r.cost_usd, 0.75, 'the finder\'s and the stories\' cost are the run\'s')
+    assert.equal(r.cost_usd, 0.85, 'the finder\'s and the stories\' cost are the run\'s')
     assert.deepEqual(r.refreshed, { created: 0 })
     // A run of some codes (a pick, a theme) never refreshes; a failed refresh is logged and the run goes on.
     order.length = 0

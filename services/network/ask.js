@@ -28,6 +28,7 @@ import { neighboursOf, roundsOf } from './entities.js'
 import { getEarningsRowsRaw } from '../../providers/fmp.provider.js'
 import { refuseRedo } from './windows.js'
 import { policy } from './policy.js'
+import { memoryBlock } from './memory.js'
 
 const LOG = '[network.ask]'
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -68,6 +69,10 @@ const _io = {
     read: (...a) => read(...a), save: (...a) => save(...a), series: (ids, asOf) => readSeries(ids, asOf),
     id: () => `q_${randomUUID()}`,
     results: (symbol, week) => nextResults(symbol, week),
+    // THE MEMORY (memory.js, §9d): each entity's dated past, as lines. A failed read is none.
+    memory: async (codes, week) => (await import('./memory.js')).memoryLinesOf(codes, week),
+    // A COMPANY'S NUMBERS (factSheet.js, §9e): its quarters, its next report and the Street's path, as lines. A failed read is none.
+    numbers: async (entities, week) => (await import('./factSheet.js')).sheetLinesOf(entities, week, KINDS),
 }
 
 /**
@@ -141,11 +146,22 @@ const pct = (p) => (p == null ? '' : ` ${Math.round(p * 100)}%`)
 const askedLine = (ref, q, p = new Map(), from = '') => `${ref}. ${from}by ${q.by}: ${q.text} — ${q.answers.map(a =>
     `${a.label}${a.key === q.as_today ? ' [as today]' : ` [${a.moves}, ${a.size}]`}${pct(p.get(q.id)?.p?.[a.key])}`).join(' / ')}`
 
+/** What a company is asked about (§9e): what its analyst would ask, from its numbers. Code writes its reports' questions. */
+export const ANALYST = [
+    'A COMPANY: ASK AS ITS ANALYST WOULD. Start from ITS NUMBERS and its state: what the market is debating about it, and what',
+    'would settle that debate. Ask about: whether its growth goes on, speeds up or slows against its last reports and against',
+    'the Street\'s path; its margins; its biggest customers, orders and competitors; supply, capacity and execution; its capital',
+    '(spending, buybacks, debt) and its management; and the dated catalysts ahead (a product, a ruling, a contract, a launch).',
+    'Each question rests on a number or a fact in the material, with the number in its `today`. CODE ALREADY ASKS its reports:',
+    'every report\'s revenue growth against the Street\'s path, and the next report\'s EPS against the estimate and its guidance —',
+    'never ask those again; ask what lies behind them (what drives the growth, what could break it).',
+].join(' ')
+
 /**
  * The user message, the same for every kind. `state`: its State this week; `measured`: its series and those above it;
  * `refused`: what the first answer broke, on the second. Pure.
  */
-export function askPrompt(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), refused = [], since = null, results = null }) {
+export function askPrompt(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), refused = [], since = null, results = null, memory = [], numbers = [] }) {
     const name = (c) => names.get(c) ?? c, { own, others, reaching, under } = context
     return [`${KINDS[entity.kind].word.toUpperCase()}: ${entity.name}. THE WEEK'S DATE: ${week}. Nothing after it exists.`,
         entity.about ? `WHAT IT IS: ${entity.about}` : null,
@@ -157,9 +173,13 @@ export function askPrompt(entity, week, { state, measured = [], context, names =
         context.minOwn && own.length < context.minOwn ? `ITS OWN VIEW: a sector keeps at least ${context.minOwn} open questions of its OWN business — its earnings and margins, demand and prices, its rules and regulators, what its biggest companies decide — beyond what the economy and the world send it. It has ${own.length}: add ${context.minOwn - own.length} or more (\`because\`: "own view").` : null,
         // THE ECONOMY'S MEASURES ON THEIR NORMAL RANGE (Roy, 2026-12-14): a return to the usual is not news.
         // THE INDICES (Roy, 2026-12-14): their move is their sectors', weighted; their own questions are what the sectors cannot see.
+        // A COMPANY ASKED AS ITS ANALYST WOULD (Roy, 2026-12-16; §9e): companies first, the other kinds later if it works.
+        KINDS[entity.kind].reports ? ANALYST : null,
         entity.kind === 'index' ? 'AN INDEX: its move is its sectors\' moves, weighted by its fund (its state shows the weights), so everything its sectors, the economy and the world ask already reaches it — never ask it again here. Its OWN questions are only what no sector sees: how concentrated it is in its largest names, index events (rebalances, entries and exits, fast-entry rules, a big listing joining), and rules on index funds themselves. Few or none is fine.' : null,
         entity.kind === 'economy' && policy().economyNormal ? 'ITS MEASURES ARE SET ON THEIR NORMAL RANGE, NOT TODAY\'S PACE: for growth, jobs, inflation, productivity, yields, oil and every other measure of the economy, the "as today" answer is the band where it USUALLY sits, by its past (MEASURED LEVELS AND THEIR PAST) — not this quarter\'s reading. A reading inside the usual band moves nothing, however far it is from the last one; only a clearly unusual reading moves, up or down. A strong last print that falls back to normal is "as today".' : null, '',
         'ITS STATE:', ...stateLines({ ...state, measured }, names), '',
+        ...memoryBlock(memory),
+        ...numbers,
         `ITS OWN QUESTIONS STILL OPEN (${own.length}):`, ...(own.length ? own.map((q, i) => askedLine(`Q${i + 1}`, q, odds)) : ['(none)']), '',
         `ASKED ABOVE IT AND BESIDE IT (${others.length}):`, ...(others.length ? others.map((o, i) => askedLine(`A${i + 1}`, o.q, odds, `[${name(o.from)}] `)) : ['(none)']), '',
         'WHAT REACHES IT FROM OTHERS\' QUESTIONS:', ...(reaching.length ? outlookLines({ entity: entity.code, questions: [], reaching }, names).slice(1) : ['(none)']), '',
@@ -370,13 +390,13 @@ function better(a, b) {
  * One entity asked → `{ ok: true, questions, asked: { places, under, gaps, model, run }, cost_usd }` (the questions ready to save)
  * or `{ ok: false, reason, cost_usd }`. An answer that broke a rule, or none, is asked again ONCE. Never throws.
  */
-export async function askEntity(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), run = null, since = null, results = null, told = [] }) {
+export async function askEntity(entity, week, { state, measured = [], context, names = new Map(), odds = new Map(), run = null, since = null, results = null, told = [], memory = [], numbers = [] }) {
     let cost = 0, best = null, why = null, model = null
     const ctx = { ...context, code: entity.code, since, results, happening: state?.now?.happening ?? [] }
     for (let turn = 0; turn < 2 && (!best || best.refused.length); turn++) {
         try {
             const r = await stepCall('ask', { system: _io.system(), schema: askSchema(), strict: true, call: _io.call,
-                user: askPrompt(entity, week, { state, measured, context, names, odds, refused: best?.refused ?? told, since, results }) })
+                user: askPrompt(entity, week, { state, measured, context, names, odds, refused: best?.refused ?? told, since, results, memory, numbers }) })
             cost += r.cost_usd; model = r.model
             if (!r.data) { why = `no answer (${r.stopReason ?? 'unknown'})`; continue }
             const a = readAsked(r.data, week, ctx, JSON.stringify(state ?? {}))
@@ -437,6 +457,8 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
     const ids = new Map(want.map(e => [e.code, seriesOf(e, byCode)]))
     const { measured } = await _io.series([...new Set([...ids.values()].flat())], week)
     const run = `run_${randomUUID()}`, out = { asked: 0, questions: 0, failed: [], gaps: 0, cost_usd: 0 }
+    const memory = want.length ? await _io.memory(want.map(e => e.code), week).catch(() => new Map()) : new Map()
+    const numbers = want.length ? await _io.numbers(want, week).catch(() => new Map()) : new Map()
     for (const round of roundsOf(want, byCode)) {
         const queue = [...round]
         const worker = async () => {
@@ -450,7 +472,7 @@ export async function askWeek(week, { codes = null, redo = false, recentre = fal
                 const told = mine.map(o => `"${clean(o.q.text, 160)}" was dropped: its answer "${o.answer.label}" is priced ${Math.round(o.p * 100)}%, so its as-today range is not where it is likely to go on. Ask it again with as today on the path it is most likely on (its pace, the usual for that time of year) and the better and worse answers past it.`)
                 // With no open question of its own there is nothing to pile onto, and one asked again is not new: asked as if for the first time.
                 const symbol = KINDS[e.kind].reports ? e.facts?.symbol : null, results = symbol ? await _io.results(symbol, week) : null
-                const r = await askEntity(e, week, { results, told, since: context.own.length && !recentre ? since.get(e.code) ?? null : null, state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)), context, names, odds, run })
+                const r = await askEntity(e, week, { results, told, since: context.own.length && !recentre ? since.get(e.code) ?? null : null, state: states.get(e.code), measured: ids.get(e.code).filter(id => measured.has(id)).map(id => measured.get(id)), context, names, odds, run, memory: memory.get(e.code) ?? [], numbers: numbers.get(e.code) ?? [] })
                 out.cost_usd += r.cost_usd
                 if (!r.ok) { out.failed.push({ code: e.code, reason: r.reason }); continue }
                 if (apply) {

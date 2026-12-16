@@ -19,6 +19,12 @@
 // prices) reads the effect AND the move; the rest (sectors, industries, themes: no price line yet) the effect only, as words.
 // A kind switches by its flag (kinds.js), with no change here. Pure.
 
+/**
+ * THE SPAN AN EVENT'S SIZE IS MEASURED ON, in months: SIZE_SIGMA is an event's move at +21 and +63 trading days in the name's
+ * σ over that span, so ONE event is worth its size × the σ over these months — whatever window it falls in (the expected
+ * return adds events up on it; view.expectedReturn). The ladder's thresholds stay on the window's σ (a move by the window's end).
+ */
+export const EFFECT_MONTHS = 3
 /** A size as a share of the σ over the window. */
 export const SIZE_SIGMA = Object.freeze({ none: 0.25, small: 0.65, medium: 0.7, large: 1.1 })
 /** The sizes a window's ladder reads, smallest first (the score's win / lose arrays, by index). */
@@ -75,6 +81,28 @@ export function sizeMoves({ byMove, sigma, months }) {
     const s = horizonSigma(sigma, months)
     if (!(s > 0)) return null
     return Object.fromEntries(LADDER_SIZES.map(k => [k, Math.round(SIZE_SIGMA[k] * s * 1000) / 1000]))
+}
+
+/**
+ * The score's units (an answer's size weight, SIZE_WEIGHT in score.js: small 1, medium 2, large 3) in σ of the window and back
+ * (Roy, 2026-12-15: the return a user sees is in percent). Straight between the sizes' points (0 → 0, 1 → small, 2 → medium,
+ * 3 → large), past large on the last step's slope; the sign kept. Pure.
+ */
+const UNIT_POINTS = () => [[0, 0], [1, SIZE_SIGMA.small], [2, SIZE_SIGMA.medium], [3, SIZE_SIGMA.large]]
+export function sigmaOfUnits(v) {
+    if (!Number.isFinite(v) || v === 0) return 0
+    const a = Math.abs(v), pts = UNIT_POINTS()
+    for (let i = 1; i < pts.length; i++) if (a <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return Math.sign(v) * (y0 + (y1 - y0) * (a - x0) / (x1 - x0)) }
+    const [x0, y0] = pts.at(-2), [x1, y1] = pts.at(-1)
+    return Math.sign(v) * (y1 + (a - x1) * (y1 - y0) / (x1 - x0))
+}
+/** σ → the score's units (sigmaOfUnits read back). Pure. */
+export function unitsOfSigma(z) {
+    if (!Number.isFinite(z) || z === 0) return 0
+    const a = Math.abs(z), pts = UNIT_POINTS()
+    for (let i = 1; i < pts.length; i++) if (a <= pts[i][1]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return Math.sign(z) * (x0 + (x1 - x0) * (a - y0) / (y1 - y0)) }
+    const [x0, y0] = pts.at(-2), [x1, y1] = pts.at(-1)
+    return Math.sign(z) * (x1 + (a - y1) * (x1 - x0) / (y1 - y0))
 }
 
 const pct = (x) => `${Math.round(x * 100)}%`

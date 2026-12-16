@@ -4,7 +4,7 @@
 // the first of its industries / themes that was read, said plainly. The old read (situation/forecast.companyStory) goes at
 // the switch.
 
-import { entityPage } from './view.js'
+import { entityPage, returnsOn } from './view.js'
 import { entityCode } from './company.js'
 import { read } from './store.js'
 import { tradeView } from '../prometheus/view.js'
@@ -22,6 +22,7 @@ const _io = {
     setups: async (s) => (await import('../proteus/store.js')).liveSetups(s),
     profile: async (s) => (await import('../stockProfile.service.js')).storedProfile(s),
     rowLines: async () => (await import('../stockProfile.format.js')).rowLines,
+    returns: (wants) => returnsOn(wants),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -64,6 +65,12 @@ export async function companyPage(symbol) {
             Promise.resolve().then(() => _io.rowLines()).catch(() => null),
         ])
         const paths = read ? storyPaths(own.decided) : { up: [], down: [] }
+        // THE EXPECTED RETURN to each of his horizons' ends (view.expectedReturn; Roy, 2026-12-15: the size of return shown).
+        const tv = trade ? tradeView(trade) : null
+        if (tv?.horizons?.length && read) {
+            const rets = await _io.returns(new Map([[sym, tv.horizons.map(h => h.ends_on).filter(Boolean)]])).catch(() => new Map())
+            tv.horizons = tv.horizons.map(h => ({ ...h, expected: rets.get(`${sym}|${h.ends_on}`) ?? null }))
+        }
         const nowText = (own.now ?? []).slice(0, 3).map(n => n.text).join(' ') || null
         return {
             symbol: sym, name: own.name, read, week: own.week ?? from?.week ?? null,
@@ -75,7 +82,7 @@ export async function companyPage(symbol) {
                 ? { text: trade.story, written_on: String(trade.modeled_at ?? trade.made_at ?? '').slice(0, 10) || null, by: 'prometheus', ...paths }
                 : read && own.story ? { text: own.story.text, written_on: own.story.week, by: 'network', ...paths }
                     : { text: nowText, written_on: own.week ?? null, by: 'network', ...paths },
-            ...(trade === undefined ? { trade: null, trade_unread: true } : { trade: trade ? tradeView(trade) : null }),
+            ...(trade === undefined ? { trade: null, trade_unread: true } : { trade: tv }),
             setups: trade && setupsDoc ? setupsView(setupsDoc, trade) : null,
             measured: profile && rowLines ? Object.fromEntries(['swing', 'long'].map(s => [s, rowLines(profile, s)?.bottom?.text ?? null])) : null,
         }

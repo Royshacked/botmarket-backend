@@ -25,7 +25,8 @@ const LOG = '[network.week]'
 const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o),
     photos: async () => { const p = await import('../media/photos.js'); return p.ensurePhotos(await p.entityPhotos()) }, find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue,
     storyWeek: async (week, o) => (await import('./stories.js')).storyWeek(week, o),
-    ripple: async (week, o) => (await import('./ripple.js')).ripple(week, o) }
+    ripple: async (week, o) => (await import('./ripple.js')).ripple(week, o),
+    memory: async (week, o) => (await import('./memory.js')).upkeepMemory(week, o) }
 export function _setIO(io) { Object.assign(_io, io) }
 
 /** The cost by step, rounded to a cent for the log. Pure. */
@@ -95,6 +96,11 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         out.rounds.push(r)
         logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
     }
+    // THE MEMORY KEPT UP (memory.js, §9d): the week's answers and reports join it, recent events are measured again, an entity
+    // read with no memory gets its past built — before the score, which counts the past events still moving a company.
+    out.memory = await _io.memory(week, { read: out.rounds.flatMap(r => r.codes), apply })
+    out.cost_usd += out.memory?.cost_usd ?? 0
+    spent('memory', out.memory?.cost_usd)
     // THE RIPPLE (ripple.js, §9a): what changed spreads until it settles — before the final score, which a frozen week keeps.
     out.ripple = await _io.ripple(week, { apply, why: 'the week\'s ripple' })
     out.cost_usd += out.ripple?.cost_usd ?? 0
