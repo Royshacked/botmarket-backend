@@ -1433,14 +1433,15 @@ services/
                             toPrice — priced only with a reason (new, news after its anchor, its date within TIME_DAYS 30,
                             rechecked, redo), the rest CARRIED with no call; settle — a move needs `changed` and DEAD_BAND
                             (0.04), else the anchor stands; each record: anchor_week, seen (its neighbours' near / far)
-  network/memory.js         THE MEMORY READ (§9d): memoryLines (state / ask / odds context: still acting, the large ones, the
+  network/memory.js         ARCHIVED 2026-12-16 (state-chain.md §13): no step reads it, the week keeps it up no more; kept for
+                            the learning project. Was THE MEMORY READ (§9d): memoryLines (state / ask / odds context: still acting, the large ones, the
                             record) · earningsRecord (the base rate) · upkeepMemory (weekly: answers and reports join, recent
                             events measured again, a read entity with none built once). CONTEXT ONLY since 2026-12-16: the
                             memory moves no score (the score's solved answers: score.solvedParts, windows.stillAhead)
   network/factSheet.js      A COMPANY'S NUMBERS (§9e): its last 8 quarters, its next report and the Street's path by fiscal
                             year, by code (FMP), kept a day · sheetLines (ask + odds prompts) · pathGrowthAt / trendLine
                             (standard.js's growth questions)
-  network/history.js        THE MEMORY (§9c step 3; full run 2026-12-15): earningsEvents (code, FMP, 5 years / 20 reports,
+  network/history.js        ARCHIVED 2026-12-16 with memory.js (`network_history` kept). Was THE MEMORY (§9c step 3; full run 2026-12-15): earningsEvents (code, FMP, 5 years / 20 reports,
                             the Street as it stood) · pastEvents (the model: half-year searches — a quarter for the economy
                             and the world — plus the current year again and any empty quarter; then one call, prompts/
                             network_history*.md: written as on their day, `expected` then, a group only what reaches most of

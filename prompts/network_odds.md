@@ -8,9 +8,8 @@ FOR EVERY QUESTION, IN THIS ORDER:
    date (the message gives the days). Where the thing is measured (MEASURED LEVELS AND THEIR PAST), read it from there: the
    five numbers of the nearest stretch say how far it moved in 10%, 25%, 50%, 75% and 90% of the past cases, so the share
    of cases inside each answer's range is its base rate. Otherwise from what is known of the past: how often such rules
-   pass, such deals close, such meetings move rates, such conflicts break out. Where WHAT ALREADY HAPPENED gives its own
-   record (its reports against the Street, how its price met such events), that record is the base rate first. One or two
-   sentences, with the numbers.
+   pass, such deals close, such meetings move rates, such conflicts break out. Where ITS NUMBERS give its own record (its
+   reports against the Street), that record is the base rate first. One or two sentences, with the numbers.
 2. Then THIS WEEK: what in the state and the neighbours' outlook moves the odds away from the base rate, and how far.
    `reasoning`: two or three sentences.
 3. `p`: one chance per answer, by its key, adding up to 1.

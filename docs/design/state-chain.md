@@ -327,3 +327,51 @@ above and from the sides, and to above and to the sides, and to setup".
 - The measured profile: `services/stockProfile.*`, `stock_profiles` (Proteus v2 — σ on three scales).
 - Mentor's build lane and Talos's per-candle monitor (talos-per-candle.md); the stop in code.
 - Atlas's view of the book on the network (atlas-on-network.md) — the nearest thing to the book layer today.
+
+## 13. The shape, drawn (Roy, 2026-12-16) — DECIDED, not built
+
+![Roy's drawing of the chain](img/state-chain-drawn-2026-12-16.jpg)
+
+Every layer has the same three parts: a STATE (what we know), QUESTIONS (what is undecided), a PREDICTED STATE (the state
+judged through its questions with their odds and links). Each layer's predicted state flows into the predicted state of the
+layer below it, together with that layer's own questions. Links between questions of different layers run in any direction
+(not drawn). Themes (beside industries) and the four indices stay as they are (not drawn for space).
+
+| Layer | State | Questions (who asks) | Predicted state |
+|---|---|---|---|
+| Macro, geopolitics, sectors | the weekly NOW | the network | its reading: the chance of a rise or fall at each size, the events — a MAGNITUDE, never a price |
+| Industries (themes beside) | the weekly NOW | the network | the same, plus what passes down from above (× correlation) and the links |
+| Companies | the weekly NOW + its numbers (§9e) | the network: THE BUSINESS only — results, growth, margins, contracts, rulings; the earnings set is a company set | the same |
+| The trade | AN ANALYST'S VALUATION on what we know: price, multiple and its range, the Street's estimates, its numbers, flows of shares, the calendar | Prometheus: VALUATION and TIMING only (estimate revisions, the multiple, index inclusion, lock-ups, issuance, buybacks; does a catalyst land inside each horizon) | per horizon: the target, the range, the odds, buy / hold / sell — THE price |
+| The setup | the same shape: the trade, the chart's levels, the stock's σ profile | Proteus | the setup |
+
+Decided with it (Roy, 2026-12-16):
+1. **The answers' size tags** (small, medium, large) are the MAGNITUDE of an effect at every layer — never a price.
+2. **The trade's predicted state is judged from ALL the hanging questions together** — the company's predicted state (every
+   question reaching the company: its own, those linked into it, and its parents' through the correlation pass) and the
+   trade's own valuation and timing questions — with their links and odds, on one draw. Today Prometheus prices only the 2–16
+   answers he names; this closes that.
+3. **Business questions belong to the company.** Prometheus stops writing them; the earnings set is written by the weekly
+   run for every company (today only his run triggers it).
+4. **The setup gets the same shape:** a state, Proteus's own questions, a predicted setup (today he asks none; he picks from
+   code's levels). Its questions are to be designed.
+5. **One expected return on a company.** The user sees ONE return — the trade's predicted state, per horizon. The network's
+   own "expected return" (its magnitudes turned into percent, §9d point 4) comes off the rows and the page; the company's
+   reading is shown as odds and magnitude only. One source of truth, never two numbers in parallel.
+
+6. **The history is ARCHIVED** (Roy: "that makes our history work irrelevant, so we archive it and disconnect it from the
+   network. After everything will work perfectly we will do the long history and deep learning model project"):
+   memory.js / history.js and `network_history` kept, read by nothing; the sizes back to ¼σ / ½σ / 1σ (future-projects.md §9).
+
+Built on 2026-12-16 (steps 1–2 of the order below): the network's percent off the rows and the company page (view.js,
+companyPage.js; the frontend's rowReturn shows his target's return only); the earnings set written by the weekly run for every
+company of a round (standard.standardWeek, after the ask step; Prometheus's run still refreshes it for a name he judges); the
+history disconnected (point 6).
+
+The order: (1) one return on the page; (2) the earnings set in the weekly run; (3) Prometheus on the full company state —
+every question reaching the company plus the parents' pass in his draw, an effect or "no effect, because…" for each above a
+weight, the network's reading as a check, his state the analyst valuation, his questions valuation and timing only (its plan
+to Roy before building); (4) re-judge four names, then all; (5) the setup's questions, designed with Roy.
+
+Open: the name "trade" (proposed: "valuation"); the setup's questions.
+

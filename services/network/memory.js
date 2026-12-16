@@ -1,3 +1,7 @@
+// ARCHIVED (Roy, 2026-12-16): the history is disconnected from the network — no step reads it, the week does not keep it up.
+// Code and the `network_history` collection are kept for the long-history and learning project, after the network works
+// (docs/design/state-chain.md §13, future-projects.md). Nothing in services/ imports this module.
+//
 // THE MEMORY, READ (docs/design/network-architecture.md §9d; Roy, 2026-12-15: "we will not start from zero"). The network's
 // memory (history.js builds it, `network_history`) is FACTS: what happened to an entity, dated on its day, and what each did
 // to its price beyond the market. Never odds: no step reads its own past odds back as evidence (the circle guard holds).

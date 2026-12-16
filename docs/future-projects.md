@@ -189,3 +189,9 @@ that morning, the options market's expected move, the Fed futures' odds); the la
 the market after it. Earnings first (~300,000 events, needs the fuller FMP plan — §8). It plugs in as a LEARNER, a challenger
 that goes live only by beating the live numbers on weeks it never trained on. Design: docs/design/network-architecture.md
 §9c, "The new model".
+
+**Archived on 2026-12-16 (Roy: "that makes our history work irrelevant, so we archive it and disconnect it from the
+network. After everything will work perfectly we will do the long history and deep learning model project").** The two-year
+history (services/network/history.js, memory.js, the `network_history` collection) is disconnected: no step reads it, the
+weekly run keeps it up no more, and the sizes are back to ¼σ / ½σ / 1σ (its measured 0.65 / 0.7 / 1.1σ archived with it).
+Code and data are kept: this project starts from them once the chain (state-chain.md §13) works.

@@ -1,3 +1,7 @@
+// ARCHIVED (Roy, 2026-12-16): the history is disconnected from the network — no step reads it, the week does not keep it up.
+// Code and the `network_history` collection are kept for the long-history and learning project, after the network works
+// (docs/design/state-chain.md §13, future-projects.md). Nothing in services/ imports this module.
+//
 // THE MEMORY (docs/design/network-architecture.md §9c; Roy, 2026-12-15: "our system ... behaves like market began to trade
 // the moment the network went live"; "we will not start from zero"). What happened to an entity, each event as it was known ON
 // ITS DAY, and — where the entity has a price line — what each did to the price beyond the market.

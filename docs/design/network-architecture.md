@@ -337,7 +337,7 @@ kinds.js `sizedByMove` on company and index; Prometheus reads the guide and σ f
 semiconductors near 55% up (44% by a large move), BIG; SPY near 39% up (13% by 14%+); 44 of 166 map tiles BIG. A volatile
 name's far window reads large (NVDA ~120% over two years: its month σ 24.5% stretched): the same σ Prometheus uses.
 
-### 9c. Memory and learning: the network does not start from a blank page (2026-12-15; design, nothing built)
+### 9c. Memory and learning: the network does not start from a blank page (2026-12-15; ARCHIVED 2026-12-16 — state-chain.md §13 point 6)
 
 [Roy]: "our system now works in a good way but it behaves like market began to trade the moment the network went live";
 "we agree on entity memory so we will not start from zero"; "the real test will be ahead of us and not behind us"; "the
@@ -475,7 +475,7 @@ today's rules. 7. The return line (market · events · mood · news ahead) on th
 registry, champion / challenger, versions. 9. Later: the full-market earnings table; trees, then our own model, as
 challengers.
 
-### 9d. The memory read (2026-12-15; Roy: "a, build 5, 1 and 2 … show [the return] not as a separate part but the main part"; built the same day)
+### 9d. The memory read (ARCHIVED 2026-12-16, with its expected return — state-chain.md §13; 2026-12-15; Roy: "a, build 5, 1 and 2 … show [the return] not as a separate part but the main part"; built the same day)
 
 The memory is FACTS — what happened, dated on its day, with what it did to the price beyond the market — never odds: no step
 reads its own past odds back (the circle guard holds). services/network/memory.js.
@@ -542,6 +542,11 @@ ones, and beating is not all a report is read for.
 4. **Thin information** (odds prompt, every kind): the fewer facts a question rests on (far, no estimate, no set date,
    nothing in the state), the closer its better and worse answers stay; a record or base rate alone never carries it far
    from even; the odds move as facts arrive in later weeks.
+
+**The shape (Roy's drawing, 2026-12-16): state-chain.md §13.** Every layer is state → questions → predicted state; the
+network's predicted states are magnitudes, never a price; the trade layer (Prometheus) judges every question reaching the
+company with its own valuation and timing questions into the one price a user sees — the network's "expected return" (§9d
+point 4) is to come off the page.
 
 ## 10. The pass, the score, the call
 

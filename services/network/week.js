@@ -26,7 +26,7 @@ const _io = { read: (...a) => read(...a), refresh: (o) => refreshEntities(o),
     photos: async () => { const p = await import('../media/photos.js'); return p.ensurePhotos(await p.entityPhotos()) }, find: async (week, o) => (await import('./finder.js')).findWeek(week, o), runRow: async (week) => (await situationDb()).collection(RUNS).findOne({ week }), picks: async () => (await import('./picks.js')).livePicks(), readWeek, answerWeek, stateWeek, askWeek, oddsWeek, influenceWeek, scoreWeek, controlWeek, gradeDue,
     storyWeek: async (week, o) => (await import('./stories.js')).storyWeek(week, o),
     ripple: async (week, o) => (await import('./ripple.js')).ripple(week, o),
-    memory: async (week, o) => (await import('./memory.js')).upkeepMemory(week, o) }
+    standard: async (codes, o) => (await import('./standard.js')).standardWeek(codes, o) }
 export function _setIO(io) { Object.assign(_io, io) }
 
 /** The cost by step, rounded to a cent for the log. Pure. */
@@ -85,22 +85,19 @@ export async function runWeek(week, { codes = null, redo = false, apply = true }
         r.answered = await _io.answerWeek(week, { codes: these, read: got.read, apply })
         r.state = await _io.stateWeek(week, { codes: these, redo, apply, read: got.read })
         r.ask = await _io.askWeek(week, { codes: these, redo, apply })
+        // The standard sets (standard.js: the earnings set, a company's) written for every company of the round, each week.
+        r.standard = await _io.standard(these, { apply })
         r.odds = await _io.oddsWeek(week, { codes: these, redo, apply })
         // A range question priced off its middle is asked again once, and priced (§6).
         r.recentred = await _io.askWeek(week, { codes: these, recentre: true, apply })
         if (r.recentred.questions) r.reodds = await _io.oddsWeek(week, { codes: these, apply })
         r.influences = await _io.influenceWeek(week, { codes: these, redo, apply })
-        out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'odds', 'recentred', 'reodds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
+        out.cost_usd += got.cost_usd + ['answered', 'state', 'ask', 'standard', 'odds', 'recentred', 'reodds', 'influences'].reduce((s, k) => s + (r[k]?.cost_usd ?? 0), 0)
         spent('read', got.cost_usd)
-        for (const k of ['answered', 'state', 'ask', 'odds', 'recentred', 'reodds', 'influences']) spent(k === 'recentred' ? 'ask' : k === 'reodds' ? 'odds' : k, r[k]?.cost_usd)
+        for (const k of ['answered', 'state', 'ask', 'standard', 'odds', 'recentred', 'reodds', 'influences']) spent(k === 'recentred' ? 'ask' : k === 'reodds' || k === 'standard' ? 'odds' : k, r[k]?.cost_usd)
         out.rounds.push(r)
         logger.info(LOG, 'a round done', { entities: these.length, layer: round[0].layer, cost_usd: out.cost_usd.toFixed(2) })
     }
-    // THE MEMORY KEPT UP (memory.js, §9d): the week's answers and reports join it, recent events are measured again, an entity
-    // read with no memory gets its past built — before the score, which counts the past events still moving a company.
-    out.memory = await _io.memory(week, { read: out.rounds.flatMap(r => r.codes), apply })
-    out.cost_usd += out.memory?.cost_usd ?? 0
-    spent('memory', out.memory?.cost_usd)
     // THE RIPPLE (ripple.js, §9a): what changed spreads until it settles — before the final score, which a frozen week keeps.
     out.ripple = await _io.ripple(week, { apply, why: 'the week\'s ripple' })
     out.cost_usd += out.ripple?.cost_usd ?? 0

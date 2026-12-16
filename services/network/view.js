@@ -21,10 +21,7 @@ import { photoUrl, storedKeys } from '../media/photos.js'
 import { latestOdds } from './outlook.js'
 import { policy } from './policy.js'
 import { latestWarnings } from './warnings.js'
-import { ladderOf, sizeMoves, sigmaOfProfile, horizonSigma, EFFECT_MONTHS } from '../sizes.js'
-import { readingAt } from './score.js'
-import { normalReturn } from '../normalMove.service.js'
-import { entityCode } from './company.js'
+import { ladderOf, sizeMoves, sigmaOfProfile } from '../sizes.js'
 import { logger } from '../logger.service.js'
 
 const LOG = '[network.view]'
@@ -41,8 +38,6 @@ const _io = {
     // The stored price profile (never built here): a kind sized by its move reads its σ from it (sizes.js, §9b).
     profile: async (symbol) => (await import('../stockProfile.service.js')).storedProfile(symbol),
     normal: async (symbol) => (await import('../normalMove.service.js')).normalMove(symbol),
-    // Its ratio with the S&P (the market part, normalMove.marketPart).
-    beta: async (symbol) => (await import('../normalMove.service.js')).marketPart(symbol),
 }
 /** Test seam. */
 export function _setIO(io) { Object.assign(_io, io) }
@@ -81,66 +76,13 @@ export async function readSymbols() {
  *  nothing acts in it). `heat` is win − lose at the smallest size, the map's colour. `ladder`: the chances at every size, in
  *  percent of its own move when `moves` is given (sizes.js, §9b; Roy, 2026-12-15: "55 percent up a little or 55 percent blow
  *  upwards?"); `big`: a large move either way is likely. Pure. */
-export function windowView(w, moves = null, ret = null) {
+export function windowView(w, moves = null) {
     if (!w) return null
     const p_win = r3(w.win?.[0] ?? null), p_lose = r3(w.lose?.[0] ?? null), ladder = ladderOf(w, moves)
     return { from: w.from ?? null, to: w.to ?? null, p_win, p_lose, heat: p_win == null || p_lose == null ? null : r3(p_win - p_lose), call: w.call ? { side: w.call.side, size: w.call.size } : null,
-        ladder, big: ladder?.big ?? false, expected: ret ?? null }
+        ladder, big: ladder?.big ?? false }
 }
 
-const r1 = (x) => Math.round(x * 10) / 10
-
-/**
- * THE EXPECTED RETURN a user sees (Roy, 2026-12-15: "this will be the size of return user see") — buying today and holding to
- * `to` → `{ pct, market, network, by }` in percent, or null (no score with it, or its σ is not known). The MARKET's part (its
- * ratio with the S&P × the market's normal climb, normalMove.normalReturn) plus the NETWORK's: the score's average move to
- * that date in σ (`expected_sigma`: each answer known by then and each past event still moving it, memory.js, added up) × its
- * own σ over an event's span (sizes.EFFECT_MONTHS: what a size was measured on). Shown as one number; the parts are kept for
- * Axl. THE MARKET'S PART IS A SETTING (policy market.in_return, NETWORK_RETURN_MARKET; off since 2026-12-16, Roy: "put it aside
- * for one go"): off, it is 0 and the return is the network's alone. Pure.
- */
-export function expectedReturn({ scored, week, to, today = new Date().toISOString().slice(0, 10), sigma, beta, climb = policy().market.annual, withMarket = policy().market.in_return }) {
-    if (!scored?.months?.length || !to || !week) return null
-    const r = readingAt(scored, week, to)
-    if (!Number.isFinite(r?.expected_sigma)) return null
-    const months = Math.max(monthsTo(to, today) ?? 0, 0.5), s = horizonSigma(sigma, EFFECT_MONTHS)
-    if (!(s > 0)) return null
-    const network = r.expected_sigma * s, market = withMarket && Number.isFinite(beta) ? normalReturn(beta, months, climb) ?? 0 : 0
-    return { pct: r1((market + network) * 100), market: r1(market * 100), network: r1(network * 100), by: to }
-}
-
-/** What a symbol's expected return is read from: its σ and its ratio with the S&P → `{ sigma, beta }`. Never throws. */
-async function returnInputs(symbol) {
-    try {
-        const [profile, normal, part] = await Promise.all([_io.profile(symbol), _io.normal(symbol), _io.beta(symbol).catch(() => null)])
-        return { sigma: sigmaOfProfile(profile, normal), beta: part?.beta ?? null }
-    } catch (err) {
-        logger.warn(LOG, 'its expected return was not read', { symbol, error: err.message })
-        return { sigma: null, beta: null }
-    }
-}
-
-/**
- * The expected return of each symbol at each of its dates → Map(`SYMBOL|date` → expectedReturn). `wants`: Map(symbol → dates).
- * Each symbol read on its entity's latest score (a company, or an index for its fund). Never throws.
- */
-export async function returnsOn(wants, { today = new Date().toISOString().slice(0, 10) } = {}) {
-    const out = new Map()
-    try {
-        const codes = new Map([...wants.keys()].map(s => [String(s).toUpperCase(), entityCode(s)]))
-        const states = await _io.read('state', { entity: { $in: [...codes.values()] } }, { projection: { entity: 1, week: 1, scored: 1 } })
-        const last = latestStates(states)
-        for (const [sym, dates] of wants) {
-            const s = last.get(codes.get(String(sym).toUpperCase()))
-            if (!s?.scored) continue
-            const inputs = await returnInputs(String(sym).toUpperCase())
-            for (const to of dates) out.set(`${String(sym).toUpperCase()}|${to}`, expectedReturn({ scored: s.scored, week: s.week, to, today, ...inputs }))
-        }
-    } catch (err) {
-        logger.warn(LOG, 'the expected returns were not read', err.message)
-    }
-    return out
-}
 
 /**
  * What each size is worth for an entity in each window → `{ near, far }` (sizeMoves's, or null: words only), from its stored
@@ -262,11 +204,7 @@ export async function entityPage(code, { entities = null } = {}) {
             warnings: latestWarnings(own).map(w => ({ ...w, carried_by: w.carried_by.map(id => qById.get(id)?.text ?? null).filter(Boolean) })),
             ...await (async () => {
                 const m = await windowMoves(e, s?.scored, week)
-                // Its expected return to each window's end (a kind with a price: a company, an index).
-                const sym = KINDS[e.kind]?.sizedByMove ? e.facts?.symbol : null
-                const rets = sym ? await returnsOn(new Map([[sym, [s?.scored?.near?.to, s?.scored?.far?.to].filter(Boolean)]])) : new Map()
-                const at = (w) => (sym && w?.to ? rets.get(`${String(sym).toUpperCase()}|${w.to}`) ?? null : null)
-                return { near: windowView(s?.scored?.near, m.near, at(s?.scored?.near)), far: windowView(s?.scored?.far, m.far, at(s?.scored?.far)) }
+                return { near: windowView(s?.scored?.near, m.near), far: windowView(s?.scored?.far, m.far) }
             })(),
             path: pathOf(own),
             decided: mine.filter(q => q.by).sort((a, b) => a.by.localeCompare(b.by)).map(q => questionView(q, odds.get(q.id))),
@@ -320,11 +258,6 @@ export async function houseList({ today = new Date().toISOString().slice(0, 10),
                     pt: h.pt ?? null, implied_pct: h.implied_pct ?? null, odds: tradeOdds(h), now: nowOn(t, sv, h.key), made_at: t.modeled_at ?? t.made_at ?? null })
             }
         }
-        // THE EXPECTED RETURN to each horizon's end (Roy, 2026-12-15): the size of return the row shows.
-        const wants = new Map()
-        for (const r of rows) if (r.ends_on) wants.set(r.symbol, [...(wants.get(r.symbol) ?? []), r.ends_on])
-        const rets = await returnsOn(wants, { today })
-        for (const r of rows) r.expected = rets.get(`${String(r.symbol).toUpperCase()}|${r.ends_on}`) ?? null
         rows.sort((a, b) => String(a.ends_on ?? '9').localeCompare(String(b.ends_on ?? '9')) || (b.odds ?? 0) - (a.odds ?? 0))
         // ONE ROW A NAME A TERM (Roy, 2026-12-13): its horizons in that term together on it, nearest first; the row's own
         // fields are its nearest horizon's (its place in the list).

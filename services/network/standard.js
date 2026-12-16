@@ -201,3 +201,24 @@ export async function ensureStandard(symbolOrCode, { apply = true } = {}, deps =
         return { ok: false, reason: err.message, written: 0, priced: 0, cost_usd: 0 }
     }
 }
+
+/**
+ * THE WEEKLY RUN WRITES THE SETS (state-chain.md §13, Roy 2026-12-16: earnings questions are COMPANY questions): each code of
+ * a round whose entity a set applies to gets its standard questions written, priced and refreshed — every week, not only
+ * when Prometheus judges it. One at a time (each reads the open questions); a failure is that entity's, logged. → `{ entities,
+ * written, retired, cost_usd }`.
+ */
+export async function standardWeek(codes, { apply = true } = {}, deps = _deps) {
+    const out = { entities: 0, written: 0, retired: 0, cost_usd: 0 }
+    try {
+        const ents = await deps.read('entity', { code: { $in: codes }, active_until: null })
+        for (const e of ents) {
+            if (!STANDARD.some(set => set.applies(e))) continue
+            const r = await ensureStandard(e.code, { apply }, deps)
+            out.entities++; out.written += r.written ?? 0; out.retired += r.retired ?? 0; out.cost_usd += r.cost_usd ?? 0
+        }
+    } catch (err) {
+        logger.warn(LOG, 'the week\'s standard questions failed', err.message)
+    }
+    return out
+}

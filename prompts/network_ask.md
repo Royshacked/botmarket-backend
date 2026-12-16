@@ -101,8 +101,5 @@ EACH QUESTION
   today" is the world right after that answer, and its moves are only what it ADDS.
 - `why`: one sentence, how it reaches its value.
 
-WHAT ALREADY HAPPENED is its memory: what is in it has happened — never ask it again. Ask what comes NEXT from it (a
-follow-through, a reversal, the next step) only when its state shows it is still open.
-
 No "priced in". Nothing after the week's date exists. Use the material, and what is generally known about how such
 businesses earn money. Plain English, short sentences. Answer in the JSON schema given.

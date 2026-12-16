@@ -6,7 +6,6 @@ import { earningsRecord, recordLine, memoryLines, memoryBlock, answeredEvent,
     upkeepMemory, _setIO as _setMemory } from '../../services/network/memory.js'
 import { planOf, movesOf, drawWorld, rng, simulate, solvedParts, _setIO as _setScore } from '../../services/network/score.js'
 import { stillAhead, OPEN_ENDED_MONTHS } from '../../services/network/windows.js'
-import { expectedReturn } from '../../services/network/view.js'
 import { sigmaOfUnits, unitsOfSigma, SIZE_SIGMA } from '../../services/sizes.js'
 import { linkEntities } from '../../services/network/entities.js'
 
@@ -80,21 +79,6 @@ test('the score: a solved answer is certain and passes down to children like any
     const m = movesOf(p, drawWorld(p, rng(1)))
     assert.deepEqual(m.get(parent).get('ev1'), [{ m: 1, v: 2, s: 0, L: 2 }])
     assert.deepEqual(m.get(co.code).get('ev1'), [{ m: 1, v: 1, s: 0, L: 2 }], 'through the parent, × its correlation')
-})
-
-test('expectedReturn: the market\'s part plus the network\'s average move in σ × its own σ, in percent, to the date', () => {
-    const scored = { months: [{ by: '2027-01-11', expected_sigma: 0.2 }, { by: '2027-02-11', expected_sigma: 0.3 }] }
-    const r = expectedReturn({ scored, week: WEEK, to: '2027-02-01', today: '2026-12-15', sigma: { swing: 0.08 }, beta: 1, climb: 0.07, withMarket: true })
-    const months = Math.round(((Date.parse('2027-02-01') - Date.parse('2026-12-15')) / 864e5) / 30.44 * 10) / 10
-    const market = (1.07 ** (months / 12) - 1) * 100, network = 0.3 * 0.08 * Math.sqrt(3) * 100
-    assert.equal(r.market, Math.round(market * 10) / 10)
-    assert.equal(r.network, Math.round(network * 10) / 10)
-    assert.equal(r.pct, Math.round((market + network) * 10) / 10)
-    assert.equal(expectedReturn({ scored: { months: [{ by: '2027-01-11' }] }, week: WEEK, to: '2027-01-01', sigma: { swing: 0.08 }, beta: 1 }), null, 'a score without it: none')
-    assert.equal(expectedReturn({ scored, week: WEEK, to: '2027-01-01', sigma: null, beta: 1 }), null, 'no σ: none')
-    assert.equal(expectedReturn({ scored, week: WEEK, to: '2027-01-01', today: '2026-12-15', sigma: { swing: 0.08 }, beta: null, climb: 0.07, withMarket: true }).market, 0, 'no ratio: no market part')
-    const off = expectedReturn({ scored, week: WEEK, to: '2027-02-01', today: '2026-12-15', sigma: { swing: 0.08 }, beta: 1, climb: 0.07, withMarket: false })
-    assert.deepEqual([off.market, off.pct], [0, r.network], 'the market part set aside: the network\'s alone')
 })
 
 test('upkeepMemory: answers and new reports join, recent events are measured again, a read entity with none is built; dry run writes nothing', async () => {

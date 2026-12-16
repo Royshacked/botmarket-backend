@@ -25,8 +25,8 @@ test('σ over a horizon: the month scale × √months, else the quarter\'s, else
     assert.equal(horizonSigma(null, 6), null)
 })
 
-test('sizeMoves: a kind sized by its move reads the measured guide (0.65σ / 0.7σ / 1.1σ); the rest, or no σ, words only (null)', () => {
-    assert.deepEqual(sizeMoves({ byMove: true, sigma: { swing: 0.1 }, months: 4 }), { small: 0.13, medium: 0.14, large: 0.22 })
+test('sizeMoves: a kind sized by its move reads the guide (¼σ / ½σ / 1σ; the history\'s measured one archived, 2026-12-16); the rest, or no σ, words only (null)', () => {
+    assert.deepEqual(sizeMoves({ byMove: true, sigma: { swing: 0.1 }, months: 4 }), { small: 0.05, medium: 0.1, large: 0.2 })
     assert.equal(sizeMoves({ byMove: false, sigma: { swing: 0.1 }, months: 4 }), null)
     assert.equal(sizeMoves({ byMove: true, sigma: null, months: 4 }), null)
     assert.equal(KINDS.company.sizedByMove, true)

@@ -9,11 +9,9 @@
 //      stock (stockProfile: σ a month / a quarter / a day, stretched with time). It turns a size into percent by SIZE_SIGMA
 //      (Prometheus's size guide, moved here so trades and the network read the same numbers).
 //
-// SIZE_SIGMA IS MEASURED (§9c, 2026-12-15): the memory's 1,592 priced company events over two years (network_history), each
-// move beyond the market at +21 and +63 trading days in the name's own σ over that span, the noise taken out (robust:
-// √(median z² / 0.455 − 1)), × 0.92 (σ beyond the market is that share of a stock's whole σ, median of the 40). News judged
-// large ≈ 1.1σ, medium ≈ 0.7σ, small ≈ 0.65σ; earnings reports ≈ 1σ whatever the surprise. The labels stay three (Roy: the
-// ongoing learning keeps them apart and re-measures them); `none` is not measured (no move) and stays ¼σ.
+// SIZE_SIGMA: a small move ¼σ, a medium ½σ, a large 1σ of the window. The history's measured sizes (§9c, 2026-12-15:
+// 0.65 / 0.7 / 1.1σ) are ARCHIVED with the history (Roy, 2026-12-16: the history is disconnected until the learning
+// project, state-chain.md §13).
 //
 // WHICH ENTITIES GET WHICH (Roy, 2026-12-15): the input says. A kind with `sizedByMove` (companies and the indices, which have
 // prices) reads the effect AND the move; the rest (sectors, industries, themes: no price line yet) the effect only, as words.
@@ -22,11 +20,11 @@
 /**
  * THE SPAN AN EVENT'S SIZE IS MEASURED ON, in months: SIZE_SIGMA is an event's move at +21 and +63 trading days in the name's
  * σ over that span, so ONE event is worth its size × the σ over these months — whatever window it falls in (the expected
- * return adds events up on it; view.expectedReturn). The ladder's thresholds stay on the window's σ (a move by the window's end).
+ * move in σ adds events up on it: score's expected_sigma). The ladder's thresholds stay on the window's σ (a move by the window's end).
  */
 export const EFFECT_MONTHS = 3
 /** A size as a share of the σ over the window. */
-export const SIZE_SIGMA = Object.freeze({ none: 0.25, small: 0.65, medium: 0.7, large: 1.1 })
+export const SIZE_SIGMA = Object.freeze({ none: 0.25, small: 0.25, medium: 0.5, large: 1 })
 /** The sizes a window's ladder reads, smallest first (the score's win / lose arrays, by index). */
 export const LADDER_SIZES = Object.freeze(['small', 'medium', 'large'])
 /** A window is marked "a big move likely" when the chance of a LARGE move either way is at least this. A setting. */
